@@ -370,6 +370,7 @@ mulix state transition <event>   # run guards, then advance the phase if they pa
 mulix state select <change>      # set the active change for commands that omit --change
 mulix guard <event>              # run guards read-only, without transitioning
 mulix status                     # list every change and its phase
+mulix handoff                    # summarize local evidence and the next action on resume
 ```
 
 `--change ID` is accepted by `state show`, `state set`, `state
@@ -392,6 +393,30 @@ Settable fields: `clarify_skipped`, `design_track` (`bounded|architectural`),
 
 `mulix hook` is the `PreToolUse` entry point Claude Code invokes; you
 won't normally run it by hand.
+
+## Resume without repeating verified work
+
+`mulix handoff` uses the session's effective change. It shows the spec,
+design, plan and owning ledger, then the first unfinished task in approved
+order during Build. The ledger alone is not evidence: closure must agree
+with the qualifying task receipt. An unrecorded current receipt can be
+recorded through the executor without re-running the task. `--change ID`
+inspects a different change without selecting it; `--json` gives the same
+local view in a machine-readable form.
+
+Each task card leads with a verifiable behavior and first mapped RED/CHECK
+before files and implementation. Use `**Blocked by:** none` or active
+`Task N` IDs to make prerequisites explicit. A missing or unclear hint
+calls for inspecting the plan, not assuming readiness; it adds no gate.
+Check shared resources separately before parallelizing. Neither the view nor
+its `ready` status runs tests, approves work, verifies remote snapshots, or
+proves integration. Use the normal phase skills and guards.
+
+[Triage](assets/skills/mulix-using/references/intake.md) applies only to raw
+incoming requests. Spec-derived tasks resume their existing change, and
+`ready-for-agent` never replaces a gate or authorizes a mutation. See the
+[controlled pilot](docs/verification/third-batch-pilot.md) for the measured
+comparison protocol.
 
 ## Amend an existing change
 

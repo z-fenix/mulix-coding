@@ -34,6 +34,14 @@ human's permission; commands and hook context must refer to the same checkout.
 
 ## Execute and record
 
+On resume, use `mulix handoff` to locate the owning ledger, completed task
+evidence and the first unfinished task in approved order. Read the referenced
+plan and current notes. If a receipt is valid for closure, record it through
+the executor rather than re-running the suite just to resume. A missing or
+ambiguous dependency hint is not proof of independence; inspect the task.
+Only parallelize tasks with verified independent prerequisites and disjoint
+files, fixtures, services and other shared resources. Otherwise stay sequential.
+
 After an amendment, use current task receipts rather than old completion
 markers to choose what to resume. Keep the old ledger as history. Retake
 retired or invalidated task evidence on the applicable baseline; request a

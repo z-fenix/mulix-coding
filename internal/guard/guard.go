@@ -272,6 +272,10 @@ func readPlanLedger(root string, s flow.State, ws string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("no ledger at %s; the build phase's executor writes one line per completed task there: %w", ledgerRel, err)
 	}
+	return planLedgerBody(s, ledgerRel, ledger)
+}
+
+func planLedgerBody(s flow.State, ledgerRel string, ledger []byte) (string, error) {
 	first, _, _ := strings.Cut(string(ledger), "\n")
 	identity := strings.TrimSpace(first)
 	knownFormat := strings.HasPrefix(identity, "# SDD progress") || strings.HasPrefix(identity, "# SDD ledger")

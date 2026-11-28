@@ -33,6 +33,10 @@ error is not an empty context; stay read-only until it is resolved.
   before changing them. An active change does not make an unrelated exploration
   part of that change.
 
+If the input is an original, unbound request needing triage, use the
+[raw request intake](references/intake.md). Skip triage for specification-derived
+work; continue with its recorded change and phase.
+
 If intent is unclear and it changes the route, ask whether the user wants
 read-only discussion, a throwaway prototype, or a delivery change. Do not
 ask again when intent is already clear.
@@ -80,9 +84,13 @@ specify → clarify → design → tasks → build → verify → archive
 
 ## Resolve the delivery phase
 
-For the selected delivery change, run `mulix state show` before choosing a
-phase skill. Use its phase and paths, not conversation history or the
-project's default tracker:
+For the selected delivery change, use `mulix handoff` on resume to find the
+spec, approved design, active plan, owning ledger, and the next local action
+or blocker. It reads existing evidence without selecting a change, running
+tests or querying the tracker. Read the referenced inputs before acting.
+For approval flags and tracker details use `mulix state show`; follow the
+current phase and paths rather than conversation history or the project's
+default tracker:
 
 | `artifact_layout` and `tracker` | Artifact and publication rules |
 | --- | --- |

@@ -32,6 +32,7 @@ func NewRootCmd() *cobra.Command {
 		newUpdateCmd(),
 		newNewCmd(),
 		newStateCmd(),
+		newHandoffCmd(),
 		newGuardCmd(),
 		newHookCmd(),
 		newStatusCmd(),

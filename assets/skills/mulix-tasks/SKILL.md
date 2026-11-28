@@ -17,6 +17,21 @@ with no design file, recover its previous approval from the existing handoff;
 do not require a new file or approval retroactively. Stop if the approved
 bounds cannot be recovered. Keep the plan within the approved design and scope.
 
+## Slice by behavior
+
+Start with the smallest result a user or caller can exercise through an
+approved seam. Each task card leads with the observable result, its first
+mapped verification, and the prerequisites before listing files and steps.
+Avoid separate “database”, “service” and “UI” tasks for one untestable
+feature. For enabling-only work, name the behavior and owning task it unlocks
+and its own executable check. Keep the full AC/TC coverage.
+
+Write one `**Blocked by:**` line per task: `none` only if checked, otherwise
+a comma-separated list of active IDs such as `Task 2, Task 4`. Keep blockers
+before dependents in the approved order. Name shared files, ports, data,
+schemas or fixture resources explicitly; no listed dependency alone does not
+make concurrent work safe. This is advisory handoff metadata, not a new gate.
+
 ## Write the approved inputs
 
 Keep bound snapshots read-only. For a bound task under amendment, draft

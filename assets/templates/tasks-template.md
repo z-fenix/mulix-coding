@@ -83,7 +83,15 @@ error or missing command is not a behavioral RED. Commit only when authorized.
 
 ---
 
-## Task 1: [Component Name]
+## Task 1: [Observable behavior delivered]
+
+**Observable behavior:** [A caller-visible result. If this is enabling-only work, name the behavior and task it unlocks.]
+
+**First verification:** [Smallest mapped AC/TC and actual RED or non-code CHECK observation.]
+
+**Blocked by:** [none, or active Task IDs]
+
+<!-- Use active Task IDs, e.g. `Task 2, Task 4`, instead of `none` when prerequisites exist. Note overlapping files, data or other resources under constraints. -->
 
 **Files:**
 - Create: `exact/path/to/file`
@@ -134,7 +142,7 @@ git add [files]
 git commit -m "[message]"
 ```
 
-## Task 2: [Component Name]
+## Task 2: [Next observable behavior]
 
 [Same structure. Repeat the code a task needs rather than writing
 "similar to Task 1" — the implementer may read tasks out of order and

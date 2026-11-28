@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -60,6 +61,24 @@ func taskEvidence(p Project, c Contract, records []RunRecord, task Task, require
 	if err != nil {
 		return RunRecord{}, err
 	}
+	return taskEvidenceForSnapshot(p, c, records, task, current, requireCurrent)
+}
+
+// ErrTaskInputsIncomplete distinguishes unreadable inputs from a missing receipt.
+var ErrTaskInputsIncomplete = errors.New("task inputs could not be fingerprinted")
+
+// InspectTaskEvidence reports provenance and whether that same receipt could
+// close the task now. It does not run a test or change a gate decision.
+func InspectTaskEvidence(p Project, c Contract, records []RunRecord, task Task) (RunRecord, bool, error) {
+	current, err := ExecutionFingerprint(p, c, task.Number)
+	if err != nil {
+		return RunRecord{}, false, fmt.Errorf("%w: %w", ErrTaskInputsIncomplete, err)
+	}
+	r, err := taskEvidenceForSnapshot(p, c, records, task, current, false)
+	return r, err == nil && r.Snapshot.Source == current.Source && r.Snapshot.Tests == current.Tests, err
+}
+
+func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Task, current Snapshot, requireCurrent bool) (RunRecord, error) {
 	stage := "check"
 	if task.Kind == "code" {
 		stage = "green"
