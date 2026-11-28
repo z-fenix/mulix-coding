@@ -5,9 +5,10 @@ description: Use when the active change is in the specify phase, to write the fu
 
 # Specify phase
 
-Run `mulix state show`. For `runtime-issues-v1`, write the draft at its
-pinned `spec_path`. For legacy, use its recorded path or
-`docs/specs/<change>/spec.md` if unset. Fill `.mulix/templates/spec-template.md`
+Run `mulix state show`. Write the draft at the pinned `spec_path`, or at
+`docs/specs/<change>/spec.md` for legacy if unset. For a bound spec under
+amendment, draft separately from its read-only snapshot and update the
+original Issue through the confirmed route below. Fill the applicable `.mulix/templates/spec-template.md`
 (or `mulix preset resolve spec-template` if a preset overrides it) with
 concrete details, preserving the section order and headings.
 
@@ -98,8 +99,12 @@ For a native GitHub/GitLab change, publish the spec through this one route:
    earlier publication is pending, use a fresh dry run and authorization
    for reconciliation; do not create another Issue by hand.
 
-If the spec is already bound, preserve its snapshot and check sync instead
-of republishing. Local Markdown and legacy changes skip publication. Then:
+If the spec is already bound, its Issue body remains authoritative. For an
+approved amendment, show the exact revised body and verify the target; edit
+that same Issue only with separate authorization. Preserve its markers,
+preview the local snapshot with `mulix tracker preview spec`, and apply with
+`--expect TOKEN` only after confirmation. Do not republish. Local Markdown
+and legacy changes skip publication. Then:
 
 ```sh
 mulix guard spec-complete

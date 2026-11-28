@@ -41,6 +41,8 @@ func NewRootCmd() *cobra.Command {
 		newTaskInputCmd(),
 		newTrackerCmd(),
 		newIntegrationCmd(),
+		newAmendmentCmd(),
+		newReviewCmd(),
 		newVerifyCmd(),
 	)
 	return root

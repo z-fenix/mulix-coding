@@ -83,6 +83,7 @@ func TestQualityCLIRealRedGreenVerifyAndStaleEvidence(t *testing.T) {
 	if loaded.VerifyResult != flow.VerifyPass || len(loaded.QualityRuns) != 3 {
 		t.Fatalf("missing execution evidence: %+v", loaded)
 	}
+	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
 	qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
 	qualityCLIFile(t, root, "untracked.go", "package fixture\n// changed after verification\n")
@@ -144,6 +145,7 @@ func TestQualityCLIArchiveFailureReturnsToBuild(t *testing.T) {
 	qualityCommand(t, "state", "transition", "build-complete")
 	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: independent test reviewer\nresult: approved\nblocking: []\n```\n")
 	qualityCommand(t, "verify")
+	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int { return 9 }\n")
 	if _, err := runPresetCLI(t, "verify"); err == nil {
@@ -556,6 +558,7 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 			t.Errorf("report lacks receipt %s", receipt.ID)
 		}
 	}
+	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
 	qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
 	p := loaded.QualityProject(root)

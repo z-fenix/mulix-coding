@@ -74,8 +74,8 @@ same change using `mulix guard archive-feedback` and `mulix state transition
 archive-feedback --reason "<implementation feedback>"`. Review changed
 content and take fresh verification and preparation before trying again.
 This is not a failed test; use `verify-fail` only after failed verification.
-Stop if feedback changes the approved scope, design or task contract, or an
-already-integrated delivery needs further work.
+For a same-goal change to approved inputs, use the [amendment route](../mulix-using/references/amendment.md) before editing.
+An already integrated change or a new delivery goal requires a new change.
 
 ## Optional spec Issue close (GitHub/GitLab only)
 

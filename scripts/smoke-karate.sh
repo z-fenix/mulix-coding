@@ -62,6 +62,11 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
     def transition(event, ok=True):
         return cli('state', 'transition', event, ok=ok)
 
+    def record_review():
+        preview = cli('review', '--dry-run')
+        token = next(line.removeprefix('token: ') for line in preview.splitlines() if line.startswith('token: '))
+        cli('review', '--expect', token)
+
     class Service(BaseHTTPRequestHandler):
         def do_GET(self):
             data = json.loads((root / 'behavior.json').read_text(encoding='utf-8'))
@@ -195,6 +200,7 @@ And match response.value == {json.dumps(expected)}
             data['joined'] = True; put('behavior.json', json.dumps(data))
             transition('build-complete')
             assert sorted(scenario_run('verify')) == sorted([(first,'值保持不变',True),(second,'second',True),(final,'joined flow',True)])
+            record_review()
             before = karate_runs()
             transition('verify-pass'); state_set('archive_confirmation', 'confirmed')
             data['unrelated'] = True; put('behavior.json', json.dumps(data))
@@ -209,6 +215,7 @@ And match response.value == {json.dumps(expected)}
             git('commit', '-qm', 'fixture delivery')
             candidate = git('rev-parse', 'HEAD')
             assert len(scenario_run('verify')) == 3
+            record_review()
             preview = cli('integration', 'target', 'local', 'main', '--dry-run')
             token = next(line.removeprefix('token: ') for line in preview.splitlines() if line.startswith('token: '))
             cli('integration', 'target', 'local', 'main', '--expect', token)

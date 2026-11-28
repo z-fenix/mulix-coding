@@ -28,8 +28,10 @@ error is not an empty context; stay read-only until it is resolved.
   log is not delivery evidence.
 - **Delivery:** The user wants to implement a change for delivery. Resume
   the intended change or [register a new one](#register-a-delivery-change).
-  Then follow its current phase. An active change does not make an
-  unrelated exploration part of that change.
+  Then follow its current phase. If the same unarchived delivery needs a
+  change to approved inputs, follow the [amendment route](references/amendment.md)
+  before changing them. An active change does not make an unrelated exploration
+  part of that change.
 
 If intent is unclear and it changes the route, ask whether the user wants
 read-only discussion, a throwaway prototype, or a delivery change. Do not

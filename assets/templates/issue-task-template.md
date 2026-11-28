@@ -3,7 +3,9 @@
 <!-- Native changes: save one file per task directly in the change's `issues/`
      directory, e.g. `01-short-name.md`. Use at least two filename digits;
      keep the positive number stable and match it in the heading and YAML.
-     Number the plan 1..n with no gaps. Legacy `tasks.md` has its own template. -->
+     Number the first plan 1..n. If state shows task_order after a structural
+     amendment, use those stable IDs; their numeric order is not execution order.
+     Legacy `tasks.md` has its own template. -->
 
 **Spec:** `.mulix/.runtime/<change>/spec.md` — [requirement and AC IDs]
 

@@ -480,6 +480,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			f.setRemote(changed)
 			f.assertSyncBlocked("verify-pass")
 			f.setRemote(issues)
+			recordFixtureReview(t)
 			qualityCommand(t, "state", "transition", "verify-pass")
 			prepareLocalArchiveFixture(t, f.root)
 			deny("spec", "--change", f.s.Change, "--dry-run") // phase Archive is not yet archived

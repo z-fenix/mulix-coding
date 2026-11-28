@@ -11,6 +11,7 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/guard"
 	"github.com/z-fenix/mulix-coding/internal/layout"
+	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
@@ -52,6 +53,30 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("verify_result: %s (failures: %d)\n", s.VerifyResult, s.VerifyFailures)
 		fmt.Printf("archived:      %v\n", s.Archived)
 		showIntegration(s.Integration)
+		if s.ReviewApproval != nil {
+			fmt.Printf("review_approval: recorded by %q (contract %s; validity checked at the guard)\n", s.ReviewApproval.Reviewer, s.ReviewApproval.Subject.Contract)
+		} else if !s.Archived {
+			fmt.Println("review_approval: not recorded")
+		}
+		if a := s.LatestAmendment(); a != nil {
+			fmt.Printf("amendments:    %d (latest %s -> %s; reason: %q; retired runs: %d)\n", len(s.Amendments), a.From, a.To, a.Reason, len(a.RetiredRuns))
+		}
+		if set := s.TaskSet(); set != nil {
+			fmt.Printf("task_order:    %s\n", formatTaskOrder(set.Order))
+			for _, task := range set.Retired {
+				if task.Path == "" {
+					fmt.Printf("retired_task:  %d (unpublished reservation)\n", task.Number)
+					continue
+				}
+				fmt.Printf("retired_task:  %d (%s)", task.Number, task.Path)
+				if s.Tracker != nil {
+					if issue := s.Tracker.Issues[task.Number]; issue.Published() {
+						fmt.Printf(" Issue #%s (ID %s)", issue.Number, issue.ID)
+					}
+				}
+				fmt.Println()
+			}
+		}
 		fmt.Printf("quality_runs:  %d (latest task/stage attempts)\n", len(s.QualityRuns))
 		fmt.Printf("guard_overrides: %d (recovery bypasses, not acceptance)\n", len(s.GuardOverrides))
 		printNextEvents(s.Phase)
@@ -156,6 +181,34 @@ func newStateTransitionCmd() *cobra.Command {
 				}
 				s.GuardOverrides = append(s.GuardOverrides, flow.GuardOverride{Event: event, Phase: s.Phase, Reason: strings.TrimSpace(reason), Checks: checks, At: time.Now().UTC()})
 				fmt.Println("WARNING: readiness overridden for recovery; no test evidence or release qualification was created")
+			}
+			if event == flow.EventTasksComplete && s.LatestAmendment() != nil {
+				p := s.QualityProject(store.Root())
+				c, err := quality.LoadContract(p)
+				if err != nil {
+					return err
+				}
+				version, err := quality.ContractVersion(p, c)
+				if err != nil {
+					return err
+				}
+				s.LatestAmendment().ApprovedPlan = version
+				build := *s
+				build.Phase = flow.PhaseBuild
+				if err := guard.CheckAmendment(store.Root(), build); err != nil {
+					return err
+				}
+				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
+					return fmt.Errorf("tracker sync for %s: %w", event, err)
+				}
+			}
+			if report.Passed() {
+				if err := recordApprovedInputs(store.Root(), s, event); err != nil {
+					return err
+				}
+				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
+					return fmt.Errorf("tracker sync for %s: %w", event, err)
+				}
 			}
 			if event == flow.EventArchiveFeedback {
 				s.RecordArchiveFeedback(strings.TrimSpace(reason), time.Now().UTC())

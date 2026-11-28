@@ -22,7 +22,10 @@ const PolicyPath = ".mulix/quality.yaml"
 
 type Project struct {
 	Root, Change, SpecPath, TasksPath string
-	TasksDir, ReportPath              string
+	TasksDir, ReportPath, DesignPath  string
+	AmendedContract                   string
+	RetainedTasks                     []int
+	TaskSet                           *TaskSet
 }
 type Criterion struct {
 	ID          string `yaml:"id" json:"id"`
@@ -241,10 +244,16 @@ func validateContract(p Project, c Contract, numbers []int) (Contract, error) {
 	if len(c.Tasks) == 0 || len(c.Tasks) != len(numbers) {
 		return c, fmt.Errorf("test matrix tasks must match all Task headings")
 	}
+	if err := p.TaskSet.CheckOrder(numbers); err != nil {
+		return c, err
+	}
 	taskKinds := map[int]string{}
 	for i, task := range c.Tasks {
-		if task.Number != i+1 || numbers[i] != task.Number {
+		if p.TaskSet == nil && (task.Number != i+1 || numbers[i] != task.Number) {
 			return c, fmt.Errorf("matrix and plan tasks must be numbered 1..n in order")
+		}
+		if p.TaskSet != nil && numbers[i] != task.Number {
+			return c, fmt.Errorf("matrix task IDs must match the approved order and the Task headings")
 		}
 		switch task.Kind {
 		case "code":

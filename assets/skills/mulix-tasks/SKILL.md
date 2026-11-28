@@ -19,10 +19,15 @@ bounds cannot be recovered. Keep the plan within the approved design and scope.
 
 ## Write the approved inputs
 
+Keep bound snapshots read-only. For a bound task under amendment, draft
+its proposed Issue body separately and synchronize only through the approved
+route below.
+
 - **Native (`runtime-issues-v1`):** Use `.mulix/templates/issue-task-template.md`
   to write one direct `NN-short-name.md` in the pinned `tasks_dir` per task.
-  Number tasks `1..n` without gaps; match the filename, the single `## Task N:`
-  heading, and the one task in its `mulix-tests` fence. Include the exact
+  Number the first plan `1..n`; after structural revision follow `task_order`
+  in state, without renumbering. Match the stable ID in the filename, single
+  `## Task N:` heading, and the one task in its `mulix-tests` fence. Include the exact
   `spec_path`, requirement/AC IDs, design constraints, dependencies, interfaces
   and review cases that task owns. Use this per-task format instead of the
   combined plan header and checkbox tracking; native progress goes in the
@@ -55,7 +60,19 @@ For either layout:
 
 ## Advance
 
-For `github` or `gitlab`, run `mulix tracker publish tasks --dry-run` in
+**Existing plan under amendment:** keep every surviving task's ID, path and
+Issue binding. Change membership or order only after a confirmed
+[`--task-order` amendment](../mulix-using/references/amendment.md#structural-task-set-amendment).
+Keep retired documents out of the executable plan without deleting them.
+Review the changed plan before advancing. Preserve the
+confirmed earlier tasks; if a change affects one of them or its inputs,
+revise the amendment's scope rather than reusing its evidence. For an
+already published task, show the exact proposed body and obtain separate
+edit authorization for the original Issue. Then use `mulix tracker preview task-N`
+and confirmed `mulix tracker apply task-N --expect TOKEN` for the local snapshot.
+Do not republish a bound task.
+
+For new task publication on `github` or `gitlab`, run `mulix tracker publish tasks --dry-run` in
 this phase. Show the exact batch and target. Only after explicit publication
 approval, run `mulix tracker publish tasks --expect TOKEN`. A pending intent
 needs a fresh reviewed dry run for reconciliation, not another create or an

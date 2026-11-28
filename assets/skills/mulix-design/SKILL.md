@@ -9,6 +9,11 @@ Use this phase for design work on the selected delivery change only. For
 an unrelated request or throwaway exploration, return to `mulix-using` to
 route it before invoking a design skill. A spike is not a design track.
 
+If `mulix state show` shows a Clarify-only amendment and the already
+approved design still applies without changes, run `mulix guard design-approved`.
+If it passes, advance with the existing approval instead
+of repeating the design review. Otherwise follow the design path below.
+
 **REQUIRED SUB-SKILL:** invoke `brainstorming` now and follow it
 exactly. This skill only adds what mulix needs around it: where its
 output goes, which path applies, and how the phase ends.

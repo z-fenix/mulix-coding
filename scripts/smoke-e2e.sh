@@ -342,6 +342,14 @@ mulix verify >/dev/null
 grep -Fq -- "- Input \"$spec\": SHA-256 " "$report"
 grep -Fq -- "- Input \"$plan/01-greeter.md\": SHA-256 " "$report"
 grep -Fq -- "- Input \"$plan/02-cli.md\": SHA-256 " "$report"
+record_review() {
+  local token
+  token=$(mulix review --dry-run | sed -n 's/^token: //p')
+  [ -n "$token" ]
+  mulix review --expect "$token" >/dev/null
+}
+expect_fail mulix guard verify-pass  # an old-style verdict is not a bound approval
+record_review
 mulix state transition verify-pass >/dev/null
 
 step 'archive (local phase gates)'
@@ -351,7 +359,8 @@ mulix state set archive_confirmation confirmed >/dev/null
 printf '\n// stale input probe\n' >> value.go
 expect_fail mulix state transition archived
 mulix verify >/dev/null
-expect_fail mulix state transition archived  # verification is not a merge
+expect_fail mulix state transition archived  # verification is not a merge or a new review
+record_review
 base_branch=$(git branch --show-current)
 git switch -qc smoke-delivery
 git -c core.autocrlf=false add -A -- . ':(exclude).mulix/.runtime/**' ':(exclude).mulix/active'
@@ -367,6 +376,7 @@ expect_fail mulix guard archived
 git -c core.autocrlf=false switch -q "$base_branch"
 git -c core.autocrlf=false merge --ff-only smoke-delivery >/dev/null
 mulix verify >/dev/null  # switching branches can rewrite tested worktree files
+if ! mulix guard archived >/dev/null; then record_review; fi
 mulix guard archived >/dev/null
 mulix state transition archived >/dev/null
 test ! -f .mulix/active

@@ -194,6 +194,9 @@ type publicationPlan struct {
 }
 
 func readPublicationDrafts(root string, s flow.State, scope string) ([]publicationDraft, error) {
+	if err := guard.CheckAmendment(root, s); err != nil {
+		return nil, err
+	}
 	p := s.QualityProject(root)
 	var inputs []publicationDraft
 	add := func(slot int, path string, md []byte) error {
@@ -266,9 +269,10 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 		}
 	}
 	b, c := *s.Tracker, tracker.Client{}
+	set := s.TaskSet()
 	var pending []int
 	for slot, binding := range b.Issues {
-		if (slot == 0) == (scope == "spec") && !binding.Published() {
+		if set.Active(slot) && (slot == 0) == (scope == "spec") && !binding.Published() {
 			pending = append(pending, slot)
 		}
 	}
@@ -303,7 +307,7 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 		return p, err
 	}
 	for slot, m := range b.Issues {
-		if (slot == 0) == (scope == "spec") && !slices.ContainsFunc(p.Drafts, func(d publicationDraft) bool { return d.Slot == slot && d.Path == m.Path }) {
+		if set.Active(slot) && (slot == 0) == (scope == "spec") && !slices.ContainsFunc(p.Drafts, func(d publicationDraft) bool { return d.Slot == slot && d.Path == m.Path }) {
 			return p, fmt.Errorf("%s no longer has its pinned draft path %s", tracker.SlotName(slot), m.Path)
 		}
 	}
@@ -501,8 +505,15 @@ func verifyTrackerSnapshots(ctx context.Context, root string, s flow.State, requ
 			return nil, err
 		}
 		docs = append(docs, tasks...)
-		if len(b.Issues) != len(docs) {
-			return nil, fmt.Errorf("bound Issue slots must match the spec and every task exactly; restore published paths or use tracker publish tasks --dry-run for unpublished drafts")
+		active := 0
+		set := s.TaskSet()
+		for slot := range b.Issues {
+			if set.Active(slot) {
+				active++
+			}
+		}
+		if active != len(docs) {
+			return nil, fmt.Errorf("bound active Issue slots must match the spec and every active task exactly; restore published paths or use tracker publish tasks --dry-run for unpublished drafts")
 		}
 	}
 	verified := make([]verifiedTrackerSnapshot, 0, len(docs))
@@ -594,9 +605,13 @@ type closureView struct {
 	Issue                     tracker.Issue
 	LocalDigest, RemoteDigest string
 	Stage, Receipt            string
+	AmendmentEpoch            int
 }
 
 func prepareClosure(ctx context.Context, root string, s flow.State, slot int) (closureView, error) {
+	if err := requireActiveTrackerSlot(s, slot); err != nil {
+		return closureView{}, err
+	}
 	if slot == 0 && (s.Phase != flow.PhaseArchive || !s.Archived) {
 		return closureView{}, fmt.Errorf("spec Issue closure requires an already archived change")
 	}
@@ -619,21 +634,30 @@ func prepareClosure(ctx context.Context, root string, s flow.State, slot int) (c
 	}
 	selected := verified[i]
 	v := closureView{Change: s.Change, Key: b.RemoteKey, Phase: s.Phase, Target: b.Target, Slot: slot,
-		Path: selected.doc.Path, Issue: selected.issue, LocalDigest: tracker.BodyDigest(string(selected.doc.Markdown)), RemoteDigest: b.Issues[slot].BodyDigest}
+		Path: selected.doc.Path, Issue: selected.issue, LocalDigest: tracker.BodyDigest(string(selected.doc.Markdown)), RemoteDigest: b.Issues[slot].BodyDigest,
+		AmendmentEpoch: len(s.Amendments)}
 	if slot != 0 {
 		r, err := guard.ValidateTaskClosure(root, s, slot)
 		if err != nil {
 			return closureView{}, err
 		}
-		// The receipt must attest to the exact paths and raw bytes that
-		// were compared, even if local files changed during provider reads.
-		for _, snap := range verified {
+		// A retained receipt attests to the original task and its approved
+		// predecessors, not later tasks created by a new amendment.
+		attested := verified
+		p := s.QualityProject(root)
+		if slices.Contains(p.RetainedTasks, slot) && r.Snapshot.Contract != p.AmendedContract {
+			attested = verified[:i+1]
+		}
+		for _, snap := range attested {
 			doc := snap.doc
 			if !slices.Contains(r.ArtifactInputs, quality.ArtifactInput{Path: doc.Path, SHA256: quality.Digest(doc.Markdown)}) {
 				return closureView{}, fmt.Errorf("task receipt does not attest to the verified %s snapshot", tracker.SlotName(doc.Number))
 			}
 		}
 		v.Stage, v.Receipt = r.Stage, r.ID
+	}
+	if err := recheckTrackerInputs(root, s, verified); err != nil {
+		return closureView{}, err
 	}
 	return v, nil
 }
@@ -709,7 +733,21 @@ type snapshotView struct {
 	remote      string
 }
 
+func requireActiveTrackerSlot(s flow.State, slot int) error {
+	set := s.TaskSet()
+	if !set.Active(slot) {
+		if _, ok := set.RetiredTask(slot); ok {
+			return fmt.Errorf("%s is retired; its Issue binding is historical", tracker.SlotName(slot))
+		}
+		return fmt.Errorf("%s is not an approved active task", tracker.SlotName(slot))
+	}
+	return nil
+}
+
 func readSnapshotView(ctx context.Context, root string, s flow.State, slot int, backup bool) (snapshotView, error) {
+	if err := requireActiveTrackerSlot(s, slot); err != nil {
+		return snapshotView{}, err
+	}
 	issue, err := s.Tracker.ReadBoundIssue(ctx, tracker.Client{}, slot)
 	if err != nil {
 		return snapshotView{}, err

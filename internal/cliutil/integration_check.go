@@ -12,9 +12,23 @@ import (
 )
 
 func checkArchiveFeedbackPending(ctx context.Context, root string, s flow.State) error {
-	in := s.Integration
+	if err := checkPendingIntegration(ctx, root, s.Integration); err != nil {
+		return err
+	}
+	for _, prior := range s.IntegrationHistory {
+		if err := checkPendingIntegration(ctx, root, &prior); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkPendingIntegration(ctx context.Context, root string, in *integration.State) error {
 	if in == nil || in.Candidate == nil {
 		return nil
+	}
+	if err := in.Validate(false); err != nil {
+		return err
 	}
 	integrated := false
 	if in.Target.Kind == "local" {

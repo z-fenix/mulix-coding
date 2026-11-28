@@ -393,6 +393,72 @@ Settable fields: `clarify_skipped`, `design_track` (`bounded|architectural`),
 `mulix hook` is the `PreToolUse` entry point Claude Code invokes; you
 won't normally run it by hand.
 
+## Amend an existing change
+
+When the goal is unchanged and the change is still unarchived and pending
+integration, approve an amendment before touching approved inputs:
+
+```sh
+mulix amend tasks --reason 'Update a check to depend on the existing behavior' --dry-run
+mulix amend tasks --reason 'Update a check to depend on the existing behavior' --expect TOKEN
+```
+
+Choose the earliest affected phase: `specify` for requirements or acceptance;
+`clarify` for answers that keep the existing criteria; `design` for a revised
+approach; `tasks` for dependencies or test mapping. Implementation-only work
+continues to use `archive-feedback` or `verify-fail` where appropriate. The
+amendment keeps the change ID, integration target and published Issue identities.
+It records the reason and retired evidence without editing a spec, task or
+Issue or running any tests. A normal amendment keeps the active task set.
+Use the original Issue, separate edit authorization, and a confirmed snapshot
+sync for remote revisions. Unreachable or drifted
+Issue inputs block progression. For pre-2A work without a recorded plan
+checkpoint, verify the original task set using matching pre-2A execution
+records or the existing bound Issues before amending. An unverified
+live draft is not an approved baseline. A request that merges after a
+return to Build still prevents amending the already integrated change.
+
+By default every task needs evidence again. For a dependency-ordered native
+plan, `--from-task N` preserves an earlier prefix only when the human confirms
+its dependencies are unaffected and the evidence still matches the same spec,
+prefix, policy, and mapped tests. The original receipts keep their original
+run versions. A legacy combined-plan edit requalifies all affected plan tasks.
+
+### Add, replace, withdraw or reorder tasks
+
+`Task N` is a stable ID, not a position. Before revising the task files, pass
+`--task-order` to a Tasks amendment. The list names the desired existing IDs
+in execution order and uses `new` for each fresh task. Starting with tasks
+`1,2`, the following inserts a new Task 3 between them:
+
+```sh
+mulix amend tasks --task-order 1,new,2 --reason 'Add a prerequisite check between the existing tasks' --dry-run
+```
+
+Confirm the exact preview, then repeat with `--expect TOKEN` in place of
+`--dry-run`. Omit an existing ID to retire it. For a split or merge, omit the
+replaced IDs, include one `new` per replacement, and record the relationship
+in the reason. IDs are never recycled. If earlier inputs need revision too,
+finish those approvals first, then preview the structural amendment in Tasks.
+
+Read `task_order` in `mulix state show`. Use stable IDs in file names,
+headings, mappings, `--task N`, `task-N` Issue selectors, and the execution
+ledger. Legacy combined plans list headings and declarations in the approved
+order. Native plans keep surviving file paths, and leave retired documents
+and bindings as history. Prior evidence can stay eligible only for an unchanged
+native prefix with confirmed dependencies; `--from-task N` can invalidate it
+earlier. Retired tasks and their receipts never qualify new ones.
+
+For a remote tracker, the amendment makes no remote edits or closures.
+Publish only the new drafts through the usual separately authorized preview
+and `--expect` flow. Keep surviving Issue identities and apply authorized
+edits to their original snapshots. If a revised plan is still in Tasks, you can supersede it to withdraw an
+unpublished reservation without creating an Issue. Its ID stays retired.
+If creation was attempted but the outcome is uncertain, reconcile the pending
+intent before changing that scope or publishing another batch.
+The forward gate checks exactly the active Issue snapshots. A retired Issue
+is historical, not an active task to synchronize or close as completed.
+
 ## Integration and archive
 
 Entering `archive` means verification succeeded, not that the change has
@@ -451,8 +517,15 @@ verification; declare nested modules and integration suites explicitly.
   For legacy, use one fence in the combined `tasks.md`. Map each TC to an
   AC/task, point, Given/When/Then, suite, emitted test identity and source file.
   Cover every AC and task across the plan.
-- report.md: one `mulix-review` YAML fence, reviewer reference, `result: approved`
-  and `blocking: []`. Semantic test quality and reviewer independence need review.
+- `report.md`: one `mulix-review` YAML fence, reviewer reference, `result: approved`
+  and `blocking: []`. Preview the subject with `mulix review --dry-run`, review
+  the actual intended delivery (including uncommitted files) and acceptance,
+  then use `mulix review --expect TOKEN` to record the verdict. A report alone
+  cannot qualify an existing unarchived change. Historical archives stay readable.
+- Review is bound to contents and acceptance, not to a Git SHA. A commit-only
+  change permits review reuse but still requires current execution evidence.
+  Rerunning tests cannot approve changed content. Review recording is not
+  reviewer identity authentication or authorization to commit, push or merge.
 
 ```sh
 # Build phase, after writing the behavior test:
@@ -462,7 +535,10 @@ mulix test run --task 1 --stage green
 # Record each verified task in the owning ledger with its current receipt.
 # A reasoned documentation/verification task uses --stage check.
 mulix state transition build-complete
-# Obtain and record whole-change review in the final report at report_path,
+# Preview this review subject, obtain an actual whole-change review and
+# record its approved verdict in report_path before confirming the token.
+mulix review --dry-run
+mulix review --expect TOKEN
 mulix verify
 mulix state transition verify-pass
 # Get the human's finishing decision before archive confirmation.
@@ -496,8 +572,9 @@ native-platform/real-host qualification still need their own controls (P1/P2).
 Setup installs `assets/templates/*.md` in `.mulix/templates/`.
 `spec-template.md` and `constitution-template.md` mirror spec-kit's format.
 For native plans, use `issue-task-template.md` for each `NN-short-name.md`.
-Number from 1 without gaps, matching the one `## Task N:` heading and
-its matrix. Record steps and `- Task N: complete (receipt <id>)` in the
+For the first plan, number from 1 without gaps. After a structural amendment,
+use the approved stable IDs, which may be nonconsecutive and out of numeric
+order. Match each ID to its `## Task N:` heading and matrix. Record steps and `- Task N: complete (receipt <id>)` in the
 owning ledger; don't change task Markdown to record progress.
 
 For legacy only, use `tasks-template.md`: one combined file with plan

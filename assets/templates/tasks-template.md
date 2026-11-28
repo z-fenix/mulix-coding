@@ -5,8 +5,9 @@
 <!-- Written by the tasks phase via the writing-plans skill; executed by
      the build phase. mulix requires numbered task sections AND the
      mulix-tests acceptance matrix below. Every task is a "## Task N: <name>"
-     section, numbered 1..n in execution order with no gaps. Executors extract
-     task briefs by that heading; guards match task declarations and receipts
+     section. The first plan is numbered 1..n. If state shows task_order,
+     keep the stable IDs and put the headings and matrix in that exact order.
+     Executors extract task briefs by ID; guards match declarations and receipts
      to it. -->
 
 **Goal:** [One sentence describing what this builds]

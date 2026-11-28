@@ -69,6 +69,7 @@ func deliveryInArchive(t *testing.T) string {
 	qualityCommand(t, "state", "transition", "build-complete")
 	qualityCLIFile(t, root, "docs/changes/"+s.Change+"/report.md", "```mulix-review\nreviewer: fixture reviewer\nresult: approved\nblocking: []\n```\n")
 	qualityCommand(t, "verify")
+	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
 	return root
 }
@@ -90,6 +91,7 @@ func TestIntegrationRejectsIgnoredGoInputsNeededByVerifiedCandidate(t *testing.T
 	deliveryGit(t, root, "add", "--", ".gitignore", "value.go")
 	deliveryGit(t, root, "commit", "-qm", "candidate without its generated input")
 	qualityCommand(t, "verify")
+	recordFixtureReview(t)
 	rejectDeliveryCommand(t, "not committed", "integration", "prepare")
 	if err := os.Remove("generated.go"); err != nil {
 		t.Fatal(err)
@@ -164,9 +166,12 @@ func TestIntegrationNonFastForwardRequiresVerifyingMergeResult(t *testing.T) {
 	rejectDeliveryCommand(t, "verification", "state", "transition", "archived")
 	deliveryGit(t, root, "switch", "-q", "feature")
 	qualityCommand(t, "verify")
+	recordFixtureReview(t)
 	rejectDeliveryCommand(t, "merge result", "state", "transition", "archived")
 	deliveryGit(t, root, "switch", "-q", "main")
 	qualityCommand(t, "verify")
+	rejectDeliveryCommand(t, "review-approval-current", "guard", "archived")
+	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "archived")
 }
 
@@ -202,6 +207,7 @@ func readyLegacyArchiveFixture(t *testing.T, root, change string, options ...str
 	qualityCommand(t, append([]string{"state", "transition", "build-complete"}, options...)...)
 	qualityCLIFile(t, root, "docs/changes/"+s.Change+"/report.md", "```mulix-review\nreviewer: fixture reviewer\nresult: approved\nblocking: []\n```\n")
 	qualityCommand(t, append([]string{"verify"}, options...)...)
+	recordFixtureReview(t, options...)
 	qualityCommand(t, append([]string{"state", "transition", "verify-pass"}, options...)...)
 	prepareLocalArchiveFixture(t, root, options...)
 }

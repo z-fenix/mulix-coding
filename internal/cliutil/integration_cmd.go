@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/gitread"
+	"github.com/z-fenix/mulix-coding/internal/guard"
 	"github.com/z-fenix/mulix-coding/internal/integration"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
@@ -81,6 +82,7 @@ func newIntegrationTargetCmd(change *string) *cobra.Command {
 			if s.Integration != nil && s.Integration.Target.Equal(t) {
 				return errIntegrationUnchanged
 			}
+			s.RememberIntegrationPreparation()
 			s.Integration = &integration.State{Target: t}
 			s.ArchiveConfirmation = flow.ArchivePending
 			return nil
@@ -141,6 +143,7 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 			if err := recheckTrackerInputs(root, *s, verified); err != nil {
 				return fmt.Errorf("tracker sync for integration: %w", err)
 			}
+			s.RememberIntegrationPreparation()
 			s.Integration.Candidate = &c
 			s.Integration.Request = nil
 			s.ArchiveConfirmation = flow.ArchivePending
@@ -171,6 +174,7 @@ func newIntegrationLinkCmd(change *string) *cobra.Command {
 			if r.State == "closed" {
 				return fmt.Errorf("request was closed without merging")
 			}
+			s.RememberIntegrationPreparation()
 			s.Integration.Request = &integration.Request{ID: r.ID, Number: r.Number}
 			s.ArchiveConfirmation = flow.ArchivePending
 			return nil
@@ -231,6 +235,9 @@ func showIntegration(s *integration.State) {
 }
 
 func verifiedCommit(ctx context.Context, root string, s flow.State) (quality.RunRecord, error) {
+	if err := guard.CheckAmendment(root, s); err != nil {
+		return quality.RunRecord{}, err
+	}
 	p := s.QualityProject(root)
 	c, err := quality.LoadContract(p)
 	if err != nil {
@@ -240,6 +247,9 @@ func verifiedCommit(ctx context.Context, root string, s flow.State) (quality.Run
 		return quality.RunRecord{}, err
 	}
 	if err := quality.ValidateVerification(p, c, s.QualityRuns, s.ReportPath); err != nil {
+		return quality.RunRecord{}, err
+	}
+	if err := quality.ValidateContentReview(p, c, s.ReviewApproval); err != nil {
 		return quality.RunRecord{}, err
 	}
 	r, _ := quality.Latest(s.QualityRuns, 0, "verify")

@@ -108,7 +108,7 @@ func stampKarateSource(h io.Writer, rel string, data []byte) {
 	h.Write([]byte{0})
 }
 
-func hashFiles(p Project, paths []string, allowMissing bool, karate io.Writer) (string, error) {
+func hashFiles(p Project, paths []string, allowMissing, stampMissing bool, karate io.Writer) (string, error) {
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
 	h := sha256.New()
@@ -122,7 +122,9 @@ func hashFiles(p Project, paths []string, allowMissing bool, karate io.Writer) (
 		}
 		info, err := os.Lstat(filepath.Join(p.Root, filepath.FromSlash(rel)))
 		if os.IsNotExist(err) && allowMissing {
-			fmt.Fprintf(h, "%s\x00deleted\x00", rel)
+			if stampMissing {
+				fmt.Fprintf(h, "%s\x00deleted\x00", rel)
+			}
 			continue
 		}
 		if err != nil {
@@ -179,6 +181,10 @@ func versionNativeContract(p Project, spec []byte, docs []TaskDocument, policyDa
 }
 
 func Fingerprint(p Project, c Contract, task int) (Snapshot, error) {
+	return fingerprint(p, c, task, true)
+}
+
+func fingerprint(p Project, c Contract, task int, stampMissing bool) (Snapshot, error) {
 	var s Snapshot
 	root, err := filepath.Abs(p.Root)
 	if err != nil {
@@ -200,19 +206,10 @@ func Fingerprint(p Project, c Contract, task int) (Snapshot, error) {
 		}
 		s.Contract = live.native.digest
 	} else {
-		spec, err := ReadProjectFile(root, p.SpecPath)
+		s.Contract, err = ContractVersion(p, c)
 		if err != nil {
 			return s, err
 		}
-		plan, err := ReadProjectFile(root, p.TasksPath)
-		if err != nil {
-			return s, err
-		}
-		policy, err := ReadProjectFile(root, PolicyPath)
-		if err != nil {
-			return s, err
-		}
-		s.Contract = Digest([]byte(p.SpecPath + "\x00" + string(spec) + "\x00" + p.TasksPath + "\x00" + string(normalizedPlan(plan)) + "\x00" + string(policy)))
 	}
 	paths, rev, err := sourcePaths(p)
 	if err != nil {
@@ -226,7 +223,7 @@ func Fingerprint(p Project, c Contract, task int) (Snapshot, error) {
 		}
 		paths = append(paths, ignored...)
 	}
-	s.Source, err = hashFiles(p, paths, true, nil)
+	s.Source, err = hashFiles(p, paths, true, stampMissing, nil)
 	if err != nil {
 		return s, err
 	}
@@ -237,7 +234,7 @@ func Fingerprint(p Project, c Contract, task int) (Snapshot, error) {
 		return s, err
 	}
 	stagedInputs := sha256.New()
-	s.Tests, err = hashFiles(p, tests, false, stagedInputs)
+	s.Tests, err = hashFiles(p, tests, false, false, stagedInputs)
 	if karateBound && err == nil {
 		s.KarateSources = hex.EncodeToString(stagedInputs.Sum(nil))
 	}

@@ -102,18 +102,23 @@ type State struct {
 	// phase, of how tasks.md's "## Task N" sections get executed.
 	ExecutionMethod ExecutionMethod `yaml:"execution_method,omitempty"`
 
-	VerifyResult   VerifyResult `yaml:"verify_result,omitempty"`
-	VerifyFailures int          `yaml:"verify_failures"`
+	VerifyResult   VerifyResult             `yaml:"verify_result,omitempty"`
+	VerifyFailures int                      `yaml:"verify_failures"`
+	ReviewApproval *quality.ReviewApproval  `yaml:"review_approval,omitempty"`
+	ReviewHistory  []quality.ReviewApproval `yaml:"review_history,omitempty"`
 
 	// QualityRuns are written by the test/verify commands, never state set.
 	// Reports are readable summaries; these receipts drive readiness checks.
 	QualityRuns    []quality.RunRecord `yaml:"quality_runs,omitempty"`
 	GuardOverrides []GuardOverride     `yaml:"guard_overrides,omitempty"`
 
-	ArchiveConfirmation ArchiveConfirmation `yaml:"archive_confirmation,omitempty"`
-	Archived            bool                `yaml:"archived"`
-	Integration         *integration.State  `yaml:"integration,omitempty"`
-	ArchiveFeedback     []ArchiveFeedback   `yaml:"archive_feedback,omitempty"`
+	ArchiveConfirmation ArchiveConfirmation      `yaml:"archive_confirmation,omitempty"`
+	Archived            bool                     `yaml:"archived"`
+	Integration         *integration.State       `yaml:"integration,omitempty"`
+	ArchiveFeedback     []ArchiveFeedback        `yaml:"archive_feedback,omitempty"`
+	Amendments          []Amendment              `yaml:"amendments,omitempty"`
+	ApprovedInputs      *quality.AmendmentInputs `yaml:"approved_inputs,omitempty"`
+	IntegrationHistory  []integration.State      `yaml:"integration_history,omitempty"`
 
 	CreatedAt time.Time `yaml:"created_at"`
 	UpdatedAt time.Time `yaml:"updated_at"`
@@ -146,12 +151,27 @@ func (s *State) RecordArchiveFeedback(reason string, at time.Time) {
 	s.ArchiveFeedback = append(slices.Clone(s.ArchiveFeedback), f)
 }
 
+func (s *State) RetireReviewApproval() {
+	if s.ReviewApproval != nil {
+		s.ReviewHistory = append(slices.Clone(s.ReviewHistory), *s.ReviewApproval)
+		s.ReviewApproval = nil
+	}
+}
+
+func (s *State) RememberIntegrationPreparation() {
+	in := s.Integration
+	if in != nil && in.Candidate != nil && (in.Target.Kind == "local" || in.Request != nil) {
+		s.IntegrationHistory = append(slices.Clone(s.IntegrationHistory), *in)
+	}
+}
+
 // invalidateVerification keeps task provenance but requires a new final run
 // after corrective work or entry into a new verification cycle. Clone the
 // receipt slice because flow.Apply is a pure copy operation.
 func (s *State) invalidateVerification() {
 	s.VerifyResult = VerifyPending
 	if s.Integration != nil {
+		s.RememberIntegrationPreparation()
 		s.Integration = &integration.State{Target: s.Integration.Target}
 	}
 	s.QualityRuns = slices.Clone(s.QualityRuns)
@@ -176,11 +196,18 @@ func (s State) PlanPath() string {
 
 // QualityProject supplies the pinned inputs to every quality consumer.
 func (s State) QualityProject(root string) quality.Project {
-	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, ReportPath: s.ReportPath}
+	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, ReportPath: s.ReportPath, DesignPath: s.DesignPath}
 	if s.ArtifactLayout == RuntimeIssuesLayout {
 		p.TasksDir = s.PlanPath()
 	} else {
 		p.TasksPath = s.PlanPath()
+	}
+	p.TaskSet = s.TaskSet()
+	if a := s.LatestAmendment(); a != nil {
+		p.AmendedContract = a.ApprovedPlan
+		for _, task := range a.RetainedPrefix() {
+			p.RetainedTasks = append(p.RetainedTasks, task.Number)
+		}
 	}
 	return p
 }

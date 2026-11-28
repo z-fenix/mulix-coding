@@ -80,6 +80,8 @@ var checksByName = map[string]checkFunc{
 	"acceptance-criteria-present":   checkAcceptanceCriteria,
 	"acceptance-matrix-complete":    checkAcceptanceMatrix,
 	"verification-evidence-current": checkVerificationEvidence,
+	"review-approval-current":       checkReviewApproval,
+	"amendment-current":             checkAmendmentReadiness,
 }
 
 // Run executes the legal transition's declared checks. Illegal events and
@@ -157,6 +159,9 @@ func checkTasksHaveSections(root string, s flow.State) Result {
 	if len(tasks) == 0 {
 		return Result{Name: name, Pass: false, Next: fmt.Sprintf("%s has no \"## Task N: <name>\" sections. Every task is its own section, numbered from 1.", s.TasksPath)}
 	}
+	if set := s.TaskSet(); set != nil {
+		return qualityResult(name, set.CheckOrder(tasks))
+	}
 	for i, n := range tasks {
 		if n != i+1 {
 			return Result{Name: name, Pass: false, Next: fmt.Sprintf("%s numbers its tasks %v; they must run 1..%d in order, each exactly once.", s.TasksPath, tasks, len(tasks))}
@@ -197,6 +202,9 @@ func checkDesignApproved(root string, s flow.State) Result {
 	}
 	want := layout.ChangeRuntimePath(s.Change, layout.DesignDir)
 	rel := filepath.ToSlash(s.DesignPath)
+	if a := s.LatestAmendment(); rel == "" && a != nil && a.To == flow.PhaseClarify && flow.IsBefore(flow.PhaseDesign, a.From) && a.RetainedDesign && a.Before.Design.Path == "" && s.DesignApproved {
+		return Result{Name: name, Pass: true}
+	}
 	if rel == "" || !isUnder(path.Clean(rel), want) {
 		return Result{Name: name, Next: fmt.Sprintf("The %s track needs a written design under %s/, recorded with `mulix state set design_path <path>`.", s.DesignTrack, want)}
 	}

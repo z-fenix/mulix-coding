@@ -96,6 +96,13 @@ func Decide(root string, s flow.State, req Request) Decision {
 	if s.Archived {
 		return Decision{Reason: "Archived changes cannot be written.", Next: "Select an unarchived change."}
 	}
+	if set := s.TaskSet(); s.ArtifactLayout == flow.RuntimeIssuesLayout && set != nil {
+		for _, task := range set.Retired {
+			if matchesSnapshotPath(root, rel, task.Path) {
+				return Decision{Reason: "A retired task document is historical and read-only.", Next: "Use an active task ID for new work."}
+			}
+		}
+	}
 	// Classify published snapshots before the phase whitelist. On a
 	// case-insensitive volume even the runtime prefix can be case-aliased.
 	if s.ArtifactLayout == flow.RuntimeIssuesLayout && s.Tracker != nil {

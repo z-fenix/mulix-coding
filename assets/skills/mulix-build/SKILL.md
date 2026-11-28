@@ -7,7 +7,9 @@ description: Use when the active change is in the build phase, before writing an
 
 Read `mulix state show`: `spec_path` and, for `runtime-issues-v1`, the
 numbered files in `tasks_dir` are the approved inputs. A legacy change uses
-its single `tasks_path` plan. Read the spec and plan before implementation.
+its single `tasks_path` plan. If state shows `task_order`, schedule only
+those IDs in that order. Pass each stable ID, not its position, to task and
+Issue commands. Read the spec and active plan before implementation.
 
 ## Choose the executor
 
@@ -31,6 +33,11 @@ tasks use CHECK as defined by their matrix. Use a worktree only with the
 human's permission; commands and hook context must refer to the same checkout.
 
 ## Execute and record
+
+After an amendment, use current task receipts rather than old completion
+markers to choose what to resume. Keep the old ledger as history. Retake
+retired or invalidated task evidence on the applicable baseline; request a
+new scope decision if you cannot establish it safely.
 
 1. Use `sdd-workspace` with the selected plan path from state, from the
    project root with the current session identity. Native work uses the
