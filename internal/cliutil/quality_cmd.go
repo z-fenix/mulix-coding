@@ -364,8 +364,8 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 			}
 		}
 		latest, ok := quality.Latest(current.QualityRuns, task, stage)
-		if !ok || latest.ID != pending.ID {
-			return fmt.Errorf("a newer attempt superseded this execution")
+		if !ok || latest.ID != pending.ID || latest.Error != pending.Error {
+			return fmt.Errorf("this execution attempt was replaced or invalidated")
 		}
 		if record.Success {
 			now, e := quality.ExecutionFingerprint(p, contract, task)

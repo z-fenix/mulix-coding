@@ -103,8 +103,8 @@ func TestNextEvents_ListsAllLegalEventsFromPhase(t *testing.T) {
 
 func TestNextEvents_ArchiveSupportsRevalidationFailureRecovery(t *testing.T) {
 	events := NextEvents(PhaseArchive)
-	if len(events) != 2 || events[0] != EventVerifyFail || events[1] != EventArchived {
-		t.Fatalf("expected [verify-fail archived], got %v", events)
+	if len(events) != 3 || events[0] != EventVerifyFail || events[1] != EventArchiveFeedback || events[2] != EventArchived {
+		t.Fatalf("expected [verify-fail archive-feedback archived], got %v", events)
 	}
 }
 
@@ -112,8 +112,10 @@ func TestApply_ArchivedChangeCannotReturnToBuild(t *testing.T) {
 	s := New("x", "")
 	s.Phase = PhaseArchive
 	s.Archived = true
-	if _, err := Apply(s, EventVerifyFail); err == nil {
-		t.Fatal("already archived change reopened")
+	for _, event := range []Event{EventVerifyFail, EventArchiveFeedback, EventArchived} {
+		if _, err := Apply(s, event); err == nil {
+			t.Fatalf("already archived change accepted %s", event)
+		}
 	}
 }
 

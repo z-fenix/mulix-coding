@@ -264,7 +264,10 @@ func designFixture() flow.State {
 
 func TestRun_DesignApprovedPassesForApprovedBoundedDesign(t *testing.T) {
 	root := t.TempDir()
-	if report := Run(root, designFixture(), flow.EventDesignApproved); !report.Passed() {
+	s := designFixture()
+	s.DesignPath = ".mulix/.runtime/001-x/specs/short-design.md"
+	writeFile(t, root, s.DesignPath, "# Approved bounded design\n")
+	if report := Run(root, s, flow.EventDesignApproved); !report.Passed() {
 		t.Fatalf("expected pass, failures: %+v", report.Failures())
 	}
 }

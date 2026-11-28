@@ -46,12 +46,12 @@ specify → clarify → design → tasks → build → verify → archive
 | Phase   | What happens | Artifact |
 |---------|--------------|----------|
 | specify | WHAT/WHY, no design | `spec_path`; publish only for a remote tracker |
-| clarify | up to 5 targeted questions | spec `## Clarifications`; remote body then confirmed sync |
-| design  | `brainstorming`: classify, consult applicable ADRs, design, explicit approval | `specs/*-design.md` under runtime (architectural) |
-| tasks   | `writing-plans`: executable tasks and acceptance mapping | per-task Markdown in `tasks_dir`, or legacy `tasks_path` |
-| build   | `test-driven-development` with the chosen executor | code, tests and `sdd/<plan>/` evidence |
+| clarify | dependency-ordered rounds; skip only with explicit agreement and no blocker | spec `## Clarifications`; remote body then confirmed sync |
+| design  | `brainstorming`: classify, consult ADRs and approve the exact written design | short bounded or full architectural design under runtime `specs/` |
+| tasks   | `writing-plans`: executable tasks and acceptance mapping; unchanged bounded plans self-review | per-task Markdown in `tasks_dir`, or legacy `tasks_path` |
+| build   | `test-driven-development`, inline by default for an approved bounded handoff | code, tests and `sdd/<plan>/` evidence |
 | verify  | `verification-before-completion`: full suite, spec check, rulings review | `report_path` and current verification receipt |
-| archive | `finishing-a-development-branch`: merge / PR / keep | local archive; optional spec Issue close afterward |
+| archive | confirm target, prepare the tested commit, then prove actual integration | Git or PR/MR integration evidence; optional spec Issue close after archive |
 
 Run `mulix state show` for the current change's layout, tracker and paths.
 After tracker setup, `mulix new` pins `runtime-issues-v1` and that tracker:
@@ -379,9 +379,11 @@ name in the change's state — mulix does not create the branch itself.
 
 `mulix state transition --force --reason "recovery explanation"` can bypass
 ordinary readiness for a legal transition, recording failed checks, the
-reason and time. It cannot bypass tracker sync; a forced archive can be
-archived but unqualified. `state show` reports the override count. Receipts
-and override records are not settable through `state set`.
+reason and time. It cannot bypass tracker sync or a recorded clarification
+blocker, and is not available for `archive-feedback` or `archived`.
+`state show` reports the override count.
+Receipts, integration records, and override records are not settable through
+`state set`.
 
 Settable fields: `clarify_skipped`, `design_track` (`bounded|architectural`),
 `design_path`, `design_approved`, `execution_method` (`subagent-driven|inline`),
@@ -390,6 +392,51 @@ Settable fields: `clarify_skipped`, `design_track` (`bounded|architectural`),
 
 `mulix hook` is the `PreToolUse` entry point Claude Code invokes; you
 won't normally run it by hand.
+
+## Integration and archive
+
+Entering `archive` means verification succeeded, not that the change has
+been integrated. Confirm the exact repository and destination branch before
+local merge or PR/MR creation. This target is independent of the Issue tracker.
+For a local merge, preview and confirm the target in Archive:
+
+```sh
+mulix integration target local main --dry-run
+mulix integration target local main --expect TOKEN
+```
+
+For a GitHub or GitLab delivery, use `integration target github` or `gitlab`
+with an explicit base, `--host` and `--project`. A replacement target requires
+a fresh preview and confirmation. After obtaining separate commit authorization
+and committing, run `mulix verify` if needed, then `mulix integration prepare`.
+Preparation checks the actual tested inputs against the commit, including
+authored tests; Git status and a matching HEAD alone are insufficient. Go
+suites fingerprint ignored Go build inputs and reject such inputs outside
+the commit. Keep other suite inputs and fixtures tracked, too; ignored
+external dependencies are not proof of a reproducible checkout. Reports,
+runtime state and execution ledgers are local evidence, not files that must
+be committed to verify their own receipt. If a
+checkout filter changed the tested bytes, obtain verification on the exact
+committed inputs instead of forcing a match.
+
+For a forge, record the selected PR/MR with `mulix integration link <number>`.
+An open or closed-but-unmerged request does not qualify. The merged record must
+identify the exact tested head and destination, including for a squash. For
+a local merge, keep the same project context and verify the actual target
+result if a merge changed the revision or worktree inputs. A previously merged
+in-flight change may use `prepare --adopt` (local verified candidate) or
+`link --adopt` (exact already merged PR/MR); neither command invents evidence
+or touches Git refs or the forge.
+
+With explicit archival confirmation, run `mulix state set archive_confirmation
+confirmed`, then `mulix guard archived` and `mulix state transition archived`.
+Failures leave the change unarchived. Keeping work or opening a PR is not a
+release or a deploy. Implementation-only feedback while waiting uses
+`mulix state transition archive-feedback --reason "..."` to return the same
+change to Build and invalidate final verification and preparation. Re-review
+and verify the corrected implementation; scope or acceptance changes need a
+separate decision. Historical archives remain readable without new evidence;
+all new archives must prove integration through the existing stage.
 
 ## Verifiable acceptance (P0)
 
@@ -459,7 +506,11 @@ header, Spec and Design links, Global Constraints, Review Focus and ordered
 unchecked, including any unauthorized commit. Checkboxes and the legacy
 plain completion line are progress, not runner evidence.
 
-The `clarify-complete` guard checks for a `## Clarifications` heading.
+The clarification guard checks actual decisions in `## Clarifications` and
+rejects unresolved written blockers on both normal and skip exits. An
+explicit skip does not substitute for resolving a blocker. Both design
+tracks require an owned written design at approval; an existing change
+already past Design does not need a retroactive short design or signature.
 Task headings outside code fences and the acceptance mappings drive review,
 brief extraction and verification.
 

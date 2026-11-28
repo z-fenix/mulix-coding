@@ -350,7 +350,24 @@ expect_fail mulix state transition archived
 mulix state set archive_confirmation confirmed >/dev/null
 printf '\n// stale input probe\n' >> value.go
 expect_fail mulix state transition archived
-mulix verify >/dev/null  # revalidation in not-yet-archived archive phase
+mulix verify >/dev/null
+expect_fail mulix state transition archived  # verification is not a merge
+base_branch=$(git branch --show-current)
+git switch -qc smoke-delivery
+git -c core.autocrlf=false add -A -- . ':(exclude).mulix/.runtime/**' ':(exclude).mulix/active'
+git -c core.autocrlf=false commit -qm 'commit smoke candidate'
+mulix verify >/dev/null
+view=$(mulix integration target local "$base_branch" --dry-run)
+token=$(printf '%s\n' "$view" | sed -n 's/^token: //p')
+[ -n "$token" ]
+mulix integration target local "$base_branch" --expect "$token" >/dev/null
+mulix integration prepare >/dev/null
+mulix state set archive_confirmation confirmed >/dev/null
+expect_fail mulix guard archived
+git -c core.autocrlf=false switch -q "$base_branch"
+git -c core.autocrlf=false merge --ff-only smoke-delivery >/dev/null
+mulix verify >/dev/null  # switching branches can rewrite tested worktree files
+mulix guard archived >/dev/null
 mulix state transition archived >/dev/null
 test ! -f .mulix/active
 

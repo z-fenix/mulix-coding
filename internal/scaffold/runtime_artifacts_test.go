@@ -64,6 +64,39 @@ func TestRuntimeArtifactPolicy_StandardSddFilesOnly(t *testing.T) {
 	}
 }
 
+func TestInlineReviewIncludesUncommittedDeliveryWithoutChangingGit(t *testing.T) {
+	root, scripts, s := issueExecutorFixture(t)
+	writeProjectFile(t, root, "updated.txt", "before working review\n")
+	ledgerCommand(t, root, "git", "add", "--", "updated.txt")
+	ledgerCommand(t, root, "git", "-c", "user.name=ledger", "-c", "user.email=ledger@example.invalid", "commit", "-qm", "review baseline")
+	base := ledgerCommand(t, root, "git", "rev-parse", "HEAD")
+	writeProjectFile(t, root, "updated.txt", "after working review\n")
+	writeProjectFile(t, root, "staged-new.txt", "staged delivery content\n")
+	ledgerCommand(t, root, "git", "add", "--", "staged-new.txt")
+	writeProjectFile(t, root, "new-untracked.txt", "untracked delivery content\n")
+	before := ledgerCommand(t, root, "git", "status", "--porcelain")
+	ledgerCommand(t, root, "bash", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD")
+	diffs, err := filepath.Glob(filepath.Join(root, ".mulix/.runtime/native/sdd/issues/review-*.worktree.diff"))
+	if err != nil || len(diffs) != 1 {
+		t.Fatalf("worktree review package missing: %v %v", diffs, err)
+	}
+	contents, err := os.ReadFile(diffs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"+after working review", "+staged delivery content", "new-untracked.txt"} {
+		if !strings.Contains(string(contents), want) {
+			t.Errorf("review package omitted %q", want)
+		}
+	}
+	if after := ledgerCommand(t, root, "git", "status", "--porcelain"); after != before {
+		t.Fatalf("review changed the index or worktree: %q → %q", before, after)
+	}
+	if head := ledgerCommand(t, root, "git", "rev-parse", "HEAD"); head != base {
+		t.Fatal("review created a commit")
+	}
+}
+
 func TestRuntimeArtifactPolicy_UpdatePreservesLegacyRuntime(t *testing.T) {
 	for _, host := range []Host{HostClaude, HostDSH} {
 		t.Run(string(host), func(t *testing.T) {

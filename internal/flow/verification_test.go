@@ -9,7 +9,7 @@ func TestApplyNewVerificationCycleInvalidatesOnlyFinalEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		phase Phase
 		event Event
-	}{{PhaseBuild, EventBuildComplete}, {PhaseVerify, EventVerifyFail}, {PhaseArchive, EventVerifyFail}} {
+	}{{PhaseBuild, EventBuildComplete}, {PhaseVerify, EventVerifyFail}, {PhaseArchive, EventVerifyFail}, {PhaseArchive, EventArchiveFeedback}} {
 		t.Run(string(tc.phase)+"/"+string(tc.event), func(t *testing.T) {
 			s := New("x", "")
 			s.Phase = tc.phase

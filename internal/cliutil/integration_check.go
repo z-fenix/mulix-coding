@@ -1,0 +1,96 @@
+package cliutil
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/gitread"
+	"github.com/z-fenix/mulix-coding/internal/integration"
+	"github.com/z-fenix/mulix-coding/internal/tracker"
+)
+
+func checkArchiveFeedbackPending(ctx context.Context, root string, s flow.State) error {
+	in := s.Integration
+	if in == nil || in.Candidate == nil {
+		return nil
+	}
+	integrated := false
+	if in.Target.Kind == "local" {
+		tip, err := in.Target.LocalTip(ctx, root)
+		if err != nil {
+			return err
+		}
+		integrated, err = gitread.IsAncestor(ctx, root, in.Candidate.OID, tip)
+		if err != nil {
+			return err
+		}
+	} else if in.Request != nil {
+		r, err := (tracker.Client{}).ReadIntegrationRequest(ctx, *in.Target.Forge, in.Request.Number)
+		if err != nil {
+			return fmt.Errorf("cannot determine whether the linked request is still pending: %w", err)
+		}
+		if r.ID != in.Request.ID || "refs/heads/"+r.Base != in.Target.BaseRef {
+			return fmt.Errorf("linked request no longer matches the pinned integration target")
+		}
+		integrated = r.State == "merged"
+	}
+	if integrated {
+		return fmt.Errorf("change is already integrated; finish recording the original delivery and handle new feedback in a new change")
+	}
+	return nil
+}
+
+func readArchiveEvidence(ctx context.Context, root string, s flow.State) (*integration.Evidence, error) {
+	if s.Archived {
+		return nil, fmt.Errorf("change is already archived")
+	}
+	if s.Integration == nil || s.Integration.Candidate == nil {
+		return nil, fmt.Errorf("archive requires a confirmed integration target and a prepared candidate")
+	}
+	in := s.Integration
+	candidate := in.Candidate
+	var proof integration.Evidence
+	verifyRevision := candidate.OID
+	if in.Target.Kind == "local" {
+		tip, err := in.IntegratedLocalTip(ctx, root)
+		if err != nil {
+			return nil, err
+		}
+		proof.ResultOID, verifyRevision = tip, tip
+	} else {
+		if in.Request == nil {
+			return nil, fmt.Errorf("archive requires a linked PR or MR for the pinned target")
+		}
+		r, err := in.ReadRequest(ctx, in.Request.Number)
+		if err != nil {
+			return nil, err
+		}
+		if r.ID != in.Request.ID || r.State != "merged" {
+			return nil, fmt.Errorf("the linked request has not verifiably merged into the pinned target")
+		}
+		proof.ResultOID, proof.MergedAt = r.ResultOID, r.MergedAt
+	}
+	r, err := verifiedCommit(ctx, root, s)
+	if err != nil {
+		return nil, err
+	}
+	if r.Snapshot.Revision != verifyRevision {
+		return nil, fmt.Errorf("verification must match the local merge result or the exact forge candidate")
+	}
+	if r.Snapshot.Project != candidate.Checkout || r.Snapshot.Contract != candidate.Contract || r.Snapshot.Tests != candidate.Tests || r.Snapshot.Karate != candidate.Karate {
+		return nil, fmt.Errorf("verification no longer matches the prepared change's acceptance inputs")
+	}
+	if in.Target.Kind == "local" {
+		tip, err := in.Target.LocalTip(ctx, root)
+		if err != nil {
+			return nil, err
+		}
+		if tip != proof.ResultOID {
+			return nil, fmt.Errorf("the pinned target changed during the archive check; retry")
+		}
+	}
+	proof.ReceiptID, proof.Observed = r.ID, time.Now().UTC()
+	return &proof, nil
+}

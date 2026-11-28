@@ -11,9 +11,11 @@ of its default save path and handoff.
 
 ## Inputs
 
-Run `mulix state show`. Read `spec_path`, the approved design (`design_path`
-for architectural, the approved in-chat approach for bounded), and the
-project constitution. Keep the plan within the approved design and scope.
+Run `mulix state show`. Read `spec_path`, the approved design at `design_path`,
+and the project constitution. For an already-approved older bounded change
+with no design file, recover its previous approval from the existing handoff;
+do not require a new file or approval retroactively. Stop if the approved
+bounds cannot be recovered. Keep the plan within the approved design and scope.
 
 ## Write the approved inputs
 
@@ -43,9 +45,13 @@ For either layout:
   change, then `--stage green`, with expected observations. Non-code tasks
   declare a reason and an actual `--stage check`. Name remaining gates and
   who owns integration evidence; a task GREEN alone is not that evidence.
-- Self-review the complete plan for scope, mapping coverage and executable
-  steps. Present it for the existing human plan review and revise the drafts
-  on feedback. Execution method and implementation belong to Build.
+- Self-review the complete plan for scope, coverage and executable steps.
+  For a bounded change within the approved design, report the result and
+  proceed without asking the human to approve the same scope again. For an
+  architectural change, present the plan for human review and revise the
+  drafts on feedback. If the plan changes approved scope or acceptance,
+  stop before publishing or advancing and get a new decision. Executor
+  selection and implementation belong to Build.
 
 ## Advance
 

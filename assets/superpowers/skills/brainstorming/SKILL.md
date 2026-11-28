@@ -8,9 +8,9 @@ description: "You MUST use this before any creative work - creating features, bu
 > **Under mulix** (the active change is in the `design` phase — see the
 > `mulix-design` skill): the change already has a clarified spec, so the
 > "quick, clear task" size never applies and the skip-the-questions
-> opt-out is not available. Size the work **bounded** (a small change:
-> the in-chat description is the design) or **architectural** (a
-> project: the written design document), and record the size in mulix
+> opt-out is not available. Size the work **bounded** (a short written
+> design) or **architectural** (a full written design); save either in the
+> change's runtime `specs/` per `mulix-design` and record the size in mulix
 > state. Spikes are out for the same reason — this change's output
 > ships. The HARD-GATE below still holds, but the approval is recorded
 > in mulix state and the phase ends there: neither size builds anything

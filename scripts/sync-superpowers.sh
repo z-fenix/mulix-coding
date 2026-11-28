@@ -215,44 +215,12 @@ elif [ -d "$plan" ]; then
   exit 0
 fi
 MULIX_NATIVE
-IFS= read -r -d '' MULIX_NATIVE_REVIEW <<'MULIX_NATIVE' || true
-native_plan=false
-if [ -d "$plan" ]; then
-  native_plan=true
-  if [ $# -eq 4 ]; then
-    printf 'review-package: native review packages are written only in their SDD workspace\n' >&2
-    exit 2
-  fi
-else
-  [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
-fi
-MULIX_NATIVE
-IFS= read -r -d '' MULIX_REVIEW_TARGET <<'MULIX_NATIVE' || true
-target=$out
-if [ "$native_plan" = true ]; then
-  check_output() {
-    if [ -L "$out" ] || { [ -e "$out" ] && [ ! -f "$out" ]; }; then
-      printf 'review-package: refusing unsafe review output %s\n' "$out" >&2
-      exit 2
-    fi
-  }
-  check_output
-  target=$(mktemp "$dir/.review-package.XXXXXX")
-  trap 'rm -f -- "$target"' EXIT
-fi
-
-MULIX_NATIVE
-export MULIX_NATIVE_BRIEF MULIX_NATIVE_REVIEW MULIX_REVIEW_TARGET
+export MULIX_NATIVE_BRIEF
 sdd="$sp/subagent-driven-development/scripts"
 patch "$sdd/task-brief" 's{(\nplan=\$1\nn=\$2\n)(?=\[ -f "\$plan" \])}{$1$ENV{MULIX_NATIVE_BRIEF}}'
-patch "$sdd/review-package" 's{(\nhead=\$3\n)[^\n]*no such plan file[^\n]*\n}{$1$ENV{MULIX_NATIVE_REVIEW}}'
-patch "$sdd/review-package" 's{(?=^\{\n  echo "# Review package:)}{$ENV{MULIX_REVIEW_TARGET}}m'
-patch "$sdd/review-package" 's{^\} > "\$out"$}{\} > "\$target"\nif [ "\$native_plan" = true ]; then\n  check_output\n  mv -f -- "\$target" "\$out"\nfi}m'
-unset MULIX_NATIVE_BRIEF MULIX_NATIVE_REVIEW MULIX_REVIEW_TARGET
-for f in "$sdd/task-brief" "$sdd/review-package"; do
-  patch "$f" 's{^(# Usage: [^\n]*)PLAN_FILE ([^\n]*)\[OUTFILE\]$}{${1}PLAN_PATH ${2}[OUTFILE (legacy only)]}m'
-  patch "$f" 's{^(  echo "usage: [^\n]*)PLAN_FILE ([^\n]*)\[OUTFILE\]" >&2$}{${1}PLAN_PATH ${2}[OUTFILE (legacy only)]" >&2}m'
-done
+unset MULIX_NATIVE_BRIEF
+patch "$sdd/task-brief" 's{^(# Usage: [^\n]*)PLAN_FILE ([^\n]*)\[OUTFILE\]$}{${1}PLAN_PATH ${2}[OUTFILE (legacy only)]}m'
+patch "$sdd/task-brief" 's{^(  echo "usage: [^\n]*)PLAN_FILE ([^\n]*)\[OUTFILE\]" >&2$}{${1}PLAN_PATH ${2}[OUTFILE (legacy only)]" >&2}m'
 patch "$sp/executing-plans/scripts/task-start" 's{^# Usage: task-start PLAN_FILE TASK_NUMBER$}{# Usage: task-start PLAN_PATH TASK_NUMBER}m'
 patch "$sp/executing-plans/scripts/task-start" 's{usage: task-start PLAN_FILE TASK_NUMBER}{usage: task-start PLAN_PATH TASK_NUMBER}'
 patch "$sp/executing-plans/scripts/task-start" 's{^out=\$\("\$sdd/task-brief" "\$plan" "\$n"\)$}{out=\$("\${BASH:-bash}" "\$sdd/task-brief" "\$plan" "\$n")}m'
@@ -286,7 +254,11 @@ patch "$sp/executing-plans/SKILL.md" 's{Before you delete anything, collect}{Bef
 # brainstorming: mulix's design phase invokes it. Its terminal states are
 # replaced by mulix's phase gates; say so where the skill starts, so the
 # two never read as competing instructions.
-patch "$sp/brainstorming/SKILL.md" 's{\A(---\n.*?\n---\n\n# Brainstorming\n)}{$1\n> **Under mulix** (the active change is in the `design` phase — see the\n> `mulix-design` skill): the change already has a clarified spec, so the\n> "quick, clear task" size never applies and the skip-the-questions\n> opt-out is not available. Size the work **bounded** (a small change:\n> the in-chat description is the design) or **architectural** (a\n> project: the written design document), and record the size in mulix\n> state. Spikes are out for the same reason — this change\x27s output\n> ships. The HARD-GATE below still holds, but the approval is recorded\n> in mulix state and the phase ends there: neither size builds anything\n> or invokes writing-plans from here. The `tasks` phase invokes\n> writing-plans, and TDD implementation happens only in `build`.\n}s'
+patch "$sp/brainstorming/SKILL.md" 's{\A(---\n.*?\n---\n\n# Brainstorming\n)}{$1\n> **Under mulix** (the active change is in the `design` phase — see the\n> `mulix-design` skill): the change already has a clarified spec, so the\n> "quick, clear task" size never applies and the skip-the-questions\n> opt-out is not available. Size the work **bounded** (a short written\n> design) or **architectural** (a full written design); save either in the\n> change\x27s runtime `specs/` per `mulix-design` and record the size in mulix\n> state. Spikes are out for the same reason — this change\x27s output\n> ships. The HARD-GATE below still holds, but the approval is recorded\n> in mulix state and the phase ends there: neither size builds anything\n> or invokes writing-plans from here. The `tasks` phase invokes\n> writing-plans, and TDD implementation happens only in `build`.\n}s'
+
+patch "$sp/executing-plans/SKILL.md" 's{- You have a plan from writing-plans and your human partner\n  chose inline execution at the handoff\.}{- You have an approved plan and Mulix state records inline execution.\n  `mulix-build` sets it by default for an unchanged bounded plan; otherwise\n  the human chooses it. A recorded choice does not need to be repeated.}g'
+
+patch "$sp/executing-plans/SKILL.md" 's{Run `\.\./subagent-driven-development/scripts/review-package PLAN_FILE MERGE_BASE HEAD`\nby its absolute path, from the working tree you\x27re executing in \(MERGE_BASE = the commit the branch started from, e\.g\.\n`git merge-base main HEAD`\) and review from the file it prints\.}{Run `bash <skills-dir>/subagent-driven-development/scripts/review-package --worktree PLAN_FILE MERGE_BASE HEAD`\nfrom the project root. Use the branch\x27s starting commit for `MERGE_BASE`.\nReview the tracked worktree diff and read each intended untracked delivery\nfile listed in the package. Include staged-only delivery content if it\nwill ship; unlike a commit range alone this works before any commit is\nauthorized. Review the actual intended content, not unrelated workspace\nfiles, and do not stage or commit just to obtain a review.}g'
 
 # writing-plans: mulix's tasks phase invokes it to write tasks.md. Task
 # sections use "## Task N" headings (the build-complete guard and the

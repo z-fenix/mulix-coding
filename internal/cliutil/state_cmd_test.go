@@ -73,18 +73,8 @@ func TestTransition_ArchivingActiveChangeClearsActiveMarker(t *testing.T) {
 	dir := chdirTemp(t)
 	initMulixRoot(t, dir)
 
-	s := flow.New("add-login", "")
-	s.Phase = flow.PhaseArchive
-	s.ArchiveConfirmation = flow.ArchiveConfirmed
-	saveStateForTest(t, dir, s)
-	if err := state.SetActive(dir, "add-login"); err != nil {
-		t.Fatalf("SetActive: %v", err)
-	}
-
-	out, err := runPresetCLI(t, "state", "transition", "archived", "--force", "--reason", "context cleanup fixture; not delivery qualification")
-	if err != nil {
-		t.Fatalf("state transition archived: %v (output: %s)", err, out)
-	}
+	readyLegacyArchiveFixture(t, dir, "add-login")
+	qualityCommand(t, "state", "transition", "archived")
 
 	if _, err := os.Stat(filepath.Join(dir, ".mulix", "active")); !os.IsNotExist(err) {
 		t.Fatalf("expected .mulix/active to be removed after archiving the active change, stat err = %v", err)
@@ -98,10 +88,7 @@ func TestTransition_ArchivingNonActiveChangeLeavesActiveMarkerAlone(t *testing.T
 	dir := chdirTemp(t)
 	initMulixRoot(t, dir)
 
-	s := flow.New("add-login", "")
-	s.Phase = flow.PhaseArchive
-	s.ArchiveConfirmation = flow.ArchiveConfirmed
-	saveStateForTest(t, dir, s)
+	readyLegacyArchiveFixture(t, dir, "add-login")
 
 	other := flow.New("other-change", "")
 	saveStateForTest(t, dir, other)
@@ -109,10 +96,7 @@ func TestTransition_ArchivingNonActiveChangeLeavesActiveMarkerAlone(t *testing.T
 		t.Fatalf("SetActive: %v", err)
 	}
 
-	out, err := runPresetCLI(t, "state", "transition", "archived", "--force", "--reason", "context cleanup fixture; not delivery qualification", "--change", "add-login")
-	if err != nil {
-		t.Fatalf("state transition archived: %v (output: %s)", err, out)
-	}
+	qualityCommand(t, "state", "transition", "archived", "--change", "add-login")
 
 	active, err := state.Active(dir)
 	if err != nil {

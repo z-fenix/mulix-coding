@@ -11,9 +11,12 @@ Run `mulix context show` with the current session identity. A successful
 result with an empty `change` is a valid no-change context. A resolution
 error is not an empty context; stay read-only until it is resolved.
 
-- **Exploration (spike):** The user wants to learn or try something out,
-  not deliver it yet. Read-only investigation needs no workspace. For an
-  authorized runnable prototype, require a valid no-change context. If a
+- **Discussion:** The user wants analysis, feedback, or a recommendation
+  without changes. Answer read-only in the current context, even if a
+  delivery change is selected. Do not register, reselect, advance, or start
+  a prototype just for a discussion.
+- **Exploration (spike):** The user wants to try something runnable before
+  committing to delivery. Require their authorization and a valid no-change context. If a
   change is selected, keep that context read-only. Open a separately
   authorized, isolated workspace in the host and recheck `mulix context show`
   there before writing; changing the shell directory alone doesn't change
@@ -28,9 +31,9 @@ error is not an empty context; stay read-only until it is resolved.
   Then follow its current phase. An active change does not make an
   unrelated exploration part of that change.
 
-If intent is unclear and it would determine whether to register a change,
-ask whether this is a throwaway experiment or work to deliver. Do not ask
-again when intent is already clear.
+If intent is unclear and it changes the route, ask whether the user wants
+read-only discussion, a throwaway prototype, or a delivery change. Do not
+ask again when intent is already clear.
 
 ## The delivery workflow
 
@@ -45,11 +48,11 @@ specify → clarify → design → tasks → build → verify → archive
 |---------|-----------------|-------------------------------------------------|--------|
 | specify | `mulix-specify` | —                                               | `spec_path`; publish a bound spec only for a remote tracker |
 | clarify | `mulix-clarify` | —                                               | spec `## Clarifications`; confirmed sync for a remote spec |
-| design  | `mulix-design`  | `brainstorming`                                 | approved design; `specs/*-design.md` under runtime (architectural) |
+| design  | `mulix-design`  | `brainstorming`                                 | approved short or full design in the change's runtime `specs/` |
 | tasks   | `mulix-tasks`   | `writing-plans`                                 | `tasks_dir` task documents, or legacy `tasks_path` |
 | build   | `mulix-build`   | `test-driven-development` + `subagent-driven-development` or `executing-plans` | code, tests, receipts and `sdd/<plan>/` ledger |
 | verify  | `mulix-verify`  | `verification-before-completion`                | `report_path` and current verification receipt |
-| archive | `mulix-archive` | `finishing-a-development-branch`                | local archive; optional separately authorized spec close |
+| archive | `mulix-archive` | `finishing-a-development-branch`                | matching integration evidence; optional separately authorized spec close |
 
 1. On Claude Code, a **PreToolUse hook** checks only `Write`/`Edit`
    against the current phase's whitelist. Read a deny's reason and next

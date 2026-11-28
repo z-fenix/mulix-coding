@@ -37,3 +37,43 @@ func proseOnly(md string) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// VisibleMarkdown excludes comment and fenced example content without
+// allowing delimiters inside either to close the other.
+func VisibleMarkdown(md string) string {
+	var out strings.Builder
+	marker := ""
+	comment := false
+	for line := range strings.SplitSeq(md, "\n") {
+		if marker != "" {
+			if fenceEnd(line, marker) {
+				marker = ""
+			}
+			continue
+		}
+		if !comment {
+			if marker = fenceStart(line); marker != "" {
+				continue
+			}
+		}
+		var visible strings.Builder
+		for line != "" {
+			if comment {
+				_, rest, found := strings.Cut(line, "-->")
+				if !found {
+					break
+				}
+				line, comment = rest, false
+			} else {
+				part, rest, start := strings.Cut(line, "<!--")
+				visible.WriteString(part)
+				line, comment = rest, start
+			}
+		}
+		if marker = fenceStart(visible.String()); marker == "" {
+			out.WriteString(visible.String())
+			out.WriteByte('\n')
+		}
+	}
+	return out.String()
+}

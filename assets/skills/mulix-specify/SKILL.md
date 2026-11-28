@@ -46,7 +46,8 @@ Keep the native `mulix-acceptance` criteria regardless of that source.
    don't invent a feature out of nothing.
 2. Extract key concepts: actors, actions, data, constraints.
 3. For unclear aspects:
-   - Make an informed guess based on context and industry standards first.
+   - Check the repository and applicable domain decisions for facts; use a
+     reasonable, stated default for decisions that do not affect acceptance.
    - Only mark inline with `NEEDS CLARIFICATION: <specific question>` when
      the choice significantly impacts scope or user experience, multiple
      reasonable interpretations exist with different implications, or no

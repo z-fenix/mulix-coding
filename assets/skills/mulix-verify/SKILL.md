@@ -70,6 +70,9 @@ in verify; see the [runtime artifact policy](../mulix-using/SKILL.md#runtime-art
 If finishing changes inputs after verify-pass, `mulix verify` can revalidate in
 not-yet-archived archive phase, without changing phases or bypassing readiness.
 Correct a failing implementation in build using `mulix state transition
-verify-fail` after failed archive revalidation, not through archive-phase writers.
+verify-fail` after failed archive revalidation. For implementation-only
+review feedback while the change is waiting to merge, use the return path
+in `mulix-archive`, not a synthetic failure. Review changed delivery content
+before taking fresh final verification evidence.
 An already archived change cannot run tests or mutate evidence through this
 command. Recovery `--force --reason` logs a bypass, not release qualification.

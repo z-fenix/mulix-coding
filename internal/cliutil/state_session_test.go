@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
@@ -35,20 +34,12 @@ func TestStateMutation_ExplicitChangeCannotBypassBindingOrFallback(t *testing.T)
 
 func TestArchive_PreservesBindingAndConditionallyClearsGlobal(t *testing.T) {
 	root, s := sessionProject(t)
-	x, _ := state.Load(root, "X")
-	x.Phase = flow.PhaseArchive
-	x.ArchiveConfirmation = flow.ArchiveConfirmed
-	if err := state.Save(root, x); err != nil {
-		t.Fatal(err)
-	}
 	selectForSession(t, s, "A", "X")
+	readyLegacyArchiveFixture(t, root, "X", "--session-id", "A")
 	if err := state.SetActive(root, "Y"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runPresetCLI(t, "state", "transition", "archived", "--force", "--reason", "session cleanup fixture; not delivery qualification", "--session-id", "A")
-	if err != nil {
-		t.Fatalf("%s %v", out, err)
-	}
+	qualityCommand(t, "state", "transition", "archived", "--session-id", "A")
 	active, _ := state.Active(root)
 	if active != "Y" {
 		t.Fatal("cleared concurrent selection", active)

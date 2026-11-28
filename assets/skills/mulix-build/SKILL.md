@@ -11,10 +11,14 @@ its single `tasks_path` plan. Read the spec and plan before implementation.
 
 ## Choose the executor
 
-Recommend a method based on dependencies, task count and the cost of a
-mistake. Get the human's choice, then record `mulix state set execution_method
-subagent-driven` or `inline`. On a return from Verify, keep the recorded
-method unless the human asks to change it.
+Keep a recorded `execution_method` on resume or after feedback unless
+the human asks to change it. Record an explicit executor choice if already
+provided. Otherwise default to `mulix state set execution_method inline` for a
+bounded plan that passed self-review against its approved short design.
+For an architectural change, or an older change without a recoverable
+bounded handoff, recommend a method and record the human's choice. If
+implementation would exceed the approved scope or acceptance criteria,
+stop for a new decision rather than treating the existing approval as permission.
 
 - **subagent-driven:** `subagent-driven-development` implements and reviews
   each task before a whole-change review.

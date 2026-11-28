@@ -59,6 +59,7 @@ const (
 	EventBuildComplete   Event = "build-complete"
 	EventVerifyPass      Event = "verify-pass"
 	EventVerifyFail      Event = "verify-fail"
+	EventArchiveFeedback Event = "archive-feedback"
 	EventArchived        Event = "archived"
 )
 
@@ -150,6 +151,16 @@ var Table = []Transition{
 		},
 	},
 	{
+		Event:     EventArchiveFeedback,
+		From:      PhaseArchive,
+		To:        PhaseBuild,
+		GuardRefs: []string{"feedback-target-confirmed"},
+		Effect: func(s *State) {
+			s.invalidateVerification()
+			s.ArchiveConfirmation = ArchivePending
+		},
+	},
+	{
 		Event:     EventArchived,
 		From:      PhaseArchive,
 		To:        PhaseArchive,
@@ -196,8 +207,8 @@ func Apply(s State, event Event) (State, error) {
 	if !ok {
 		return State{}, fmt.Errorf("flow: no transition for event %q from phase %q", event, s.Phase)
 	}
-	if s.Archived && t.To != s.Phase {
-		return State{}, fmt.Errorf("flow: archived change %q cannot change phase", s.Change)
+	if s.Archived {
+		return State{}, fmt.Errorf("flow: archived change %q cannot transition", s.Change)
 	}
 	next := s
 	next.Phase = t.To

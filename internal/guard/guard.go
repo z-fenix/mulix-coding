@@ -21,8 +21,9 @@ import (
 
 // Result is the outcome of one named check.
 type Result struct {
-	Name string
-	Pass bool
+	Name           string
+	Pass           bool
+	BlocksRecovery bool
 	// Next is a short remediation hint shown when Pass is false.
 	Next string
 }
@@ -60,19 +61,22 @@ type checkFunc func(root string, s flow.State) Result
 // checksByName supplies the implementations; flow.Table alone decides
 // which checks a transition needs and in what order.
 var checksByName = map[string]checkFunc{
-	"spec-artifact-present":         checkArtifactPresent("spec-artifact-present", func(s flow.State) string { return s.SpecPath }),
-	"clarify-recorded":              checkClarifyRecorded,
-	"clarify-skip-acknowledged":     checkClarifySkipAcknowledged,
-	"design-approved":               checkDesignApproved,
-	"tasks-artifact-present":        checkTasksInChangeDir,
-	"tasks-have-task-sections":      checkTasksHaveSections,
-	"execution-method-chosen":       checkExecutionMethodChosen,
-	"plan-tasks-complete":           checkPlanTasksComplete,
-	"tdd-evidence-present":          checkTddEvidencePresent,
-	"verification-report-present":   checkArtifactPresent("verification-report-present", func(s flow.State) string { return s.ReportPath }),
-	"verify-result-pass":            checkVerifyResultPass,
-	"verification-failed":           checkVerifyResultFail,
-	"archive-confirmed":             checkArchiveConfirmed,
+	"spec-artifact-present":       checkArtifactPresent("spec-artifact-present", func(s flow.State) string { return s.SpecPath }),
+	"clarify-recorded":            checkClarifyRecorded,
+	"clarify-skip-acknowledged":   checkClarifySkipAcknowledged,
+	"design-approved":             checkDesignApproved,
+	"tasks-artifact-present":      checkTasksInChangeDir,
+	"tasks-have-task-sections":    checkTasksHaveSections,
+	"execution-method-chosen":     checkExecutionMethodChosen,
+	"plan-tasks-complete":         checkPlanTasksComplete,
+	"tdd-evidence-present":        checkTddEvidencePresent,
+	"verification-report-present": checkArtifactPresent("verification-report-present", func(s flow.State) string { return s.ReportPath }),
+	"verify-result-pass":          checkVerifyResultPass,
+	"verification-failed":         checkVerifyResultFail,
+	"archive-confirmed":           checkArchiveConfirmed,
+	"feedback-target-confirmed": func(_ string, s flow.State) Result {
+		return qualityResult("feedback-target-confirmed", checkFeedbackTarget(s))
+	},
 	"acceptance-criteria-present":   checkAcceptanceCriteria,
 	"acceptance-matrix-complete":    checkAcceptanceMatrix,
 	"verification-evidence-current": checkVerificationEvidence,
@@ -133,35 +137,6 @@ func checkArtifactPresent(name string, getPath func(flow.State) string) checkFun
 	}
 }
 
-func checkClarifyRecorded(root string, s flow.State) Result {
-	if s.SpecPath == "" {
-		return Result{Name: "clarify-recorded", Pass: false, Next: "No spec path recorded; cannot check for a Clarifications section."}
-	}
-	data, err := os.ReadFile(resolve(root, s.SpecPath))
-	if err != nil {
-		return Result{Name: "clarify-recorded", Pass: false, Next: fmt.Sprintf("Could not read %s: %v", s.SpecPath, err)}
-	}
-	if !strings.Contains(string(data), "## Clarifications") {
-		return Result{
-			Name: "clarify-recorded",
-			Pass: false,
-			Next: fmt.Sprintf("%s has no '## Clarifications' section. Ask up to 5 targeted questions and record the answers there, or use clarify-skipped instead.", s.SpecPath),
-		}
-	}
-	return Result{Name: "clarify-recorded", Pass: true}
-}
-
-func checkClarifySkipAcknowledged(_ string, s flow.State) Result {
-	if !s.ClarifySkipped {
-		return Result{
-			Name: "clarify-skip-acknowledged",
-			Pass: false,
-			Next: "Set clarify_skipped=true in state only after explicitly telling the human you are skipping clarification and why.",
-		}
-	}
-	return Result{Name: "clarify-skip-acknowledged", Pass: true}
-}
-
 // checkTasksHaveSections verifies the plan has at least one task, with no
 // gaps or duplicate headings. For native plans the validated reader also
 // checks the headings and matrix ownership of each individual document.
@@ -215,30 +190,22 @@ func checkTasksInChangeDir(root string, s flow.State) Result {
 	return Result{Name: name, Pass: true}
 }
 
-// checkDesignApproved verifies the design phase's brainstorming reached
-// its gate: a classified track, an explicit human approval, and — for the
-// architectural track — a non-empty written design doc inside the
-// change's runtime specs directory.
 func checkDesignApproved(root string, s flow.State) Result {
 	const name = "design-approved"
 	if !s.DesignTrack.Valid() {
-		return Result{Name: name, Pass: false, Next: fmt.Sprintf("design_track is %q. Classify the change (bounded|architectural) out loud, then record it with `mulix state set design_track <track>`.", s.DesignTrack)}
+		return Result{Name: name, Next: fmt.Sprintf("design_track is %q. Classify the change (bounded|architectural), then record it with `mulix state set design_track <track>`.", s.DesignTrack)}
 	}
-	if s.DesignTrack == flow.TrackArchitectural {
-		want := layout.ChangeRuntimePath(s.Change, layout.DesignDir)
-		if s.DesignPath == "" {
-			return Result{Name: name, Pass: false, Next: fmt.Sprintf("The architectural track needs a written design doc under %s/, recorded with `mulix state set design_path <path>`.", want)}
-		}
-		if !isUnder(path.Clean(filepath.ToSlash(s.DesignPath)), want) {
-			return Result{Name: name, Pass: false, Next: fmt.Sprintf("design_path %s is outside %s/.", s.DesignPath, want)}
-		}
-		info, err := os.Stat(resolve(root, s.DesignPath))
-		if err != nil || info.Size() == 0 {
-			return Result{Name: name, Pass: false, Next: fmt.Sprintf("Design doc %s is missing or empty.", s.DesignPath)}
-		}
+	want := layout.ChangeRuntimePath(s.Change, layout.DesignDir)
+	rel := filepath.ToSlash(s.DesignPath)
+	if rel == "" || !isUnder(path.Clean(rel), want) {
+		return Result{Name: name, Next: fmt.Sprintf("The %s track needs a written design under %s/, recorded with `mulix state set design_path <path>`.", s.DesignTrack, want)}
+	}
+	data, err := quality.ReadProjectFile(root, rel)
+	if err != nil || strings.TrimSpace(string(data)) == "" {
+		return Result{Name: name, Next: fmt.Sprintf("Use a nonblank, regular design file owned by this change: %s.", rel)}
 	}
 	if !s.DesignApproved {
-		return Result{Name: name, Pass: false, Next: "design_approved is false. Present the design (in chat for bounded, the written spec for architectural), wait for an explicit yes, then `mulix state set design_approved true`."}
+		return Result{Name: name, Next: "Present the exact written design, wait for explicit approval, then `mulix state set design_approved true`."}
 	}
 	return Result{Name: name, Pass: true}
 }

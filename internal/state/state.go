@@ -132,6 +132,9 @@ func Load(root, change string) (flow.State, error) {
 
 // validateArtifacts checks new fields without imposing new rules on untouched legacy records.
 func validateArtifacts(root string, s flow.State) error {
+	if err := s.Integration.Validate(s.Archived); err != nil {
+		return fmt.Errorf("state: %w", err)
+	}
 	switch s.ArtifactLayout {
 	case "":
 		if s.Tracker != nil || s.TasksDir != "" {

@@ -63,6 +63,19 @@ func init() {
 		fmt.Printf(`{"id":%s,"node_id":"R_fake_project","full_name":"team/project","path_with_namespace":"team/project"}`, os.Getenv("MULIX_TRACKER_WORKFLOW_PROJECT"))
 		os.Exit(0)
 	}
+	if !gitlab && args[1] == "repos/team/project/pulls/5" && len(args) == 4 {
+		if p := os.Getenv("MULIX_TRACKER_WORKFLOW_EDIT_ON_PR_READ"); p != "" {
+			if err := os.WriteFile(p, []byte("package fixture\n// changed during the lookup\n"), 0644); err != nil {
+				os.Exit(2)
+			}
+		}
+		response, err := os.ReadFile(filepath.Join(dir, "pull.json"))
+		if err != nil {
+			os.Exit(1)
+		}
+		_, _ = os.Stdout.Write(response)
+		os.Exit(0)
+	}
 	file := filepath.Join(dir, "issues.json")
 	data, err := os.ReadFile(file)
 	var issues []fakeHostedIssue
@@ -236,6 +249,11 @@ func fakeTrackerProject(t *testing.T) trackerFixture {
 	t.Helper()
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
+	return fakeTrackerForRoot(t, root)
+}
+
+func fakeTrackerForRoot(t *testing.T, root string) trackerFixture {
+	t.Helper()
 	originalPath := os.Getenv("PATH")
 	setupFakeGH(t)
 	dir := os.Getenv("PATH")

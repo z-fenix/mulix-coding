@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/z-fenix/mulix-coding/internal/integration"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
@@ -91,11 +92,8 @@ type State struct {
 
 	ClarifySkipped bool `yaml:"clarify_skipped,omitempty"`
 
-	// DesignTrack, DesignPath, and DesignApproved record the design
-	// phase's brainstorming outcome: the classified path, the approved
-	// design document under .mulix/.runtime/<change>/specs/ (architectural
-	// track only — a bounded design is approved in chat), and whether the
-	// human explicitly approved it.
+	// An empty DesignPath is still readable for changes that passed Design
+	// before bounded approvals required a durable short design.
 	DesignTrack    DesignTrack `yaml:"design_track,omitempty"`
 	DesignPath     string      `yaml:"design_path,omitempty"`
 	DesignApproved bool        `yaml:"design_approved,omitempty"`
@@ -114,6 +112,8 @@ type State struct {
 
 	ArchiveConfirmation ArchiveConfirmation `yaml:"archive_confirmation,omitempty"`
 	Archived            bool                `yaml:"archived"`
+	Integration         *integration.State  `yaml:"integration,omitempty"`
+	ArchiveFeedback     []ArchiveFeedback   `yaml:"archive_feedback,omitempty"`
 
 	CreatedAt time.Time `yaml:"created_at"`
 	UpdatedAt time.Time `yaml:"updated_at"`
@@ -128,11 +128,32 @@ type GuardOverride struct {
 	At     time.Time `yaml:"at"`
 }
 
+type ArchiveFeedback struct {
+	Reason         string    `yaml:"reason"`
+	At             time.Time `yaml:"at"`
+	CandidateOID   string    `yaml:"candidate_oid,omitempty"`
+	VerificationID string    `yaml:"verification_id,omitempty"`
+}
+
+func (s *State) RecordArchiveFeedback(reason string, at time.Time) {
+	f := ArchiveFeedback{Reason: reason, At: at}
+	if s.Integration != nil && s.Integration.Candidate != nil {
+		f.CandidateOID = s.Integration.Candidate.OID
+	}
+	if r, ok := quality.Latest(s.QualityRuns, 0, "verify"); ok {
+		f.VerificationID = r.ID
+	}
+	s.ArchiveFeedback = append(slices.Clone(s.ArchiveFeedback), f)
+}
+
 // invalidateVerification keeps task provenance but requires a new final run
 // after corrective work or entry into a new verification cycle. Clone the
 // receipt slice because flow.Apply is a pure copy operation.
 func (s *State) invalidateVerification() {
 	s.VerifyResult = VerifyPending
+	if s.Integration != nil {
+		s.Integration = &integration.State{Target: s.Integration.Target}
+	}
 	s.QualityRuns = slices.Clone(s.QualityRuns)
 	for i := range s.QualityRuns {
 		if s.QualityRuns[i].Task == 0 && s.QualityRuns[i].Stage == "verify" {
