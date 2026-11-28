@@ -1,0 +1,242 @@
+package gitread_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/z-fenix/mulix-coding/internal/gitread"
+)
+
+// Run fixture commands without gitread so expected OIDs and paths are independent.
+func fixtureGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
+	for _, entry := range cmd.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(strings.ToUpper(key), "GIT_") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_ALLOW_PROTOCOL=",
+		"GIT_DEFAULT_REF_FORMAT=files", "GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=author@example.invalid",
+		"GIT_COMMITTER_NAME=Fixture", "GIT_COMMITTER_EMAIL=committer@example.invalid")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func gitWorktree(t *testing.T) (root, oid string) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	root = filepath.Join(t.TempDir(), "worktree with spaces")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, root, "init", "-q", "--template=", "--object-format=sha1", "-b", "main")
+	fixtureGit(t, root, "commit", "-qm", "base", "--allow-empty")
+	return root, fixtureGit(t, root, "rev-parse", "HEAD")
+}
+
+func TestOutputUsesRequestedWorktreeAndIgnoresAmbientGit(t *testing.T) {
+	root, oid := gitWorktree(t)
+	other, _ := gitWorktree(t)
+	fixtureGit(t, other, "commit", "-qm", "not from requested worktree", "--allow-empty")
+	otherOID := fixtureGit(t, other, "rev-parse", "HEAD")
+	fixtureGit(t, root, "config", "mulix.fixture", "requested")
+
+	subdir := filepath.Join(root, "nested dir")
+	if err := os.Mkdir(subdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	t.Setenv("GIT_WORK_TREE", other)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "mulix.fixture")
+	t.Setenv("GIT_CONFIG_VALUE_0", "ambient override")
+	t.Setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", filepath.Join(other, ".git", "objects"))
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "HEAD from the requested repository", args: []string{"rev-parse", "HEAD"}, want: oid},
+		{name: "local rather than injected config", args: []string{"config", "--get", "mulix.fixture"}, want: "requested"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := gitread.Output(t.Context(), subdir, tc.args...)
+			if strings.TrimSpace(string(out)) != tc.want || err != nil {
+				t.Fatalf("Output(%v) = %q, %v; want %q", tc.args, out, err, tc.want)
+			}
+		})
+	}
+	out, err := gitread.Output(t.Context(), subdir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotRoot, err := filepath.EvalSymlinks(strings.TrimSpace(string(out)))
+	wantRoot, wantErr := filepath.EvalSymlinks(root)
+	if gotRoot != wantRoot || err != nil || wantErr != nil {
+		t.Fatalf("Git used worktree %q (%v), want %q (%v)", gotRoot, err, wantRoot, wantErr)
+	}
+	if got, err := gitread.Commit(t.Context(), subdir, otherOID); got != "" || err == nil {
+		t.Fatalf("Commit for ambient repository's object = %q, %v; want missing object", got, err)
+	}
+}
+
+func TestOutputPreservesGitExitErrorAndCancellation(t *testing.T) {
+	root, _ := gitWorktree(t)
+	out, err := gitread.Output(t.Context(), root, "cat-file", "-t", strings.Repeat("f", 40))
+	var exit *exec.ExitError
+	if out != nil || !errors.As(err, &exit) || !strings.Contains(err.Error(), "read local Git cat-file") {
+		t.Fatalf("Output for missing object = %q, %v; want no output and wrapped Git exit error", out, err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if out, err := gitread.Output(ctx, root, "rev-parse", "HEAD"); out != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("Output with canceled context = %q, %v; want context.Canceled", out, err)
+	}
+	if got, err := gitread.BranchTip(ctx, root, "refs/heads/main"); got != "" || !errors.Is(err, context.Canceled) {
+		t.Fatalf("BranchTip with canceled context = %q, %v; want context.Canceled", got, err)
+	}
+}
+
+func TestCommitPeelsAnnotatedTagAndRejectsNonCommit(t *testing.T) {
+	root, tagged := gitWorktree(t)
+	fixtureGit(t, root, "tag", "-a", "-m", "release", "v1", tagged)
+	fixtureGit(t, root, "commit", "-qm", "after release", "--allow-empty")
+	head := fixtureGit(t, root, "rev-parse", "HEAD")
+	for _, tc := range []struct{ ref, oid string }{
+		{"HEAD", head},
+		{"refs/tags/v1", tagged},
+		{tagged, tagged},
+	} {
+		if got, err := gitread.Commit(t.Context(), root, tc.ref); got != tc.oid || err != nil {
+			t.Fatalf("Commit(%q) = %q, %v; want %s", tc.ref, got, err, tc.oid)
+		}
+	}
+	tree := fixtureGit(t, root, "rev-parse", "HEAD^{tree}")
+	for _, ref := range []string{tree, "refs/heads/absent", "--help"} {
+		if got, err := gitread.Commit(t.Context(), root, ref); got != "" || err == nil {
+			t.Errorf("Commit(%q) = %q, %v; want no commit", ref, got, err)
+		}
+	}
+}
+
+func TestBranchTipRequiresExactDirectCommitRef(t *testing.T) {
+	root, oid := gitWorktree(t)
+	fixtureGit(t, root, "branch", "release/child", oid)
+	fixtureGit(t, root, "symbolic-ref", "refs/heads/alias", "refs/heads/main")
+	fixtureGit(t, root, "update-ref", "refs/remotes/origin/main", oid)
+
+	// Git refuses to write a branch to a tree via update-ref, but a damaged
+	// loose ref can still be present on disk in a repository we are reading.
+	path := filepath.Join(root, ".git", "refs", "heads", "non-commit")
+	tree := fixtureGit(t, root, "rev-parse", "HEAD^{tree}")
+	if err := os.WriteFile(path, []byte(tree+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gitread.BranchTip(t.Context(), root, "refs/heads/release/child"); got != oid || err != nil {
+		t.Fatalf("BranchTip on exact nested branch = %q, %v; want %s", got, err, oid)
+	}
+	for _, tc := range []struct{ ref, why string }{
+		{"main", "exact local branch ref"},
+		{"refs/remotes/origin/main", "exact local branch ref"},
+		{"refs/heads/release", "was not found"},
+		{"refs/heads/alias", "direct commit ref"},
+		{"refs/heads/non-commit", "readable commit"},
+	} {
+		if got, err := gitread.BranchTip(t.Context(), root, tc.ref); got != "" || err == nil || !strings.Contains(err.Error(), tc.why) {
+			t.Errorf("BranchTip(%q) = %q, %v; want rejection about %q", tc.ref, got, err, tc.why)
+		}
+	}
+}
+
+func TestRepositoryReturnsCommonDirectoryForLinkedWorktrees(t *testing.T) {
+	root, oid := gitWorktree(t)
+	want, err := filepath.EvalSymlinks(filepath.Join(root, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(t.TempDir(), "linked worktree")
+	fixtureGit(t, root, "worktree", "add", "-q", "--detach", linked, oid)
+	for _, worktree := range []string{root, linked} {
+		if got, err := gitread.Repository(t.Context(), worktree); got != want || err != nil {
+			t.Errorf("Repository(%q) = %q, %v; want common directory %q", worktree, got, err, want)
+		}
+	}
+	bare := t.TempDir()
+	fixtureGit(t, bare, "init", "-q", "--bare", "--template=")
+	for _, path := range []string{bare, filepath.Join(root, "does not exist")} {
+		if got, err := gitread.Repository(t.Context(), path); got != "" || err == nil {
+			t.Errorf("Repository(%q) = %q, %v; want rejection without a Git worktree", path, got, err)
+		}
+	}
+}
+
+func TestIsAncestorUsesOriginalObjectsAndDistinguishesLookupErrors(t *testing.T) {
+	root, parent := gitWorktree(t)
+	fixtureGit(t, root, "commit", "-qm", "child", "--allow-empty")
+	child := fixtureGit(t, root, "rev-parse", "HEAD")
+	tree := fixtureGit(t, root, "rev-parse", "HEAD^{tree}")
+	unrelated := fixtureGit(t, root, "commit-tree", tree, "-m", "unrelated root")
+	fixtureGit(t, root, "replace", "--graft", child, unrelated)
+	if got := fixtureGit(t, root, "show", "-s", "--format=%P", child); got != unrelated {
+		t.Fatalf("fixture's replacement is inactive: parent %s, want %s", got, unrelated)
+	}
+
+	for _, tc := range []struct {
+		name, ancestor, descendant string
+		want                       bool
+	}{
+		{"actual parent", parent, child, true},
+		{"replacement parent", unrelated, child, false},
+		{"reverse ancestry", child, parent, false},
+		{"same commit", child, child, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := gitread.IsAncestor(t.Context(), root, tc.ancestor, tc.descendant); got != tc.want || err != nil {
+				t.Fatalf("IsAncestor = %v, %v; want %v, nil", got, err, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct{ ancestor, descendant string }{{"HEAD~1", child}, {parent, child[:12]}} {
+		if got, err := gitread.IsAncestor(t.Context(), root, tc.ancestor, tc.descendant); got || err == nil || !strings.Contains(err.Error(), "exact commit object IDs") {
+			t.Errorf("IsAncestor(%q, %q) = %v, %v; want rejection of an inexact OID", tc.ancestor, tc.descendant, got, err)
+		}
+	}
+	var exit *exec.ExitError
+	got, err := gitread.IsAncestor(t.Context(), root, strings.Repeat("f", 40), child)
+	if got || !errors.As(err, &exit) || exit.ExitCode() == 1 {
+		t.Fatalf("IsAncestor with absent object = %v, %v; want Git lookup error, not clean non-ancestry", got, err)
+	}
+}
+
+func TestIsOIDRequiresFullNonzeroLowercaseHex(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{strings.Repeat("a", 40), true},
+		{strings.Repeat("0", 63) + "1", true},
+		{strings.Repeat("0", 40), false},
+		{strings.Repeat("0", 64), false},
+		{strings.Repeat("A", 40), false},
+		{strings.Repeat("a", 39) + "g", false},
+		{strings.Repeat("a", 39) + "\n", false},
+		{"deadbeef", false},
+	} {
+		if got := gitread.IsOID(tc.value); got != tc.want {
+			t.Errorf("IsOID(%q) = %v, want %v", tc.value, got, tc.want)
+		}
+	}
+}
