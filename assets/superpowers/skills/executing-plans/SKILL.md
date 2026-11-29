@@ -259,13 +259,23 @@ mark the todo complete and take the next task.
 
 ## Final Review
 
-Run `bash <skills-dir>/subagent-driven-development/scripts/review-package --worktree PLAN_FILE MERGE_BASE HEAD`
-from the project root. Use the branch's starting commit for `MERGE_BASE`.
-Review the tracked worktree diff and read each intended untracked delivery
-file listed in the package. Include staged-only delivery content if it
-will ship; unlike a commit range alone this works before any commit is
-authorized. Review the actual intended content, not unrelated workspace
-files, and do not stage or commit just to obtain a review.
+Use the branch's recorded starting commit for `MERGE_BASE`. Take the exact
+intended Git-relative file paths from the approved plan; do not use all dirty
+paths as the scope. From the project root, run:
+
+```bash
+bash <skills-dir>/subagent-driven-development/scripts/review-package --worktree PLAN_FILE MERGE_BASE HEAD -- FILE...
+```
+
+Pass `--` with no paths only when the candidate has no file changes. On
+success review the freshly printed package: it includes the actual working
+changes, deletions and untracked additions, not an alternate staged version.
+Review the approved spec, design and mapped test inputs alongside it.
+
+If scope is uncertain or the helper refuses the checkout, stop before
+handing off or approving a package. Preserve the unrelated work; do not
+widen the scope to match the checkout, reuse an old or filtered package, or
+stage, commit, stash or switch branches to make the review pass.
 
 **With a subagent tool:** dispatch the reviewer on the most capable
 available model — the whole-branch review is a judgment task — using

@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# Generate a review package: commit list, stat summary, and the net
-# diff with extended context, written to a file the reviewer reads in one
-# call. Using the recorded per-task BASE (not HEAD~1) keeps multi-commit
-# tasks intact.
+# Generate a review package for a commit range or a scoped working candidate.
+# Use the recorded BASE, not HEAD~1: delivery can span several commits.
 #
-# Usage: review-package [-C DIR] [--worktree] PLAN_PATH BASE HEAD [OUTFILE (legacy only)]
-# Default OUTFILE: <repo-root>/.mulix/.runtime/<change>/sdd/<plan-basename>/review-<base7>..<head7>.diff
-# (named per range, so a re-review after fixes gets a distinct fresh file).
-# The repository is the one sdd-repo names; -C DIR runs as if started in DIR,
-# as in sdd-workspace.
+# Usage: review-package [-C DIR] PLAN_PATH BASE HEAD [OUTFILE (legacy only)]
+#        review-package [-C DIR] --worktree PLAN_PATH BASE HEAD [OUTFILE (legacy only)] -- [FILE ...]
+# FILEs are exact paths relative to the Git root; an empty list means no edits.
+# An explicit working-candidate OUTFILE must be new and outside Git directories.
+# Default working packages keep a content suffix so a new review preserves old evidence.
 set -euo pipefail
 
+usage() {
+  printf '%s\n' 'usage: review-package [-C DIR] PLAN_PATH BASE HEAD [OUTFILE (legacy only)]' \
+    '       review-package [-C DIR] --worktree PLAN_PATH BASE HEAD [OUTFILE (legacy only)] -- [FILE ...]' >&2
+  exit 2
+}
+
 here=$(cd "$(dirname "$0")" && pwd)
-if [ "${1:-}" = "-C" ]; then
-  [ -d "${2:-}" ] || { echo "bad -C directory: ${2:-}" >&2; exit 2; }
+if [ "${1:-}" = -C ]; then
+  [ -d "${2:-}" ] || { printf 'bad -C directory: %s\n' "${2:-}" >&2; exit 2; }
   cd "$2"
   shift 2
 fi
@@ -23,86 +27,345 @@ if [ "${1:-}" = --worktree ]; then
   worktree=true
   shift
 fi
-if [ $# -lt 3 ] || [ $# -gt 4 ]; then
-  echo "usage: review-package [-C DIR] [--worktree] PLAN_PATH BASE HEAD [OUTFILE (legacy only)]" >&2
-  exit 2
-fi
-
+[ "$#" -ge 3 ] || usage
 plan=$1
 base=$2
 head=$3
+shift 3
+
 native_plan=false
 if [ -d "$plan" ]; then
   native_plan=true
-  if [ $# -eq 4 ]; then
+elif [ ! -f "$plan" ]; then
+  printf 'no such plan file: %s\n' "$plan" >&2
+  exit 2
+fi
+out=
+if [ "$#" -gt 0 ] && { [ "$worktree" = false ] || [ "$1" != -- ]; }; then
+  if [ "$native_plan" = true ]; then
     printf 'review-package: native review packages are written only in their SDD workspace\n' >&2
     exit 2
   fi
-else
-  [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
+  out=$1
+  [ -n "$out" ] || usage
+  shift
 fi
-
-# Invoke via bash rather than direct exec: some extractors (Python zipfile)
-# strip Unix exec bits when unpacking marketplace packages (#2040).
-repo=$("${BASH:-bash}" "$here/sdd-repo" --with-commit)
-
-git -C "$repo" rev-parse --verify --quiet "$base" >/dev/null || { echo "bad BASE: $base" >&2; exit 2; }
-git -C "$repo" rev-parse --verify --quiet "$head" >/dev/null || { echo "bad HEAD: $head" >&2; exit 2; }
-
-# Range guards (exit 3): a wrong-branch HEAD yields a range that is empty or
-# not rooted at BASE; either would silently produce a bogus review package.
-git -C "$repo" merge-base --is-ancestor "$base" "$head" || { echo "HEAD is not a descendant of BASE: ${base}..${head}" >&2; exit 3; }
 if [ "$worktree" = true ]; then
-  [ "$(git -C "$repo" rev-parse "$head^{commit}")" = "$(git -C "$repo" rev-parse HEAD)" ] || { echo 'worktree review requires the current HEAD' >&2; exit 3; }
-else
-  [ "$(git -C "$repo" rev-list --count "${base}..${head}")" -gt 0 ] || { echo "empty commit range: ${base}..${head}" >&2; exit 3; }
-fi
-
-if [ $# -eq 4 ]; then
-  out=$4
-else
-  dir=$("${BASH:-bash}" "$here/sdd-workspace" "$plan")
-  suffix=.diff
-  if [ "$worktree" = true ]; then suffix=.worktree.diff; fi
-  out="$dir/review-$(git -C "$repo" rev-parse --short "$base")..$(git -C "$repo" rev-parse --short "$head")$suffix"
-fi
-
-target=$out
-if [ "$native_plan" = true ]; then
-  check_output() {
-    if [ -L "$out" ] || { [ -e "$out" ] && [ ! -f "$out" ]; }; then
-      printf 'review-package: refusing unsafe review output %s\n' "$out" >&2
-      exit 2
-    fi
-  }
-  check_output
-  target=$(mktemp "$dir/.review-package.XXXXXX")
-  trap 'rm -f -- "$target"' EXIT
-fi
-
-{
-  echo "# Review package: ${base}..${head}"
-  echo
-  echo "## Commits"
-  git -C "$repo" log --oneline "${base}..${head}"
-  if [ "$worktree" = true ]; then
-    printf '\n## Tracked delivery compared with %s\n' "$base"
-    GIT_OPTIONAL_LOCKS=0 git -C "$repo" diff --no-ext-diff --no-textconv -U10 "$base" -- .
-    printf '\n## Staged compared with current worktree\n'
-    GIT_OPTIONAL_LOCKS=0 git -C "$repo" diff --no-ext-diff --no-textconv -- .
-    printf '\n## Untracked files (read intended delivery files separately)\n'
-    git -C "$repo" ls-files --others --exclude-standard -- .
-  else
-    printf '\n## Files changed\n'
-    git -C "$repo" diff --stat "${base}..${head}"
-    printf '\n## Diff\n'
-    git -C "$repo" diff -U10 "${base}..${head}"
+  if [ "${1:-}" != -- ]; then
+    printf 'review-package: --worktree requires an explicit review scope: pass -- followed by the exact delivery paths\n' >&2
+    exit 2
   fi
-} > "$target"
-if [ "$native_plan" = true ]; then
-  check_output
-  mv -f -- "$target" "$out"
+  shift
+  for path do
+    case "/$path/" in
+      *//*|*/./*|*/../*) printf 'review-package: scope requires a Git-relative file path: %q\n' "$path" >&2; exit 2 ;;
+    esac
+  done
+else
+  [ "$#" -eq 0 ] || usage
 fi
 
-commits=$(git -C "$repo" rev-list --count "${base}..${head}")
-echo "wrote ${out}: ${commits} commit(s), $(wc -c < "$out" | tr -d ' ') bytes"
+export GIT_OPTIONAL_LOCKS=0
+repo=$("${BASH:-bash}" "$here/sdd-repo" --with-commit)
+repo_git() { git -C "$repo" "$@"; }
+physical_dir() ( CDPATH='' cd -P -- "$1" && pwd -P )
+base_oid=$(repo_git rev-parse --verify --quiet --end-of-options "$base^{commit}") || { printf 'bad BASE: %s\n' "$base" >&2; exit 2; }
+head_oid=$(repo_git rev-parse --verify --quiet --end-of-options "$head^{commit}") || { printf 'bad HEAD: %s\n' "$head" >&2; exit 2; }
+range="$base_oid..$head_oid"
+repo_git merge-base --is-ancestor "$base_oid" "$head_oid" || { printf 'HEAD is not a descendant of BASE: %s..%s\n' "$base" "$head" >&2; exit 3; }
+
+current_head() {
+  [ "$(repo_git rev-parse --verify HEAD)" = "$head_oid" ] || { printf 'worktree review requires the current HEAD\n' >&2; exit 3; }
+}
+
+runtime=
+state_output=
+report_output=
+context=
+pin_workflow_outputs() {
+  local mode rel parent change
+  context=$(mulix context show --field sdd-context)
+  { IFS= read -r mode; IFS= read -r runtime; } <<< "$context"
+  if command -v cygpath >/dev/null 2>&1; then runtime=$(cygpath -m "$runtime"); fi
+  runtime=$(physical_dir "$runtime")
+  case "$runtime" in "$worktree_root/"*) ;; *) return 0 ;; esac
+  rel=${runtime#"$worktree_root/"}
+  parent=${rel%/*}
+  case "$parent" in .mulix/.runtime|*/.mulix/.runtime) ;; *) return 0 ;; esac
+  state_output="$rel/state.yaml"
+  if [ "$mode" = native ]; then
+    report_output="$rel/report.md"
+  else
+    change=${rel##*/}
+    report_output="${parent%.mulix/.runtime}docs/changes/$change/report.md"
+  fi
+}
+
+workflow_output() {
+  # Match these exact, owned records, never a directory prefix or the rest
+  # of the runtime tree (which can contain authored delivery inputs).
+  [ "$1" = "$state_output" ] || [ "$1" = "$report_output" ]
+}
+
+candidate_paths() {
+  local path
+  while IFS= read -r -d '' path; do
+    if ! workflow_output "$path"; then printf '%s\0' "$path"; fi
+  done
+}
+
+check_git_visibility() {
+  local prefix=$1 entry path attr value header normalize_eol
+  repo_git ls-files -v -z -- . > "$prefix.flags"
+  while IFS= read -r -d '' entry; do
+    path=${entry:2}
+    if workflow_output "$path"; then continue; fi
+    if [ "${entry:0:2}" != 'H ' ]; then
+      printf 'review-package: cannot inspect tracked path: %q (working bytes hidden or index unresolved)\n' "$path" >&2
+      exit 3
+    fi
+    printf '%s\0' "$path"
+  done < "$prefix.flags" > "$prefix.tracked"
+
+  # A filtered diff does not necessarily show the actual bytes tested.
+  repo_git check-attr -z --stdin filter ident working-tree-encoding < "$prefix.tracked" > "$prefix.attrs"
+  while IFS= read -r -d '' path && IFS= read -r -d '' attr && IFS= read -r -d '' value; do
+    case "$value" in
+      unspecified|unset) ;;
+      *) printf 'review-package: cannot show working bytes through Git attribute %s: %q\n' "$attr" "$path" >&2; exit 3 ;;
+    esac
+  done < "$prefix.attrs"
+
+  normalize_eol=$(repo_git config --get core.autocrlf) || { [ "$?" -eq 1 ] || exit 3; normalize_eol=false; }
+  normalize_eol=$(printf '%s' "$normalize_eol" | tr '[:upper:]' '[:lower:]')
+  repo_git ls-files --eol -z -- . > "$prefix.eol"
+  while IFS= read -r -d '' entry; do
+    path=${entry#*$'\t'}
+    if workflow_output "$path"; then continue; fi
+    header=${entry%%$'\t'*}
+    case "$header" in
+      *' w/crlf '*|*' w/mixed '*)
+        case "$header" in
+          *' attr/-text'*) continue ;;
+          *' attr/text'*|*' eol='*) ;;
+          *) case "$normalize_eol" in false|no|off|0|'') continue ;; esac ;;
+        esac
+        printf 'review-package: normalized working bytes: %q; review an exact, unfiltered checkout\n' "$path" >&2
+        exit 3
+        ;;
+    esac
+  done < "$prefix.eol"
+}
+
+# Check both the delivered delta from BASE and local changes from HEAD. A
+# restored BASE file can still be an out-of-scope staged or working change.
+dirty_paths() {
+  repo_git diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=none --name-only -z "$@" -- . | candidate_paths
+}
+scan_paths() {
+  local prefix=$1
+  check_git_visibility "$prefix"
+  dirty_paths "$base_oid" > "$prefix.worktree"
+  dirty_paths --cached "$base_oid" > "$prefix.index"
+  if [ "$base_oid" != "$head_oid" ]; then
+    dirty_paths "$head_oid" > "$prefix.head-worktree"
+    dirty_paths --cached "$head_oid" > "$prefix.head-index"
+  fi
+  repo_git ls-files --others --exclude-standard -z -- . | candidate_paths > "$prefix.untracked"
+  repo_git ls-files --others --ignored --exclude-standard -z -- . | candidate_paths > "$prefix.ignored"
+}
+
+in_scope() {
+  local path=$1 allowed
+  shift
+  for allowed do
+    if [ "$path" = "$allowed" ]; then return 0; fi
+  done
+  return 1
+}
+
+check_ignored() {
+  local inventory=$1 path
+  shift
+  while IFS= read -r -d '' path; do
+    # These ignored inputs can still reach Go suites (quality/go_inputs.go).
+    # Do not claim a complete review with inputs Git will not package.
+    case "${path##*/}" in
+      *.go|*.c|*.cc|*.cpp|*.cxx|*.h|*.hh|*.hpp|*.hxx|*.m|*.[fFsS]|*.for|*.f90|*.swig|*.swigcxx|*.syso|go.mod|go.sum|go.work|go.work.sum) ;;
+      *) if ! in_scope "$path" "$@"; then continue; fi ;;
+    esac
+    printf 'review-package: ignored candidate input: %q\n' "$path" >&2
+    exit 3
+  done < "$inventory"
+}
+
+check_paths() {
+  local inventory=$1 path type
+  shift
+  while IFS= read -r -d '' path; do
+    if ! in_scope "$path" "$@"; then
+      printf 'review-package: outside review scope: %q\n' "$path" >&2
+      exit 3
+    fi
+    if [ ! -L "$repo/$path" ]; then
+      if [ ! -e "$repo/$path" ] || [ -f "$repo/$path" ]; then continue; fi
+      if [ -d "$repo/$path" ]; then
+        # A deleted tracked file can be replaced by a directory of separately
+        # scoped files. A live submodule or nested Git tree is not a file.
+        case "$inventory" in
+          *.untracked) ;;
+          *)
+            type=$(repo_git cat-file -t "$base_oid:$path" 2>/dev/null) || type=
+            if [ "$type" = blob ]; then continue; fi
+            type=$(repo_git cat-file -t "$head_oid:$path" 2>/dev/null) || type=
+            if [ "$type" = blob ]; then continue; fi
+            ;;
+        esac
+      fi
+    fi
+    printf 'review-package: cannot review a linked or non-file candidate path: %q\n' "$path" >&2
+    exit 3
+  done < "$inventory"
+}
+
+scratch=
+target=
+cleanup() {
+  if [ -n "$target" ]; then rm -f -- "$target"; fi
+  if [ -n "$scratch" ]; then rm -rf -- "$scratch"; fi
+}
+trap cleanup EXIT
+
+outside_git() {
+  case "$1/" in "$worktree_root/"*|"$git_dir/"*|"$common_dir/"*) return 1 ;; esac
+}
+
+explicit_worktree_output=false
+if [ "$worktree" = true ]; then
+  current_head
+  worktree_root=$(physical_dir "$repo")
+  git_dir=$(physical_dir "$(repo_git rev-parse --absolute-git-dir)")
+  common_dir=$(physical_dir "$(repo_git rev-parse --path-format=absolute --git-common-dir)")
+  if [ -z "$out" ]; then
+    pin_workflow_outputs
+  else
+    output_dir=$(physical_dir "$(dirname -- "$out")")
+    outside_git "$output_dir" || { printf 'review-package: explicit output must be outside the Git worktree and metadata directories\n' >&2; exit 2; }
+    out="$output_dir/$(basename -- "$out")"
+    explicit_worktree_output=true
+  fi
+  scratch_dir=$(physical_dir "${TMPDIR:-/tmp}")
+  if ! outside_git "$scratch_dir"; then scratch_dir=$(physical_dir /tmp); fi
+  outside_git "$scratch_dir" || { printf 'review-package: set TMPDIR to a directory outside Git worktree and metadata\n' >&2; exit 2; }
+  scratch=$(mktemp -d "$scratch_dir/mulix-review.XXXXXX")
+  inventories=(worktree index untracked)
+  if [ "$base_oid" != "$head_oid" ]; then inventories+=(head-worktree head-index); fi
+  scan_paths "$scratch/before"
+  check_ignored "$scratch/before.ignored" "$@"
+  for kind in "${inventories[@]}"; do check_paths "$scratch/before.$kind" "$@"; done
+else
+  [ "$(repo_git rev-list --count "$range")" -gt 0 ] || { printf 'empty commit range: %s..%s\n' "$base" "$head" >&2; exit 3; }
+fi
+
+if [ -z "$out" ]; then
+  if [ "$worktree" = true ] && [ "$(mulix context show --field sdd-context)" != "$context" ]; then
+    printf 'review-package: change selection changed during scope check\n' >&2
+    exit 3
+  fi
+  dir=$("${BASH:-bash}" "$here/sdd-workspace" "$plan")
+  if [ "$worktree" = true ]; then
+    case "$(physical_dir "$dir")" in
+      "$runtime/sdd/"*) ;;
+      *) printf 'review-package: SDD workspace is not owned by the scoped change\n' >&2; exit 3 ;;
+    esac
+  fi
+  out="$dir/review-$(repo_git rev-parse --short "$base_oid")..$(repo_git rev-parse --short "$head_oid").diff"
+fi
+
+print_header() {
+  printf '# Review package: %s..%s\n\n## Commits\n' "$base" "$head"
+  repo_git log --oneline "$range"
+}
+
+write_worktree() {
+  local path code
+  local paths=()
+  print_header
+  printf '\n## Tracked delivery compared with %s\n' "$base"
+  if [ -s "$scratch/before.worktree" ]; then
+    while IFS= read -r -d '' path; do paths+=("$path"); done < "$scratch/before.worktree"
+    repo_git --literal-pathspecs diff --no-ext-diff --no-textconv --no-renames --no-color --binary -U10 "$base_oid" -- "${paths[@]}"
+  fi
+  printf '\n## Untracked delivery\n'
+  while IFS= read -r -d '' path; do
+    [ -f "$repo/$path" ] && [ ! -L "$repo/$path" ] || { printf 'review-package: untracked file changed: %q\n' "$path" >&2; exit 3; }
+    code=0
+    repo_git diff --no-index --no-ext-diff --no-textconv --no-color --binary -U10 -- /dev/null "./$path" > "$scratch/untracked.diff" || code=$?
+    if [ "$code" -ne 1 ] || [ ! -s "$scratch/untracked.diff" ]; then
+      printf 'review-package: could not render untracked delivery: %q\n' "$path" >&2
+      exit 3
+    fi
+    cat "$scratch/untracked.diff"
+  done < "$scratch/before.untracked"
+}
+
+check_output() {
+  if [ -L "$out" ] || { [ -e "$out" ] && [ ! -f "$out" ]; }; then
+    printf 'review-package: refusing unsafe review output %s\n' "$out" >&2
+    exit 2
+  fi
+  if [ "$explicit_worktree_output" = true ] && [ -e "$out" ]; then
+    printf 'review-package: explicit worktree output must be a new file: %s\n' "$out" >&2
+    exit 2
+  fi
+}
+
+if [ "$worktree" = true ]; then
+  write_worktree > "$scratch/review.diff"
+  scan_paths "$scratch/after"
+  check_ignored "$scratch/after.ignored" "$@"
+  current_head
+  for kind in "${inventories[@]}"; do
+    if ! cmp -s "$scratch/before.$kind" "$scratch/after.$kind"; then
+      printf 'review-package: candidate paths changed during review packaging; check the scope again\n' >&2
+      exit 3
+    fi
+  done
+  if [ "$explicit_worktree_output" = false ]; then
+    package_id=$(repo_git hash-object --no-filters -- "$scratch/review.diff")
+    out="${out%.diff}-${package_id:0:12}.worktree.diff"
+  fi
+  check_output
+  if [ "$explicit_worktree_output" = true ] || [ ! -f "$out" ]; then
+    target=$(mktemp "$(dirname -- "$out")/.review-package.XXXXXX")
+    cp -- "$scratch/review.diff" "$target"
+    check_output
+    mv -n -- "$target" "$out"
+    if [ ! -e "$target" ]; then target=; fi
+  fi
+  if { [ "$explicit_worktree_output" = true ] && [ -n "$target" ]; } ||
+     [ -L "$out" ] || ! cmp -s "$scratch/review.diff" "$out"; then
+    printf 'review-package: refusing to replace another review output: %s\n' "$out" >&2
+    exit 2
+  fi
+else
+  if [ "$native_plan" = true ]; then
+    check_output
+    target=$(mktemp "$(dirname -- "$out")/.review-package.XXXXXX")
+  fi
+  {
+    print_header
+    printf '\n## Files changed\n'
+    repo_git diff --stat "$range"
+    printf '\n## Diff\n'
+    repo_git diff -U10 "$range"
+  } > "${target:-$out}"
+  if [ -n "$target" ]; then
+    check_output
+    mv -f -- "$target" "$out"
+    target=
+  fi
+fi
+
+commits=$(repo_git rev-list --count "$range")
+printf 'wrote %s: %s commit(s), %s bytes\n' "$out" "$commits" "$(wc -c < "$out" | tr -d ' ')"

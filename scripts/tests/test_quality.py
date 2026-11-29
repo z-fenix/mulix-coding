@@ -186,6 +186,37 @@ class LoggedRunnerTest(unittest.TestCase):
 
 
 class NativeContextTest(unittest.TestCase):
+    def test_windows_root_go_suites_get_bounded_headroom(self):
+        from types import SimpleNamespace
+
+        class Runner:
+            def run(self, name, argv, *, cwd, env=None, timeout=600):
+                if name.endswith("-packages"):
+                    return SimpleNamespace(stdout="fixture 1 0\n")
+                self.command = argv
+                self.timeout = timeout
+                events = [{"Action": action, "Package": "fixture", **({"Test": "TestMust"} if test else {})}
+                          for action, test in (("start", False), ("run", True), ("pass", True), ("pass", False))]
+                return SimpleNamespace(stdout="\n".join(map(json.dumps, events)))
+
+        for label, target, deadline, budget in (
+            ("root-full", "windows_amd64", ["-timeout=13m"], 840),
+            ("root-base", "windows_arm64", ["-timeout=13m"], 840),
+            ("example-full", "windows_arm64", [], 600),
+            ("root-full", "darwin_amd64", [], 600),
+            ("root-full", "linux_amd64", [], 600),
+        ):
+            with self.subTest(label=label, target=target):
+                runner = Runner()
+                result = self.n.go_tests(runner, label, SCRIPTS.parent, target, {},
+                                         profile=Path("root.cover"), required=["fixture#TestMust"])
+                self.assertEqual(result["tests"], {"fixture#TestMust": "pass"})
+                self.assertEqual(runner.timeout, budget)
+                self.assertEqual([arg for arg in runner.command if arg.startswith("-timeout=")], deadline)
+                self.assertEqual(runner.command[-1], "./...")
+                self.assertIn("-count=1", runner.command)
+                self.assertIn("-coverprofile=root.cover", runner.command)
+
     def test_darwin_coverage_baseline_receives_physical_scratch_root(self):
         import os
         from unittest import mock

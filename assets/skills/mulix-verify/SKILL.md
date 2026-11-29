@@ -22,11 +22,15 @@ gates belong in `mulix-review.blocking`.
    ruling holds against the spec in the final report.
 2. Inspect `review-approval-current` in `mulix guard verify-pass` (or
    `mulix guard archived` during finishing). If approval is missing or
-   stale, obtain a new one. Before the whole-change review, run
-   `mulix review --dry-run` and give the reviewer the intended delivery
-   (including uncommitted files), approved scope, design and tests. Obtain
-   an actual verdict and address blockers. Record the verdict in exactly
-   one fence:
+   stale, obtain a new one. Before generating review materials, run
+   `mulix review --dry-run` for the current subject. For a Git working
+   candidate, use the scoped `review-package --worktree` procedure in
+   `executing-plans` with the approved delivery paths. If scope is unclear
+   or packaging refuses the checkout, stop; a filtered, commit-only or old
+   package cannot justify approving the whole working candidate. Give the
+   reviewer the full current delivery, approved scope, design and tests.
+   Obtain an actual verdict and address blockers. Record the verdict in
+   exactly one fence:
 
    ```mulix-review
    reviewer: actual reviewer identity or review session reference
