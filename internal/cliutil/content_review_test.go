@@ -55,6 +55,22 @@ func TestReviewApprovalSeparatesContentFromGitRevision(t *testing.T) {
 	qualityCommand(t, "state", "transition", "verify-pass")
 }
 
+func TestReviewApprovalBindsUntrackedDeliveryContents(t *testing.T) {
+	root := chdirTemp(t)
+	prepareQualityVerification(t, root)
+	initDeliveryGit(t, root)
+	qualityCLIFile(t, root, "new delivery.txt", "reviewed addition, not staged\n")
+	recordFixtureReview(t)
+	qualityCommand(t, "verify")
+	qualityCommand(t, "guard", "verify-pass")
+
+	qualityCLIFile(t, root, "new delivery.txt", "unreviewed revision of the same untracked file\n")
+	qualityCommand(t, "verify")
+	rejectDeliveryCommand(t, "review-approval-current", "state", "transition", "verify-pass")
+	recordFixtureReview(t)
+	qualityCommand(t, "state", "transition", "verify-pass")
+}
+
 func TestReviewApprovalCannotBeReplacedByRerunningTests(t *testing.T) {
 	root := chdirTemp(t)
 	prepareQualityVerification(t, root)

@@ -2,6 +2,7 @@ package scaffold
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -64,18 +65,180 @@ func TestRuntimeArtifactPolicy_StandardSddFilesOnly(t *testing.T) {
 	}
 }
 
+func worktreeReviewBaseline(t *testing.T, root string) string {
+	t.Helper()
+	ledgerCommand(t, root, "git", "config", "core.autocrlf", "false")
+	// Include the synthetic installation in BASE, so only deliberate edits
+	// show up in the review inventory.
+	ledgerCommand(t, root, "git", "add", "-A")
+	ledgerCommand(t, root, "git", "-c", "user.name=ledger", "-c", "user.email=ledger@example.invalid", "commit", "-qm", "review fixture baseline")
+	return ledgerCommand(t, root, "git", "rev-parse", "HEAD")
+}
+
+func worktreeReviewStatus(t *testing.T, root string) string {
+	t.Helper()
+	return ledgerCommand(t, root, "git", "--no-optional-locks", "status", "--porcelain=v1", "--branch", "--untracked-files=all")
+}
+
+func TestInlineReviewRequiresExplicitScope(t *testing.T) {
+	root, scripts, s := issueExecutorFixture(t)
+	writeProjectFile(t, root, "other.txt", "original non-delivery content\n")
+	base := worktreeReviewBaseline(t, root)
+	writeProjectFile(t, root, "other.txt", "unrelated uncommitted fixture text\n")
+	cmd := exec.Command("bash", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD")
+	cmd.Dir, cmd.Env = root, scriptEnv("")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		matches, _ := filepath.Glob(filepath.Join(root, ".mulix/.runtime/native/sdd/issues/review-*.worktree.diff"))
+		leaked := len(matches) == 1 && strings.Contains(readProjectFile(t, root, strings.TrimPrefix(matches[0], root+string(filepath.Separator))), "+unrelated uncommitted fixture text")
+		t.Fatalf("unscoped review produced a package; included unrelated fixture content: %v\n%s", leaked, out)
+	}
+	if !strings.Contains(string(out), "explicit review scope") {
+		t.Fatalf("missing scope not explained: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".mulix/.runtime/native/sdd")); !os.IsNotExist(err) {
+		t.Fatalf("scope refusal touched the execution workspace: %v", err)
+	}
+}
+
+func TestInlineReviewRefusesMixedWorkspace(t *testing.T) {
+	for _, kind := range []string{"tracked", "untracked", "index only", "rename source", "reverted to base"} {
+		t.Run(kind, func(t *testing.T) {
+			root, scripts, s := issueExecutorFixture(t)
+			const private = "off-scope fixture content"
+			writeProjectFile(t, root, "delivery.txt", "before\n")
+			if kind != "untracked" {
+				writeProjectFile(t, root, "other.txt", "previous non-delivery contents\n")
+			}
+			base := worktreeReviewBaseline(t, root)
+			writeProjectFile(t, root, "delivery.txt", "intended delivery\n")
+			paths := []string{"delivery.txt"}
+			switch kind {
+			case "rename source":
+				ledgerCommand(t, root, "git", "mv", "--", "other.txt", "renamed.txt")
+				paths = append(paths, "renamed.txt")
+			case "reverted to base":
+				writeProjectFile(t, root, "other.txt", "different committed content\n")
+				ledgerCommand(t, root, "git", "add", "--", "other.txt")
+				ledgerCommand(t, root, "git", "-c", "user.name=ledger", "-c", "user.email=ledger@example.invalid", "commit", "-qm", "another committed change")
+				writeProjectFile(t, root, "other.txt", "previous non-delivery contents\n")
+				ledgerCommand(t, root, "git", "add", "--", "other.txt")
+			default:
+				writeProjectFile(t, root, "other.txt", private+"\n")
+				if kind == "index only" {
+					ledgerCommand(t, root, "git", "add", "--", "other.txt")
+					writeProjectFile(t, root, "other.txt", "previous non-delivery contents\n")
+				}
+			}
+			before := worktreeReviewStatus(t, root)
+			index := readProjectFile(t, root, ".git/index")
+			args := append([]string{scripts + "/review-package", "--worktree", s.TasksDir, base, "HEAD", "--"}, paths...)
+			cmd := exec.Command("bash", args...)
+			cmd.Dir, cmd.Env = root, scriptEnv("")
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "outside review scope: other.txt") || strings.Contains(string(out), private) {
+				t.Fatalf("did not refuse the out-of-scope path without copying its content: %v\n%s", err, out)
+			}
+			if _, err := os.Stat(filepath.Join(root, ".mulix/.runtime/native/sdd")); !os.IsNotExist(err) {
+				t.Fatalf("mixed-workspace refusal created SDD output: %v", err)
+			}
+			if after := worktreeReviewStatus(t, root); after != before || readProjectFile(t, root, ".git/index") != index {
+				t.Fatalf("scope refusal changed Git or the checkout: %q → %q", before, after)
+			}
+		})
+	}
+}
+
+func TestInlineReviewRefusesPathsHiddenByIndexFlags(t *testing.T) {
+	for _, flag := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			root, scripts, s := issueExecutorFixture(t)
+			writeProjectFile(t, root, "other.txt", "baseline\n")
+			base := worktreeReviewBaseline(t, root)
+			ledgerCommand(t, root, "git", "update-index", flag, "--", "other.txt")
+			writeProjectFile(t, root, "other.txt", "an actual edit hidden from git diff\n")
+			cmd := exec.Command("bash", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD", "--")
+			cmd.Dir, cmd.Env = root, scriptEnv("")
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "cannot inspect tracked path: other.txt") {
+				t.Fatalf("an incomplete candidate was not refused: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+func TestInlineReviewRefusesInputsGitMayNotShow(t *testing.T) {
+	for _, name := range []string{"normalization", "ignored Go input", "declared ignored input"} {
+		t.Run(name, func(t *testing.T) {
+			root, scripts, s := issueExecutorFixture(t)
+			var path, contents, reason string
+			args := []string{"--"}
+			switch name {
+			case "normalization":
+				path, contents, reason = "shell.sh", "#!/bin/sh\r\nprintf 'fixture'\r\n", "normalized working bytes: shell.sh"
+				writeProjectFile(t, root, ".gitattributes", "shell.sh text eol=lf\n")
+				writeProjectFile(t, root, path, strings.ReplaceAll(contents, "\r\n", "\n"))
+			case "ignored Go input":
+				path, contents, reason = "generated.go", "package fixture\n", "ignored candidate input: generated.go"
+				writeProjectFile(t, root, ".gitignore", "/generated.go\n")
+			case "declared ignored input":
+				path, contents, reason = "picked.txt", "intended content\n", "ignored candidate input: picked.txt"
+				writeProjectFile(t, root, ".gitignore", "/picked.txt\n")
+				args = append(args, path)
+			}
+			base := worktreeReviewBaseline(t, root)
+			writeProjectFile(t, root, path, contents)
+			cmd := exec.Command("bash", append([]string{scripts + "/review-package", "--worktree", s.TasksDir, base, "HEAD"}, args...)...)
+			cmd.Dir, cmd.Env = root, scriptEnv("")
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), reason) {
+				t.Fatalf("possible omitted bytes were not refused: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+func TestInlineReviewKeepsLegacyExplicitOutputOutsideCandidate(t *testing.T) {
+	root, skills := ledgerFixture(t, HostClaude)
+	script := skills + "/subagent-driven-development/scripts/review-package"
+	writeProjectFile(t, root, "delivery.txt", "before\n")
+	base := worktreeReviewBaseline(t, root)
+	writeProjectFile(t, root, "delivery.txt", "actual delivery\n")
+	out := filepath.ToSlash(filepath.Join(t.TempDir(), "review.diff"))
+	ledgerCommand(t, root, "bash", script, "--worktree", ledgerPlan, base, "HEAD", out, "--", "delivery.txt")
+	data, err := os.ReadFile(out)
+	if err != nil || !strings.Contains(string(data), "+actual delivery") {
+		t.Fatalf("legacy explicit output did not contain the candidate: %v", err)
+	}
+	cmd := exec.Command("bash", script, "--worktree", ledgerPlan, base, "HEAD", "delivery.txt", "--", "delivery.txt")
+	cmd.Dir, cmd.Env = root, scriptEnv("")
+	message, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(message), "outside the Git worktree") || readProjectFile(t, root, "delivery.txt") != "actual delivery\n" {
+		t.Fatalf("legacy explicit output could overwrite the candidate: %v\n%s", err, message)
+	}
+}
+
 func TestInlineReviewIncludesUncommittedDeliveryWithoutChangingGit(t *testing.T) {
 	root, scripts, s := issueExecutorFixture(t)
 	writeProjectFile(t, root, "updated.txt", "before working review\n")
-	ledgerCommand(t, root, "git", "add", "--", "updated.txt")
-	ledgerCommand(t, root, "git", "-c", "user.name=ledger", "-c", "user.email=ledger@example.invalid", "commit", "-qm", "review baseline")
-	base := ledgerCommand(t, root, "git", "rev-parse", "HEAD")
-	writeProjectFile(t, root, "updated.txt", "after working review\n")
+	writeProjectFile(t, root, "removed.txt", "retired delivery content\n")
+	base := worktreeReviewBaseline(t, root)
+	ledgerCommand(t, root, sessionTestBin, "state", "set", "execution_method", "inline")
+	writeProjectFile(t, root, s.ReportPath, "local verification prose, not delivered\n")
+	writeProjectFile(t, root, "updated.txt", "an intermediate staged version\n")
 	writeProjectFile(t, root, "staged-new.txt", "staged delivery content\n")
-	ledgerCommand(t, root, "git", "add", "--", "staged-new.txt")
-	writeProjectFile(t, root, "new-untracked.txt", "untracked delivery content\n")
-	before := ledgerCommand(t, root, "git", "status", "--porcelain")
-	ledgerCommand(t, root, "bash", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD")
+	ledgerCommand(t, root, "git", "add", "--", "staged-new.txt", "updated.txt")
+	writeProjectFile(t, root, "updated.txt", "actual working review\n")
+	if err := os.Remove(filepath.Join(root, "removed.txt")); err != nil {
+		t.Fatal(err)
+	}
+	writeProjectFile(t, root, "removed.txt/replacement.txt", "replacement at a scoped child path\n")
+	writeProjectFile(t, root, "new [notes].txt", "new untracked delivery content\n")
+	writeProjectFile(t, root, ".git/info/exclude", "/fixture-local.txt\n")
+	writeProjectFile(t, root, "fixture-local.txt", "unrelated ignored output\n")
+	before := worktreeReviewStatus(t, root)
+	index := readProjectFile(t, root, ".git/index")
+	ledgerCommand(t, root, "bash", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD", "--", "updated.txt", "removed.txt", "removed.txt/replacement.txt", "staged-new.txt", "new [notes].txt")
 	diffs, err := filepath.Glob(filepath.Join(root, ".mulix/.runtime/native/sdd/issues/review-*.worktree.diff"))
 	if err != nil || len(diffs) != 1 {
 		t.Fatalf("worktree review package missing: %v %v", diffs, err)
@@ -84,16 +247,52 @@ func TestInlineReviewIncludesUncommittedDeliveryWithoutChangingGit(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"+after working review", "+staged delivery content", "new-untracked.txt"} {
+	for _, want := range []string{"+actual working review", "-retired delivery content", "+replacement at a scoped child path", "+staged delivery content", "new [notes].txt", "+new untracked delivery content"} {
 		if !strings.Contains(string(contents), want) {
 			t.Errorf("review package omitted %q", want)
 		}
 	}
-	if after := ledgerCommand(t, root, "git", "status", "--porcelain"); after != before {
-		t.Fatalf("review changed the index or worktree: %q → %q", before, after)
+	for _, excluded := range []string{"an intermediate staged version", "unrelated ignored output", "/state.yaml", "local verification prose, not delivered"} {
+		if strings.Contains(string(contents), excluded) {
+			t.Errorf("review package included content outside the on-disk candidate: %q", excluded)
+		}
+	}
+	if after := worktreeReviewStatus(t, root); after != before || readProjectFile(t, root, ".git/index") != index {
+		t.Fatalf("review changed the index, refs, or worktree: %q → %q", before, after)
 	}
 	if head := ledgerCommand(t, root, "git", "rev-parse", "HEAD"); head != base {
 		t.Fatal("review created a commit")
+	}
+}
+
+func TestInlineReviewPreservesEarlierPackage(t *testing.T) {
+	root, scripts, s := issueExecutorFixture(t)
+	base := worktreeReviewBaseline(t, root)
+	const first = "original reviewed bytes"
+	const revised = "new version of the delivery"
+	writeProjectFile(t, root, "note.txt", first+"\n")
+	args := []string{scripts + "/review-package", "--worktree", s.TasksDir, base, "HEAD", "--", "note.txt"}
+	ledgerCommand(t, root, "bash", args...)
+	pattern := filepath.Join(root, ".mulix/.runtime/native/sdd/issues/review-*.worktree.diff")
+	old, err := filepath.Glob(pattern)
+	if err != nil || len(old) != 1 {
+		t.Fatalf("expected one owner package: %v %v", old, err)
+	}
+	writeProjectFile(t, root, "note.txt", revised+"\n")
+	ledgerCommand(t, root, "bash", args...)
+	matches, err := filepath.Glob(pattern)
+	if err != nil || len(matches) != 2 {
+		t.Fatalf("the revised candidate replaced its historical package: %v %v", matches, err)
+	}
+	for _, path := range matches {
+		contents, err := os.ReadFile(path)
+		want := revised
+		if path == old[0] {
+			want = first
+		}
+		if err != nil || !strings.Contains(string(contents), "+"+want) {
+			t.Fatalf("wrong contents in versioned review package %q: %v", path, err)
+		}
 	}
 }
 
