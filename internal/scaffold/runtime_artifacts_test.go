@@ -67,6 +67,8 @@ func TestRuntimeArtifactPolicy_StandardSddFilesOnly(t *testing.T) {
 
 func worktreeReviewBaseline(t *testing.T, root string) string {
 	t.Helper()
+	// Detached maintenance can outlive the temporary repository.
+	ledgerCommand(t, root, "git", "config", "maintenance.auto", "false")
 	ledgerCommand(t, root, "git", "config", "core.autocrlf", "false")
 	// Include the synthetic installation in BASE, so only deliberate edits
 	// show up in the review inventory.
@@ -157,7 +159,7 @@ func TestInlineReviewRefusesPathsHiddenByIndexFlags(t *testing.T) {
 			base := worktreeReviewBaseline(t, root)
 			ledgerCommand(t, root, "git", "update-index", flag, "--", "other.txt")
 			writeProjectFile(t, root, "other.txt", "an actual edit hidden from git diff\n")
-			cmd := exec.Command("bash", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD", "--")
+			cmd := exec.Command("bash", "-O", "nocasematch", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD", "--")
 			cmd.Dir, cmd.Env = root, scriptEnv("")
 			out, err := cmd.CombinedOutput()
 			if err == nil || !strings.Contains(string(out), "cannot inspect tracked path: other.txt") {
@@ -238,7 +240,8 @@ func TestInlineReviewIncludesUncommittedDeliveryWithoutChangingGit(t *testing.T)
 	writeProjectFile(t, root, "fixture-local.txt", "unrelated ignored output\n")
 	before := worktreeReviewStatus(t, root)
 	index := readProjectFile(t, root, ".git/index")
-	ledgerCommand(t, root, "bash", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD", "--", "updated.txt", "removed.txt", "removed.txt/replacement.txt", "staged-new.txt", "new [notes].txt")
+	// Git changes the case of its status byte for assume-unchanged entries.
+	ledgerCommand(t, root, "bash", "-O", "nocasematch", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD", "--", "updated.txt", "removed.txt", "removed.txt/replacement.txt", "staged-new.txt", "new [notes].txt")
 	diffs, err := filepath.Glob(filepath.Join(root, ".mulix/.runtime/native/sdd/issues/review-*.worktree.diff"))
 	if err != nil || len(diffs) != 1 {
 		t.Fatalf("worktree review package missing: %v %v", diffs, err)

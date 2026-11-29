@@ -120,9 +120,10 @@ check_git_visibility() {
   while IFS= read -r -d '' entry; do
     path=${entry:2}
     if workflow_output "$path"; then continue; fi
-    case "$entry" in
-      [a-zMS]' '*) printf 'review-package: cannot inspect tracked path: %q (working bytes hidden or index unresolved)\n' "$path" >&2; exit 3 ;;
-    esac
+    if [ "${entry:0:2}" != 'H ' ]; then
+      printf 'review-package: cannot inspect tracked path: %q (working bytes hidden or index unresolved)\n' "$path" >&2
+      exit 3
+    fi
     printf '%s\0' "$path"
   done < "$prefix.flags" > "$prefix.tracked"
 

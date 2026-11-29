@@ -57,7 +57,8 @@ jobs:
   native:
     name: Native ${{ matrix.target }}
     needs: bundles
-    timeout-minutes: 25
+    # Windows needs room for two bounded 14-minute root suites plus the other checks.
+    timeout-minutes: ${{ startsWith(matrix.target, 'windows_') && 40 || 25 }}
     strategy:
       fail-fast: false
       matrix:

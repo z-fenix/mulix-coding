@@ -113,13 +113,17 @@ def packages(runner, label, cwd):
 def go_tests(runner, label, cwd, target, policy, profile=None, race=False, required=None, env=None):
     inventory = packages(runner, label, cwd)
     argv = ["go", "test", "-count=1", "-json"]
+    windows_root = target.startswith("windows_") and label in ("root-full", "root-base")
+    if windows_root:
+        # Let Go emit per-package diagnostics before the outer process deadline.
+        argv += ["-timeout=13m"]
     if profile is not None:
         argv += ["-coverprofile=" + str(profile)]
         if Path(cwd).name == "todo-cli":
             argv += ["-coverpkg=./..."]
     if race:
         argv += ["-race"]
-    result = runner.run(label, argv + ["./..."], cwd=cwd, env=env)
+    result = runner.run(label, argv + ["./..."], cwd=cwd, env=env, timeout=840 if windows_root else 600)
     return evaluate_go(result.stdout, inventory, target, policy, required=required)
 
 
