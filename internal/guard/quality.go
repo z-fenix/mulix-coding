@@ -68,6 +68,15 @@ func ValidateTaskClosure(root string, s flow.State, n int) (quality.RunRecord, e
 	return r, nil
 }
 
+func checkReviewApproval(root string, s flow.State) Result {
+	p := s.QualityProject(root)
+	c, err := quality.LoadContract(p)
+	if err == nil {
+		err = quality.ValidateContentReview(p, c, s.ReviewApproval)
+	}
+	return qualityResult("review-approval-current", err)
+}
+
 func checkVerificationEvidence(root string, s flow.State) Result {
 	p := s.QualityProject(root)
 	c, err := quality.LoadContract(p)

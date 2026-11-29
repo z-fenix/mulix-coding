@@ -40,27 +40,26 @@ For each Partial/Missing category, it's a candidate question — unless
 the answer wouldn't materially change implementation, or it's really a
 design/task-breakdown question that belongs in design/tasks instead.
 
-## Ask up to 5, one at a time
+## Ask in dependency order
 
-Build a prioritized queue (max 5 total) of the `NEEDS CLARIFICATION`
-markers and other real ambiguity found above, ranked by how much
-downstream rework a wrong guess would cause. Then:
+Resolve facts from the spec, code and project domain docs before asking the
+human. Rank only decisions that would materially change behavior, scope or
+acceptance. In each round:
 
-- Present **exactly one question at a time**, never a batch dump.
-- Each question must be answerable with a short multiple-choice (2-5
-  mutually exclusive options) or a short-phrase answer (<=5 words).
-- State your recommended option and why, so the human can just say "yes"
-  if they agree.
-- For each accepted answer, add `- Q: <question> → A: <answer>` under
-  `## Clarifications` / `### Session YYYY-MM-DD`, and update the affected
-  requirement, criterion or scenario. Use the draft body for a remote change
-  and edit the spec directly only for local Markdown or legacy.
-- Stop when all critical ambiguity is resolved, the human says "done" /
-  "good" / "no more", or you hit 5 questions — whichever comes first.
+1. Ask together the independent decisions whose prerequisites are settled.
+   Give each a recommendation and why; defer questions that depend on an
+   unanswered decision.
+2. Record each accepted answer as `- Q: <question> → A: <answer>` under
+   `## Clarifications` / `### Session YYYY-MM-DD`. Update the affected
+   requirement, criterion or scenario and replace its blocker marker. Draft
+   separately for remote edits; edit the spec directly only for local Markdown
+   or legacy.
+3. Rescan the revised spec for the next round. Advance only when no material
+   ambiguity remains. If the human stops while a blocker remains, report it
+   and stay in Clarify.
 
-If there is genuinely nothing worth asking (a rare, small bounded
-change), say so to the human and get their explicit agreement to skip,
-then record `clarify_skipped=true` — don't skip silently.
+If there are no material questions, explain why and obtain explicit
+agreement before recording `clarify_skipped=true`.
 
 ## Confirm remote clarifications (GitHub/GitLab only)
 
@@ -79,9 +78,10 @@ approval or an unreachable/mismatched target.
 
 ## Advancing out of this phase
 
-The recorded spec must contain `## Clarifications`, or an explicit skip
-must be recorded. Both remote exits require the verified current spec
-snapshot. Run the matching `mulix guard` first, then:
+Both exits require no recorded blockers and a current spec snapshot for a
+remote tracker. A normal exit requires accepted decisions under `##
+Clarifications`; a skip requires explicit agreement. Run the matching
+`mulix guard` first, then transition without `--force`:
 
 ```sh
 mulix state transition clarify-complete

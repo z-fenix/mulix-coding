@@ -132,6 +132,13 @@ func Load(root, change string) (flow.State, error) {
 
 // validateArtifacts checks new fields without imposing new rules on untouched legacy records.
 func validateArtifacts(root string, s flow.State) error {
+	if err := s.Integration.Validate(s.Archived); err != nil {
+		return fmt.Errorf("state: %w", err)
+	}
+	set := s.TaskSet()
+	if err := set.Validate(); err != nil {
+		return fmt.Errorf("state: %w", err)
+	}
 	switch s.ArtifactLayout {
 	case "":
 		if s.Tracker != nil || s.TasksDir != "" {
@@ -159,6 +166,12 @@ func validateArtifacts(root string, s flow.State) error {
 	for slot, m := range s.Tracker.Issues {
 		if slot == 0 && m.Path == s.SpecPath {
 			continue
+		}
+		if !set.Active(slot) {
+			retired, ok := set.RetiredTask(slot)
+			if !ok || retired.Path != m.Path || !m.Published() {
+				return fmt.Errorf("state: Issue slot %d is not active or an intact retired binding", slot)
+			}
 		}
 		name, owned := strings.CutPrefix(m.Path, s.TasksDir+"/")
 		digits, _, hasDash := strings.Cut(name, "-")

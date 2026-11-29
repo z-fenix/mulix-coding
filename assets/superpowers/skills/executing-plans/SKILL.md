@@ -44,8 +44,9 @@ those, stop and ask.
 
 ## When to Use
 
-- You have a plan from writing-plans and your human partner
-  chose inline execution at the handoff.
+- You have an approved plan and Mulix state records inline execution.
+  `mulix-build` sets it by default for an unchanged bounded plan; otherwise
+  the human chooses it. A recorded choice does not need to be repeated.
 - Your harness has no subagent tool (see the per-platform references in
   `../using-superpowers/references/`). Never fabricate a dispatch; run
   the plan here.
@@ -258,9 +259,13 @@ mark the todo complete and take the next task.
 
 ## Final Review
 
-Run `../subagent-driven-development/scripts/review-package PLAN_FILE MERGE_BASE HEAD`
-by its absolute path, from the working tree you're executing in (MERGE_BASE = the commit the branch started from, e.g.
-`git merge-base main HEAD`) and review from the file it prints.
+Run `bash <skills-dir>/subagent-driven-development/scripts/review-package --worktree PLAN_FILE MERGE_BASE HEAD`
+from the project root. Use the branch's starting commit for `MERGE_BASE`.
+Review the tracked worktree diff and read each intended untracked delivery
+file listed in the package. Include staged-only delivery content if it
+will ship; unlike a commit range alone this works before any commit is
+authorized. Review the actual intended content, not unrelated workspace
+files, and do not stage or commit just to obtain a review.
 
 **With a subagent tool:** dispatch the reviewer on the most capable
 available model — the whole-branch review is a judgment task — using

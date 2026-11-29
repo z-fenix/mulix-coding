@@ -1,9 +1,47 @@
 ---
 name: mulix-using
-description: Use at the start of any session in a mulix-managed project, and whenever about to write or edit a file, to check which phase gates apply right now.
+description: Use when starting a session, exploring a throwaway prototype, resuming a change, or about to write in a mulix-managed project.
 ---
 
 # Using mulix
+
+## Route the request before registering
+
+Run `mulix context show` with the current session identity. A successful
+result with an empty `change` is a valid no-change context. A resolution
+error is not an empty context; stay read-only until it is resolved.
+
+- **Discussion:** The user wants analysis, feedback, or a recommendation
+  without changes. Answer read-only in the current context, even if a
+  delivery change is selected. Do not register, reselect, advance, or start
+  a prototype just for a discussion.
+- **Exploration (spike):** The user wants to try something runnable before
+  committing to delivery. Require their authorization and a valid no-change context. If a
+  change is selected, keep that context read-only. Open a separately
+  authorized, isolated workspace in the host and recheck `mulix context show`
+  there before writing; changing the shell directory alone doesn't change
+  the hook's context. In the no-change workspace, resolve `scratch-dir`,
+  create that directory privately if absent, and make a fresh private
+  subdirectory for the prototype. Use `brainstorming`'s standalone spike
+  path. Keep delivery files, active/session selections and Issues unchanged.
+  Report the findings and the location of any retained prototype; its test
+  log is not delivery evidence.
+- **Delivery:** The user wants to implement a change for delivery. Resume
+  the intended change or [register a new one](#register-a-delivery-change).
+  Then follow its current phase. If the same unarchived delivery needs a
+  change to approved inputs, follow the [amendment route](references/amendment.md)
+  before changing them. An active change does not make an unrelated exploration
+  part of that change.
+
+If the input is an original, unbound request needing triage, use the
+[raw request intake](references/intake.md). Skip triage for specification-derived
+work; continue with its recorded change and phase.
+
+If intent is unclear and it changes the route, ask whether the user wants
+read-only discussion, a throwaway prototype, or a delivery change. Do not
+ask again when intent is already clear.
+
+## The delivery workflow
 
 mulix provides a seven-phase workflow with write-tool checks and
 transition evidence guards, backed by agent discipline:
@@ -16,11 +54,11 @@ specify → clarify → design → tasks → build → verify → archive
 |---------|-----------------|-------------------------------------------------|--------|
 | specify | `mulix-specify` | —                                               | `spec_path`; publish a bound spec only for a remote tracker |
 | clarify | `mulix-clarify` | —                                               | spec `## Clarifications`; confirmed sync for a remote spec |
-| design  | `mulix-design`  | `brainstorming`                                 | approved design; `specs/*-design.md` under runtime (architectural) |
+| design  | `mulix-design`  | `brainstorming`                                 | approved short or full design in the change's runtime `specs/` |
 | tasks   | `mulix-tasks`   | `writing-plans`                                 | `tasks_dir` task documents, or legacy `tasks_path` |
 | build   | `mulix-build`   | `test-driven-development` + `subagent-driven-development` or `executing-plans` | code, tests, receipts and `sdd/<plan>/` ledger |
 | verify  | `mulix-verify`  | `verification-before-completion`                | `report_path` and current verification receipt |
-| archive | `mulix-archive` | `finishing-a-development-branch`                | local archive; optional separately authorized spec close |
+| archive | `mulix-archive` | `finishing-a-development-branch`                | matching integration evidence; optional separately authorized spec close |
 
 1. On Claude Code, a **PreToolUse hook** checks only `Write`/`Edit`
    against the current phase's whitelist. Read a deny's reason and next
@@ -44,10 +82,15 @@ specify → clarify → design → tasks → build → verify → archive
    a nonempty `--reason` records a recovery bypass, never test qualification,
    and cannot make an illegal event legal or bypass remote sync.
 
-## Resolve the change first
+## Resolve the delivery phase
 
-Run `mulix state show` before choosing the phase skill. Use its phase and
-paths, not conversation history or the project's default tracker:
+For the selected delivery change, use `mulix handoff` on resume to find the
+spec, approved design, active plan, owning ledger, and the next local action
+or blocker. It reads existing evidence without selecting a change, running
+tests or querying the tracker. Read the referenced inputs before acting.
+For approval flags and tracker details use `mulix state show`; follow the
+current phase and paths rather than conversation history or the project's
+default tracker:
 
 | `artifact_layout` and `tracker` | Artifact and publication rules |
 | --- | --- |
@@ -80,6 +123,10 @@ In **session** mode, use the host-provided identity: `MULIX_SESSION_ID` from
 SessionStart, or explicit `--session-id '<host-id>'` when it is not inherited.
 Explicit identity overrides the environment. No identity means global use;
 an empty/invalid supplied identity is an error, not permission to guess one.
+For bundled helpers that query context themselves (including the visual
+companion), pass the same host identity as `MULIX_SESSION_ID` in the helper's
+environment if SessionStart did not export it. A flag on a previous CLI
+call is not inherited by the helper.
 
 | Source | Next action |
 | --- | --- |
@@ -125,15 +172,23 @@ snapshot; a switch affects the next call, not an already-running process.
   `migrations/` and `_shared/` inside runtime are history, not new destinations.
   Init/update preserve those files and their sensitive-file ignore rules.
 
-## Starting a new change
+## Register a delivery change
 
-`mulix new "<title>"` creates an owned runtime directory and state in
-specify, and selects it for the effective context. With tracker setup,
-it pins that project's tracker and native paths in the new state. In a
-project without tracker setup it creates the legacy docs directories instead.
-Start the change before drafting. IDs use the local date, e.g.
-`2026-10-14-add-login`, with `-2`, `-3` for collisions. Existing changes
-keep their IDs and layouts; select them as-is.
+For new work the user intends to deliver, run `mulix new "<title>"`
+before drafting the delivery spec. It creates an owned runtime directory
+and state in `specify`, and selects it for the effective context. With
+tracker setup it pins the tracker and native paths; otherwise it creates
+the legacy docs directories.
+
+**Promotion** is registering a delivery change after the user decides to
+ship an exploration. Bring the findings into Specify and keep prototype
+files separate. Follow the same seven phases and tracker rules; no
+exploration receipt, approval or passing log is inherited. In Build,
+follow `mulix-build`'s promotion steps before bringing over source.
+The decision to deliver does not authorize commits, pushes or publication.
+
+IDs use the local date, e.g. `2026-10-14-add-login`, with `-2`, `-3` for
+collisions. Existing changes keep their IDs and layouts; select them as-is.
 
 ## Red flags — stop and reconsider
 

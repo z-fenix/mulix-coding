@@ -34,10 +34,8 @@
   - Deployed independently
   - Demonstrated to users independently
 
-  For a small bounded change or a spike (see how the change was
-  classified during specify), a single User Story 1 is often enough —
-  don't invent P2/P3 stories that don't exist just to fill out the
-  template.
+  If one user journey covers the change, a single User Story 1 is enough.
+  Don't invent P2/P3 stories just to fill out the template.
 -->
 
 ### User Story 1 - [Brief Title] (Priority: P1)
@@ -112,10 +110,12 @@
 - **FR-004**: System MUST [data requirement, e.g., "persist user preferences"]
 - **FR-005**: System MUST [behavior, e.g., "log all security events"]
 
-*Example of marking unclear requirements:*
+*Example of marking unclear requirements (not part of the contract):*
 
+```text
 - **FR-006**: System MUST authenticate users via [NEEDS CLARIFICATION: auth method not specified - email/password, SSO, OAuth?]
 - **FR-007**: System MUST retain user data for [NEEDS CLARIFICATION: retention period not specified]
+```
 
 ### Key Entities *(include if feature involves data)*
 
@@ -184,7 +184,7 @@ normal, boundary, error, permission and integration behavior against the spec.
 
 ## Clarifications
 
-<!-- The clarify phase's guard checks for this exact "## Clarifications"
-     heading. Record each question and its answer here as the clarify
-     phase resolves NEEDS CLARIFICATION markers above, or set
-     clarify_skipped=true in state and explain why here instead. -->
+<!-- Record accepted decisions here as the clarify phase resolves the
+     NEEDS CLARIFICATION markers in the body. A heading is not a record.
+     If no material ambiguity exists, get explicit agreement before
+     setting clarify_skipped=true. -->

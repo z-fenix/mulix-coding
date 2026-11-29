@@ -72,6 +72,7 @@ func TestQualityCLIVerificationCannotSurviveCorrectivePhaseCycle(t *testing.T) {
 			}
 			previous, _ := quality.Latest(before.QualityRuns, 0, "verify")
 			if start == "archive" {
+				recordFixtureReview(t)
 				qualityCommand(t, "state", "transition", "verify-pass")
 			}
 			qualityCommand(t, "state", "set", "verify_result", "fail")
@@ -90,8 +91,9 @@ func TestQualityCLIVerificationCannotSurviveCorrectivePhaseCycle(t *testing.T) {
 			if current.ID == previous.ID {
 				t.Fatal("fresh verification did not replace old receipt")
 			}
+			recordFixtureReview(t)
 			qualityCommand(t, "state", "transition", "verify-pass")
-			qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
+			prepareLocalArchiveFixture(t, root)
 			qualityCommand(t, "state", "transition", "archived")
 		})
 	}

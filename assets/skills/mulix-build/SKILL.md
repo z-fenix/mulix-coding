@@ -7,14 +7,20 @@ description: Use when the active change is in the build phase, before writing an
 
 Read `mulix state show`: `spec_path` and, for `runtime-issues-v1`, the
 numbered files in `tasks_dir` are the approved inputs. A legacy change uses
-its single `tasks_path` plan. Read the spec and plan before implementation.
+its single `tasks_path` plan. If state shows `task_order`, schedule only
+those IDs in that order. Pass each stable ID, not its position, to task and
+Issue commands. Read the spec and active plan before implementation.
 
 ## Choose the executor
 
-Recommend a method based on dependencies, task count and the cost of a
-mistake. Get the human's choice, then record `mulix state set execution_method
-subagent-driven` or `inline`. On a return from Verify, keep the recorded
-method unless the human asks to change it.
+Keep a recorded `execution_method` on resume or after feedback unless
+the human asks to change it. Record an explicit executor choice if already
+provided. Otherwise default to `mulix state set execution_method inline` for a
+bounded plan that passed self-review against its approved short design.
+For an architectural change, or an older change without a recoverable
+bounded handoff, recommend a method and record the human's choice. If
+implementation would exceed the approved scope or acceptance criteria,
+stop for a new decision rather than treating the existing approval as permission.
 
 - **subagent-driven:** `subagent-driven-development` implements and reviews
   each task before a whole-change review.
@@ -28,6 +34,19 @@ human's permission; commands and hook context must refer to the same checkout.
 
 ## Execute and record
 
+On resume, use `mulix handoff` to locate the owning ledger, completed task
+evidence and the first unfinished task in approved order. Read the referenced
+plan and current notes. If a receipt is valid for closure, record it through
+the executor rather than re-running the suite just to resume. A missing or
+ambiguous dependency hint is not proof of independence; inspect the task.
+Only parallelize tasks with verified independent prerequisites and disjoint
+files, fixtures, services and other shared resources. Otherwise stay sequential.
+
+After an amendment, use current task receipts rather than old completion
+markers to choose what to resume. Keep the old ledger as history. Retake
+retired or invalidated task evidence on the applicable baseline; request a
+new scope decision if you cannot establish it safely.
+
 1. Use `sdd-workspace` with the selected plan path from state, from the
    project root with the current session identity. Native work uses the
    owning `sdd/issues/` workspace; legacy uses its plan-file workspace.
@@ -40,6 +59,23 @@ human's permission; commands and hook context must refer to the same checkout.
    Keep the approved inputs, policy and test stable across the RED/GREEN pair.
    An infrastructure failure is not RED. For a reasoned documentation or
    verification task run `mulix test run --task N --stage check`.
+
+   **Promotion from a spike:** Start from the delivery baseline without the
+   prototype implementation. Derive or review the mapped test against the
+   approved spec and observe its behavioral RED there. Only then apply the
+   prototype source needed for this task, run GREEN, and review the result.
+   A separately built, throwaway prototype is not production code written
+   ahead of its test: it can be reused *after* RED without rewriting it.
+   This promotion rule applies to both executors, ahead of generic TDD
+   cleanup guidance. When dispatching an implementer, pass the prototype
+   location and the RED-before-import rule alongside the task brief.
+   Keep the original prototype outside the delivery workspace; its logs,
+   pass claims and approvals do not count toward closure. If early reuse
+   already made the test pass, preserve the work and agree how to restore
+   the pre-prototype baseline safely. RED and GREEN must run in the same
+   delivery checkout and change. Stop if that baseline cannot be restored;
+   a passing test, an artificial failure, or a CHECK cannot substitute for RED.
+
 3. Record verified step outcomes and command/result evidence in the task's
    `### Task N` ledger section. **Native task files are not progress
    files:** preserve their prose and inputs, including all step markers.

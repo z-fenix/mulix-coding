@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -107,7 +108,7 @@ func stampKarateSource(h io.Writer, rel string, data []byte) {
 	h.Write([]byte{0})
 }
 
-func hashFiles(p Project, paths []string, allowMissing bool, karate io.Writer) (string, error) {
+func hashFiles(p Project, paths []string, allowMissing, stampMissing bool, karate io.Writer) (string, error) {
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
 	h := sha256.New()
@@ -121,7 +122,9 @@ func hashFiles(p Project, paths []string, allowMissing bool, karate io.Writer) (
 		}
 		info, err := os.Lstat(filepath.Join(p.Root, filepath.FromSlash(rel)))
 		if os.IsNotExist(err) && allowMissing {
-			fmt.Fprintf(h, "%s\x00deleted\x00", rel)
+			if stampMissing {
+				fmt.Fprintf(h, "%s\x00deleted\x00", rel)
+			}
 			continue
 		}
 		if err != nil {
@@ -178,6 +181,10 @@ func versionNativeContract(p Project, spec []byte, docs []TaskDocument, policyDa
 }
 
 func Fingerprint(p Project, c Contract, task int) (Snapshot, error) {
+	return fingerprint(p, c, task, true)
+}
+
+func fingerprint(p Project, c Contract, task int, stampMissing bool) (Snapshot, error) {
 	var s Snapshot
 	root, err := filepath.Abs(p.Root)
 	if err != nil {
@@ -199,61 +206,65 @@ func Fingerprint(p Project, c Contract, task int) (Snapshot, error) {
 		}
 		s.Contract = live.native.digest
 	} else {
-		spec, err := ReadProjectFile(root, p.SpecPath)
+		s.Contract, err = ContractVersion(p, c)
 		if err != nil {
 			return s, err
 		}
-		plan, err := ReadProjectFile(root, p.TasksPath)
-		if err != nil {
-			return s, err
-		}
-		policy, err := ReadProjectFile(root, PolicyPath)
-		if err != nil {
-			return s, err
-		}
-		s.Contract = Digest([]byte(p.SpecPath + "\x00" + string(spec) + "\x00" + p.TasksPath + "\x00" + string(normalizedPlan(plan)) + "\x00" + string(policy)))
 	}
 	paths, rev, err := sourcePaths(p)
 	if err != nil {
 		return s, err
 	}
 	s.Revision = rev
-	s.Source, err = hashFiles(p, paths, true, nil)
+	if rev != "" {
+		ignored, err := ignoredGoInputs(context.Background(), p, c, task)
+		if err != nil {
+			return s, err
+		}
+		paths = append(paths, ignored...)
+	}
+	s.Source, err = hashFiles(p, paths, true, stampMissing, nil)
 	if err != nil {
 		return s, err
 	}
-	var tests []string
-	for _, tc := range c.SelectedCases(task) {
-		if excluded(p, tc.File) && !karateCasePath(p, tc, tc.Task == 0) {
-			return s, fmt.Errorf("mapped test input is excluded workflow output: %s", tc.File)
-		}
-		tests = append(tests, tc.File)
-	}
-	// Legacy policy lookup keeps using the physical root. Native selection
-	// must use the parsed policy bound to the contract we just checked.
 	project := p
 	project.Root = root
-	policyConfig, err := executionPolicy(project, c)
+	tests, karateBound, err := fingerprintTestPaths(project, c, task)
 	if err != nil {
 		return s, err
 	}
 	stagedInputs := sha256.New()
+	s.Tests, err = hashFiles(p, tests, false, false, stagedInputs)
+	if karateBound && err == nil {
+		s.KarateSources = hex.EncodeToString(stagedInputs.Sum(nil))
+	}
+	return s, err
+}
+
+func fingerprintTestPaths(p Project, c Contract, task int) ([]string, bool, error) {
+	var tests []string
+	for _, tc := range c.SelectedCases(task) {
+		if excluded(p, tc.File) && !karateCasePath(p, tc, tc.Task == 0) {
+			return nil, false, fmt.Errorf("mapped test input is excluded workflow output: %s", tc.File)
+		}
+		tests = append(tests, tc.File)
+	}
+	policyConfig, err := executionPolicy(p, c)
+	if err != nil {
+		return nil, false, err
+	}
 	karateBound := false
 	for _, suite := range policyConfig.Suites {
 		if suite.Format != KarateFormat || !suiteSelected(c, suite.ID, task) {
 			continue
 		}
-		selection, e := karateInputs(p, c, suite, task)
-		if e != nil {
-			return s, e
+		selection, err := karateInputs(p, c, suite, task)
+		if err != nil {
+			return nil, false, err
 		}
 		karateBound = true
 		tests = append(tests, selection.Features...)
 		tests = append(tests, selection.Helpers...)
 	}
-	s.Tests, err = hashFiles(p, tests, false, stagedInputs)
-	if karateBound && err == nil {
-		s.KarateSources = hex.EncodeToString(stagedInputs.Sum(nil))
-	}
-	return s, err
+	return tests, karateBound, nil
 }

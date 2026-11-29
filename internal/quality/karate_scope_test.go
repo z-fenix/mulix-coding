@@ -62,6 +62,28 @@ verify_cases:
 	return p
 }
 
+func TestKarateFinalScopeDoesNotConsumeRetiredTaskEntries(t *testing.T) {
+	p := karateFixture(t)
+	c, err := LoadContract(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := LoadPolicy(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.TaskSet = &TaskSet{Order: []int{2}, Retired: []TaskInput{{Number: 1, ArtifactInput: ArtifactInput{Path: p.TasksPath}}}}
+	c.Tasks, c.Cases = c.Tasks[1:], c.Cases[1:]
+	in, err := karateInputs(p, c, policy.Suites[0], 0)
+	if err != nil || !slices.Equal(in.Features, []string{karateFinal, karateB}) {
+		t.Fatalf("retired feature changed the active and final scope: %+v %v", in, err)
+	}
+	put(t, p.Root, ".mulix/.runtime/001-x/tests/features/task-3/unapproved.feature", "fixture\n")
+	if _, err := karateInputs(p, c, policy.Suites[0], 0); err == nil {
+		t.Fatal("unapproved task files cannot silently enter the final suite")
+	}
+}
+
 func TestKarateContractScopesByTaskAndFinal(t *testing.T) {
 	p := karateFixture(t)
 	c, err := LoadContract(p)

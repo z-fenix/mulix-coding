@@ -45,7 +45,11 @@ type SuiteResult struct {
 	KarateSources  string       `yaml:"karate_sources,omitempty" json:"karate_sources,omitempty"`
 	EventDigest    string       `yaml:"events_sha256,omitempty" json:"events_sha256,omitempty"`
 }
+
+const RunRecordSchema = "mulix.run.v2"
+
 type RunRecord struct {
+	Schema            string          `yaml:"schema,omitempty" json:"schema,omitempty"`
 	ID                string          `yaml:"id" json:"id"`
 	Task              int             `yaml:"task" json:"task"`
 	Stage             string          `yaml:"stage" json:"stage"`

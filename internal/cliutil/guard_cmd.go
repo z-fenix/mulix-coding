@@ -35,6 +35,25 @@ func newGuardCmd() *cobra.Command {
 		if err := recheckTrackerInputs(store.Root(), s, verified); err != nil {
 			return fmt.Errorf("tracker sync for %s: %w", event, err)
 		}
+		if report.Passed() && event == flow.EventArchiveFeedback {
+			if err := checkArchiveFeedbackPending(cmd.Context(), store.Root(), s); err != nil {
+				return err
+			}
+		}
+		if report.Passed() && event == flow.EventArchived {
+			if _, err := readArchiveEvidence(cmd.Context(), store.Root(), s); err != nil {
+				return err
+			}
+			if err := recheckTrackerInputs(store.Root(), s, verified); err != nil {
+				return fmt.Errorf("tracker sync for %s: %w", event, err)
+			}
+		}
+		if report.Passed() {
+			preview := s
+			if err := recordApprovedInputs(store.Root(), &preview, event); err != nil {
+				return err
+			}
+		}
 		printContextSummary(r)
 		printGuardReport(report)
 		if !report.Passed() {

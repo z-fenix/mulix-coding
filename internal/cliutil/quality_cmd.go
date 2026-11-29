@@ -284,6 +284,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 	if initial.Phase != want || initial.Archived {
 		return fmt.Errorf("%s runs only in active %s phase", stage, want)
 	}
+	if err := guard.CheckAmendment(store.Root(), initial); err != nil {
+		return err
+	}
 	p := initial.QualityProject(store.Root())
 	contract, err := quality.LoadContract(p)
 	if err != nil {
@@ -308,13 +311,13 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 		report = path.Join(workspace, fmt.Sprintf("task-%d-report.md", task))
 	}
 	inputsMatch := func(s *flow.State) bool {
-		return s.Phase == want && !s.Archived && s.SpecPath == p.SpecPath &&
+		return s.Phase == want && !s.Archived && len(s.Amendments) == len(initial.Amendments) && s.SpecPath == p.SpecPath &&
 			s.ArtifactLayout == initial.ArtifactLayout && s.PlanPath() == initial.PlanPath() &&
 			(p.TasksDir == "" || s.ReportPath == p.ReportPath)
 	}
 	// Invalidate the old result before starting subprocesses. Interruptions and
 	// failed final writes must never leave an earlier green usable.
-	pending := quality.RunRecord{ID: "pending-" + rand.Text(), Task: task, Stage: stage, Started: time.Now().UTC(), Error: "execution started but has not completed"}
+	pending := quality.RunRecord{Schema: quality.RunRecordSchema, ID: "pending-" + rand.Text(), Task: task, Stage: stage, Started: time.Now().UTC(), Error: "execution started but has not completed"}
 	_, err = state.Update(cmd.Context(), p.Root, r.Change, func(current *flow.State) error {
 		if !inputsMatch(current) {
 			return fmt.Errorf("change phase or inputs changed before execution")
@@ -346,6 +349,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 	record := pending
 	if runErr == nil {
 		record, runErr = quality.Run(cmd.Context(), p, contract, policy, task, stage, path.Join(r.ScratchDir, "verification"))
+		record.Schema = quality.RunRecordSchema
 	} else {
 		record.Finished = time.Now().UTC()
 		record.Error = runErr.Error()
@@ -364,8 +368,8 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 			}
 		}
 		latest, ok := quality.Latest(current.QualityRuns, task, stage)
-		if !ok || latest.ID != pending.ID {
-			return fmt.Errorf("a newer attempt superseded this execution")
+		if !ok || latest.ID != pending.ID || latest.Error != pending.Error {
+			return fmt.Errorf("this execution attempt was replaced or invalidated")
 		}
 		if record.Success {
 			now, e := quality.ExecutionFingerprint(p, contract, task)

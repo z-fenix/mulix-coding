@@ -52,8 +52,20 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
     def state_set(field, value):
         cli('state', 'set', field, value)
 
+    def git(*args):
+        git_env = {key: value for key, value in env.items() if not key.startswith('GIT_')}
+        git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', GIT_ALLOW_PROTOCOL='')
+        return subprocess.run(['git', '-c', 'user.name=Mulix fixture', '-c', 'user.email=fixture@example.invalid',
+                               '-c', 'core.autocrlf=false', '-c', 'core.hooksPath=' + os.devnull, *args],
+                              cwd=root, env=git_env, text=True, check=True, capture_output=True, timeout=30).stdout.strip()
+
     def transition(event, ok=True):
         return cli('state', 'transition', event, ok=ok)
+
+    def record_review():
+        preview = cli('review', '--dry-run')
+        token = next(line.removeprefix('token: ') for line in preview.splitlines() if line.startswith('token: '))
+        cli('review', '--expect', token)
 
     class Service(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -102,7 +114,10 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
             put(spec, '# Smoke specification\nFR-001: Preserve API behavior.\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Each endpoint returns its specified value.\n```\n')
             transition('spec-complete')
             state_set('clarify_skipped', 'true'); transition('clarify-skipped')
-            state_set('design_track', 'bounded'); state_set('design_approved', 'true'); transition('design-approved')
+            design = runtime + '/specs/bounded.md'
+            put(design, '# Scoped smoke design\nKeep the loopback API contract and verify task and final scopes.\n')
+            state_set('design_track', 'bounded'); state_set('design_path', design)
+            state_set('design_approved', 'true'); transition('design-approved')
             first = 'features/task-1/first case.feature'
             second = 'features/task-2/second.feature'
             final = 'features/final/integration.feature'
@@ -185,12 +200,30 @@ And match response.value == {json.dumps(expected)}
             data['joined'] = True; put('behavior.json', json.dumps(data))
             transition('build-complete')
             assert sorted(scenario_run('verify')) == sorted([(first,'值保持不变',True),(second,'second',True),(final,'joined flow',True)])
+            record_review()
             before = karate_runs()
             transition('verify-pass'); state_set('archive_confirmation', 'confirmed')
             data['unrelated'] = True; put('behavior.json', json.dumps(data))
             transition('archived', ok=False)
             assert karate_runs() == before, 'stale archive unexpectedly launched a runner'
+            git('init', '-q', '-b', 'main')
+            git('commit', '-q', '--allow-empty', '-m', 'fixture baseline')
+            baseline = git('rev-parse', 'HEAD')
+            git('switch', '-qc', 'feature')
+            git('add', '-A', '--', '.', ':(exclude).mulix/.runtime/**', ':(exclude).mulix/active')
+            git('add', '--force', '--', runtime + '/tests')
+            git('commit', '-qm', 'fixture delivery')
+            candidate = git('rev-parse', 'HEAD')
             assert len(scenario_run('verify')) == 3
+            record_review()
+            preview = cli('integration', 'target', 'local', 'main', '--dry-run')
+            token = next(line.removeprefix('token: ') for line in preview.splitlines() if line.startswith('token: '))
+            cli('integration', 'target', 'local', 'main', '--expect', token)
+            cli('integration', 'prepare')
+            state_set('archive_confirmation', 'confirmed')
+            transition('archived', ok=False)
+            git('merge-base', '--is-ancestor', baseline, candidate)
+            git('update-ref', 'refs/heads/main', candidate, baseline)
             before = karate_runs(); transition('archived')
             assert karate_runs() == before, 'archive relaunched JAR'
             actual = {f.relative_to(root).as_posix(): f.read_bytes() for f in (root/runtime/'tests').rglob('*') if f.is_file()}

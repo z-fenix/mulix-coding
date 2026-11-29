@@ -13,44 +13,69 @@ input drift or unresolved blockers; return to the phase that owns the fix.
 Project-specific evidence supplements the native receipt and does not replace
 the human integration decision below.
 
-**REQUIRED SUB-SKILL:** invoke `finishing-a-development-branch` for its
-branch options and integration steps. Its test gate uses the current Mulix
-verification receipt; do not rerun an unchanged suite for closure. Present
-its menu (merge locally / push and open a PR / keep as-is — discarding only
-on an explicit request) and carry out the human's choice.
+## Confirm and prepare the target
 
-Do not author project files in this phase. Claude Code's PreToolUse
-hook checks `Write`/`Edit`, not Bash, MCP, NotebookEdit or other writers;
-missing paths are allowed; legacy errors fail open, while invalid session
-context blocks writes (see `mulix-using`). Hosts without
-the hook rely on discipline. This is not a sandbox or permission to route
-around the whitelist. Authorized finishing uses git/CLI commands, which
-are not gated by this hook. Finish any authorized code/revision-changing Git
-operations before the final readiness check. If they stale the receipt, run
-`mulix verify` again in this not-yet-archived phase before `archived`; it binds
-all suites to the current source/revision/report. If that revalidation fails,
-`mulix state transition verify-fail` returns to build for correction. Preserve
-the change's state, spec, task, report and design paths as shown in state;
-legacy artifacts remain in their original layout. Only commit/push when
-explicitly authorized; a commit skipped by authorization remains skipped.
-Keep the git-ignored `sdd/` workspace locally
-for the change's execution record; do not clean it away. Companion sessions,
-diagnostic files and ad-hoc verification output live in system scratch and
-are not part of the retained record.
+Use the integration choices from `finishing-a-development-branch`: local
+merge, push/open a PR, or keep the work. Use this skill's evidence and
+cleanup rules instead of that skill's finish gate. A choice alone is not
+proof or permission to commit, push, open, or merge; get authorization for
+each external or Git action before carrying it out.
 
-Only after the human has chosen — never inferred from silence — record
-it:
+Before the first merge or PR, review the exact repository and base branch:
 
+```sh
+mulix integration target local main --dry-run
+mulix integration target local main --expect TOKEN
 ```
+
+For a forge, use `github` or `gitlab` with an explicit `--host` and
+`--project`. The delivery target is independent of the Issue tracker. Use
+the target recorded in state, not an ambient default; reconfirm a replacement.
+After any authorized commit, run `mulix verify` on that exact revision
+if the current receipt is stale. `mulix integration prepare` checks its
+committed inputs against the receipt; run it before integration. Stage
+only deliverable inputs, not local workflow output that would change
+when verification records a receipt. Do not author delivery files in
+Archive or use another writer to get around the hook.
+
+## Check actual integration
+
+- **Keeping the work or opening a PR is not archival.** Record the selected
+  request with `mulix integration link <number>` and keep the change in Archive
+  until it has actually merged. For forge closure, keep access to the exact
+  verified candidate checkout, including after squash.
+- **Local merge:** Verify the actual target result if it differs from the
+  tested revision or changed inputs. If a merge needs substantive changes
+  to the proposed delivery, settle them and review the candidate before
+  completing that integration. Do not rely on an old review for changed content.
+- **Older pending changes:** Use `integration prepare --adopt` for a local
+  candidate already proved present on the target, or `integration link --adopt`
+  for an already merged PR/MR. An adoption needs the same verified candidate
+  and matching target; it does not invent an earlier approval or merge record.
+
+Once the human confirms archival, run the actual evidence checks:
+
+```sh
 mulix state set archive_confirmation confirmed
+mulix guard archived
 mulix state transition archived
 ```
 
-The normal guard requires `archive_confirmation=confirmed` and a successful
-current verification receipt. GitHub/GitLab also require the current bound
-spec and every task. Recovery `--force --reason` never bypasses remote sync
-or creates verification, consent, or integration evidence. Archiving only
-clears global active if it still names this change; session bindings remain.
+Stay unarchived if any evidence is missing, stale, or points to a different
+target. A bound spec and tasks must still match their remote snapshots. There
+is no `--force` archive. Preserve the existing ledger and artifacts; archive
+clears the global active pointer only if it still selects this change.
+
+## Feedback before integration
+
+If review requests an implementation correction while pending, confirm it
+fits the current spec, design and task acceptance. Return to Build under the
+same change using `mulix guard archive-feedback` and `mulix state transition
+archive-feedback --reason "<implementation feedback>"`. Review changed
+content and take fresh verification and preparation before trying again.
+This is not a failed test; use `verify-fail` only after failed verification.
+For a same-goal change to approved inputs, use the [amendment route](../mulix-using/references/amendment.md) before editing.
+An already integrated change or a new delivery goal requires a new change.
 
 ## Optional spec Issue close (GitHub/GitLab only)
 

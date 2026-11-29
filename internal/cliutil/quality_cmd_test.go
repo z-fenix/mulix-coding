@@ -53,11 +53,11 @@ func qualityCommand(t *testing.T, args ...string) string {
 	}
 	return out
 }
-func realTaskEvidence(t *testing.T, root string) {
+func realTaskEvidence(t *testing.T, root string, options ...string) {
 	t.Helper()
-	qualityCommand(t, "test", "run", "--task", "1", "--stage", "red")
+	qualityCommand(t, append([]string{"test", "run", "--task", "1", "--stage", "red"}, options...)...)
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int {return 2}\n")
-	qualityCommand(t, "test", "run", "--task", "1", "--stage", "green")
+	qualityCommand(t, append([]string{"test", "run", "--task", "1", "--stage", "green"}, options...)...)
 }
 func TestQualityCLIRealRedGreenVerifyAndStaleEvidence(t *testing.T) {
 	root := chdirTemp(t)
@@ -83,6 +83,7 @@ func TestQualityCLIRealRedGreenVerifyAndStaleEvidence(t *testing.T) {
 	if loaded.VerifyResult != flow.VerifyPass || len(loaded.QualityRuns) != 3 {
 		t.Fatalf("missing execution evidence: %+v", loaded)
 	}
+	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
 	qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
 	qualityCLIFile(t, root, "untracked.go", "package fixture\n// changed after verification\n")
@@ -92,10 +93,21 @@ func TestQualityCLIRealRedGreenVerifyAndStaleEvidence(t *testing.T) {
 	// Revalidation in not-yet-archived archive phase avoids an unrecoverable
 	// stale receipt after authorized finishing changes or a new Git revision.
 	qualityCommand(t, "verify")
-	qualityCommand(t, "state", "transition", "archived")
+	for _, args := range [][]string{
+		{"guard", "archived"},
+		{"state", "transition", "archived"},
+		{"state", "transition", "archived", "--force", "--reason", "only a recovery flag"},
+	} {
+		if out, err := runPresetCLI(t, args...); err == nil {
+			t.Errorf("%v accepted current tests as integration proof: %s", args, out)
+		}
+	}
 	final, err := state.Load(root, s.Change)
-	if err != nil || !final.Archived {
-		t.Fatalf("archive: %+v %v", final, err)
+	if err != nil || final.Archived {
+		t.Fatalf("unmerged change lost its active archive phase: %+v %v", final, err)
+	}
+	if active, err := state.Active(root); err != nil || active != s.Change {
+		t.Fatalf("failed archive cleared active: %q (%v)", active, err)
 	}
 }
 func TestQualityCLIReceiptIsReadOnlyAndRequiresCurrentInputs(t *testing.T) {
@@ -133,6 +145,7 @@ func TestQualityCLIArchiveFailureReturnsToBuild(t *testing.T) {
 	qualityCommand(t, "state", "transition", "build-complete")
 	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: independent test reviewer\nresult: approved\nblocking: []\n```\n")
 	qualityCommand(t, "verify")
+	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int { return 9 }\n")
 	if _, err := runPresetCLI(t, "verify"); err == nil {
@@ -569,6 +582,7 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 			t.Errorf("report lacks receipt %s", receipt.ID)
 		}
 	}
+	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
 	qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
 	p := loaded.QualityProject(root)
@@ -597,6 +611,7 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 		t.Fatalf("edited report accepted: %v\n%s", err, out)
 	}
 	qualityCLIFile(t, root, s.ReportPath, report)
+	prepareLocalArchiveFixture(t, root)
 	qualityCLIFile(t, root, ledger, read(ledger)+"\nA progress note unrelated to the verified inputs.\n")
 	qualityCommand(t, "state", "transition", "archived")
 	for _, rel := range []string{"docs/changes/issue", ".mulix/.runtime/issue/tasks.md", s.TasksDir + "/tasks.md"} {

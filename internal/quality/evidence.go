@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -20,13 +21,17 @@ func Latest(records []RunRecord, task int, stage string) (RunRecord, bool) {
 	return RunRecord{}, false
 }
 func validReceipt(c Contract, r RunRecord) error {
+	return validateReceiptInputs(c, r, false)
+}
+
+func validateReceiptInputs(c Contract, r RunRecord, retained bool) error {
 	if !r.Success || r.Error != "" {
 		return fmt.Errorf("run %s is not successful: %s", r.ID, r.Error)
 	}
 	if err := validateStage(c, r.Task, r.Stage); err != nil {
 		return err
 	}
-	if c.native != nil && !slices.Equal(r.ArtifactInputs, c.native.inputs) {
+	if c.native != nil && !retained && !slices.Equal(r.ArtifactInputs, c.native.inputs) {
 		return fmt.Errorf("run %s does not match the current native contract inputs", r.ID)
 	}
 	return outcome(c, r)
@@ -56,6 +61,24 @@ func taskEvidence(p Project, c Contract, records []RunRecord, task Task, require
 	if err != nil {
 		return RunRecord{}, err
 	}
+	return taskEvidenceForSnapshot(p, c, records, task, current, requireCurrent)
+}
+
+// ErrTaskInputsIncomplete distinguishes unreadable inputs from a missing receipt.
+var ErrTaskInputsIncomplete = errors.New("task inputs could not be fingerprinted")
+
+// InspectTaskEvidence reports provenance and whether that same receipt could
+// close the task now. It does not run a test or change a gate decision.
+func InspectTaskEvidence(p Project, c Contract, records []RunRecord, task Task) (RunRecord, bool, error) {
+	current, err := ExecutionFingerprint(p, c, task.Number)
+	if err != nil {
+		return RunRecord{}, false, fmt.Errorf("%w: %w", ErrTaskInputsIncomplete, err)
+	}
+	r, err := taskEvidenceForSnapshot(p, c, records, task, current, false)
+	return r, err == nil && r.Snapshot.Source == current.Source && r.Snapshot.Tests == current.Tests, err
+}
+
+func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Task, current Snapshot, requireCurrent bool) (RunRecord, error) {
 	stage := "check"
 	if task.Kind == "code" {
 		stage = "green"
@@ -64,11 +87,15 @@ func taskEvidence(p Project, c Contract, records []RunRecord, task Task, require
 	if !ok {
 		return green, fmt.Errorf("task %d lacks runner-generated %s evidence; use mulix test run", task.Number, stage)
 	}
-	if err := validReceipt(c, green); err != nil {
+	retained := equivalentNativeTaskInputs(p, c, green, current)
+	if err := validateReceiptInputs(c, green, retained); err != nil {
 		return green, err
 	}
-	if green.Snapshot.Project != current.Project || green.Snapshot.Change != p.Change || green.Snapshot.Contract != current.Contract || green.Snapshot.Karate != current.Karate {
+	if green.Snapshot.Project != current.Project || green.Snapshot.Change != p.Change || (!retained && green.Snapshot.Contract != current.Contract) || green.Snapshot.Karate != current.Karate {
 		return green, fmt.Errorf("task %d evidence belongs to another project/change, contract or test runtime", task.Number)
+	}
+	if p.AmendedContract != "" && slices.Contains(p.RetainedTasks, task.Number) && green.Snapshot.Tests != current.Tests {
+		return green, fmt.Errorf("retained Task %d test inputs changed; run it against the agreed baseline again", task.Number)
 	}
 	if requireCurrent && (green.Snapshot.Source != current.Source || green.Snapshot.Tests != current.Tests) {
 		return green, fmt.Errorf("task %d receipt is stale; run the current task check before closing it", task.Number)
@@ -78,7 +105,7 @@ func taskEvidence(p Project, c Contract, records []RunRecord, task Task, require
 		if !ok {
 			return green, fmt.Errorf("task %d has no actual RED run", task.Number)
 		}
-		if err := validReceipt(c, red); err != nil {
+		if err := validateReceiptInputs(c, red, retained && equivalentNativeTaskInputs(p, c, red, current)); err != nil {
 			return green, err
 		}
 		if red.ID == green.ID || red.Finished.After(green.Started) || red.Snapshot.Project != green.Snapshot.Project || red.Snapshot.Change != green.Snapshot.Change || red.Snapshot.Contract != green.Snapshot.Contract || red.Snapshot.Tests != green.Snapshot.Tests || red.Snapshot.Karate != green.Snapshot.Karate {
@@ -109,18 +136,23 @@ func ReadReviewedReport(root, report string) ([]byte, error) {
 }
 
 func validateReview(data []byte) error {
+	_, err := reviewReference(data)
+	return err
+}
+
+func reviewReference(data []byte) (string, error) {
 	var review struct {
 		Reviewer string   `yaml:"reviewer"`
 		Result   string   `yaml:"result"`
 		Blocking []string `yaml:"blocking"`
 	}
 	if err := Block(data, "mulix-review", &review); err != nil {
-		return err
+		return "", err
 	}
 	if !concrete(review.Reviewer) || review.Result != "approved" || len(review.Blocking) != 0 {
-		return fmt.Errorf("review requires an identified reviewer, approved result and no blocking findings")
+		return "", fmt.Errorf("review requires an identified reviewer, approved result and no blocking findings")
 	}
-	return nil
+	return strings.TrimSpace(review.Reviewer), nil
 }
 
 // VerificationReportPath selects the one report a final run can attest to.

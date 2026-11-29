@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,11 +22,13 @@ type TaskDocument struct {
 	Markdown []byte
 }
 
+var errNoTaskDocuments = errors.New("no task documents")
+
 var issueFilename = regexp.MustCompile(`^([0-9]{2,})-[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*\.md$`)
 var taskHeading = regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+Task(?:[ \t]+|$)`)
 var issueTaskHeading = regexp.MustCompile(`^ {0,3}##[ \t]+Task[ \t]+([1-9][0-9]*):[ \t]+\S.*$`)
 
-// ReadTaskDocuments returns the whole validated native plan in numeric order.
+// ReadTaskDocuments returns the whole validated native plan in execution order.
 // It checks the same acceptance contract and suite mapping the runner uses;
 // callers never receive a partial set or documents from another change.
 func ReadTaskDocuments(p Project) ([]TaskDocument, error) {
@@ -37,6 +40,10 @@ func ReadTaskDocuments(p Project) ([]TaskDocument, error) {
 // the acceptance contract or policy. Tracker sync compares these exact bytes
 // and owning paths; local readiness and execution use ReadTaskDocuments.
 func ReadTaskSnapshotInputs(p Project) ([]TaskDocument, error) {
+	return readTaskSnapshotInputs(p, false)
+}
+
+func readTaskSnapshotInputs(p Project, allowReserved bool) ([]TaskDocument, error) {
 	if p.Change == "" || p.Change == "." || p.Change == ".." || p.Change == layout.Shared || strings.ContainsAny(p.Change, "/\\:\x00") {
 		return nil, fmt.Errorf("invalid native change identity %q", p.Change)
 	}
@@ -51,7 +58,7 @@ func ReadTaskSnapshotInputs(p Project) ([]TaskDocument, error) {
 		return nil, err
 	}
 	entries, err := os.ReadDir(filepath.Dir(probe))
-	if err != nil {
+	if err != nil && !(allowReserved && p.TaskSet != nil && os.IsNotExist(err)) {
 		return nil, err
 	}
 
@@ -77,14 +84,38 @@ func ReadTaskSnapshotInputs(p Project) ([]TaskDocument, error) {
 		}
 		seen[n] = true
 		rel := p.TasksDir + "/" + name
+		if !p.TaskSet.Active(n) {
+			if retired, ok := p.TaskSet.RetiredTask(n); ok && retired.Path == rel {
+				continue
+			}
+			return nil, fmt.Errorf("task file %s does not belong to the approved active or retired task set", rel)
+		}
 		md, err := ReadProjectFile(p.Root, rel)
 		if err != nil {
 			return nil, err
 		}
 		docs = append(docs, TaskDocument{Number: n, Path: rel, Markdown: md})
 	}
-	if len(docs) == 0 {
-		return nil, fmt.Errorf("no task documents in %s; write at least 01-short-name.md", p.TasksDir)
+	if len(docs) == 0 && !(allowReserved && p.TaskSet != nil) {
+		return nil, fmt.Errorf("%w in %s; write at least 01-short-name.md", errNoTaskDocuments, p.TasksDir)
+	}
+	if p.TaskSet != nil {
+		byID := make(map[int]TaskDocument, len(docs))
+		for _, doc := range docs {
+			byID[doc.Number] = doc
+		}
+		ordered := make([]TaskDocument, 0, len(p.TaskSet.Order))
+		for _, id := range p.TaskSet.Order {
+			doc, ok := byID[id]
+			if !ok {
+				if !allowReserved {
+					return nil, fmt.Errorf("approved Task %d is missing its task document", id)
+				}
+				doc = TaskDocument{Number: id}
+			}
+			ordered = append(ordered, doc)
+		}
+		return ordered, nil
 	}
 	slices.SortFunc(docs, func(a, b TaskDocument) int { return a.Number - b.Number })
 	return docs, nil

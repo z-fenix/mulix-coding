@@ -20,8 +20,13 @@ gates belong in `mulix-review.blocking`.
    approved design, including boundaries, errors and integration behavior.
    Read the Build ledger's rulings and deferred findings; record whether each
    ruling holds against the spec in the final report.
-2. Obtain a whole-change review and address blocking findings. Retain the actual
-   review reference and outcome in the report using exactly one fence:
+2. Inspect `review-approval-current` in `mulix guard verify-pass` (or
+   `mulix guard archived` during finishing). If approval is missing or
+   stale, obtain a new one. Before the whole-change review, run
+   `mulix review --dry-run` and give the reviewer the intended delivery
+   (including uncommitted files), approved scope, design and tests. Obtain
+   an actual verdict and address blockers. Record the verdict in exactly
+   one fence:
 
    ```mulix-review
    reviewer: actual reviewer identity or review session reference
@@ -29,8 +34,13 @@ gates belong in `mulix-review.blocking`.
    blocking: []
    ```
 
-   This is an explicit local claim, not authenticated reviewer consent. Only
-   record approved/no blockers when that review actually happened.
+   After that verdict, record the original preview with `mulix review
+   --expect TOKEN`. If the token no longer matches, review the changed
+   subject instead of blessing the new token. A legacy report alone does
+   not qualify; obtain a real review once for in-flight work with no
+   binding. This is a local approval record, not identity authentication.
+   Reuse an applicable approval when only the commit ID changes; the
+   test receipt still requires a run of the current version.
 3. Inspect `.mulix/quality.yaml` against the project's real test surface. Every
    required unit, integration and final-artifact suite must be declared. Read
    `.mulix/templates/quality-template.md` for adapters and limitations. Run:
@@ -70,6 +80,9 @@ in verify; see the [runtime artifact policy](../mulix-using/SKILL.md#runtime-art
 If finishing changes inputs after verify-pass, `mulix verify` can revalidate in
 not-yet-archived archive phase, without changing phases or bypassing readiness.
 Correct a failing implementation in build using `mulix state transition
-verify-fail` after failed archive revalidation, not through archive-phase writers.
+verify-fail` after failed archive revalidation. For implementation-only
+review feedback while the change is waiting to merge, use the return path
+in `mulix-archive`, not a synthetic failure. Review changed delivery content
+before taking fresh final verification evidence.
 An already archived change cannot run tests or mutate evidence through this
 command. Recovery `--force --reason` logs a bypass, not release qualification.

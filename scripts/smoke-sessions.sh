@@ -68,8 +68,18 @@ expect_hook session-A src/code.go 2
 if mulix context show --session-id session-A >/dev/null 2>&1; then printf 'FAIL: corrupt binding fell back\n' >&2; exit 1; fi
 mulix context unbind --session-id session-A >/dev/null
 expect_hook session-A src/code.go 0
-for event in build-complete verify-pass archived; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-B >/dev/null; done
-test ! -f .mulix/active
+for event in build-complete verify-pass; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-B >/dev/null; done
+if mulix state transition archived --force --reason 'fixture still has no integration' --session-id session-B >/dev/null 2>"$work/force-error"; then
+  printf 'FAIL: forced archive fabricated integration proof\n' >&2; exit 1
+fi
+grep -q -- '--force cannot archive' "$work/force-error"
+grep -Fxq "$b" .mulix/active
+# A historical archive fixture tests old binding behavior, not new delivery qualification.
+state_b=".mulix/.runtime/$b/state.yaml"
+sed 's/^archived: false$/archived: true/' "$state_b" > "$work/historical-state.yaml"
+grep -Fxq 'archived: true' "$work/historical-state.yaml"
+mv "$work/historical-state.yaml" "$state_b"
+rm .mulix/active
 expect_hook session-B src/code.go 2
 expect_hook session-C src/code.go 0
 expect_hook session-C .mulix/context.json 2

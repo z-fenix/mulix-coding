@@ -59,6 +59,7 @@ const (
 	EventBuildComplete   Event = "build-complete"
 	EventVerifyPass      Event = "verify-pass"
 	EventVerifyFail      Event = "verify-fail"
+	EventArchiveFeedback Event = "archive-feedback"
 	EventArchived        Event = "archived"
 )
 
@@ -82,19 +83,19 @@ var Table = []Transition{
 		Event:     EventSpecComplete,
 		From:      PhaseSpecify,
 		To:        PhaseClarify,
-		GuardRefs: []string{"spec-artifact-present", "acceptance-criteria-present"},
+		GuardRefs: []string{"spec-artifact-present", "acceptance-criteria-present", "amendment-current"},
 	},
 	{
 		Event:     EventClarifyComplete,
 		From:      PhaseClarify,
 		To:        PhaseDesign,
-		GuardRefs: []string{"clarify-recorded"},
+		GuardRefs: []string{"clarify-recorded", "amendment-current"},
 	},
 	{
 		Event:     EventClarifySkipped,
 		From:      PhaseClarify,
 		To:        PhaseDesign,
-		GuardRefs: []string{"clarify-skip-acknowledged"},
+		GuardRefs: []string{"clarify-skip-acknowledged", "amendment-current"},
 	},
 	{
 		// There is no skip event: every brainstorming path ends in an
@@ -102,19 +103,19 @@ var Table = []Transition{
 		Event:     EventDesignApproved,
 		From:      PhaseDesign,
 		To:        PhaseTasks,
-		GuardRefs: []string{"design-approved"},
+		GuardRefs: []string{"design-approved", "amendment-current"},
 	},
 	{
 		Event:     EventTasksComplete,
 		From:      PhaseTasks,
 		To:        PhaseBuild,
-		GuardRefs: []string{"tasks-artifact-present", "tasks-have-task-sections", "acceptance-matrix-complete"},
+		GuardRefs: []string{"tasks-artifact-present", "tasks-have-task-sections", "acceptance-matrix-complete", "amendment-current"},
 	},
 	{
 		Event:     EventBuildComplete,
 		From:      PhaseBuild,
 		To:        PhaseVerify,
-		GuardRefs: []string{"execution-method-chosen", "plan-tasks-complete", "tdd-evidence-present"},
+		GuardRefs: []string{"execution-method-chosen", "plan-tasks-complete", "tdd-evidence-present", "amendment-current"},
 		Effect: func(s *State) {
 			s.invalidateVerification()
 		},
@@ -123,7 +124,7 @@ var Table = []Transition{
 		Event:     EventVerifyPass,
 		From:      PhaseVerify,
 		To:        PhaseArchive,
-		GuardRefs: []string{"verification-report-present", "verify-result-pass", "verification-evidence-current"},
+		GuardRefs: []string{"verification-report-present", "verify-result-pass", "verification-evidence-current", "review-approval-current", "amendment-current"},
 		Effect: func(s *State) {
 			s.ArchiveConfirmation = ArchivePending
 		},
@@ -150,10 +151,20 @@ var Table = []Transition{
 		},
 	},
 	{
+		Event:     EventArchiveFeedback,
+		From:      PhaseArchive,
+		To:        PhaseBuild,
+		GuardRefs: []string{"feedback-target-confirmed"},
+		Effect: func(s *State) {
+			s.invalidateVerification()
+			s.ArchiveConfirmation = ArchivePending
+		},
+	},
+	{
 		Event:     EventArchived,
 		From:      PhaseArchive,
 		To:        PhaseArchive,
-		GuardRefs: []string{"archive-confirmed", "verification-evidence-current"},
+		GuardRefs: []string{"archive-confirmed", "verification-evidence-current", "review-approval-current", "amendment-current"},
 		Effect: func(s *State) {
 			s.Archived = true
 		},
@@ -196,8 +207,8 @@ func Apply(s State, event Event) (State, error) {
 	if !ok {
 		return State{}, fmt.Errorf("flow: no transition for event %q from phase %q", event, s.Phase)
 	}
-	if s.Archived && t.To != s.Phase {
-		return State{}, fmt.Errorf("flow: archived change %q cannot change phase", s.Change)
+	if s.Archived {
+		return State{}, fmt.Errorf("flow: archived change %q cannot transition", s.Change)
 	}
 	next := s
 	next.Phase = t.To

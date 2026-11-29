@@ -55,6 +55,13 @@ func (f trackerFixture) publishTasks() {
 	f.success("publish", "tasks", "--expect", f.token("publish", "tasks", "--dry-run"))
 }
 
+func (f trackerFixture) writeBoundedDesign() string {
+	f.t.Helper()
+	rel := ".mulix/.runtime/" + f.s.Change + "/specs/bounded.md"
+	qualityCLIFile(f.t, f.root, rel, "# Approved short design\nPreserve the existing behavior contract.\n")
+	return rel
+}
+
 func (f trackerFixture) writeTwoTasks() {
 	f.t.Helper()
 	qualityCLIFile(f.t, f.root, f.s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
@@ -164,8 +171,11 @@ func TestRemoteSyncBlocksForcedAdvance(t *testing.T) {
 			f := newTrackerFixtureFor(t, tc.kind)
 			tc.setup(f)
 			s := f.load()
-			if tc.phase != s.Phase || tc.phase == flow.PhaseClarify {
+			if tc.phase != s.Phase || tc.phase == flow.PhaseClarify || tc.phase == flow.PhaseDesign {
 				s.Phase, s.DesignTrack, s.DesignApproved, s.ClarifySkipped = tc.phase, flow.TrackBounded, true, true
+				if tc.phase == flow.PhaseDesign {
+					s.DesignPath = f.writeBoundedDesign()
+				}
 				saveStateForTest(t, f.root, s)
 			}
 			if tc.phase != flow.PhaseBuild && !guard.Run(f.root, s, tc.event).Passed() {
@@ -295,6 +305,7 @@ func TestWorkflowProtectsOnlyBoundSnapshots(t *testing.T) {
 	qualityCommand(t, "state", "set", "clarify_skipped", "true")
 	qualityCommand(t, "state", "transition", "clarify-skipped")
 	qualityCommand(t, "state", "set", "design_track", "bounded")
+	qualityCommand(t, "state", "set", "design_path", f.writeBoundedDesign())
 	qualityCommand(t, "state", "set", "design_approved", "true")
 	qualityCommand(t, "state", "transition", "design-approved")
 	f.writeTwoTasks()
@@ -380,6 +391,7 @@ func TestIssueCloseUsesTaskReceiptAndArchive(t *testing.T) {
 			qualityCommand(t, "guard", "clarify-complete")
 			qualityCommand(t, "state", "transition", "clarify-complete")
 			qualityCommand(t, "state", "set", "design_track", "bounded")
+			qualityCommand(t, "state", "set", "design_path", f.writeBoundedDesign())
 			qualityCommand(t, "state", "set", "design_approved", "true")
 			qualityCommand(t, "state", "transition", "design-approved")
 			f.writeTwoTasks()
@@ -468,8 +480,9 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			f.setRemote(changed)
 			f.assertSyncBlocked("verify-pass")
 			f.setRemote(issues)
+			recordFixtureReview(t)
 			qualityCommand(t, "state", "transition", "verify-pass")
-			qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
+			prepareLocalArchiveFixture(t, f.root)
 			deny("spec", "--change", f.s.Change, "--dry-run") // phase Archive is not yet archived
 			f.setRemote(changed)
 			f.assertSyncBlocked("archived")

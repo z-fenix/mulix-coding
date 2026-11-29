@@ -1,14 +1,23 @@
-## Task 1: [Component Name]
+## Task 1: [Observable behavior delivered]
 
 <!-- Native changes: save one file per task directly in the change's `issues/`
      directory, e.g. `01-short-name.md`. Use at least two filename digits;
      keep the positive number stable and match it in the heading and YAML.
-     Number the plan 1..n with no gaps. Legacy `tasks.md` has its own template. -->
+     Number the first plan 1..n. If state shows task_order after a structural
+     amendment, use those stable IDs; their numeric order is not execution order.
+     Legacy `tasks.md` has its own template. -->
 
 **Spec:** `.mulix/.runtime/<change>/spec.md` — [requirement and AC IDs]
 
-**Goal, dependencies and constraints:** [what this task delivers, which
-approved interfaces it uses, and the spec/constitution constraints it obeys]
+**Observable behavior:** [What a caller or user can verify through an approved interface. For enabling-only work, name the behavior and task it unlocks.]
+
+**First verification:** [The smallest mapped AC/TC and observation: behavioral RED for code; a meaningful CHECK for non-code.]
+
+**Blocked by:** [none, or active Task IDs]
+
+<!-- Replace `none` with active Task IDs, e.g. `Task 2, Task 4`, if prerequisites exist. Readiness here is advisory, not a phase gate. -->
+
+**Constraints and shared resources:** [Approved boundaries and resources this task must own or coordinate, such as source files, a schema, a port or a data fixture.]
 
 **Files and interfaces:**
 - Modify: `path/to/source` — [public contract and exact signature]

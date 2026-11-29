@@ -132,6 +132,18 @@ func karateInputs(p Project, c Contract, suite Suite, task int) (karateSelection
 			if _, err := fileutil.ControlPath(p.Root, rel, false); err != nil {
 				return err
 			}
+			if digits, isTask := strings.CutPrefix(group, "task-"); p.TaskSet != nil && isTask {
+				id, err := strconv.Atoi(digits)
+				if err != nil {
+					return fmt.Errorf("invalid Karate task group %s", group)
+				}
+				if !p.TaskSet.Active(id) {
+					if _, retired := p.TaskSet.RetiredTask(id); retired {
+						return nil
+					}
+					return fmt.Errorf("Karate feature uses an unapproved task ID: %s", rel)
+				}
+			}
 			if group == "helpers" {
 				out.Helpers = append(out.Helpers, rel)
 			} else {

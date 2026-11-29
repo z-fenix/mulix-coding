@@ -5,6 +5,15 @@ description: Use when the active change is in the design phase, before any plan 
 
 # Design phase
 
+Use this phase for design work on the selected delivery change only. For
+an unrelated request or throwaway exploration, return to `mulix-using` to
+route it before invoking a design skill. A spike is not a design track.
+
+If `mulix state show` shows a Clarify-only amendment and the already
+approved design still applies without changes, run `mulix guard design-approved`.
+If it passes, advance with the existing approval instead
+of repeating the design review. Otherwise follow the design path below.
+
 **REQUIRED SUB-SKILL:** invoke `brainstorming` now and follow it
 exactly. This skill only adds what mulix needs around it: where its
 output goes, which path applies, and how the phase ends.
@@ -32,19 +41,17 @@ Classify out loud, as brainstorming says, then record it:
 mulix state set design_track bounded        # or: architectural
 ```
 
-- **bounded** — a well-scoped change to a flow that already exists in
-  this repo. Clarifying questions, a short design in chat, then STOP for
-  an explicit yes. No design doc.
-- **architectural** — anything else (new subsystem, new project,
-  interfaces others depend on). The full brainstorming process: the
+- **bounded** — a well-scoped change to an existing flow that does not
+  change a public interface, permissions, data migration or deployment
+  contract. Save a short design with scope/non-goals, approach, affected
+  constraints or surfaces, and the acceptance checks. Present that exact
+  design for explicit approval; it must be recoverable without chat.
+- **architectural** — any change outside that boundary. Use the full brainstorming process: the
   conversation, then the written design at
   `.mulix/.runtime/<change>/specs/YYYY-MM-DD-<topic>-design.md`, its
   builder check (a fresh subagent reads it as the builder and at most one
   round of questions comes back), and the human's review of the written
   file.
-- **spike** does not apply here: the change already has a spec, so its
-  output is code that ships. If the human really only wants an answer to a
-  feasibility question, say so and stop — that's not a mulix change.
 
 When in doubt, take architectural. The ratchet is one-way: hidden
 complexity found mid-design upgrades bounded → architectural (record the
@@ -52,11 +59,12 @@ new track), never the reverse.
 
 ## Where things go
 
-- Design doc: `.mulix/.runtime/<change>/specs/` (architectural only).
-- Visual companion: pass the project root as `--project-dir`; the launcher
-  queries `mulix context show --field scratch-dir` and puts private sessions in
-  its `brainstorm/` directory. Save the returned screen/state paths; these are
-  temporary materials, not archived runtime output.
+- Written design for either track: `.mulix/.runtime/<change>/specs/`.
+- Visual companion: pass the project root as `--project-dir` and carry the
+  identity as described in `mulix-using`'s session context rules. The
+  launcher queries `mulix context show --field scratch-dir` and puts private
+  sessions in its `brainstorm/` directory. Save the returned screen/state
+  paths; these are temporary materials, not archived runtime output.
 - Keep agent-authored design documents and companion files in their respective
   paths. Claude Code's hook checks `Write`/`Edit`, with mode-specific error
   handling described in `mulix-using`; Bash, MCP and other writers are not
@@ -67,23 +75,19 @@ new track), never the reverse.
 
 ## Ending the phase
 
-Brainstorming's terminal states are replaced by this gate. After the
-human's explicit approval of the stage actually presented — the in-chat
-design (bounded) or the written spec file (architectural) — record it:
+After explicit approval of the exact short or full design file, record it:
 
 ```
-mulix state set design_path .mulix/.runtime/<change>/specs/<file>.md   # architectural only
+mulix state set design_path .mulix/.runtime/<change>/specs/<file>.md
 mulix state set design_approved true
+mulix guard design-approved
 mulix state transition design-approved
 ```
 
-Do not invoke writing-plans or any implementation skill from here — the
-tasks phase does that. For a bounded design, carry its approach, files
-touched, and testing plan forward in your reply so the tasks phase can
-write them down: it's the only record of an in-chat design.
-
-The existing gate checks track, explicit design approval and, for
-architectural, a nonempty design under the change's `specs/` directory.
+The file is the cross-session handoff; do not change it after approval or
+use any other file under the same approval. The Tasks phase invokes
+`writing-plans`; no implementation starts here. Both tracks require a
+nonblank design owned by the selected change.
 For GitHub/GitLab the bound spec must still be current; handle drift via
 authorized `tracker preview spec` / `tracker apply spec`, not a design-phase
-edit or a forced transition. Do not record approval of a different design.
+edit or a forced transition.

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
@@ -69,17 +68,13 @@ func TestSessionCLI_ConcurrentFieldUpdatesPreserveBoth(t *testing.T) {
 }
 func TestSessionCLI_ArchiveRaceDoesNotClearNewActive(t *testing.T) {
 	root, s := sessionProject(t)
-	x, _ := state.Load(root, "X")
-	x.Phase = flow.PhaseArchive
-	x.ArchiveConfirmation = flow.ArchiveConfirmed
-	saveStateForTest(t, root, x)
 	selectForSession(t, s, "A", "X")
-	// This is the dangerous interleaving: another selection has completed
-	// before the archiver's cleanup, but still after A originally selected X.
+	readyLegacyArchiveFixture(t, root, "X", "--session-id", "A")
+	// The global selection may differ from the session's archived change.
 	if err := state.SetActive(root, "Y"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := sessionCLIProcess(root, "state", "transition", "archived", "--force", "--reason", "selection race fixture; not delivery qualification", "--session-id", "A").CombinedOutput()
+	out, err := sessionCLIProcess(root, "state", "transition", "archived", "--session-id", "A").CombinedOutput()
 	if err != nil {
 		t.Fatalf("archive subprocess: %v %s", err, out)
 	}
