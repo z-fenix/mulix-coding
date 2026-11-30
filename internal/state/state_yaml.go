@@ -58,16 +58,32 @@ func decodeState(data []byte) (flow.State, error) {
 func repairLegacyIndent(data []byte) []byte {
 	const legacyIndent = 4
 	var repaired []byte
-	contentColumn, offset := 0, 0
+	contentColumn, offset, copied := 0, 0, 0
+	pendingHintOffset := -1
+	var pendingHint byte
+	// Edits refer to the original bytes: an inserted hint must not shift the
+	// offset of a replacement later in the file.
+	writeHint := func(at, oldWidth int, hint byte) {
+		repaired = append(repaired, data[copied:at]...)
+		repaired = append(repaired, hint)
+		copied = at + oldWidth
+	}
 	for line := range bytes.SplitAfterSeq(data, []byte("\n")) {
 		start := offset
 		offset += len(line)
 		line = bytes.TrimSuffix(line, []byte("\n"))
 		column := len(line) - len(bytes.TrimLeft(line, " "))
 		if contentColumn != 0 && (column >= contentColumn || len(bytes.TrimSpace(line)) == 0) {
+			// A Tab at or past the body indentation is content, even on an
+			// otherwise blank line. The old implicit header did not say so.
+			if pendingHintOffset >= 0 && column >= contentColumn && column < len(line) && line[column] == '\t' {
+				writeHint(pendingHintOffset, 0, pendingHint)
+				pendingHintOffset = -1
+			}
 			continue
 		}
 		contentColumn = 0
+		pendingHintOffset = -1
 		header := legacyLiteralHeader.FindSubmatchIndex(line)
 		if header == nil || header[4] < 0 && header[6] < 0 {
 			continue
@@ -79,14 +95,18 @@ func repairLegacyIndent(data []byte) []byte {
 			column = keyColumn
 			contentColumn = column + legacyIndent - column%legacyIndent
 		}
-		if header[8] != header[9] && contentColumn-column == 2 {
-			if repaired == nil {
-				repaired = bytes.Clone(data)
-			}
-			repaired[start+header[8]] = '2'
+		indent := contentColumn - column
+		if header[8] == header[9] {
+			pendingHintOffset = start + header[8]
+			pendingHint = '0' + byte(indent)
+		} else if indent == 2 {
+			writeHint(start+header[8], 1, '2')
 		}
 	}
-	return repaired
+	if repaired == nil {
+		return nil
+	}
+	return append(repaired, data[copied:]...)
 }
 
 func marshalStateYAML(value any) ([]byte, error) {

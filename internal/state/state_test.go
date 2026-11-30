@@ -215,6 +215,106 @@ func TestLoadRecoversLegacyQualityOutputWithoutChangingEvidence(t *testing.T) {
 	}
 }
 
+func TestLoadRecoversLegacyLeadingTabs(t *testing.T) {
+	for _, tc := range []struct {
+		name, output      string
+		mixed, commandTab bool
+	}{
+		{name: "strip", output: "\tfirst line\nsecond line"},
+		{name: "clip tab-only first line", output: "\t\nsecond line\n"},
+		{name: "keep", output: "\tfirst line\nsecond line\n\n"},
+		{name: "mixed with later explicit indent", output: "\tfirst line\nsecond line\n", mixed: true},
+		{name: "read legacy sequence item", output: "\tfirst line\nsecond line\n", mixed: true, commandTab: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := stateWithMultilineQualityOutput()
+			if tc.mixed {
+				tab := stateWithMultilineQualityOutput().QualityRuns[0]
+				tab.ID = strings.Repeat("c", 32)
+				if tc.commandTab {
+					tab.Suites[0].Command = []string{"example", "\tfirst argument line\nsecond argument line\n"}
+				}
+				tab.Suites[0].Output = tc.output
+				want.QualityRuns = append([]quality.RunRecord{tab}, want.QualityRuns...)
+			} else {
+				want.QualityRuns[0].Suites[0].Output = tc.output
+			}
+			legacy, err := yaml.Marshal(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := decodeStateYAML(legacy); err == nil || !strings.Contains(err.Error(), "found a tab character") {
+				t.Fatalf("fixture did not reproduce the legacy Tab failure: %v", err)
+			}
+			root := t.TempDir()
+			p := PathFor(root, want.Change)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, legacy, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			checkEvidence := func(got flow.State) {
+				t.Helper()
+				if got.Change != want.Change || got.Phase != want.Phase || got.VerifyResult != want.VerifyResult || !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) {
+					t.Fatalf("legacy Tab recovery changed workflow or receipt bytes: %+v", got.QualityRuns)
+				}
+			}
+			got, err := Load(root, want.Change)
+			if err != nil {
+				t.Fatalf("could not load legacy Tab output: %v", err)
+			}
+			checkEvidence(got)
+			if raw, err := os.ReadFile(p); err != nil || !bytes.Equal(raw, legacy) {
+				t.Fatalf("loading rewrote the original legacy state: %v", err)
+			}
+			if tc.commandTab {
+				// This case exercises legacy sequence reads; the writer's
+				// diagnostic-output handling does not cover command strings.
+				return
+			}
+			if err := Save(root, got); err != nil {
+				t.Fatal(err)
+			}
+			fixed, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := decodeStateYAML(fixed)
+			if err != nil {
+				t.Fatalf("resaved receipt is not directly readable: %v", err)
+			}
+			checkEvidence(decoded)
+		})
+	}
+}
+
+func TestLoadRejectsEditedLegacyLeadingTabs(t *testing.T) {
+	want := stateWithMultilineQualityOutput()
+	want.QualityRuns[0].Suites[0].Output = "\tfirst line\nsecond line\n"
+	legacy, err := yaml.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	p := PathFor(root, want.Change)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"# not canonical old emitter output\n", "---\nextra_document: true\n"} {
+		altered := append(bytes.Clone(legacy), suffix...)
+		if err := os.WriteFile(p, altered, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(root, want.Change); err == nil {
+			t.Fatalf("accepted a noncanonical legacy Tab state with suffix %q", suffix)
+		}
+		if raw, err := os.ReadFile(p); err != nil || !bytes.Equal(raw, altered) {
+			t.Fatalf("failed recovery rewrote the source: %v", err)
+		}
+	}
+}
+
 func TestLoadRejectsNoncanonicalLegacyQualityOutput(t *testing.T) {
 	want := stateWithMultilineQualityOutput()
 	legacy, err := yaml.Marshal(want)
