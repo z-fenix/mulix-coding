@@ -15,6 +15,7 @@ import (
 type handoffView struct {
 	Change         string              `json:"change,omitempty"`
 	Phase          flow.Phase          `json:"phase,omitempty"`
+	Workflow       flow.Workflow       `json:"workflow,omitempty"`
 	Source         sessionctx.Source   `json:"source"`
 	LocalOnly      bool                `json:"local_only"`
 	Archived       bool                `json:"archived"`
@@ -58,6 +59,7 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 		return v
 	}
 	s := *r.State
+	v.Workflow = s.WorkflowVersion()
 	v.Archived, v.Spec, v.Design, v.DesignApproved = s.Archived, s.SpecPath, s.DesignPath, s.DesignApproved
 	v.Plan, v.Report = s.PlanPath(), s.ReportPath
 	if s.Archived {
@@ -123,7 +125,11 @@ func printHandoff(w io.Writer, v handoffView) error {
 	var out strings.Builder
 	fmt.Fprintln(&out, "Local handoff only: remote snapshots and integration were not checked.")
 	if v.Change != "" {
-		fmt.Fprintf(&out, "change: %s\nphase: %s\ncontext: %s\n", v.Change, v.Phase, v.Source)
+		fmt.Fprintf(&out, "change: %s\nphase: %s\n", v.Change, v.Phase)
+		if v.Workflow != "" {
+			fmt.Fprintf(&out, "workflow: %s\n", v.Workflow)
+		}
+		fmt.Fprintf(&out, "context: %s\n", v.Source)
 		for _, field := range []struct{ name, path string }{{"spec", v.Spec}, {"design", v.Design}, {"plan", v.Plan}, {"ledger", v.Ledger}, {"report", v.Report}} {
 			if field.path != "" {
 				fmt.Fprintf(&out, "%s: %s\n", field.name, field.path)

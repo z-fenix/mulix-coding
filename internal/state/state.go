@@ -122,6 +122,13 @@ func decodeStateFile(root, change, path string, data []byte) (flow.State, error)
 		}
 		return flow.State{}, err
 	}
+	if s.Workflow != "" && !s.Workflow.Valid() {
+		err := fmt.Errorf("state: %s has unknown workflow %q; use a compatible mulix version", path, s.Workflow)
+		if nativeArtifactFields(data) {
+			return flow.State{}, fmt.Errorf("%w: %w", ErrInvalidArtifacts, err)
+		}
+		return flow.State{}, err
+	}
 	if err := validateArtifacts(root, s); err != nil {
 		return flow.State{}, fmt.Errorf("%w: %w", ErrInvalidArtifacts, err)
 	}

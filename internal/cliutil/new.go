@@ -55,6 +55,7 @@ func newNewCmd() *cobra.Command {
 				return err
 			}
 			s := flow.New(nc.Change, branch)
+			s.Workflow = flow.WorkflowV2
 			if configured {
 				s.ArtifactLayout = flow.RuntimeIssuesLayout
 				s.Tracker = binding
@@ -75,7 +76,7 @@ func newNewCmd() *cobra.Command {
 				return fmt.Errorf("created change %q but context selection failed: %w", nc.Change, err)
 			}
 			printSelection(selected)
-			printNextEvents(s.Phase)
+			printNextEvents(s.WorkflowVersion(), s.Phase)
 			return nil
 		},
 	}

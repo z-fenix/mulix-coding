@@ -83,13 +83,13 @@ func TestApply_BuildCompleteResetsVerifyResultToPending(t *testing.T) {
 }
 
 func TestFind_UnknownEventFromPhase(t *testing.T) {
-	if _, ok := Find(PhaseArchive, EventSpecComplete); ok {
+	if _, ok := Find(WorkflowV1, PhaseArchive, EventSpecComplete); ok {
 		t.Fatal("expected no transition, got one")
 	}
 }
 
 func TestNextEvents_ListsAllLegalEventsFromPhase(t *testing.T) {
-	events := NextEvents(PhaseClarify)
+	events := NextEvents(WorkflowV1, PhaseClarify)
 	want := map[Event]bool{EventClarifyComplete: true, EventClarifySkipped: true}
 	if len(events) != len(want) {
 		t.Fatalf("expected %d events, got %v", len(want), events)
@@ -102,7 +102,7 @@ func TestNextEvents_ListsAllLegalEventsFromPhase(t *testing.T) {
 }
 
 func TestNextEvents_ArchiveSupportsRevalidationFailureRecovery(t *testing.T) {
-	events := NextEvents(PhaseArchive)
+	events := NextEvents(WorkflowV1, PhaseArchive)
 	if len(events) != 3 || events[0] != EventVerifyFail || events[1] != EventArchiveFeedback || events[2] != EventArchived {
 		t.Fatalf("expected [verify-fail archive-feedback archived], got %v", events)
 	}
@@ -148,7 +148,7 @@ func TestTable_WalksSevenPhasesInOrder(t *testing.T) {
 }
 
 func TestNextEvents_DesignHasNoSkip(t *testing.T) {
-	events := NextEvents(PhaseDesign)
+	events := NextEvents(WorkflowV1, PhaseDesign)
 	if len(events) != 1 || events[0] != EventDesignApproved {
 		t.Fatalf("expected only [design-approved] from design, got %v", events)
 	}
