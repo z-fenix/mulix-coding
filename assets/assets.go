@@ -20,3 +20,11 @@ var Presets embed.FS
 //
 //go:embed superpowers
 var Superpowers embed.FS
+
+// MattPocock holds the pinned Matt Pocock leaf skills
+// (mattpocock/skills/<name>/, whole directories) vendored verbatim by
+// scripts/sync-mattpocock.sh except for the code-review → two-axis-review
+// rename, plus the upstream LICENSE and a VERSION stamp.
+//
+//go:embed mattpocock
+var MattPocock embed.FS

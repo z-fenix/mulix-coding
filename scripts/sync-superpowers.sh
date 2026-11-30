@@ -355,6 +355,12 @@ for f in "$sp/subagent-driven-development/SKILL.md" "$sp/executing-plans/SKILL.m
   perl -pi -e 's{`Task (<N>|[0-9]+):}{`- Task $1:}g; s{(ledger: |Ledger: )Task ([0-9]+):}{$1- Task $2:}g' "$f"
 done
 
+# Workflow v2 replaces these skills with the Matt Pocock leaf skills; only
+# v1 phase skills still name them, so they must not trigger on their own.
+for skill in brainstorming requesting-code-review systematic-debugging test-driven-development writing-plans; do
+  patch "$sp/$skill/SKILL.md" 's{^description: .*$}{description: Use only when a mulix phase skill for a workflow v1 change names this skill.}mg'
+done
+
 # Nothing may still point at the upstream locations.
 if grep -rnE '\.superpowers/|docs/superpowers/|superpowers:[a-z]' "$sp"; then
   echo "sync-superpowers: upstream paths/references survived the rewrite (see above)" >&2

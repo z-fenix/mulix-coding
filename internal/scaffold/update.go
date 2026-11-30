@@ -325,7 +325,7 @@ func unshippedBaselineFiles(root string, hosts []Host, shipped map[string]bool) 
 }
 
 func mulixOwnedDirs(hosts []Host) []string {
-	dirs := []string{SuperpowersDir, ".mulix/templates"}
+	dirs := []string{SuperpowersDir, MattPocockDir, ".mulix/templates"}
 	for _, host := range hosts {
 		dirs = append(dirs, host.skillsDir())
 	}

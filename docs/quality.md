@@ -72,7 +72,8 @@ The policy lists required test identities and every allowed platform/reason
 skip. Five Windows-specific identity tests may skip only on Linux/macOS; they
 must execute on Windows. Unix permission/TMPDIR cases have explicit Windows
 exclusions. Optional upstream regeneration may remain unexecuted without a
-matching `MULIX_SUPERPOWERS_SOURCE`; it is reported as SKIP, not PASS. Missing
+matching `MULIX_SUPERPOWERS_SOURCE` or `MULIX_MATTPOCOCK_SOURCE`; it is reported
+as SKIP, not PASS. Missing
 Bash, Node, Git or symlink support cannot be excused that way.
 
 Scheduled/manual jobs additionally repeat selected actual cross-process,
