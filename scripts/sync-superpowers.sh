@@ -355,6 +355,12 @@ for f in "$sp/subagent-driven-development/SKILL.md" "$sp/executing-plans/SKILL.m
   perl -pi -e 's{`Task (<N>|[0-9]+):}{`- Task $1:}g; s{(ledger: |Ledger: )Task ([0-9]+):}{$1- Task $2:}g' "$f"
 done
 
+# Executors load the TDD skill the change's workflow names: Matt Pocock's
+# tdd for v2, superpowers' test-driven-development for v1.
+patch "$sp/executing-plans/SKILL.md" 's{\*\*REQUIRED SUB-SKILL:\*\* load test-driven-development now,\n}{**REQUIRED SUB-SKILL:** load the TDD skill now: `tdd` for a mulix workflow v2 change and `test-driven-development` for v1 (`mulix state show` reports the workflow),\n}g'
+patch "$sp/executing-plans/SKILL.md" 's{order under test-driven-development, loaded at setup\.}{order under the TDD skill loaded at setup.}g'
+patch "$sp/subagent-driven-development/implementer-prompt.md" 's{2\. Write tests \(following TDD if task says to\)}{2. Write tests (following TDD if task says to: `tdd` for a mulix workflow v2 change and `test-driven-development` for v1)}g'
+
 # Workflow v2 replaces these skills with the Matt Pocock leaf skills; only
 # v1 phase skills still name them, so they must not trigger on their own.
 for skill in brainstorming requesting-code-review systematic-debugging test-driven-development writing-plans; do

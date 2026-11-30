@@ -1,0 +1,101 @@
+package cliutil
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/z-fenix/mulix-coding/internal/state"
+)
+
+// A v2 change records one local commit authorization in build. It shows in
+// state and handoff, and it confirms no integration target, preparation or
+// request: those keep their own preview and confirmation.
+func TestV2BuildRecordsCommitAuthorizationOnce(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	if out, err := runPresetCLI(t, "new", "commit once"); err != nil {
+		t.Fatalf("new: %v %s", err, out)
+	}
+	id, err := state.Active(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statePath := state.PathFor(root, id)
+	original, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err == nil {
+		t.Fatalf("commit authorization belongs to build, not specify: %s", out)
+	}
+	inBuild := regexp.MustCompile(`(?m)^phase: \w+$`).ReplaceAll(original, []byte("phase: build"))
+	if err := os.WriteFile(statePath, inBuild, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	show := func() string {
+		t.Helper()
+		out, err := runPresetCLI(t, "state", "show")
+		if err != nil {
+			t.Fatalf("state show: %v %s", err, out)
+		}
+		return out
+	}
+	if !regexp.MustCompile(`(?m)^commit_authorized: false$`).MatchString(show()) {
+		t.Fatalf("v2 state should report no commit authorization yet:\n%s", show())
+	}
+	if out, err := runPresetCLI(t, "handoff"); err != nil || !strings.Contains(out, "commits: not authorized; ask once before committing task work\n") {
+		t.Fatalf("handoff should ask for commit authorization: %v\n%s", err, out)
+	}
+	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "maybe"); err == nil {
+		t.Fatalf("commit authorization needs an explicit boolean: %s", out)
+	}
+	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err != nil {
+		t.Fatalf("record commit authorization: %v %s", err, out)
+	}
+	if !regexp.MustCompile(`(?m)^commit_authorized: true$`).MatchString(show()) {
+		t.Fatalf("v2 state should report the commit authorization:\n%s", show())
+	}
+	out, err := runPresetCLI(t, "handoff")
+	if err != nil || !strings.Contains(out, "commits: authorized on this change's branch; push, PR and merge need their own approval\n") {
+		t.Fatalf("handoff should carry the commit authorization: %v\n%s", err, out)
+	}
+
+	// Integration happens in archive; the build authorization carries over
+	// but confirms nothing there.
+	authorized, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inArchive := regexp.MustCompile(`(?m)^phase: build$`).ReplaceAll(authorized, []byte("phase: archive"))
+	if err := os.WriteFile(statePath, inArchive, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runPresetCLI(t, "integration", "target", "local", "main"); err == nil || !strings.Contains(err.Error(), "--dry-run") {
+		t.Fatalf("a target still needs its own preview: %v %s", err, out)
+	}
+	for _, args := range [][]string{{"integration", "prepare"}, {"integration", "link", "1"}} {
+		if out, err := runPresetCLI(t, args...); err == nil || !strings.Contains(err.Error(), "confirm an integration target first") {
+			t.Fatalf("%v must still require a confirmed target: %v %s", args, err, out)
+		}
+	}
+	s, err := state.Load(root, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Integration != nil || !s.CommitAuthorized {
+		t.Fatalf("commit authorization must persist without recording a target: %+v", s)
+	}
+
+	v1 := regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(inBuild, nil)
+	if err := os.WriteFile(statePath, v1, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err == nil {
+		t.Fatalf("v1 changes keep per-commit authorization: %s", out)
+	}
+	if strings.Contains(show(), "commit_authorized") {
+		t.Fatalf("v1 state show is unchanged:\n%s", show())
+	}
+}
