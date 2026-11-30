@@ -28,6 +28,9 @@ var v1OnlySuperpowersSkills = []string{
 const v1OnlyDescription = "description: Use only when a mulix phase skill for a workflow v1 change names this skill."
 
 func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
+	// Install tests dominate this package's time on slow hosts; these two
+	// touch only their own temporary roots.
+	t.Parallel()
 	root := t.TempDir()
 	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostDSH}}); err != nil {
 		t.Fatalf("Init: %v", err)
@@ -92,18 +95,23 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 	}
 }
 
-func TestInit_ReplacedSuperpowersSkillsAreV1Only(t *testing.T) {
-	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root}); err != nil {
-		t.Fatalf("Init: %v", err)
+// Superpowers skills install verbatim, so the bundled copies are what hosts
+// see; reading them avoids another full install on slow hosts.
+func TestReplacedSuperpowersSkillsAreV1Only(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		body, err := fs.ReadFile(assets.Superpowers, "superpowers/skills/"+name+"/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
 	}
 	for _, name := range v1OnlySuperpowersSkills {
-		body := readProjectFile(t, root, ".claude/skills/"+name+"/SKILL.md")
-		if !strings.Contains(body, "\n"+v1OnlyDescription+"\n") {
+		if !strings.Contains(read(name), "\n"+v1OnlyDescription+"\n") {
 			t.Errorf("%s should be limited to workflow v1 changes", name)
 		}
 	}
-	if body := readProjectFile(t, root, ".claude/skills/verification-before-completion/SKILL.md"); strings.Contains(body, "workflow v1") {
+	if strings.Contains(read("verification-before-completion"), "workflow v1") {
 		t.Error("retained superpowers skills keep their upstream trigger")
 	}
 }
@@ -112,6 +120,7 @@ func TestInit_ReplacedSuperpowersSkillsAreV1Only(t *testing.T) {
 // on update, keeps the replaced superpowers skills, and keeps its own edits
 // to them while their description changes.
 func TestUpdate_FromPreMattPocockInstallAddsLeafSkills(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if _, err := Init(InitOptions{Root: root}); err != nil {
 		t.Fatalf("Init: %v", err)
