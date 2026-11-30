@@ -97,11 +97,12 @@ func Load(root, change string) (flow.State, error) {
 		return flow.State{}, fmt.Errorf("state: reading %s: %w", path, err)
 	}
 
-	dec := yaml.NewDecoder(strings.NewReader(string(data)))
-	dec.KnownFields(true)
+	return decodeStateFile(root, change, path, data)
+}
 
-	var s flow.State
-	if err := dec.Decode(&s); err != nil {
+func decodeStateFile(root, change, path string, data []byte) (flow.State, error) {
+	s, err := decodeState(data)
+	if err != nil {
 		if nativeArtifactFields(data) || nativeFootprint(root, change) {
 			return flow.State{}, fmt.Errorf("%w: decoding %s: %w", ErrInvalidArtifacts, path, err)
 		}
@@ -221,18 +222,11 @@ func save(root string, s flow.State, write func(string, []byte, os.FileMode) err
 	// Legacy-to-runtime conversion is deliberately not a migration API either.
 	path := PathFor(root, s.Change)
 	if data, err := os.ReadFile(path); err == nil {
-		var existing struct {
-			ArtifactLayout string `yaml:"artifact_layout"`
+		previous, err := decodeStateFile(root, s.Change, path, data)
+		if err != nil {
+			return err
 		}
-		decodeErr := yaml.Unmarshal(data, &existing)
-		if s.ArtifactLayout != "" || existing.ArtifactLayout != "" {
-			if decodeErr != nil {
-				return fmt.Errorf("state: reading existing pinned state: %w", decodeErr)
-			}
-			previous, err := Load(root, s.Change)
-			if err != nil {
-				return err
-			}
+		if s.ArtifactLayout != "" || previous.ArtifactLayout != "" {
 			if previous.ArtifactLayout != s.ArtifactLayout || previous.Tracker == nil || s.Tracker == nil {
 				return fmt.Errorf("state: artifact layout and tracker binding are immutable; create a new change")
 			}
@@ -258,9 +252,12 @@ func save(root string, s flow.State, write func(string, []byte, os.FileMode) err
 		return fmt.Errorf("state: creating state dir: %w", err)
 	}
 
-	data, err := yaml.Marshal(s)
+	data, err := encodeStateYAML(s)
 	if err != nil {
 		return fmt.Errorf("state: marshaling: %w", err)
+	}
+	if _, err := decodeStateYAML(data); err != nil {
+		return fmt.Errorf("state: refusing to persist unreadable YAML: %w", err)
 	}
 	if err := writeStateFileWith(path, data, write); err != nil {
 		return fmt.Errorf("state: writing %s: %w", path, err)

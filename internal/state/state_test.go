@@ -1,12 +1,17 @@
 package state
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/quality"
 )
 
 func TestSaveThenLoad_RoundTrips(t *testing.T) {
@@ -27,6 +32,307 @@ func TestSaveThenLoad_RoundTrips(t *testing.T) {
 	}
 	if loaded.UpdatedAt.IsZero() {
 		t.Fatal("expected UpdatedAt to be stamped on save")
+	}
+}
+
+func stateWithMultilineQualityOutput() flow.State {
+	s := flow.New("funds-read", "feature/funds-read")
+	s.Phase = flow.PhaseBuild
+	s.QualityRuns = []quality.RunRecord{{
+		ID: "b21b6220bcce499bb26bb9795a201321", Task: 1, Stage: "red", Success: true,
+		Suites: []quality.SuiteResult{{
+			ID: "ui", Command: []string{"ui-test"}, CWD: ".", Format: "json", ExitCode: 1, Failed: 1,
+			Tests:        []quality.TestResult{{Name: "funds does not show old totals", Status: "fail"}},
+			StdoutDigest: strings.Repeat("a", 64), StderrDigest: strings.Repeat("b", 64),
+			Output: "     <p>diagnostic</p>\n  </section>\n</div>\n    at assertion\n",
+		}},
+	}}
+	return s
+}
+
+func TestSaveWritesReadableQualityOutput(t *testing.T) {
+	for name, output := range map[string]string{
+		"uneven spaces": stateWithMultilineQualityOutput().QualityRuns[0].Suites[0].Output,
+		"leading tab":   "\tfirst line\nsecond line\n",
+		"binary tail":   "\xfffirst line\nsecond line\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			want := stateWithMultilineQualityOutput()
+			want.QualityRuns[0].Suites[0].Output = output
+			if err := Save(root, want); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(PathFor(root, want.Change))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got flow.State
+			if err := yaml.Unmarshal(data, &got); err != nil {
+				t.Fatalf("Save wrote unreadable YAML: %v", err)
+			}
+			if got.QualityRuns[0].Suites[0].Output != output || !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) {
+				t.Fatalf("quality receipt changed after saving: %+v", got.QualityRuns)
+			}
+		})
+	}
+}
+
+func TestLoadKeepsTheDeclaredIndentOfReadableYAML(t *testing.T) {
+	s := stateWithMultilineQualityOutput()
+	s.QualityRuns[0].Suites[0].Output = "  expected\n    actual\n"
+	readable, err := yaml.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// These are also valid YAML bytes: the declared indentation is four,
+	// and both lines have at least four spaces past the key's column.
+	const want = "expected\n  actual\n"
+	var direct flow.State
+	if err := yaml.Unmarshal(readable, &direct); err != nil {
+		t.Fatalf("fixture must be valid YAML: %v", err)
+	}
+	if direct.QualityRuns[0].Suites[0].Output != want {
+		t.Fatal("fixture did not produce the intended explicitly indented scalar")
+	}
+	root := t.TempDir()
+	p := PathFor(root, s.Change)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, readable, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.QualityRuns[0].Suites[0].Output != want {
+		t.Fatalf("reading valid YAML changed the diagnostic: got %q, want %q", got.QualityRuns[0].Suites[0].Output, want)
+	}
+}
+
+func TestLoadRecoversLegacyTestNameWithoutRewritingDiagnosticText(t *testing.T) {
+	want := stateWithMultilineQualityOutput()
+	suite := &want.QualityRuns[0].Suites[0]
+	suite.Command = []string{"bash", "-c", "  first command\nsecond command\n"}
+	suite.Tests[0].Name = "  invalid label\nunexpected total\n"
+	suite.Output = "  suite log\n- name: |4\n    this line is diagnostic text\n"
+	legacy, err := yaml.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var direct flow.State
+	if err := yaml.Unmarshal(legacy, &direct); err == nil {
+		t.Fatal("fixture did not reproduce the historical indentation error")
+	}
+	root := t.TempDir()
+	p := PathFor(root, want.Change)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(root, want.Change)
+	if err != nil {
+		t.Fatalf("historical receipt with a multiline test name could not be read: %v", err)
+	}
+	if !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) {
+		t.Fatalf("recovery changed the receipt, including its diagnostic text: %+v", got.QualityRuns)
+	}
+	if err := Save(root, got); err != nil {
+		t.Fatal(err)
+	}
+	fixed, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(fixed, &direct); err != nil || !reflect.DeepEqual(direct.QualityRuns, want.QualityRuns) {
+		t.Fatalf("resaving did not persist a standard, lossless YAML receipt: %v", err)
+	}
+}
+
+func TestLoadRejectsAdditionalYAMLDocuments(t *testing.T) {
+	root := t.TempDir()
+	s := flow.New("documents", "")
+	if err := Save(root, s); err != nil {
+		t.Fatal(err)
+	}
+	p := PathFor(root, s.Change)
+	original, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"---\nextra_document: true\n", "---\n", "---\nbroken: [\n"} {
+		if err := os.WriteFile(p, append(bytes.Clone(original), suffix...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(root, s.Change); err == nil {
+			t.Errorf("Load ignored a trailing YAML document: %q", suffix)
+		}
+	}
+}
+
+func TestLoadRecoversLegacyQualityOutputWithoutChangingEvidence(t *testing.T) {
+	want := stateWithMultilineQualityOutput()
+	legacy, err := yaml.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var direct flow.State
+	if err := yaml.Unmarshal(legacy, &direct); err == nil {
+		t.Fatal("expected old encoder to emit the malformed diagnostic fixture")
+	}
+	root := t.TempDir()
+	p := PathFor(root, want.Change)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(root, want.Change)
+	if err != nil {
+		t.Fatalf("Load could not recover the old receipt: %v", err)
+	}
+	if !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) || got.Phase != want.Phase || got.VerifyResult != want.VerifyResult {
+		t.Fatalf("legacy receipt or workflow changed: %+v", got)
+	}
+	stillLegacy, err := os.ReadFile(p)
+	if err != nil || !bytes.Equal(stillLegacy, legacy) {
+		t.Fatalf("read-only recovery modified the file: %v", err)
+	}
+	if err := Save(root, got); err != nil {
+		t.Fatal(err)
+	}
+	fixed, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(fixed, &direct); err != nil || !reflect.DeepEqual(direct.QualityRuns, want.QualityRuns) {
+		t.Fatalf("resaving did not preserve a readable receipt: %v", err)
+	}
+}
+
+func TestLoadRecoversLegacyLeadingTabs(t *testing.T) {
+	for _, tc := range []struct {
+		name, output      string
+		mixed, commandTab bool
+	}{
+		{name: "strip", output: "\tfirst line\nsecond line"},
+		{name: "clip tab-only first line", output: "\t\nsecond line\n"},
+		{name: "keep", output: "\tfirst line\nsecond line\n\n"},
+		{name: "mixed with later explicit indent", output: "\tfirst line\nsecond line\n", mixed: true},
+		{name: "read legacy sequence item", output: "\tfirst line\nsecond line\n", mixed: true, commandTab: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := stateWithMultilineQualityOutput()
+			if tc.mixed {
+				tab := stateWithMultilineQualityOutput().QualityRuns[0]
+				tab.ID = strings.Repeat("c", 32)
+				if tc.commandTab {
+					tab.Suites[0].Command = []string{"example", "\tfirst argument line\nsecond argument line\n"}
+				}
+				tab.Suites[0].Output = tc.output
+				want.QualityRuns = append([]quality.RunRecord{tab}, want.QualityRuns...)
+			} else {
+				want.QualityRuns[0].Suites[0].Output = tc.output
+			}
+			legacy, err := yaml.Marshal(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := decodeStateYAML(legacy); err == nil || !strings.Contains(err.Error(), "found a tab character") {
+				t.Fatalf("fixture did not reproduce the legacy Tab failure: %v", err)
+			}
+			root := t.TempDir()
+			p := PathFor(root, want.Change)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, legacy, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			checkEvidence := func(got flow.State) {
+				t.Helper()
+				if got.Change != want.Change || got.Phase != want.Phase || got.VerifyResult != want.VerifyResult || !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) {
+					t.Fatalf("legacy Tab recovery changed workflow or receipt bytes: %+v", got.QualityRuns)
+				}
+			}
+			got, err := Load(root, want.Change)
+			if err != nil {
+				t.Fatalf("could not load legacy Tab output: %v", err)
+			}
+			checkEvidence(got)
+			if raw, err := os.ReadFile(p); err != nil || !bytes.Equal(raw, legacy) {
+				t.Fatalf("loading rewrote the original legacy state: %v", err)
+			}
+			if tc.commandTab {
+				// This case exercises legacy sequence reads; the writer's
+				// diagnostic-output handling does not cover command strings.
+				return
+			}
+			if err := Save(root, got); err != nil {
+				t.Fatal(err)
+			}
+			fixed, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := decodeStateYAML(fixed)
+			if err != nil {
+				t.Fatalf("resaved receipt is not directly readable: %v", err)
+			}
+			checkEvidence(decoded)
+		})
+	}
+}
+
+func TestLoadRejectsEditedLegacyLeadingTabs(t *testing.T) {
+	want := stateWithMultilineQualityOutput()
+	want.QualityRuns[0].Suites[0].Output = "\tfirst line\nsecond line\n"
+	legacy, err := yaml.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	p := PathFor(root, want.Change)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"# not canonical old emitter output\n", "---\nextra_document: true\n"} {
+		altered := append(bytes.Clone(legacy), suffix...)
+		if err := os.WriteFile(p, altered, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(root, want.Change); err == nil {
+			t.Fatalf("accepted a noncanonical legacy Tab state with suffix %q", suffix)
+		}
+		if raw, err := os.ReadFile(p); err != nil || !bytes.Equal(raw, altered) {
+			t.Fatalf("failed recovery rewrote the source: %v", err)
+		}
+	}
+}
+
+func TestLoadRejectsNoncanonicalLegacyQualityOutput(t *testing.T) {
+	want := stateWithMultilineQualityOutput()
+	legacy, err := yaml.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	p := PathFor(root, want.Change)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"unrecognized_field: true\n", "---\nextra_document: true\n", "# not the canonical encoder output\n"} {
+		if err := os.WriteFile(p, append(bytes.Clone(legacy), suffix...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(root, want.Change); err == nil {
+			t.Fatalf("accepted malformed state with extra content %q", suffix)
+		}
 	}
 }
 
