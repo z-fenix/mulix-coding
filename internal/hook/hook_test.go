@@ -354,3 +354,46 @@ func indexOf(haystack, needle string) int {
 	}
 	return -1
 }
+
+// Registered glossary and ADR locations open only for a v2 change in
+// specify or design, and only while the registration is valid.
+func TestDomainDocsWritableOnlyInV2SpecifyAndDesign(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".mulix"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	registration := filepath.Join(root, ".mulix", "domain.json")
+	if err := os.WriteFile(registration, []byte(`{"glossary": ["docs/GLOSSARY.md"], "adr_dirs": ["docs/adr"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := flow.New("2026-11-30-words", "")
+	s.Workflow = flow.WorkflowV2
+	for _, phase := range []flow.Phase{flow.PhaseSpecify, flow.PhaseDesign} {
+		s.Phase = phase
+		for _, p := range []string{"docs/GLOSSARY.md", filepath.Join(root, "docs", "adr", "0002-x.md")} {
+			if d := Decide(root, s, req("Edit", p)); !d.Allow {
+				t.Errorf("v2 %s should permit %s: %+v", phase, p, d)
+			}
+		}
+		for _, p := range []string{"docs/adr", "docs/GLOSSARY.md.bak", "src/main.go"} {
+			if d := Decide(root, s, req("Write", p)); d.Allow {
+				t.Errorf("v2 %s must deny %s", phase, p)
+			}
+		}
+	}
+	s.Phase = flow.PhaseTasks
+	if d := Decide(root, s, req("Write", "docs/GLOSSARY.md")); d.Allow {
+		t.Error("v2 tasks must deny the glossary")
+	}
+	s.Phase, s.Workflow = flow.PhaseSpecify, ""
+	if d := Decide(root, s, req("Write", "docs/GLOSSARY.md")); d.Allow {
+		t.Error("v1 specify must deny the glossary")
+	}
+	s.Workflow = flow.WorkflowV2
+	if err := os.WriteFile(registration, []byte(`{"glossary": ["."]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d := Decide(root, s, req("Write", "docs/GLOSSARY.md")); d.Allow {
+		t.Error("an unsafe registration grants nothing")
+	}
+}
