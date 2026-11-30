@@ -78,6 +78,41 @@ func TestSaveWritesReadableQualityOutput(t *testing.T) {
 	}
 }
 
+func TestSavePreservesQualityCommandArguments(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		argv []string
+	}{
+		{name: "mixed arguments", argv: []string{
+			"example", "\tfirst argument\nnext line\n", "", "true", "  spaces  ", "line\r\nnext", "\xffbinary argument\n",
+		}},
+		{name: "empty list", argv: []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := stateWithMultilineQualityOutput()
+			want.QualityRuns[0].Suites[0].Command = append([]string{}, tc.argv...)
+			root := t.TempDir()
+			if err := Save(root, want); err != nil {
+				t.Fatalf("could not save command arguments: %v", err)
+			}
+			if command := want.QualityRuns[0].Suites[0].Command; !reflect.DeepEqual(command, tc.argv) {
+				t.Fatalf("save modified its input argv: got %q, want %q", command, tc.argv)
+			}
+			data, err := os.ReadFile(PathFor(root, want.Change))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := decodeStateYAML(data)
+			if err != nil {
+				t.Fatalf("saved argv did not parse directly: %v", err)
+			}
+			if !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) {
+				t.Fatalf("argv or quality receipt changed after saving: %+v", got.QualityRuns)
+			}
+		})
+	}
+}
+
 func TestLoadKeepsTheDeclaredIndentOfReadableYAML(t *testing.T) {
 	s := stateWithMultilineQualityOutput()
 	s.QualityRuns[0].Suites[0].Output = "  expected\n    actual\n"
@@ -224,7 +259,7 @@ func TestLoadRecoversLegacyLeadingTabs(t *testing.T) {
 		{name: "clip tab-only first line", output: "\t\nsecond line\n"},
 		{name: "keep", output: "\tfirst line\nsecond line\n\n"},
 		{name: "mixed with later explicit indent", output: "\tfirst line\nsecond line\n", mixed: true},
-		{name: "read legacy sequence item", output: "\tfirst line\nsecond line\n", mixed: true, commandTab: true},
+		{name: "legacy sequence item", output: "\tfirst line\nsecond line\n", mixed: true, commandTab: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := stateWithMultilineQualityOutput()
@@ -267,11 +302,6 @@ func TestLoadRecoversLegacyLeadingTabs(t *testing.T) {
 			checkEvidence(got)
 			if raw, err := os.ReadFile(p); err != nil || !bytes.Equal(raw, legacy) {
 				t.Fatalf("loading rewrote the original legacy state: %v", err)
-			}
-			if tc.commandTab {
-				// This case exercises legacy sequence reads; the writer's
-				// diagnostic-output handling does not cover command strings.
-				return
 			}
 			if err := Save(root, got); err != nil {
 				t.Fatal(err)

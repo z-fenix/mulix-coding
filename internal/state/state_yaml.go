@@ -126,18 +126,21 @@ func encodeStateYAML(s flow.State) ([]byte, error) {
 	if len(s.QualityRuns) == 0 {
 		return marshalStateYAML(s)
 	}
-	// Captured logs can start with tabs or a partial UTF-8 character. Don't
-	// let the encoder infer a block scalar from the raw diagnostic preview.
-	withoutOutput := s
-	withoutOutput.QualityRuns = slices.Clone(s.QualityRuns)
+	// Build the YAML structure without raw argv or output values: the default
+	// emitter can turn leading tabs in multiline strings into invalid blocks.
+	withoutArgvAndOutput := s
+	withoutArgvAndOutput.QualityRuns = slices.Clone(s.QualityRuns)
 	for i, run := range s.QualityRuns {
 		suites := slices.Clone(run.Suites)
 		for j := range suites {
+			if len(suites[j].Command) != 0 {
+				suites[j].Command = []string{}
+			}
 			suites[j].Output = ""
 		}
-		withoutOutput.QualityRuns[i].Suites = suites
+		withoutArgvAndOutput.QualityRuns[i].Suites = suites
 	}
-	data, err := marshalStateYAML(withoutOutput)
+	data, err := marshalStateYAML(withoutArgvAndOutput)
 	if err != nil {
 		return nil, err
 	}
@@ -155,19 +158,34 @@ func encodeStateYAML(s flow.State) ([]byte, error) {
 			return nil, fmt.Errorf("could not encode quality suite nodes")
 		}
 		for j, suite := range run.Suites {
-			if suite.Output == "" {
-				continue
+			node := suites.Content[j]
+			if len(suite.Command) != 0 {
+				command := yamlMappingValue(node, "command")
+				if command == nil || command.Kind != yaml.SequenceNode {
+					return nil, fmt.Errorf("could not encode quality suite command sequence")
+				}
+				command.Style = 0
+				command.Content = make([]*yaml.Node, len(suite.Command))
+				for k, arg := range suite.Command {
+					command.Content[k] = stateStringNode(arg)
+				}
 			}
-			key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "output"}
-			value := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: suite.Output}
-			if !utf8.ValidString(suite.Output) {
-				value.Tag = "!!binary"
-				value.Value = base64.StdEncoding.EncodeToString([]byte(suite.Output))
+			if suite.Output != "" {
+				key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "output"}
+				node.Content = append(node.Content, key, stateStringNode(suite.Output))
 			}
-			suites.Content[j].Content = append(suites.Content[j].Content, key, value)
 		}
 	}
 	return marshalStateYAML(&doc)
+}
+
+func stateStringNode(text string) *yaml.Node {
+	node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: text}
+	if !utf8.ValidString(text) {
+		node.Tag = "!!binary"
+		node.Value = base64.StdEncoding.EncodeToString([]byte(text))
+	}
+	return node
 }
 
 func yamlMappingValue(node *yaml.Node, key string) *yaml.Node {
