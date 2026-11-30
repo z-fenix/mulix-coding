@@ -80,7 +80,8 @@ type State struct {
 	Change string `yaml:"change"`
 	Branch string `yaml:"branch,omitempty"`
 
-	Phase Phase `yaml:"phase"`
+	Phase    Phase    `yaml:"phase"`
+	Workflow Workflow `yaml:"workflow,omitempty"`
 
 	ArtifactLayout string                 `yaml:"artifact_layout,omitempty"`
 	TasksDir       string                 `yaml:"tasks_dir,omitempty"`
@@ -210,6 +211,15 @@ func (s State) QualityProject(root string) quality.Project {
 		}
 	}
 	return p
+}
+
+// WorkflowVersion is the workflow the change follows: its recorded version,
+// or v1 for state written before versions were recorded.
+func (s State) WorkflowVersion() Workflow {
+	if s.Workflow == "" {
+		return WorkflowV1
+	}
+	return s.Workflow
 }
 
 // New returns a fresh State for a newly created change, starting in the

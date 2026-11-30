@@ -86,6 +86,8 @@ plan="$change_dir/issues"
 report="$change_dir/report.md"
 test -d "$plan"
 test -f "$change_dir/state.yaml"
+mulix state show | grep -qx 'workflow: *v2'
+mulix handoff | grep -qx 'workflow: v2'
 mulix new "Add greeting" >/dev/null
 IFS= read -r second < .mulix/active
 [ "$second" = "$c-2" ]

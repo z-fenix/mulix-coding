@@ -21,7 +21,7 @@ func newGuardCmd() *cobra.Command {
 		}
 		s := *r.State
 		event := flow.Event(args[0])
-		if _, ok := flow.Find(s.Phase, event); !ok {
+		if _, ok := flow.Find(s.WorkflowVersion(), s.Phase, event); !ok {
 			return fmt.Errorf("event %q is not legal from phase %q", event, s.Phase)
 		}
 		verified, err := checkTrackerSync(cmd.Context(), store.Root(), s, event)
