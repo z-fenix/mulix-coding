@@ -5,8 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/layout"
@@ -117,6 +120,75 @@ func TestTrackerCheckpointPinsAndRoundTrips(t *testing.T) {
 				t.Fatalf("saved state changed: %v", err)
 			}
 		})
+	}
+}
+
+func TestTrackerCheckpointPreservesBindingWhenRecoveringLegacyQualityOutput(t *testing.T) {
+	root := t.TempDir()
+	s := nativeCheckpointFixture(t)
+	s.QualityRuns = stateWithMultilineQualityOutput().QualityRuns
+	s.Tracker.Target.ProjectID = "74"
+	s.Tracker.Issues = map[int]tracker.IssueBinding{0: {
+		Path: s.SpecPath, DraftDigest: tracker.BodyDigest("draft"), PublishDigest: tracker.BodyDigest("published"),
+		Receipt: &tracker.CreateReceipt{Number: "7", ID: "512"},
+	}}
+	legacy, err := yaml.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := PathFor(root, s.Change)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded.Tracker.Target.ProjectID = "75"
+	if err := SaveTrackerCheckpoint(root, loaded); err == nil {
+		t.Fatal("recovery allowed changing a pinned tracker")
+	}
+	loaded.Tracker.Target.ProjectID = "74"
+	if err := SaveTrackerCheckpoint(root, loaded); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got flow.State
+	if err := yaml.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Tracker, s.Tracker) || !reflect.DeepEqual(got.QualityRuns, s.QualityRuns) {
+		t.Fatal("resaving a recovered receipt changed tracker binding or quality evidence")
+	}
+}
+
+func TestSaveCannotDowngradeAnUnreadableNativeState(t *testing.T) {
+	root := t.TempDir()
+	s := nativeCheckpointFixture(t)
+	s.Tracker.Target.ProjectID = "74"
+	if err := Save(root, s); err != nil {
+		t.Fatal(err)
+	}
+	p := PathFor(root, s.Change)
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corrupt := append(data, []byte("broken: [\n")...)
+	if err := os.WriteFile(p, corrupt, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(root, flow.New(s.Change, "")); !errors.Is(err, ErrInvalidArtifacts) {
+		t.Errorf("expected Save to reject the unreadable pinned state, got %v", err)
+	}
+	if after, err := os.ReadFile(p); err != nil || !bytes.Equal(after, corrupt) {
+		t.Fatalf("Save replaced the unreadable file: %v", err)
 	}
 }
 
