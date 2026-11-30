@@ -88,8 +88,10 @@ plan="$change_dir/issues"
 report="$change_dir/report.md"
 test -d "$plan"
 test -f "$change_dir/state.yaml"
-mulix state show | grep -qx 'workflow: *v2'
-mulix handoff | grep -qx 'workflow: v2'
+# Capture before matching: grep -q exits early, and under pipefail the
+# writer's SIGPIPE would fail the smoke whenever it loses that race.
+shown=$(mulix state show); grep -qx 'workflow: *v2' <<<"$shown"
+handed=$(mulix handoff); grep -qx 'workflow: v2' <<<"$handed"
 mulix new "Add greeting" >/dev/null
 IFS= read -r second < .mulix/active
 [ "$second" = "$c-2" ]
