@@ -88,12 +88,15 @@ func TestChangeBindingValidation(t *testing.T) {
 					v.Receipt = &r
 					x.Issues[0] = v
 				}},
+				// Only the spec slot: with a task slot present, map order would
+				// decide whether the snapshot or the unpublished parent is reported.
 				{"unbound snapshot", func(x *tracker.ChangeBinding) {
 					v := x.Issues[0]
 					v.ID, v.Number, v.NodeID = "", "", ""
-					x.Issues[0] = v
+					x.Issues = map[int]tracker.IssueBinding{0: v}
 				}},
 			}
+			wants := map[string]string{"unbound snapshot": "unbound spec has a snapshot"}
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
 					x := *b
@@ -101,6 +104,8 @@ func TestChangeBindingValidation(t *testing.T) {
 					tc.mutate(&x)
 					if err := x.Validate(); err == nil {
 						t.Fatal("accepted invalid binding")
+					} else if !strings.Contains(err.Error(), wants[tc.name]) {
+						t.Fatalf("got %v, want %q", err, wants[tc.name])
 					}
 				})
 			}
