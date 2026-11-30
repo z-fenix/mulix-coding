@@ -74,18 +74,18 @@ func managedFiles(hosts []Host) ([]managedFile, error) {
 			return nil
 		})
 	}
+	// mulix's own skills are host-aware; the embedded superpowers and Matt
+	// Pocock skills are upstream content and install verbatim.
+	skillSources := []struct {
+		fsys       fs.FS
+		srcRoot    string
+		substitute bool
+	}{{assets.Skills, "skills", true}, {assets.Superpowers, "superpowers/skills", false}, {assets.MattPocock, "mattpocock/skills", false}}
 	for _, h := range hosts {
-		dir := h.skillsDir()
-		// mulix's own skills are host-aware; the embedded superpowers
-		// skills are upstream content and install verbatim.
-		if err := add(assets.Skills, "skills", dir, true); err != nil {
-			return nil, err
-		}
-		if err := add(assets.Superpowers, "superpowers/skills", dir, false); err != nil {
-			return nil, err
-		}
-		if err := add(assets.MattPocock, "mattpocock/skills", dir, false); err != nil {
-			return nil, err
+		for _, src := range skillSources {
+			if err := add(src.fsys, src.srcRoot, h.skillsDir(), src.substitute); err != nil {
+				return nil, err
+			}
 		}
 	}
 	for _, vendor := range []struct {
