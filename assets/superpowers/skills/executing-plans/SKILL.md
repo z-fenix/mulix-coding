@@ -259,6 +259,12 @@ mark the todo complete and take the next task.
 
 ## Final Review
 
+**Mulix workflow v2:** skip this final whole-change review. Append
+`Final review: deferred to mulix verify (workflow v2)` to the ledger with
+the last task's bookkeeping, keep this plan's workspace, and return to the
+mulix-build phase skill: the change gets one two-axis review in verify.
+Workflow v1 changes run the review below.
+
 Use the branch's recorded starting commit for `MERGE_BASE`. Take the exact
 intended Git-relative file paths from the approved plan; do not use all dirty
 paths as the scope. From the project root, run:

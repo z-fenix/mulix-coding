@@ -7,86 +7,71 @@ description: Use when the active change is in the verify phase, or archive evide
 
 **REQUIRED SUB-SKILL:** `verification-before-completion` governs claims.
 
-Run `mulix state show`. Read `spec_path`, the approved task inputs, and the
-project constitution. For `runtime-issues-v1` use the pinned `report_path`
-and the owning `sdd/issues/` ledger. For legacy use the plan-file workspace
-and `docs/changes/<change>/report.md` (the runner records its path). Fix the
-implementation, requirements, tests and environment being verified. When
-the constitution names an additional gate, run its specified procedure and
-record input identities and actual results in the report; unresolved required
-gates belong in `mulix-review.blocking`.
+Run `mulix state show`. If it reports `workflow: v1`, follow
+[the v1 verify phase](references/v1.md) instead. The rest of this skill is v2.
 
-1. Review each AC/TC against the spec's Acceptance Baseline & Scope and the
-   approved design, including boundaries, errors and integration behavior.
-   Read the Build ledger's rulings and deferred findings; record whether each
-   ruling holds against the spec in the final report.
-2. Inspect `review-approval-current` in `mulix guard verify-pass` (or
-   `mulix guard archived` during finishing). If approval is missing or
-   stale, obtain a new one. Before generating review materials, run
-   `mulix review --dry-run` for the current subject. For a Git working
-   candidate, use the scoped `review-package --worktree` procedure in
-   `executing-plans` with the approved delivery paths. If scope is unclear
-   or packaging refuses the checkout, stop; a filtered, commit-only or old
-   package cannot justify approving the whole working candidate. Give the
-   reviewer the full current delivery, approved scope, design and tests.
-   Obtain an actual verdict and address blockers. Record the verdict in
-   exactly one fence:
+Read the spec, the approved task files, the owning ledger and
+`.mulix/memory/constitution.md`. When the constitution names an additional
+gate, run its procedure, record input identities and actual results in the
+report, and list unresolved required gates under `blocking`.
+
+## Review once, on two axes
+
+Build ran task reviews only; this is the change's one whole-change review.
+
+1. Run `mulix review --dry-run` for the current subject and keep its token.
+2. Invoke `two-axis-review` with the branch's recorded starting commit as the
+   fixed point, so it reviews `<base>...HEAD`, and the spec plus task files as
+   the spec source. If approved delivery content is still uncommitted, build
+   the scoped `review-package --worktree` described in `executing-plans` and
+   review that; a filtered or commit-only package cannot approve a dirty
+   candidate. Stop if the scope is unclear or packaging refuses the checkout.
+3. Run each axis in a fresh subagent; on a host without subagents, run them
+   one after the other here. Standards checks the repository's documented
+   standards. Spec checks every AC/TC against the Acceptance Baseline &
+   Scope, boundaries, errors and integration behavior, and whether each build
+   ruling still holds.
+4. Address blocking findings and review the changed content again.
+5. Record the actual verdict in exactly one fence in `report_path`:
 
    ```mulix-review
-   reviewer: actual reviewer identity or review session reference
+   reviewer: both review session references
    result: approved
+   axes:
+     standards: approved
+     spec: approved
    blocking: []
    ```
 
-   After that verdict, record the original preview with `mulix review
-   --expect TOKEN`. If the token no longer matches, review the changed
-   subject instead of blessing the new token. A legacy report alone does
-   not qualify; obtain a real review once for in-flight work with no
-   binding. This is a local approval record, not identity authentication.
-   Reuse an applicable approval when only the commit ID changes; the
-   test receipt still requires a run of the current version.
-3. Inspect `.mulix/quality.yaml` against the project's real test surface. Every
-   required unit, integration and final-artifact suite must be declared. Read
-   `.mulix/templates/quality-template.md` for adapters and limitations. Run:
+   Then run `mulix review --expect TOKEN`. A record without both axes approved
+   is refused. If the token no longer matches, review the changed subject
+   instead of blessing the new token. Reuse an approval only when just the
+   commit ID changed; changed content or acceptance needs a new review.
 
-   ```sh
-   mulix verify
-   ```
+## Run the full suite
 
-   The CLI executes all configured suites against the current inputs, checks
-   exact mapped cases, records pass/fail, and appends summaries to the existing
-   report. Karate runs all task entries and final-only entries, even when the
-   task checks already passed. Missing, all-skipped or malformed results fail
-   closed. Review unmapped skips and undeclared/manual checks explicitly; a
-   skip does not establish acceptance.
-4. On success, run `mulix guard verify-pass` and `mulix state transition
-   verify-pass` with the current receipt and unchanged report. GitHub/GitLab
-   also require current bound spec and task bodies. A sync failure is not
-   a test result; resolve drift using confirmed sync, then reassess evidence.
-   Successful transition enters archive with `archive_confirmation=pending`.
-   If verification fails, explain the failing behavior and its task, then
-   `mulix state transition verify-fail` for local recovery in Build. Keep
-   ledger history; report repeated failures instead of silently looping.
+Check `.mulix/quality.yaml` against the real test surface: every required
+unit, integration and final-artifact suite must be declared (see
+`.mulix/templates/quality-template.md`). Then run `mulix verify`. It executes
+every configured suite, including all task and final-only Karate entries,
+checks the exact mapped cases and appends summaries to the report. Missing,
+all-skipped or malformed results fail closed; review unmapped skips and
+manual checks explicitly. Manual `verify_result=pass`, old logs and
+handwritten RED/GREEN are not receipts.
 
-Manual `verify_result=pass`, old logs and handwritten RED/GREEN are not test
-receipts. A failed/incomplete retry invalidates prior success. Source, tests,
-policy, spec, plan definitions, Git revision or final-report edits stale the
-final evidence. Verified step-checkbox status changes are normalized.
+## Advance
 
-## Temporary output and revalidation
+On success run `mulix guard verify-pass` and
+`mulix state transition verify-pass` with the current receipt and unchanged
+report; archive then waits for `archive_confirmation`. A sync failure is not
+a test result: resolve tracker drift through the confirmed sync first. If
+verification fails, explain the failing behavior and its task, then
+`mulix state transition verify-fail` for recovery in build; report repeated
+failures instead of looping.
 
-The runner keeps bounded stdout/stderr in the current context's system scratch
-`verification/` directory (`mulix context show --field scratch-dir`) and retains
-stream hashes, counts and test identities in state.yaml. Keep relevant behavior
-and requirement checks in the final report. Existing SDD records stay read-only
-in verify; see the [runtime artifact policy](../mulix-using/SKILL.md#runtime-artifact-policy).
-
-If finishing changes inputs after verify-pass, `mulix verify` can revalidate in
-not-yet-archived archive phase, without changing phases or bypassing readiness.
-Correct a failing implementation in build using `mulix state transition
-verify-fail` after failed archive revalidation. For implementation-only
-review feedback while the change is waiting to merge, use the return path
-in `mulix-archive`, not a synthetic failure. Review changed delivery content
-before taking fresh final verification evidence.
-An already archived change cannot run tests or mutate evidence through this
-command. Recovery `--force --reason` logs a bypass, not release qualification.
+Source, tests, policy, spec, plan, Git revision or report edits stale the
+final evidence. If finishing changes inputs after verify-pass, run
+`mulix verify` again in archive; a failed revalidation returns to build with
+`verify-fail`. Implementation feedback while waiting to merge follows
+`mulix-archive`'s return path. Runner output stays in the context's scratch
+`verification/` directory; keep requirement checks in the report.

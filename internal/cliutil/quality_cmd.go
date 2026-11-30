@@ -340,9 +340,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 		runErr = quality.ValidateTaskEvidence(p, contract, initial.QualityRuns)
 		if runErr == nil {
 			if p.TasksDir != "" {
-				reviewed, runErr = quality.ReadReviewedReport(p.Root, report)
+				reviewed, runErr = quality.ReadReviewedReport(p.Root, report, p.TwoAxisReview)
 			} else {
-				runErr = quality.ValidateReview(p.Root, report)
+				runErr = quality.ValidateReview(p.Root, report, p.TwoAxisReview)
 			}
 		}
 	}
@@ -386,7 +386,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 				runErr = e
 			}
 			if p.TasksDir == "" {
-				if e := quality.ValidateReview(p.Root, report); e != nil {
+				if e := quality.ValidateReview(p.Root, report, p.TwoAxisReview); e != nil {
 					record.Success = false
 					record.Error = e.Error()
 					runErr = e

@@ -261,7 +261,7 @@ func TestEvidenceReviewRequiresNoBlockingFindings(t *testing.T) {
 	report := "docs/changes/001-x/report.md"
 	for _, text := range []string{"# all good\n", "```mulix-review\nreviewer: reviewer\nresult: approved\nblocking: [data loss]\n```\n", "```mulix-review\nreviewer: reviewer\nresult: pending\nblocking: []\n```\n"} {
 		put(t, p.Root, report, text)
-		if err := ValidateReview(p.Root, report); err == nil {
+		if err := ValidateReview(p.Root, report, false); err == nil {
 			t.Fatalf("review accepted: %s", text)
 		}
 	}

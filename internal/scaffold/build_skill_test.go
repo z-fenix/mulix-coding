@@ -54,3 +54,47 @@ func TestExecutorsChooseTDDSkillByWorkflow(t *testing.T) {
 		}
 	}
 }
+
+// In v2 the executors leave the whole-change review to verify.
+func TestExecutorsDeferFinalReviewToVerifyInV2(t *testing.T) {
+	for _, file := range []string{
+		"superpowers/skills/executing-plans/SKILL.md",
+		"superpowers/skills/subagent-driven-development/SKILL.md",
+	} {
+		body, err := fs.ReadFile(assets.Superpowers, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(body), "**Mulix workflow v2:** skip this final whole-change review") {
+			t.Errorf("%s should defer the final review to verify for v2", file)
+		}
+	}
+	build, err := fs.ReadFile(assets.Skills, "skills/mulix-build/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(build), "Finish the executor's review") || !strings.Contains(string(build), "one two-axis review in verify") {
+		t.Error("the v2 build path leaves the whole-change review to verify")
+	}
+}
+
+// The v2 verify skill keeps only its main path and records both axes.
+func TestVerifySkillKeepsV2MainPathShort(t *testing.T) {
+	body, err := fs.ReadFile(assets.Skills, "skills/mulix-verify/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(string(body), "\n"); lines > 80 {
+		t.Errorf("mulix-verify SKILL.md has %d lines, want at most 80", lines)
+	}
+	for _, want := range []string{"`two-axis-review`", "standards: approved", "spec: approved", "review-package --worktree", "references/v1.md"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("mulix-verify SKILL.md should mention %s", want)
+		}
+	}
+	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
+		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-verify", m[1])); err != nil {
+			t.Errorf("linked reference %s is missing: %v", m[1], err)
+		}
+	}
+}

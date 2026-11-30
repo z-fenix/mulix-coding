@@ -345,6 +345,12 @@ parked-with-ruling at the cap.
 
 ## Final Review
 
+**Mulix workflow v2:** skip this final whole-change review. Append
+`Final review: deferred to mulix verify (workflow v2)` to the ledger with
+the last task's bookkeeping, keep this plan's workspace, and return to the
+mulix-build phase skill: the change gets one two-axis review in verify.
+Workflow v1 changes run the review below.
+
 When every task is complete, read
 [references/final-review.md](references/final-review.md) and follow it. It
 covers the whole-branch review, its single fix wave, and how you finish.

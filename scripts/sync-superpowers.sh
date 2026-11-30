@@ -361,6 +361,12 @@ patch "$sp/executing-plans/SKILL.md" 's{\*\*REQUIRED SUB-SKILL:\*\* load test-dr
 patch "$sp/executing-plans/SKILL.md" 's{order under test-driven-development, loaded at setup\.}{order under the TDD skill loaded at setup.}g'
 patch "$sp/subagent-driven-development/implementer-prompt.md" 's{2\. Write tests \(following TDD if task says to\)}{2. Write tests (following TDD if task says to: `tdd` for a mulix workflow v2 change and `test-driven-development` for v1)}g'
 
+# A v2 change is reviewed once, on two axes, in mulix verify; the
+# executors' final whole-change review stays for v1 changes.
+for skill in executing-plans subagent-driven-development; do
+  patch "$sp/$skill/SKILL.md" 's{\n## Final Review\n\n}{\n## Final Review\n\n**Mulix workflow v2:** skip this final whole-change review. Append\n`Final review: deferred to mulix verify (workflow v2)` to the ledger with\nthe last task\x27s bookkeeping, keep this plan\x27s workspace, and return to the\nmulix-build phase skill: the change gets one two-axis review in verify.\nWorkflow v1 changes run the review below.\n\n}g'
+done
+
 # Workflow v2 replaces these skills with the Matt Pocock leaf skills; only
 # v1 phase skills still name them, so they must not trigger on their own.
 for skill in brainstorming requesting-code-review systematic-debugging test-driven-development writing-plans; do
