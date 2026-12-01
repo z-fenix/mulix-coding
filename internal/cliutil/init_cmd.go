@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/z-fenix/mulix-coding/internal/domain"
 	"github.com/z-fenix/mulix-coding/internal/fileutil"
 	"github.com/z-fenix/mulix-coding/internal/scaffold"
 	"github.com/z-fenix/mulix-coding/internal/tracker"
@@ -215,6 +216,18 @@ func newInitCmd() *cobra.Command {
 			if err := fileutil.WriteFile(p, data, mode); err != nil {
 				return err
 			}
+		}
+		// Register the glossary and ADR locations the domain guidance links
+		// to; v2 changes may update them during specify and design.
+		registered, err := domain.Discover(dir)
+		if err != nil {
+			return err
+		}
+		if _, err := safeSetupPath(dir, domain.ConfigPath); err != nil {
+			return err
+		}
+		if err := domain.Save(dir, registered, fileutil.WriteFile); err != nil {
+			return err
 		}
 		if err := tracker.SaveConfig(dir, target); err != nil {
 			return err

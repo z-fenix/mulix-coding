@@ -53,6 +53,8 @@ test -f .claude/skills/mulix-using/SKILL.md
 test -f .mulix/templates/issue-task-template.md
 test -x .claude/skills/subagent-driven-development/scripts/sdd-workspace || [ "${OS:-}" = "Windows_NT" ]
 test -f .mulix/.runtime/.gitignore
+grep -q '"GLOSSARY.md"' .mulix/domain.json
+grep -q '"docs/adr"' .mulix/domain.json
 
 step 'explore before registration'
 spike_scratch=$(mulix context show --field scratch-dir)
@@ -103,6 +105,9 @@ expect_hook deny "src/main.go"
 expect_hook deny "$change_dir/state.yaml"
 expect_hook deny "docs/specs/$c/spec.md"
 expect_hook allow "$spec"
+expect_hook allow "GLOSSARY.md"           # v2: registered domain docs
+expect_hook allow "docs/adr/0001-greeting.md"
+expect_hook deny "docs/notes.md"
 cat > "$spec" <<'EOF'
 # Spec
 
@@ -157,6 +162,7 @@ runtime=$(mulix context show --field runtime-dir)
 case "$runtime" in *"$c") ;; *) printf 'FAIL: runtime context is %s\n' "$runtime" >&2; exit 1 ;; esac
 
 step tasks
+expect_hook deny "GLOSSARY.md"            # domain docs close after design
 expect_hook allow "$plan/01-greeter.md"
 expect_hook deny "$plan/nested/01-greeter.md"
 expect_hook deny "docs/changes/$c/tasks.md"
