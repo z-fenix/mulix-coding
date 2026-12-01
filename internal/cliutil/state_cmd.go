@@ -329,6 +329,9 @@ func setField(s *flow.State, field, value string) error {
 		if !flow.DesignTrack(value).Valid() {
 			return fmt.Errorf("design_track must be one of %v, got %q", flow.DesignTracks, value)
 		}
+		if flow.DesignTrack(value) == flow.TrackBounded && !s.CanDowngradeTrack() {
+			return fmt.Errorf("the design track only moves up: a confirmed or amended architectural change stays architectural")
+		}
 		s.DesignTrack = flow.DesignTrack(value)
 	case "design_path":
 		s.DesignPath = value

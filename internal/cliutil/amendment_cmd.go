@@ -188,6 +188,12 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 	} else {
 		fmt.Println("Preserve: the existing task set and order.")
 	}
+	if s.WorkflowVersion() == flow.WorkflowV2 && a.To == flow.PhaseDesign && s.DesignTrack == flow.TrackBounded {
+		fmt.Println("Reclassify: bounded -> architectural (the design track only moves up)")
+	}
+	if s.WorkflowVersion() == flow.WorkflowV2 && a.To == flow.PhaseSpecify && s.DesignTrack != "" {
+		fmt.Printf("Reconfirm: the revised spec; the design track stays %s\n", s.DesignTrack)
+	}
 	if a.To == flow.PhaseSpecify || a.To == flow.PhaseDesign {
 		fmt.Println("Reapprove: revised design and affected specification/plan.")
 	} else if s.DesignApproved {

@@ -42,9 +42,16 @@ func TestV2BoundedSpecifyGoesStraightToTasks(t *testing.T) {
 	rejectDeliveryCommand(t, "is not legal", "state", "transition", "clarify-complete")
 	rejectDeliveryCommand(t, "is not legal", "state", "transition", "clarify-skipped")
 
-	if out, err := runPresetCLI(t, "state", "set", "design_track", "bounded"); err != nil {
+	// Each exit matches one classification; the track can still change
+	// while the spec is unconfirmed.
+	if out, err := runPresetCLI(t, "state", "set", "design_track", "architectural"); err != nil {
 		t.Fatalf("classify: %v %s", err, out)
 	}
+	rejectDeliveryCommand(t, "design_track bounded", "guard", "design-skipped")
+	if out, err := runPresetCLI(t, "state", "set", "design_track", "bounded"); err != nil {
+		t.Fatalf("reclassify before confirmation: %v %s", err, out)
+	}
+	rejectDeliveryCommand(t, "design_track architectural", "guard", "spec-complete")
 	rejectDeliveryCommand(t, "mulix state set spec_approved true", "guard", "design-skipped")
 	if out, err := runPresetCLI(t, "state", "set", "spec_approved", "maybe"); err == nil {
 		t.Fatalf("spec approval needs an explicit boolean: %s", out)
@@ -55,15 +62,6 @@ func TestV2BoundedSpecifyGoesStraightToTasks(t *testing.T) {
 	if out, err := runPresetCLI(t, "state", "show"); err != nil || !regexp.MustCompile(`(?m)^spec_approved: true$`).MatchString(out) {
 		t.Fatalf("state show reports the spec confirmation: %v\n%s", err, out)
 	}
-	// An architectural change takes the design exit, not the bounded one.
-	if out, err := runPresetCLI(t, "state", "set", "design_track", "architectural"); err != nil {
-		t.Fatalf("reclassify: %v %s", err, out)
-	}
-	rejectDeliveryCommand(t, "design_track bounded", "state", "transition", "design-skipped")
-	if out, err := runPresetCLI(t, "state", "set", "design_track", "bounded"); err != nil {
-		t.Fatalf("classify: %v %s", err, out)
-	}
-	rejectDeliveryCommand(t, "design_track architectural", "guard", "spec-complete")
 	if out, err := runPresetCLI(t, "state", "transition", "design-skipped"); err != nil {
 		t.Fatalf("bounded exit: %v %s", err, out)
 	}

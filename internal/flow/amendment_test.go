@@ -200,13 +200,47 @@ func TestAmendingToSpecifyWithdrawsSpecConfirmation(t *testing.T) {
 	s := New("words", "")
 	s.Workflow, s.Phase, s.SpecApproved, s.DesignTrack = WorkflowV2, PhaseTasks, true, TrackBounded
 	s.BeginAmendment(Amendment{From: PhaseTasks, To: PhaseSpecify, Reason: "acceptance changed"})
-	if s.SpecApproved || s.Phase != PhaseSpecify || s.DesignTrack != "" {
-		t.Fatalf("amendment to specify kept the old confirmation: %+v", s)
+	if s.SpecApproved || s.Phase != PhaseSpecify || s.DesignTrack != TrackBounded {
+		t.Fatalf("v2 amendment to specify withdraws the confirmation and keeps the track: %+v", s)
 	}
 	s = New("words", "")
 	s.Workflow, s.Phase, s.SpecApproved, s.DesignTrack = WorkflowV2, PhaseBuild, true, TrackBounded
 	s.BeginAmendment(Amendment{From: PhaseBuild, To: PhaseTasks, Reason: "reorder"})
 	if !s.SpecApproved {
 		t.Fatal("amending tasks keeps the confirmed spec")
+	}
+}
+
+func TestV2AmendmentTargetsAndTrackRatchet(t *testing.T) {
+	for _, to := range []Phase{PhaseSpecify, PhaseDesign, PhaseTasks} {
+		s := State{Change: "words", Phase: PhaseBuild, Workflow: WorkflowV2}
+		if err := s.CheckAmendmentTarget(to); err != nil {
+			t.Errorf("v2 may amend to %s: %v", to, err)
+		}
+	}
+	s := State{Change: "words", Phase: PhaseBuild, Workflow: WorkflowV2}
+	if err := s.CheckAmendmentTarget(PhaseClarify); err == nil || !strings.Contains(err.Error(), "no clarify phase") {
+		t.Fatalf("v2 has no clarify target: %v", err)
+	}
+	for _, tc := range []struct {
+		workflow   Workflow
+		from, want DesignTrack
+	}{
+		{WorkflowV2, TrackBounded, TrackArchitectural},
+		{WorkflowV2, TrackArchitectural, TrackArchitectural},
+		{WorkflowV1, TrackBounded, ""},
+	} {
+		s := New("words", "")
+		s.Workflow, s.Phase, s.DesignTrack, s.DesignApproved, s.DesignPath = tc.workflow, PhaseBuild, tc.from, true, "design.md"
+		s.BeginAmendment(Amendment{From: PhaseBuild, To: PhaseDesign, Reason: "hidden complexity"})
+		if s.DesignTrack != tc.want || s.DesignApproved || s.DesignPath != "" {
+			t.Errorf("%s %s amended to design: track %q approved %v path %q, want track %q and a fresh design", tc.workflow, tc.from, s.DesignTrack, s.DesignApproved, s.DesignPath, tc.want)
+		}
+	}
+	v1 := New("words", "")
+	v1.Phase, v1.DesignTrack = PhaseTasks, TrackBounded
+	v1.BeginAmendment(Amendment{From: PhaseTasks, To: PhaseSpecify, Reason: "acceptance changed"})
+	if v1.DesignTrack != "" {
+		t.Fatal("v1 keeps reclassifying in design after returning to specify")
 	}
 }
