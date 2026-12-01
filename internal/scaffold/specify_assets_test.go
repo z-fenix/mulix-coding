@@ -143,3 +143,23 @@ func TestTaskTemplatesAndSkillForBothWorkflows(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveSkillKeepsV2MainPathShort(t *testing.T) {
+	body, err := fs.ReadFile(assets.Skills, "skills/mulix-archive/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(string(body), "\n"); lines > 80 {
+		t.Errorf("mulix-archive SKILL.md has %d lines, want at most 80", lines)
+	}
+	for _, want := range []string{"`pr`", "Summary", "Evidence", "Merge Danger", "mulix tracker close all --change", "references/v1.md"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("mulix-archive SKILL.md should mention %s", want)
+		}
+	}
+	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
+		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-archive", m[1])); err != nil {
+			t.Errorf("linked reference %s is missing: %v", m[1], err)
+		}
+	}
+}

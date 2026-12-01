@@ -635,12 +635,16 @@ func newTrackerCloseCmd() *cobra.Command {
 	var change, expect string
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use: "close <spec|task-N>", Short: "Separately authorize closing one eligible bound Issue",
+		Use: "close <spec|task-N|all>", Short: "Separately authorize closing one eligible bound Issue, or all of them after archive",
 		Long: "Task close requires active Build, a current GREEN/CHECK receipt and its matching ledger line. " +
-			"Spec close requires an already archived --change. Run --dry-run, obtain authorization, then pass its token to --expect. " +
+			"Spec close requires an already archived --change. all closes every active bound task Issue and then the spec Issue of an already archived --change under one token. " +
+			"Run --dry-run, obtain authorization, then pass its token to --expect. " +
 			"Closing an Issue does not run tests, authenticate review, or verify integration.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] == "all" {
+				return runCloseAll(cmd, change, dryRun, expect)
+			}
 			slot, err := trackerSlot(args[0])
 			if err != nil {
 				return err
@@ -698,6 +702,94 @@ func newTrackerCloseCmd() *cobra.Command {
 	cmd.Flags().StringVar(&expect, "expect", "", "confirm the exact authorized closure with its dry-run token")
 	cmd.Flags().StringVar(&change, "change", "", "required for spec; tasks default to the effective change")
 	return cmd
+}
+
+// runCloseAll closes every active bound task Issue, then the spec Issue, of
+// an archived change under one confirmed plan. Closing never edits local
+// state: a failure leaves the archive as it was.
+func runCloseAll(cmd *cobra.Command, change string, dryRun bool, expect string) error {
+	if dryRun == (expect != "") {
+		return fmt.Errorf("use either --dry-run or --expect TOKEN from an authorized close dry run")
+	}
+	if change == "" {
+		return fmt.Errorf("closing every Issue requires explicit --change ID after archive")
+	}
+	access := sessionctx.CloseArchivedSpec
+	if dryRun {
+		access = sessionctx.InspectReadOnly
+	}
+	return withRemoteChange(cmd, change, access, func(root string, s flow.State) error {
+		views, err := prepareClosureAll(cmd.Context(), root, s)
+		if err != nil {
+			return err
+		}
+		intents := slices.Clone(views)
+		for i := range intents {
+			intents[i].Issue.Body = ""
+		}
+		token, err := trackerToken("close-all", intents)
+		if err != nil {
+			return err
+		}
+		out := cmd.OutOrStdout()
+		if dryRun {
+			printTrackerTarget(out, views[0].Target, views[0].Change)
+			for _, v := range views {
+				fmt.Fprintf(out, "Close %s Issue #%s (ID %s) for %s\nBody SHA-256: %s\n", tracker.SlotName(v.Slot), v.Issue.Number, v.Issue.ID, v.Path, v.RemoteDigest)
+			}
+			fmt.Fprintln(out, "Eligibility: change already archived locally; tasks close before the spec.")
+			fmt.Fprintf(out, "Token: %s\n", token)
+			return nil
+		}
+		if token != expect {
+			return fmt.Errorf("closure approval is stale; review a fresh tracker close all --dry-run")
+		}
+		for i, v := range views {
+			if err := (tracker.Client{}).Close(cmd.Context(), v.Target, v.Issue); err != nil {
+				return fmt.Errorf("closure not confirmed for %s after closing %d of %d Issues; local change state was not modified: %w", tracker.SlotName(v.Slot), i, len(views), err)
+			}
+			fmt.Fprintf(out, "Closed %s Issue #%s\n", tracker.SlotName(v.Slot), v.Issue.Number)
+		}
+		fmt.Fprintf(out, "Closed %d Issues; local change state unchanged\n", len(views))
+		return nil
+	})
+}
+
+func prepareClosureAll(ctx context.Context, root string, s flow.State) ([]closureView, error) {
+	if s.Phase != flow.PhaseArchive || !s.Archived {
+		return nil, fmt.Errorf("closing every Issue requires an already archived change")
+	}
+	set, b := s.TaskSet(), s.Tracker
+	var slots []int
+	for slot, m := range b.Issues {
+		if slot != 0 && set.Active(slot) && m.Published() {
+			slots = append(slots, slot)
+		}
+	}
+	slices.Sort(slots)
+	if !b.Issues[0].Published() {
+		return nil, fmt.Errorf("spec has no verified Issue binding")
+	}
+	slots = append(slots, 0)
+	verified, err := verifyTrackerSnapshots(ctx, root, s, len(slots) > 1)
+	if err != nil {
+		return nil, err
+	}
+	var views []closureView
+	for _, slot := range slots {
+		i := slices.IndexFunc(verified, func(snap verifiedTrackerSnapshot) bool { return snap.doc.Number == slot })
+		if i < 0 {
+			return nil, fmt.Errorf("%s has no current snapshot", tracker.SlotName(slot))
+		}
+		selected := verified[i]
+		views = append(views, closureView{Change: s.Change, Key: b.RemoteKey, Phase: s.Phase, Target: b.Target, Slot: slot,
+			Path: selected.doc.Path, Issue: selected.issue, LocalDigest: tracker.BodyDigest(string(selected.doc.Markdown)), RemoteDigest: b.Issues[slot].BodyDigest,
+			AmendmentEpoch: len(s.Amendments)})
+	}
+	if err := recheckTrackerInputs(root, s, verified); err != nil {
+		return nil, err
+	}
+	return views, nil
 }
 
 type closureView struct {
