@@ -20,7 +20,7 @@ var Version = "dev"
 func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "mulix",
-		Short:         "mulix-coding: spec-driven development with phase gates for Claude Code and DeepSeek Harness",
+		Short:         "mulix-coding: spec-driven development with phase gates for Claude Code, Codex and DeepSeek Harness",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}

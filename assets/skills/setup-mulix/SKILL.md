@@ -1,11 +1,11 @@
 ---
 name: setup-mulix
-description: Use when installing or reconfiguring Mulix for a project in Claude Code or DeepSeek Harness.
+description: Use when installing or reconfiguring Mulix for a project in Claude Code, Codex or DeepSeek Harness.
 ---
 
 # Set up Mulix
 
-This skill is distributed separately from the binary. Run `mulix version` and ensure it matches the source release that supplied this skill; stop and ask if the version cannot be matched. Use the user's explicit destination, agent hosts (`claude`, `dsh`, or both), and tracker (`markdown`, `github`, or `gitlab`); ask for any missing choices. For remote trackers require the exact hostname and project path, including GitLab subgroups. Never infer a repository or host from local defaults; credentials remain in `gh` or `glab`.
+This skill is distributed separately from the binary. Run `mulix version` and ensure it matches the source release that supplied this skill; stop and ask if the version cannot be matched. Use the user's explicit destination, agent hosts (one or more of `claude`, `codex`, `dsh`), and tracker (`markdown`, `github`, or `gitlab`); ask for any missing choices. For remote trackers require the exact hostname and project path, including GitLab subgroups. Never infer a repository or host from local defaults; credentials remain in `gh` or `glab`.
 
 Before invoking the bridge, inspect any existing `CLAUDE.md`, `AGENTS.md`, and `docs/agents/{issue-tracker,triage-labels,domain}.md` in the destination for tracker, label, and domain rules. If the selected configuration would contradict a preserved rule, stop without writing and ask the user to reconcile the conflict. Preserve unrelated context. Unowned agent documents or edited managed sections also require manual reconciliation when the bridge reports them.
 
@@ -14,7 +14,7 @@ For interactive setup, present the full selection as a draft and obtain confirma
 After confirmation call the hidden bridge with explicit arguments. For example:
 
 ```sh
-mulix _setup --dir /path/to/project --host claude,dsh --tracker gitlab --hostname git.example.com --project group/subgroup/project
+mulix _setup --dir /path/to/project --host claude,codex --tracker gitlab --hostname git.example.com --project group/subgroup/project
 ```
 
-For Markdown omit `--hostname` and `--project`. Use `--force` only when the user requests replacement of managed files; review backup and conflict messages. Preserve user instructions and resolve any reported conflicts manually. Re-running the same selection is safe. Setup also registers the glossary and ADR locations linked from `docs/agents/domain.md` in `.mulix/domain.json`; v2 changes may write them during specify and design, so report what was registered. Report pending verification and any skipped or conflicting files.
+For Markdown omit `--hostname` and `--project`. Use `--force` only when the user requests replacement of managed files; review backup and conflict messages. Preserve user instructions and resolve any reported conflicts manually. Re-running the same selection is safe. Setup also registers the glossary and ADR locations linked from `docs/agents/domain.md` in `.mulix/domain.json`; v2 changes may write them during specify and design, so report what was registered. Report pending verification and any skipped or conflicting files. Inside Codex's `workspace-write` sandbox `.agents/` and `.codex/` are read-only: run the bridge outside the sandbox or with approved escalation.

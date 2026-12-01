@@ -32,10 +32,10 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 	// touch only their own temporary roots.
 	t.Parallel()
 	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostCodex, HostDSH}}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
-	for _, dir := range []string{".claude/skills", ".dsh/skills"} {
+	for _, dir := range []string{".claude/skills", ".agents/skills", ".dsh/skills"} {
 		for _, name := range mattPocockLeafSkills {
 			body := readProjectFile(t, root, dir+"/"+name+"/SKILL.md")
 			if !regexp.MustCompile(`(?m)^name: ` + regexp.QuoteMeta(name) + `$`).MatchString(body) {
@@ -61,7 +61,7 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 			return err
 		}
 		rel := strings.TrimPrefix(p, "mattpocock/skills/")
-		for _, dir := range []string{".claude/skills", ".dsh/skills"} {
+		for _, dir := range []string{".claude/skills", ".agents/skills", ".dsh/skills"} {
 			if got := readProjectFile(t, root, path.Join(dir, rel)); got != string(want) {
 				t.Errorf("%s/%s differs from the bundled copy", dir, rel)
 			}
@@ -82,7 +82,7 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 		t.Errorf("expected pinned version 1.3.2, got %q", version)
 	}
 
-	files, err := managedFiles([]Host{HostClaude, HostDSH})
+	files, err := managedFiles([]Host{HostClaude, HostCodex, HostDSH})
 	if err != nil {
 		t.Fatal(err)
 	}

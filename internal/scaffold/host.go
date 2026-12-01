@@ -2,6 +2,7 @@ package scaffold
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -23,6 +24,11 @@ const (
 	// guard checks inside `mulix state transition` are the only automated
 	// enforcement there.
 	HostDSH Host = "dsh"
+	// HostCodex is OpenAI Codex CLI. Skills go to .agents/skills/, the
+	// documented project skills root Codex scans from any working directory
+	// up to the repository root, and init merges the bootstrap section into
+	// AGENTS.md, which Codex loads for the project.
+	HostCodex Host = "codex"
 )
 
 // SkillsDirPlaceholder appears in mulix's own skill bodies wherever they
@@ -33,13 +39,15 @@ const (
 const SkillsDirPlaceholder = "{{SKILLS_DIR}}"
 
 // allHosts lists every host mulix knows, in a stable order.
-var allHosts = []Host{HostClaude, HostDSH}
+var allHosts = []Host{HostClaude, HostCodex, HostDSH}
 
 // skillsDir returns the root-relative project skills directory for h.
 func (h Host) skillsDir() string {
 	switch h {
 	case HostDSH:
 		return ".dsh/skills"
+	case HostCodex:
+		return ".agents/skills"
 	default:
 		return ".claude/skills"
 	}
@@ -52,11 +60,24 @@ func (h Host) installsHook() bool {
 }
 
 // writesBootstrap reports whether init merges a section into the host's
-// project instruction file. Only DSH gets one: it loads AGENTS.md every
-// session, and without the hook the phase whitelist binds by discipline,
-// which needs the extra anchor.
+// project instruction file. DSH and Codex get one: both load AGENTS.md for
+// the project, and the section anchors the entry skill and phase discipline
+// where no Claude Code hook applies.
 func (h Host) writesBootstrap() bool {
-	return h == HostDSH
+	return h == HostDSH || h == HostCodex
+}
+
+// bootstrapHost picks the one host whose skills directory the shared
+// AGENTS.md section names. Codex and DSH both read AGENTS.md, so a project
+// with both gets a single section from the first in allHosts order rather
+// than one host overwriting the other on every run.
+func bootstrapHost(hosts []Host) (Host, bool) {
+	for _, h := range allHosts {
+		if h.writesBootstrap() && slices.Contains(hosts, h) {
+			return h, true
+		}
+	}
+	return "", false
 }
 
 // ParseHosts parses --host flag values: each value may name one host or a
@@ -74,7 +95,7 @@ func ParseHosts(values []string) ([]Host, error) {
 			}
 			h := Host(part)
 			if !validHost(h) {
-				return nil, fmt.Errorf("scaffold: unknown host %q (valid hosts: claude, dsh)", part)
+				return nil, fmt.Errorf("scaffold: unknown host %q (valid hosts: claude, codex, dsh)", part)
 			}
 			if !seen[h] {
 				seen[h] = true
@@ -105,7 +126,7 @@ func normalizeHosts(hosts []Host) ([]Host, error) {
 	seen := map[Host]bool{}
 	for _, h := range hosts {
 		if !validHost(h) {
-			return nil, fmt.Errorf("scaffold: unknown host %q (valid hosts: claude, dsh)", h)
+			return nil, fmt.Errorf("scaffold: unknown host %q (valid hosts: claude, codex, dsh)", h)
 		}
 		if !seen[h] {
 			seen[h] = true

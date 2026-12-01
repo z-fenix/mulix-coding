@@ -11,7 +11,7 @@ import (
 )
 
 func TestInstalledProjectFormalAcceptanceAssets(t *testing.T) {
-	for _, host := range []Host{HostClaude, HostDSH} {
+	for _, host := range []Host{HostClaude, HostCodex, HostDSH} {
 		t.Run(string(host), func(t *testing.T) {
 			root := t.TempDir()
 			if _, err := Init(InitOptions{Root: root, Hosts: []Host{host}}); err != nil {

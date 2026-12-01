@@ -397,6 +397,90 @@ func TestUpdate_DerivesDSHHostFromBaselines(t *testing.T) {
 	}
 }
 
+func TestUpdate_CodexOnlyKeepsLocalRefreshesStaleAndStaysCodex(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	editedRel := ".agents/skills/mulix-build/SKILL.md"
+	vendor := readProjectFile(t, root, editedRel)
+	local := vendor + "\nLOCAL CODEX RULE\n"
+	writeProjectFile(t, root, editedRel, local)
+
+	staleRel := ".agents/skills/mulix-specify/SKILL.md"
+	bundled := readProjectFile(t, root, staleRel)
+	oldVersion := strings.TrimSuffix(bundled, "\n") + "\nOLD RELEASE LINE\n"
+	writeProjectFile(t, root, staleRel, oldVersion)
+	writeProjectFile(t, root, ".mulix/.installed/"+staleRel, oldVersion)
+	recordVendorForTest(t, root, staleRel, oldVersion)
+
+	agents := readProjectFile(t, root, "AGENTS.md")
+	writeProjectFile(t, root, "AGENTS.md", strings.Replace(agents, "mulix-using", "tampered", 1))
+
+	for i := 0; i < 3; i++ {
+		if _, err := Update(UpdateOptions{Root: root}); err != nil {
+			t.Fatalf("run %d: %v", i+1, err)
+		}
+		if got := readProjectFile(t, root, editedRel); got != local {
+			t.Fatalf("run %d lost the local Codex edit", i+1)
+		}
+		if got := readProjectFile(t, root, ".mulix/.installed/"+editedRel); got != vendor {
+			t.Fatalf("run %d polluted the Codex baseline", i+1)
+		}
+	}
+	if got := readProjectFile(t, root, staleRel); got != bundled {
+		t.Error("expected the stale Codex skill to be refreshed")
+	}
+	if got := readProjectFile(t, root, "AGENTS.md"); got != agents {
+		t.Errorf("expected the tampered bootstrap section to be restored, got:\n%s", got)
+	}
+	for _, rel := range []string{".claude", ".dsh", ".codex"} {
+		if _, err := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(err) {
+			t.Errorf("Codex-only update created %s", rel)
+		}
+	}
+}
+
+func TestUpdate_CodexAndDSHShareOneStableBootstrap(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		res, err := Update(UpdateOptions{Root: root})
+		if err != nil {
+			t.Fatalf("run %d: %v", i+1, err)
+		}
+		for _, u := range res.Updated {
+			if strings.HasPrefix(u, "AGENTS.md") {
+				t.Fatalf("run %d rewrote AGENTS.md although nothing changed: %v", i+1, res.Updated)
+			}
+		}
+	}
+	agents := readProjectFile(t, root, "AGENTS.md")
+	if strings.Count(agents, agentsBootstrapBegin) != 1 || !strings.Contains(agents, "`.agents/skills/`") {
+		t.Fatalf("expected one bootstrap section naming the Codex skills dir, got:\n%s", agents)
+	}
+}
+
+func TestUpdate_ClaudeOnlyProjectNeverGetsCodex(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(UpdateOptions{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{".agents", ".codex", "AGENTS.md"} {
+		if _, err := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(err) {
+			t.Errorf("claude-only update created %s", rel)
+		}
+	}
+}
+
 func TestUpdate_ThreeRunsKeepLocalAndPureBaseline(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Init(InitOptions{Root: root}); err != nil {

@@ -435,7 +435,7 @@ func testSetupStandalone(t *testing.T, skill []byte) {
 	if err != nil {
 		t.Fatalf("standalone setup bridge failed: %v; output: %s", err, out)
 	}
-	for _, rel := range []string{".claude/skills/mulix-using/SKILL.md", ".dsh/skills/mulix-using/SKILL.md", ".mulix/tracker.json"} {
+	for _, rel := range []string{".claude/skills/mulix-using/SKILL.md", ".agents/skills/mulix-using/SKILL.md", ".mulix/tracker.json"} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
 			t.Errorf("setup did not install %s: %v", rel, err)
 		}
@@ -586,6 +586,55 @@ func TestInitCmd_HostDSHInstallsDSHTree(t *testing.T) {
 	}
 }
 
+func TestInitCmd_HostCodexInstallsCodexTreeAndBothAgentsSections(t *testing.T) {
+	_ = chdirTemp(t)
+	user := "# Team rules\n\nKeep this paragraph exactly.\n"
+	if err := os.WriteFile("AGENTS.md", []byte(user), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runPresetCLI(t, "_setup", "--tracker", "markdown", "--dir", ".", "--host", "codex")
+	if err != nil {
+		t.Fatalf("_setup --host codex: %v (output: %s)", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(".agents", "skills", "mulix-using", "SKILL.md")); err != nil {
+		t.Errorf("expected the Codex skills tree: %v", err)
+	}
+	for _, rel := range []string{".claude", ".dsh", "CLAUDE.md"} {
+		if _, err := os.Stat(rel); !os.IsNotExist(err) {
+			t.Errorf("codex-only setup created %s", rel)
+		}
+	}
+	data, err := os.ReadFile("AGENTS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents := string(data)
+	if !strings.HasPrefix(agents, user) {
+		t.Errorf("expected the user's AGENTS.md content to be kept verbatim, got:\n%s", agents)
+	}
+	if !strings.Contains(agents, setupBegin) || !strings.Contains(agents, "docs/agents/issue-tracker.md") {
+		t.Errorf("expected the Mulix project guidance section, got:\n%s", agents)
+	}
+	if !strings.Contains(agents, "`.agents/skills/`") {
+		t.Errorf("expected the bootstrap section to name .agents/skills, got:\n%s", agents)
+	}
+	if !strings.Contains(out, "Codex:") {
+		t.Errorf("expected a Codex note in the output, got: %s", out)
+	}
+	if strings.Contains(out, "Claude Code:") || strings.Contains(out, "DeepSeek Harness") {
+		t.Errorf("expected only the Codex note, got: %s", out)
+	}
+
+	again, err := runPresetCLI(t, "_setup", "--tracker", "markdown", "--dir", ".", "--host", "codex")
+	if err != nil {
+		t.Fatalf("repeat _setup --host codex: %v (output: %s)", err, again)
+	}
+	if repeat, _ := os.ReadFile("AGENTS.md"); string(repeat) != agents {
+		t.Errorf("repeat setup changed AGENTS.md:\n%s", repeat)
+	}
+}
+
 func TestInitCmd_HostClaudeKeepsClaudeNote(t *testing.T) {
 	_ = chdirTemp(t)
 
@@ -629,7 +678,7 @@ func TestInitCmd_BothHosts(t *testing.T) {
 func TestInitCmd_UnknownHostFails(t *testing.T) {
 	_ = chdirTemp(t)
 
-	out, err := runPresetCLI(t, "_setup", "--tracker", "markdown", "--dir", ".", "--host", "codex")
+	out, err := runPresetCLI(t, "_setup", "--tracker", "markdown", "--dir", ".", "--host", "cursor")
 	if err == nil {
 		t.Fatalf("expected an error for an unknown host, output: %s", out)
 	}
