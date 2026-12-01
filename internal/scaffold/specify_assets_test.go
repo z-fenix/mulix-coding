@@ -14,10 +14,12 @@ import (
 // The v2 spec template merges Matt Pocock's spec sections with the native
 // acceptance fence; the v1 template stays available for v1 changes.
 func TestSpecTemplatesForBothWorkflows(t *testing.T) {
-	v2, err := fs.ReadFile(assets.Templates, "templates/spec-template.md")
+	raw, err := fs.ReadFile(assets.Templates, "templates/spec-template.md")
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Templates follow the checkout's line endings (CRLF on Windows).
+	v2 := []byte(strings.ReplaceAll(string(raw), "\r\n", "\n"))
 	last := -1
 	for _, heading := range []string{"## Problem Statement", "## Solution", "## User Stories", "## Requirements", "## Acceptance", "## Implementation Decisions", "## Testing Decisions", "## Out of Scope", "## Assumptions", "## Clarifications"} {
 		i := strings.Index(string(v2), "\n"+heading+"\n")
