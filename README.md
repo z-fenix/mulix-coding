@@ -33,11 +33,46 @@ changes do not need a remote.
 
 ## The workflow
 
-Start with [`mulix-using`](assets/skills/mulix-using/SKILL.md). A throwaway
-exploration stays out of the delivery workflow. When you decide to ship it,
+Start with [`mulix-using`](assets/skills/mulix-using/SKILL.md). It routes each
+request: a discussion stays read-only; an authorized exploration (spike) uses
+`prototype` and `research` in private scratch, never a repository branch; and
+delivery registers or resumes a change. When you decide to ship a spike,
 register a delivery change: reuse prototype source only after a behavioral
 RED on the delivery baseline. A prototype's passing tests and approvals do
 not carry over.
+
+### Workflow v2
+
+`mulix new` pins `workflow: v2` in the change's state
+([ADR 0003](docs/adr/0003-delivery-flow-v2.md)):
+
+```
+specify → [design] → tasks → build → verify → archive
+```
+
+| Phase   | What happens | Artifact |
+|---------|--------------|----------|
+| specify | `grilling` with `domain-modeling` asks until nothing material is open, then writes once; classify bounded or architectural; one confirmation, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
+| design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
+| tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded local plan self-reviews, others confirm once, which also authorizes publishing the Issues and their links | per-task Markdown in `tasks_dir` |
+| build   | `tdd` per task through an executor; one authorization covers the task commits | code, tests and `sdd/<plan>/` evidence |
+| verify  | full suite, then one `two-axis-review` (Standards and Spec) | `report_path` and current verification receipt |
+| archive | confirm target, `pr` body, prove actual integration, then close every bound Issue with one authorization | Git or PR/MR integration evidence |
+
+A **bounded** change (no change to a public interface, permission boundary,
+data migration or deployment contract) leaves specify by `design-skipped`: its
+confirmed spec is the short design. An **architectural** change leaves by
+`spec-complete` into design. The classification only moves up. The phase
+skills wrap the embedded Matt Pocock skills and replace their hand-offs.
+
+### Workflow v1 compatibility
+
+Changes registered before v2 have no `workflow` field and keep the v1 flow
+unchanged, through each phase skill's `references/v1.md`, `mulix-clarify`, the
+superpowers skills and the templates in `.mulix/templates/v1/`. Both flows keep
+the same acceptance core: FR → AC → TC mapping, CLI-run receipts, full final
+verification, a content-bound review and actual integration evidence before
+archive.
 
 ```
 specify → clarify → design → tasks → build → verify → archive
@@ -53,7 +88,9 @@ specify → clarify → design → tasks → build → verify → archive
 | verify  | `verification-before-completion`: full suite, spec check, rulings review | `report_path` and current verification receipt |
 | archive | confirm target, prepare the tested commit, then prove actual integration | Git or PR/MR integration evidence; optional spec Issue close after archive |
 
-Run `mulix state show` for the current change's layout, tracker and paths.
+### Layout
+
+Run `mulix state show` for the current change's workflow, layout, tracker and paths.
 After tracker setup, `mulix new` pins `runtime-issues-v1` and that tracker:
 `.mulix/.runtime/<change>/spec.md`, `issues/NN-short-name.md` (one file per
 numbered task), and `report.md`. Markdown is local-only. GitHub/GitLab use
@@ -412,9 +449,10 @@ blocker, and is not available for `archive-feedback` or `archived`.
 Receipts, integration records, and override records are not settable through
 `state set`.
 
-Settable fields: `clarify_skipped`, `design_track` (`bounded|architectural`),
+Settable fields: `design_track` (`bounded|architectural`, only upward),
 `design_path`, `design_approved`, `execution_method` (`subagent-driven|inline`),
-`verify_result`, and `archive_confirmation`. Legacy can also set `spec_path`,
+`verify_result`, and `archive_confirmation`. Workflow v2 adds `spec_approved`
+(in specify) and `commit_authorized` (in build); v1 keeps `clarify_skipped`. Legacy can also set `spec_path`,
 `tasks_path` and `report_path`; native paths are pinned.
 
 `mulix hook` is the `PreToolUse` entry point Claude Code invokes; you
@@ -455,7 +493,7 @@ mulix amend tasks --reason 'Update a check to depend on the existing behavior' -
 ```
 
 Choose the earliest affected phase: `specify` for requirements or acceptance;
-`clarify` for answers that keep the existing criteria; `design` for a revised
+`clarify` (v1 only) for answers that keep the existing criteria; `design` for a revised
 approach; `tasks` for dependencies or test mapping. Implementation-only work
 continues to use `archive-feedback` or `verify-fail` where appropriate. The
 amendment keeps the change ID, integration target and published Issue identities.
@@ -620,9 +658,12 @@ native-platform/real-host qualification still need their own controls (P1/P2).
 
 ## Templates
 
-Setup installs `assets/templates/*.md` in `.mulix/templates/`.
-`spec-template.md` and `constitution-template.md` mirror spec-kit's format.
-For native plans, use `issue-task-template.md` for each `NN-short-name.md`.
+Setup installs `assets/templates/*.md` in `.mulix/templates/` and the v1
+spec and task templates in `.mulix/templates/v1/`. The v2 `spec-template.md`
+adds Implementation and Testing Decisions; `constitution-template.md` mirrors
+spec-kit's format. For native plans, use `issue-task-template.md` for each
+`NN-short-name.md`: v2 cards lead with the observable behavior, first
+verification, `Blocked by`, seam and module-level interfaces.
 For the first plan, number from 1 without gaps. After a structural amendment,
 use the approved stable IDs, which may be nonconsecutive and out of numeric
 order. Match each ID to its `## Task N:` heading and matrix. Record steps and `- Task N: complete (receipt <id>)` in the
@@ -634,7 +675,7 @@ header, Spec and Design links, Global Constraints, Review Focus and ordered
 unchecked, including any unauthorized commit. Checkboxes and the legacy
 plain completion line are progress, not runner evidence.
 
-The clarification guard checks actual decisions in `## Clarifications` and
+In v1, the clarification guard checks actual decisions in `## Clarifications` and
 rejects unresolved written blockers on both normal and skip exits. An
 explicit skip does not substitute for resolving a blocker. Both design
 tracks require an owned written design at approval; an existing change
@@ -642,12 +683,11 @@ already past Design does not need a retroactive short design or signature.
 Task headings outside code fences and the acceptance mappings drive review,
 brief extraction and verification.
 
-The phase skills (`assets/skills/mulix-*`) are thin: `mulix-specify` and
-`mulix-clarify` port spec-kit's specify/clarify commands; `mulix-design`,
-`mulix-tasks`, `mulix-build`, `mulix-verify`, and `mulix-archive` each
-invoke an embedded superpowers skill and add only what mulix needs
-around it — where output goes, which paths apply, and how the phase's
-gate replaces the skill's own hand-off.
+The phase skills (`assets/skills/mulix-*`) are thin and stay within 80 lines,
+with edge paths in `references/`. For v2 they invoke the embedded Matt Pocock
+skills; their `references/v1.md` keep the spec-kit and superpowers flow. Each
+adds only what mulix needs around a sub-skill — where output goes, which paths
+apply, and how the phase's gate replaces the sub-skill's own hand-off.
 
 ## Presets
 
@@ -699,8 +739,9 @@ project. Markdown and legacy need no tracker options or network access.
 
 1. **Specify:** write the local spec draft. Run `mulix tracker publish spec
    --dry-run`, review the exact target and body, then after explicit approval
-   run `mulix tracker publish spec --expect TOKEN`.
-2. **Clarify:** for a bound spec, make any authorized edit on its authoritative
+   run `mulix tracker publish spec --expect TOKEN`. In v2 the spec
+   confirmation is that approval.
+2. **Revise (v1 clarify):** for a bound spec, make any authorized edit on its authoritative
    Issue, preserving the binding marker. Review `mulix tracker preview spec`
    and get confirmation before `mulix tracker apply spec --expect TOKEN`.
    Apply writes only the local snapshot. Use the same `preview`/`apply` pattern
@@ -709,10 +750,13 @@ project. Markdown and legacy need no tracker options or network access.
    cannot approve new content or another Issue.
 3. **Tasks:** write one draft per task using the per-task template. Run
    `mulix tracker publish tasks --dry-run`, then after exact authorization
-   `mulix tracker publish tasks --expect TOKEN`. Pending publication uses a
-   fresh dry run for reconciliation; it never blindly retries creation.
+   `mulix tracker publish tasks --expect TOKEN`. In v2 the plan publishes each
+   task under the spec Issue and links it to its `Blocked by` tasks. Pending
+   publication or links use a fresh dry run for reconciliation; it never
+   blindly retries creation.
 
-Publication is not automatic. Specify, clarify and design exits recheck the
+Publication is not automatic. Specify, clarify and design exits (including v2
+`design-skipped`) recheck the
 verified spec; from `tasks-complete` through `archived`, the forward gates
 also check the exact set of bound task documents. Missing, inaccessible,
 replaced or drifted bindings block the transition before any force override.
@@ -732,6 +776,10 @@ replaced or drifted bindings block the transition before any force override.
   dry run before retrying. GitLab hosts must support WorkItem closure; there
   is no fallback mutation through a reusable IID.
 
+- **All (v2):** after `archived` succeeds, `mulix tracker close all --change
+  ID --dry-run`, then with one explicit authorization `--expect TOKEN` closes
+  every bound task Issue and then the spec Issue.
+
 Closing an Issue is optional and does not run tests, authenticate review,
 prove target-branch integration, or replace archival confirmation. Tokens
 bind exact operations and evidence; they are not human identity or consent.
@@ -743,7 +791,7 @@ go build ./...
 go vet ./...
 go test -count=1 ./...
 go -C examples/todo-cli test -count=1 ./...
-bash scripts/smoke-e2e.sh       # seven phases in a throwaway Git repository
+bash scripts/smoke-e2e.sh       # v2 bounded and v1 flows in throwaway Git repositories
 bash scripts/smoke-sessions.sh  # multi-process sessions and stale-state gates
 bash scripts/smoke-update.sh    # update/rename/conflict/accept; needs Python 3
 bash scripts/sync-superpowers.sh <superpowers-dir>   # re-vendor superpowers

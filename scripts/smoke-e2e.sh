@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 # End-to-end smoke test: install mulix into a throwaway git repo and walk
-# one change through all seven phases, exercising the hook, the guards,
-# and the embedded superpowers scripts as the skills would call them.
+# one change through every phase, exercising the hook, the guards, and the
+# embedded scripts as the skills would call them. It runs twice: a workflow
+# v2 bounded change (specify straight to tasks) and a v1 change (clarify and
+# an architectural design), unless MULIX_SMOKE_FLOW selects one.
 #
 # Usage: scripts/smoke-e2e.sh [path-to-mulix-binary]
 set -euo pipefail
 [ -n "${SMOKE_TRACE:-}" ] && set -x
+if [ -z "${MULIX_SMOKE_FLOW:-}" ]; then
+  MULIX_SMOKE_FLOW=v2 bash "$0" "$@"
+  MULIX_SMOKE_FLOW=v1 bash "$0" "$@"
+  exit
+fi
+flow=$MULIX_SMOKE_FLOW
+case "$flow" in v1|v2) ;; *) echo "MULIX_SMOKE_FLOW must be v1 or v2" >&2; exit 2 ;; esac
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -88,10 +97,15 @@ plan="$change_dir/issues"
 report="$change_dir/report.md"
 test -d "$plan"
 test -f "$change_dir/state.yaml"
+if [ "$flow" = v1 ]; then
+  # A change registered before workflow versions carries no version and reads as v1.
+  grep -vx 'workflow: v2' "$change_dir/state.yaml" > "$work/state.yaml"
+  cat "$work/state.yaml" > "$change_dir/state.yaml"
+fi
 # Capture before matching: grep -q exits early, and under pipefail the
 # writer's SIGPIPE would fail the smoke whenever it loses that race.
-shown=$(mulix state show); grep -qx 'workflow: *v2' <<<"$shown"
-handed=$(mulix handoff); grep -qx 'workflow: v2' <<<"$handed"
+shown=$(mulix state show); grep -qx "workflow: *$flow" <<<"$shown"
+handed=$(mulix handoff); grep -qx "workflow: $flow" <<<"$handed"
 mulix new "Add greeting" >/dev/null
 IFS= read -r second < .mulix/active
 [ "$second" = "$c-2" ]
@@ -105,9 +119,15 @@ expect_hook deny "src/main.go"
 expect_hook deny "$change_dir/state.yaml"
 expect_hook deny "docs/specs/$c/spec.md"
 expect_hook allow "$spec"
-expect_hook allow "GLOSSARY.md"           # v2: registered domain docs
-expect_hook allow "docs/adr/0001-greeting.md"
+if [ "$flow" = v2 ]; then
+  expect_hook allow "GLOSSARY.md"         # v2: registered domain docs
+  expect_hook allow "docs/adr/0001-greeting.md"
+else
+  expect_hook deny "GLOSSARY.md"
+fi
 expect_hook deny "docs/notes.md"
+scratch=$(mulix context show --field scratch-dir)
+if command -v cygpath >/dev/null 2>&1; then scratch=$(cygpath -m "$scratch"); fi
 cat > "$spec" <<'EOF'
 # Spec
 
@@ -128,19 +148,26 @@ criteria:
 
 - Q: Is a newline required? → A: No; stdout is exactly hello.
 EOF
+if [ "$flow" = v2 ]; then
 expect_fail mulix state transition clarify-complete   # v2 asks before it writes
-mulix state set design_track architectural >/dev/null
-expect_fail mulix state transition spec-complete      # spec not confirmed yet
-expect_fail mulix state transition design-skipped     # architectural takes design
+mulix state set design_track bounded >/dev/null
+expect_fail mulix state transition design-skipped     # spec not confirmed yet
+expect_fail mulix state transition spec-complete      # bounded skips design
+expect_fail mulix state set commit_authorized true    # commits are authorized in build
 mulix state set spec_approved true >/dev/null
+mulix state transition design-skipped >/dev/null
+[ "$(phase)" = tasks ]
+else
+expect_fail mulix state set spec_approved true        # v1 has no spec confirmation
 mulix state transition spec-complete >/dev/null
+
+step clarify
+mulix state transition clarify-complete >/dev/null
 [ "$(phase)" = design ]
 
 step design
 expect_hook allow ".mulix/.runtime/$c/specs/2026-01-01-greeting-design.md"
 expect_hook deny ".mulix/.runtime/$c/brainstorm/1-2/content/a.html"
-scratch=$(mulix context show --field scratch-dir)
-if command -v cygpath >/dev/null 2>&1; then scratch=$(cygpath -m "$scratch"); fi
 state_before_spike=$(git hash-object --no-filters "$change_dir/state.yaml")
 expect_hook deny "$scratch/spike/demo.go"
 [ "$(git hash-object --no-filters "$change_dir/state.yaml")" = "$state_before_spike" ]
@@ -157,6 +184,7 @@ mulix state set design_path ".mulix/.runtime/$c/specs/2026-01-01-greeting-design
 expect_fail mulix state transition design-approved   # not approved yet
 mulix state set design_approved true >/dev/null
 mulix state transition design-approved >/dev/null
+fi
 
 # Executors use runtime-dir; companion tools use scratch-dir. Their actual
 # process/env behavior is exercised by TestSessionScripts_*.
@@ -414,4 +442,4 @@ mkdir -p ".mulix/.runtime/$c/brainstorm/s1" && echo key > ".mulix/.runtime/$c/br
 git check-ignore -q ".mulix/.runtime/$c/brainstorm/s1/.last-token"
 ! git check-ignore -q ".mulix/.runtime/$c/state.yaml"
 
-printf '\nsmoke-e2e: all phases passed\n'
+printf '\nsmoke-e2e (%s): all phases passed\n' "$flow"
