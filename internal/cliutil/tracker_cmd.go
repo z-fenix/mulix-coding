@@ -76,6 +76,9 @@ func newTrackerPublishCmd() *cobra.Command {
 						}
 						showTrackerBody(out, "Approved body", item.Body)
 					}
+					for _, l := range p.Links {
+						fmt.Fprintf(out, "Link %s\n", describeLink(l))
+					}
 					fmt.Fprintf(out, "Token: %s\n", token)
 					return nil
 				}
@@ -190,7 +193,90 @@ type publicationPlan struct {
 	Previous      tracker.ChangeBinding
 	Drafts        []publicationDraft
 	Items         []publicationItem
+	Links         []publicationLink
 	Recovery      bool
+}
+
+// publicationLink is one native relationship a v2 task batch records after
+// its Issues are bound: the task under the spec (Blocker 0), or the task
+// blocked by another task.
+type publicationLink struct {
+	Slot    int
+	Blocker int
+}
+
+func boundIssue(b tracker.ChangeBinding, slot int) tracker.Issue {
+	m := b.Issues[slot]
+	return tracker.Issue{ID: m.ID, Number: m.Number, NodeID: m.NodeID}
+}
+
+// plannedLinks lists the sub-issue and blocked-by links the active task
+// cards call for and the tracker does not record yet. Unpublished tasks have
+// none, so all of theirs are planned; links happen after every create.
+func plannedLinks(ctx context.Context, c tracker.Client, b tracker.ChangeBinding, drafts []publicationDraft) ([]publicationLink, error) {
+	active := map[int]bool{}
+	for _, d := range drafts {
+		active[d.Slot] = d.Slot != 0
+	}
+	var parent *tracker.Links
+	var out []publicationLink
+	for _, d := range drafts {
+		if d.Slot == 0 {
+			continue
+		}
+		blockers, err := guard.TaskBlockers(d.Markdown, d.Slot)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range blockers {
+			if !active[id] {
+				return nil, fmt.Errorf("Task %d is blocked by Task %d, which is not an active task", d.Slot, id)
+			}
+		}
+		var existing tracker.Links
+		if b.Issues[d.Slot].Published() {
+			if parent == nil {
+				links, err := c.Links(ctx, b.Target, boundIssue(b, 0))
+				if err != nil {
+					return nil, err
+				}
+				parent = &links
+			}
+			if existing, err = c.Links(ctx, b.Target, boundIssue(b, d.Slot)); err != nil {
+				return nil, err
+			}
+		}
+		if !linked(b, parent, d.Slot, true) {
+			out = append(out, publicationLink{Slot: d.Slot})
+		}
+		for _, id := range blockers {
+			if !b.Issues[d.Slot].Published() || !linked(b, &existing, id, false) {
+				out = append(out, publicationLink{Slot: d.Slot, Blocker: id})
+			}
+		}
+	}
+	return out, nil
+}
+
+func linked(b tracker.ChangeBinding, links *tracker.Links, slot int, child bool) bool {
+	if links == nil || !b.Issues[slot].Published() {
+		return false
+	}
+	id, err := tracker.LinkID(b.Target, boundIssue(b, slot))
+	if err != nil {
+		return false
+	}
+	if child {
+		return links.Children[id]
+	}
+	return links.Blockers[id]
+}
+
+func describeLink(l publicationLink) string {
+	if l.Blocker == 0 {
+		return tracker.SlotName(l.Slot) + " under spec"
+	}
+	return tracker.SlotName(l.Slot) + " blocked by " + tracker.SlotName(l.Blocker)
 }
 
 func readPublicationDrafts(root string, s flow.State, scope string) ([]publicationDraft, error) {
@@ -333,7 +419,12 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 			Intent: tracker.IssueBinding{Path: d.Path, DraftDigest: d.Digest, PublishDigest: tracker.BodyDigest(body)},
 		})
 	}
-	if len(p.Items) == 0 {
+	if scope == "tasks" && s.WorkflowVersion() == flow.WorkflowV2 {
+		if p.Links, err = plannedLinks(ctx, c, b, p.Drafts); err != nil {
+			return p, err
+		}
+	}
+	if len(p.Items) == 0 && len(p.Links) == 0 {
 		return p, fmt.Errorf("no unpublished %s; use tracker preview to inspect a bound Issue", scope)
 	}
 	return p, nil
@@ -411,6 +502,19 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 	}
 	if p.Recovery {
 		fmt.Fprintln(w, "Reconciled pending publications; use a fresh dry run for any remaining drafts.")
+		return nil
+	}
+	for _, l := range p.Links {
+		var err error
+		if l.Blocker == 0 {
+			err = c.AddChild(ctx, b.Target, boundIssue(*b, 0), boundIssue(*b, l.Slot))
+		} else {
+			err = c.AddBlocker(ctx, b.Target, boundIssue(*b, l.Slot), boundIssue(*b, l.Blocker))
+		}
+		if err != nil {
+			return fmt.Errorf("%s link is pending; run tracker publish tasks --dry-run to finish the remaining links: %w", tracker.SlotName(l.Slot), err)
+		}
+		fmt.Fprintf(w, "Linked %s\n", describeLink(l))
 	}
 	return nil
 }

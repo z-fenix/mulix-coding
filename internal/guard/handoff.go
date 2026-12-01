@@ -25,6 +25,20 @@ type dependencyHint struct {
 	ids   []int
 }
 
+// TaskBlockers returns the task IDs that task id's card lists under
+// **Blocked by:**. A card without the line has no blockers; an unreadable
+// line is an error rather than a guess.
+func TaskBlockers(md string, id int) ([]int, error) {
+	hint, present := taskDependencies(md)[id]
+	if !present {
+		return nil, nil
+	}
+	if !hint.known {
+		return nil, fmt.Errorf("Task %d has an unreadable **Blocked by:** line; list `none` or active Task IDs such as `Task 2, Task 4`", id)
+	}
+	return hint.ids, nil
+}
+
 func taskDependencies(md string) map[int]dependencyHint {
 	hints := map[int]dependencyHint{}
 	id := 0
