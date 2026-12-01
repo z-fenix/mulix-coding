@@ -279,7 +279,7 @@ func TestSessionScripts_BrainstormBadBindingCreatesNoArtifacts(t *testing.T) {
 func TestSessionScripts_NestedRootAndSpaceInPath(t *testing.T) {
 	root, _, _ := sessionScriptFixture(t)
 	inner := filepath.Join(root, "nested project")
-	if _, err := Init(InitOptions{Root: inner, Hosts: []Host{HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: inner, Hosts: []Host{HostCodex}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := state.Save(inner, flow.New("inner", "")); err != nil {
@@ -292,7 +292,7 @@ func TestSessionScripts_NestedRootAndSpaceInPath(t *testing.T) {
 	if err := os.WriteFile(plan, []byte("# Plan"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := scriptCommand(context.Background(), inner, "", filepath.Join(inner, ".dsh", "skills", "subagent-driven-development", "scripts", "sdd-workspace"), "tasks.md")
+	cmd := scriptCommand(context.Background(), inner, "", filepath.Join(inner, ".agents", "skills", "subagent-driven-development", "scripts", "sdd-workspace"), "tasks.md")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(filepath.ToSlash(string(out)), "nested project/.mulix/.runtime/inner/sdd/tasks") {
 		t.Fatalf("nested root: %v %s", err, out)

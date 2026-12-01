@@ -82,7 +82,7 @@ func prepareSetupDocs(root string, target tracker.Target, previous tracker.Targe
 		if h == scaffold.HostClaude {
 			wanted["CLAUDE.md"] = true
 		}
-		if h == scaffold.HostDSH || h == scaffold.HostCodex {
+		if h == scaffold.HostCodex {
 			wanted["AGENTS.md"] = true
 		}
 	}
@@ -145,7 +145,7 @@ func newInitCmd() *cobra.Command {
 			return err
 		}
 		if len(parsed) == 0 {
-			return fmt.Errorf("select at least one --host (claude, codex or dsh)")
+			return fmt.Errorf("select at least one --host (claude or codex)")
 		}
 		if err := scaffold.PreflightNativeSetup(dir, parsed, force); err != nil {
 			return err
@@ -241,9 +241,6 @@ func newInitCmd() *cobra.Command {
 				fmt.Println("Codex: project skills installed in .agents/skills and an apply_patch hook in .codex/hooks.json.")
 				fmt.Println("Codex: the hook runs only after you trust this project and approve it in /hooks; until then follow phase discipline. Bash is never checked.")
 			}
-			if h == scaffold.HostDSH {
-				fmt.Println("DeepSeek Harness: project skills installed; follow phase discipline.")
-			}
 		}
 		if probeFailed {
 			fmt.Println("Tracker live recheck failed; any previously verified project ID was retained. No remote writes are authorized.")
@@ -256,7 +253,7 @@ func newInitCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "back up and replace managed files")
 	cmd.Flags().BoolVar(&allowPending, "allow-pending", false, "save an unreachable tracker as pending")
 	cmd.Flags().StringVar(&dir, "dir", ".", "target project directory")
-	cmd.Flags().StringSliceVar(&hosts, "host", nil, "selected agent hosts: claude,codex,dsh")
+	cmd.Flags().StringSliceVar(&hosts, "host", nil, "selected agent hosts: claude,codex")
 	cmd.Flags().StringVar(&kind, "tracker", "", "tracker: markdown, github, gitlab")
 	cmd.Flags().StringVar(&hostname, "hostname", "", "explicit remote hostname")
 	cmd.Flags().StringVar(&project, "project", "", "explicit remote project path")

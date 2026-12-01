@@ -321,9 +321,9 @@ func TestUpdate_KeepsSeededOnceFilesOutOfTheObsoleteSweep(t *testing.T) {
 	}
 }
 
-func TestUpdate_DerivesDSHHostFromBaselines(t *testing.T) {
+func TestUpdate_DerivesCodexHostFromBaselines(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
@@ -337,13 +337,13 @@ func TestUpdate_DerivesDSHHostFromBaselines(t *testing.T) {
 	bundled := string(bundledData)
 	lines := strings.Split(strings.TrimSuffix(bundled, "\n"), "\n")
 	oldVersion := strings.Join(lines[:len(lines)-1], "\n") + "\n"
-	staleRel := ".dsh/skills/mulix-build/SKILL.md"
+	staleRel := ".agents/skills/mulix-build/SKILL.md"
 	writeProjectFile(t, root, staleRel, oldVersion)
 	writeProjectFile(t, root, ".mulix/.installed/"+staleRel, oldVersion)
 	recordVendorForTest(t, root, staleRel, oldVersion)
 
 	// And a deleted skill file: update rewrites it from the bundle.
-	missingRel := ".dsh/skills/mulix-specify/SKILL.md"
+	missingRel := ".agents/skills/mulix-specify/SKILL.md"
 	if err := os.Remove(filepath.Join(root, filepath.FromSlash(missingRel))); err != nil {
 		t.Fatal(err)
 	}
@@ -353,29 +353,29 @@ func TestUpdate_DerivesDSHHostFromBaselines(t *testing.T) {
 		t.Fatalf("Update: %v", err)
 	}
 	if got := readProjectFile(t, root, staleRel); got != bundled {
-		t.Error("expected the stale dsh skill to be refreshed to the bundled version")
+		t.Error("expected the stale Codex skill to be refreshed to the bundled version")
 	}
 	bundledSpecify, err := fs.ReadFile(assets.Skills, "skills/mulix-specify/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := readProjectFile(t, root, missingRel); got != string(bundledSpecify) {
-		t.Error("expected the deleted dsh skill to be rewritten from the bundle")
+		t.Error("expected the deleted Codex skill to be rewritten from the bundle")
 	}
 	reportedUpdated := false
 	reportedWritten := false
 	for _, u := range res.Updated {
-		if strings.HasPrefix(u, ".dsh/skills/") {
+		if strings.HasPrefix(u, ".agents/skills/") {
 			reportedUpdated = true
 		}
 	}
 	for _, w := range res.Written {
-		if strings.HasPrefix(w, ".dsh/skills/") {
+		if strings.HasPrefix(w, ".agents/skills/") {
 			reportedWritten = true
 		}
 	}
 	if !reportedUpdated || !reportedWritten {
-		t.Fatalf("expected dsh files in the updated and written reports, updated=%v written=%v", res.Updated, res.Written)
+		t.Fatalf("expected Codex files in the updated and written reports, updated=%v written=%v", res.Updated, res.Written)
 	}
 
 	// The AGENTS.md section is refreshed as part of the same update. Right
@@ -445,31 +445,6 @@ func TestUpdate_CodexOnlyKeepsLocalRefreshesStaleAndStaysCodex(t *testing.T) {
 	}
 }
 
-func TestUpdate_CodexAndDSHShareOneStableBootstrap(t *testing.T) {
-	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 2; i++ {
-		res, err := Update(UpdateOptions{Root: root})
-		if err != nil {
-			t.Fatalf("run %d: %v", i+1, err)
-		}
-		for _, u := range res.Updated {
-			if strings.HasPrefix(u, "AGENTS.md") {
-				t.Fatalf("run %d rewrote AGENTS.md although nothing changed: %v", i+1, res.Updated)
-			}
-		}
-	}
-	agents := readProjectFile(t, root, "AGENTS.md")
-	if strings.Count(agents, agentsBootstrapBegin) != 1 || !strings.Contains(agents, "`.agents/skills/`") {
-		t.Fatalf("expected one bootstrap section naming the Codex skills dir, got:\n%s", agents)
-	}
-}
-
 func TestUpdate_ClaudeOnlyProjectNeverGetsCodex(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Init(InitOptions{Root: root}); err != nil {
@@ -507,44 +482,9 @@ func TestUpdate_ThreeRunsKeepLocalAndPureBaseline(t *testing.T) {
 	}
 }
 
-func TestUpdate_DSHOnlyNeverCreatesClaude(t *testing.T) {
-	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Update(UpdateOptions{Root: root}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(err) {
-		t.Fatalf("unexpected Claude tree: %v", err)
-	}
-}
-
-func TestUpdate_ClaudeOnlyProjectNeverGetsDSH(t *testing.T) {
-	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root}); err != nil {
-		t.Fatalf("Init: %v", err)
-	}
-
-	res, err := Update(UpdateOptions{Root: root})
-	if err != nil {
-		t.Fatalf("Update: %v", err)
-	}
-	for _, rel := range []string{".dsh/skills/mulix-using/SKILL.md", "AGENTS.md"} {
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); !os.IsNotExist(err) {
-			t.Errorf("expected update to not create %s in a claude-only project", rel)
-		}
-	}
-	for _, w := range res.Written {
-		if strings.HasPrefix(w, ".dsh/") || strings.HasPrefix(w, "AGENTS.md") {
-			t.Errorf("unexpected dsh write in a claude-only project: %s", w)
-		}
-	}
-}
-
 func TestUpdate_RefreshesStaleAgentsSection(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 	// The user (or an older mulix) mangled the section body.

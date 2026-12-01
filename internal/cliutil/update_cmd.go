@@ -62,7 +62,7 @@ func printUpdateResult(res scaffold.UpdateResult) {
 	}{
 		{"written", res.Written}, {"updated", res.Updated}, {"merged", res.Merged},
 		{"conflicted", res.Conflicted}, {"accepted", res.Accepted}, {"migrated", res.Migrated},
-		{"removed", res.Removed}, {"blocked", res.Blocked}, {"partial", res.Partial},
+		{"removed", res.Removed}, {"retained", res.Retained}, {"blocked", res.Blocked}, {"partial", res.Partial},
 	} {
 		for _, file := range category.files {
 			fmt.Printf("  - %s: %s\n", category.label, file)

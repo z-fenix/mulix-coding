@@ -11,7 +11,7 @@ import (
 )
 
 func TestInstalledProjectFormalAcceptanceAssets(t *testing.T) {
-	for _, host := range []Host{HostClaude, HostCodex, HostDSH} {
+	for _, host := range []Host{HostClaude, HostCodex} {
 		t.Run(string(host), func(t *testing.T) {
 			root := t.TempDir()
 			if _, err := Init(InitOptions{Root: root, Hosts: []Host{host}}); err != nil {
@@ -69,11 +69,11 @@ func TestInstalledProjectFormalAcceptanceAssets(t *testing.T) {
 
 func TestUpdateRetiresProjectSpecificAcceptanceAssets(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostCodex}}); err != nil {
 		t.Fatal(err)
 	}
 	const pure = ".claude/skills/mulix-verify/scripts/check-acceptance.py"
-	const local = ".dsh/skills/mulix-verify/scripts/check-acceptance.py"
+	const local = ".agents/skills/mulix-verify/scripts/check-acceptance.py"
 	for _, rel := range []string{pure, local} {
 		writeProjectFile(t, root, rel, "old vendor checker\n")
 		writeProjectFile(t, root, ".mulix/.installed/"+rel, "old vendor checker\n")

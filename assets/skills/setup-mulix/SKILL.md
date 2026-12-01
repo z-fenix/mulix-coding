@@ -1,11 +1,11 @@
 ---
 name: setup-mulix
-description: Use when installing or reconfiguring Mulix for a project in Claude Code, Codex or DeepSeek Harness.
+description: Use when installing or reconfiguring Mulix for a project in Claude Code or Codex.
 ---
 
 # Set up Mulix
 
-This skill is distributed separately from the binary. Run `mulix version` and ensure it matches the source release that supplied this skill; stop and ask if the version cannot be matched. Use the user's explicit destination, agent hosts (one or more of `claude`, `codex`, `dsh`), and tracker (`markdown`, `github`, or `gitlab`); ask for any missing choices. For remote trackers require the exact hostname and project path, including GitLab subgroups. Never infer a repository or host from local defaults; credentials remain in `gh` or `glab`.
+This skill is distributed separately from the binary. Run `mulix version` and ensure it matches the source release that supplied this skill; stop and ask if the version cannot be matched. Use the user's explicit destination, agent hosts (`claude`, `codex`, or both; `dsh` is retired, so offer `codex` instead), and tracker (`markdown`, `github`, or `gitlab`); ask for any missing choices. For remote trackers require the exact hostname and project path, including GitLab subgroups. Never infer a repository or host from local defaults; credentials remain in `gh` or `glab`.
 
 Before invoking the bridge, inspect any existing `CLAUDE.md`, `AGENTS.md`, and `docs/agents/{issue-tracker,triage-labels,domain}.md` in the destination for tracker, label, and domain rules. If the selected configuration would contradict a preserved rule, stop without writing and ask the user to reconcile the conflict. Preserve unrelated context. Unowned agent documents or edited managed sections also require manual reconciliation when the bridge reports them.
 

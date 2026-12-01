@@ -20,7 +20,6 @@ func TestLegacyVendor_ExactRenderedOfficialBytesOnly(t *testing.T) {
 		data []byte
 	}{
 		{".claude/skills/using-mulix/SKILL.md", bytes.ReplaceAll(current, []byte("{{SKILLS_DIR}}"), []byte(".claude/skills"))},
-		{".dsh/skills/using-mulix/SKILL.md", bytes.ReplaceAll(current, []byte("{{SKILLS_DIR}}"), []byte(".dsh/skills"))},
 		{".claude/skills/mulix-using-mulix/SKILL.md", historical},
 	}
 	for _, c := range cases {

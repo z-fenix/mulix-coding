@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/z-fenix/mulix-coding/internal/fileutil"
@@ -128,7 +129,7 @@ func (st *installState) validate() error {
 	}
 	seenHosts := map[Host]bool{}
 	for _, host := range st.Hosts {
-		if !validHost(host) || seenHosts[host] {
+		if !(validHost(host) || retiredHost(host)) || seenHosts[host] {
 			return fmt.Errorf("invalid or duplicate host %q", host)
 		}
 		seenHosts[host] = true
@@ -217,7 +218,8 @@ func validManagedRel(rel string) bool {
 		return false
 	}
 	prefixes := []string{".mulix/templates/", ".mulix/superpowers/", ".mulix/mattpocock/"}
-	for _, host := range allHosts {
+	// Retired hosts stay managed so update can retire their files.
+	for _, host := range append(slices.Clone(allHosts), retiredHosts...) {
 		prefixes = append(prefixes, host.skillsDir()+"/")
 	}
 	for _, prefix := range prefixes {
@@ -233,7 +235,9 @@ func validAuxRel(rel, prefix string) bool {
 }
 
 func validRenameSource(target, source string) bool {
-	for _, host := range allHosts {
+	// A retired host's unfinished migration must still load, so update can
+	// retire it instead of failing on install-state.json.
+	for _, host := range append(slices.Clone(allHosts), retiredHosts...) {
 		if managedPathIdentity(target) != managedPathIdentity(entryRel(host, entrySkillName)) {
 			continue
 		}

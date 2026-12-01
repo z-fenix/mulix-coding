@@ -44,7 +44,7 @@ func TestEntryMigration_KnownAliasesIncludingBaselineMissing(t *testing.T) {
 		host     Host
 		alias    string
 		baseline bool
-	}{{HostClaude, "using-mulix", true}, {HostDSH, "using-mulix", false}, {HostClaude, "mulix-using-mulix", false}} {
+	}{{HostClaude, "using-mulix", true}, {HostClaude, "mulix-using-mulix", false}} {
 		t.Run(string(c.host)+"/"+c.alias, func(t *testing.T) {
 			root := t.TempDir()
 			rel := entryRel(c.host, c.alias)
@@ -366,7 +366,7 @@ func TestEntryMigration_CheckpointSaveFailureDoesNotCleanSources(t *testing.T) {
 
 func TestEntryMigration_DSHBlockedBootstrapDoesNotPointAtMissingEntry(t *testing.T) {
 	root := t.TempDir()
-	source := entryRel(HostDSH, "using-mulix")
+	source := entryRel(HostCodex, "using-mulix")
 	writeProjectFile(t, root, source, "UNKNOWN LOCAL SOURCE\n")
 	original := agentsBootstrapBegin + "\nOLD BOOTSTRAP\n" + agentsBootstrapEnd + "\n"
 	writeProjectFile(t, root, "AGENTS.md", original)
@@ -380,23 +380,23 @@ func TestEntryMigration_DSHBlockedBootstrapDoesNotPointAtMissingEntry(t *testing
 	if got := readProjectFile(t, root, "AGENTS.md"); got != original {
 		t.Fatal("bootstrap advanced despite missing canonical entry")
 	}
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(entryRel(HostDSH, entrySkillName)))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(entryRel(HostCodex, entrySkillName)))); !os.IsNotExist(err) {
 		t.Fatal("default entry bypassed blocked family")
 	}
 	if _, err := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(err) {
-		t.Fatal("DSH migration installed Claude")
+		t.Fatal("Codex migration installed Claude")
 	}
 }
 
 func TestEntryMigration_CanonicalDSHFootprintWithoutMetadata(t *testing.T) {
 	root := t.TempDir()
-	files, err := managedFiles([]Host{HostDSH})
+	files, err := managedFiles([]Host{HostCodex})
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
 	for _, incoming := range files {
-		if incoming.Rel == entryRel(HostDSH, entrySkillName) {
+		if incoming.Rel == entryRel(HostCodex, entrySkillName) {
 			writeProjectFile(t, root, incoming.Rel, string(incoming.Data))
 			found = true
 			break
@@ -410,7 +410,7 @@ func TestEntryMigration_CanonicalDSHFootprintWithoutMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(err) {
-		t.Fatal("canonical DSH footprint installed Claude")
+		t.Fatal("canonical Codex footprint installed Claude")
 	}
 	if len(res.Blocked) > 0 {
 		t.Fatalf("exact current entry blocked: %v", res.Blocked)
@@ -419,15 +419,15 @@ func TestEntryMigration_CanonicalDSHFootprintWithoutMetadata(t *testing.T) {
 
 func TestInit_MulixUsingCanonicalEntryOnly(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(entryRel(HostDSH, entrySkillName))))
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(entryRel(HostCodex, entrySkillName))))
 	if err != nil || !strings.Contains(strings.ReplaceAll(string(data), "\r\n", "\n"), "name: mulix-using\n") {
 		t.Fatalf("canonical missing: %v", err)
 	}
 	for _, alias := range entryAliases {
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(entryRel(HostDSH, alias)))); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(entryRel(HostCodex, alias)))); !os.IsNotExist(err) {
 			t.Fatal("fresh init installed an old alias")
 		}
 	}

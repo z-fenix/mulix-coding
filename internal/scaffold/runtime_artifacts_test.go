@@ -10,7 +10,7 @@ import (
 )
 
 func TestRuntimeArtifactPolicy_StandardSddFilesOnly(t *testing.T) {
-	for _, host := range []Host{HostClaude, HostDSH} {
+	for _, host := range []Host{HostClaude, HostCodex} {
 		t.Run(string(host), func(t *testing.T) {
 			root, skills := ledgerFixture(t, host)
 			stateBefore := readProjectFile(t, root, ".mulix/.runtime/001-ledger/state.yaml")
@@ -300,7 +300,7 @@ func TestInlineReviewPreservesEarlierPackage(t *testing.T) {
 }
 
 func TestRuntimeArtifactPolicy_UpdatePreservesLegacyRuntime(t *testing.T) {
-	for _, host := range []Host{HostClaude, HostDSH} {
+	for _, host := range []Host{HostClaude, HostCodex} {
 		t.Run(string(host), func(t *testing.T) {
 			root, skills := ledgerFixture(t, host)
 			ledgerCommand(t, root, "bash", skills+"/subagent-driven-development/scripts/sdd-workspace", ledgerPlan)

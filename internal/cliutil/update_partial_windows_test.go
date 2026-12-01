@@ -12,7 +12,7 @@ import (
 
 func TestUpdateReview_WindowsSharingViolationReportsCompletedLocalWrite(t *testing.T) {
 	root := chdirTemp(t)
-	if _, err := scaffold.Init(scaffold.InitOptions{Root: root, Hosts: []scaffold.Host{scaffold.HostDSH}}); err != nil {
+	if _, err := scaffold.Init(scaffold.InitOptions{Root: root, Hosts: []scaffold.Host{scaffold.HostCodex}}); err != nil {
 		t.Fatal(err)
 	}
 	rel := ".mulix/templates/spec-template.md"

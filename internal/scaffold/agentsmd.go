@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// The AGENTS.md bootstrap exists for hosts that load AGENTS.md from the
-// project (Codex, DeepSeek Harness). It names the entry skill and states
-// what enforces the phase whitelist there: on Codex a hook the user must
-// approve, on DeepSeek Harness discipline alone.
+// The AGENTS.md bootstrap exists for Codex, which loads AGENTS.md from the
+// project. It names the entry skill and states what enforces the phase
+// whitelist there: a hook the user must approve, and discipline for every
+// writer it does not see.
 // mulix merges one sentinel-wrapped section stating that discipline and
 // where the skills live. The markers make the section idempotent to
 // install and refreshable later without touching any content the user
@@ -23,8 +23,8 @@ const (
 )
 
 // agentsBootstrapSection renders mulix's AGENTS.md section for a project
-// whose skills host is h. It carries no trailing newline, so the merge
-// controls the file's exact line endings.
+// whose Codex skills live under h's skills directory. It carries no
+// trailing newline, so the merge controls the file's exact line endings.
 func agentsBootstrapSection(h Host) string {
 	lines := []string{
 		"",
@@ -35,26 +35,13 @@ func agentsBootstrapSection(h Host) string {
 		"",
 		"1. Inspect selection with `mulix context show`. For a delivery change,",
 		"   then read `mulix state show` and invoke the current phase's skill.",
-	}
-	if h == HostCodex {
-		lines = append(lines,
-			"   Codex gives shell commands CODEX_SESSION_ID, which mulix uses as the",
-			"   session identity unless --session-id or MULIX_SESSION_ID is set.",
-			"2. A PreToolUse hook in `.codex/hooks.json` checks every path an",
-			"   `apply_patch` call writes against the phase whitelist, once you trust",
-			"   this project and approve the hook in `/hooks`; until then, and for Bash",
-			"   or any other writer, follow phase discipline. Hook errors let the call",
-			"   run. CLI transitions check recorded evidence, not authentic human",
-		)
-	} else {
-		lines = append(lines,
-			"   In session mode carry the host identity with --session-id when",
-			"   MULIX_SESSION_ID is not inherited.",
-			"2. This host has no PreToolUse hook; follow phase discipline for delivery",
-			"   writes. CLI transitions check recorded evidence, not authentic human",
-		)
-	}
-	lines = append(lines,
+		"   Codex gives shell commands CODEX_SESSION_ID, which mulix uses as the",
+		"   session identity unless --session-id or MULIX_SESSION_ID is set.",
+		"2. A PreToolUse hook in `.codex/hooks.json` checks every path an",
+		"   `apply_patch` call writes against the phase whitelist, once you trust",
+		"   this project and approve the hook in `/hooks`; until then, and for Bash",
+		"   or any other writer, follow phase discipline. Hook errors let the call",
+		"   run. CLI transitions check recorded evidence, not authentic human",
 		"   consent or proof of test execution. A failed guard is blocking.",
 		"   Transition --force skips readiness only, never an illegal event;",
 		"   do not use it to conceal missing consent or verification.",
@@ -64,7 +51,7 @@ func agentsBootstrapSection(h Host) string {
 		"   These are workflow controls, not a security sandbox.",
 		"3. Keep delivery writes inside the current phase's permitted paths.",
 		"   Use the paths reported by state show; see mulix-using for scratch rules.",
-	)
+	}
 	return agentsBootstrapBegin + "\n" + strings.Join(lines, "\n") + "\n" + agentsBootstrapEnd
 }
 
@@ -99,6 +86,50 @@ func mergeAgentsBootstrap(root string, h Host) (bool, error) {
 	}
 	if out == text {
 		return false, nil
+	}
+	if err := writeFile(full, []byte(out)); err != nil {
+		return false, fmt.Errorf("scaffold: writing %s: %w", full, err)
+	}
+	return true, nil
+}
+
+// removeAgentsBootstrap deletes mulix's section from root/AGENTS.md when no
+// installed host reads it any more. Content outside the markers stays; a
+// file left with nothing else is removed. It reports whether it changed
+// anything.
+func removeAgentsBootstrap(root string) (bool, error) {
+	full := filepath.Join(root, agentsBootstrapFile)
+	existing, err := os.ReadFile(full)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("scaffold: reading %s: %w", full, err)
+	}
+	text := string(existing)
+	begin := strings.Index(text, agentsBootstrapBegin)
+	if begin < 0 {
+		return false, nil
+	}
+	relEnd := strings.Index(text[begin:], agentsBootstrapEnd)
+	if relEnd < 0 {
+		return false, fmt.Errorf("scaffold: %s has a mulix begin marker without an end marker; fix the file by hand", full)
+	}
+	before := strings.TrimRight(text[:begin], "\r\n")
+	after := strings.TrimLeft(text[begin+relEnd+len(agentsBootstrapEnd):], "\r\n")
+	out := before
+	if before != "" && after != "" {
+		out += "\n\n"
+	}
+	out += after
+	if strings.TrimSpace(out) == "" {
+		if err := os.Remove(full); err != nil {
+			return false, fmt.Errorf("scaffold: removing %s: %w", full, err)
+		}
+		return true, nil
+	}
+	if !strings.HasSuffix(out, "\n") {
+		out += "\n"
 	}
 	if err := writeFile(full, []byte(out)); err != nil {
 		return false, fmt.Errorf("scaffold: writing %s: %w", full, err)

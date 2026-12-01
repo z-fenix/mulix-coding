@@ -16,10 +16,10 @@ func TestNativeSetupPreflightScopesHostsAndResources(t *testing.T) {
 	if err := PreflightNativeSetup(root, []Host{HostClaude}, false); err != nil {
 		t.Fatalf("fresh setup: %v", err)
 	}
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostCodex}}); err != nil {
 		t.Fatal(err)
 	}
-	stale := filepath.Join(root, ".dsh/skills/executing-plans/scripts/task-start")
+	stale := filepath.Join(root, ".agents/skills/executing-plans/scripts/task-start")
 	if err := os.WriteFile(stale, []byte("old"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -28,10 +28,10 @@ func TestNativeSetupPreflightScopesHostsAndResources(t *testing.T) {
 			t.Errorf("stale retained host accepted with force=%v: %v", force, err)
 		}
 	}
-	if err := PreflightNativeSetup(root, []Host{HostDSH}, false); err == nil || !strings.Contains(err.Error(), "mulix update") {
+	if err := PreflightNativeSetup(root, []Host{HostCodex}, false); err == nil || !strings.Contains(err.Error(), "mulix update") {
 		t.Fatalf("stale selected host accepted: %v", err)
 	}
-	if err := PreflightNativeSetup(root, []Host{HostDSH}, true); err != nil {
+	if err := PreflightNativeSetup(root, []Host{HostCodex}, true); err != nil {
 		t.Fatalf("explicit force path blocked: %v", err)
 	}
 	if err := os.Remove(stale); err != nil {
@@ -40,10 +40,10 @@ func TestNativeSetupPreflightScopesHostsAndResources(t *testing.T) {
 	if err := PreflightNativeSetup(root, []Host{HostClaude}, false); err == nil || !strings.Contains(err.Error(), "mulix update") {
 		t.Errorf("incomplete retained host accepted: %v", err)
 	}
-	if err := PreflightNativeSetup(root, []Host{HostDSH}, false); err != nil {
+	if err := PreflightNativeSetup(root, []Host{HostCodex}, false); err != nil {
 		t.Fatalf("setup refused to fill a selected host's missing file: %v", err)
 	}
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := PreflightNativeSetup(root, []Host{HostClaude}, false); err != nil {
@@ -77,10 +77,10 @@ func TestUpdateReview_WindowsPathIdentityProtectsShippedAndOverrides(t *testing.
 	}
 	t.Run("shipped baseline recased", func(t *testing.T) {
 		root := t.TempDir()
-		if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+		if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
 			t.Fatal(err)
 		}
-		rel := entryRel(HostDSH, entrySkillName)
+		rel := entryRel(HostCodex, entrySkillName)
 		base := baselinePath(root, rel)
 		if err := os.Rename(base, base+".case-temp"); err != nil {
 			t.Fatal(err)
@@ -101,7 +101,7 @@ func TestUpdateReview_WindowsPathIdentityProtectsShippedAndOverrides(t *testing.
 	})
 	t.Run("override directory recased", func(t *testing.T) {
 		root := t.TempDir()
-		if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+		if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
 			t.Fatal(err)
 		}
 		rel := ".mulix/templates/overrides/keep.md"
@@ -190,12 +190,13 @@ func TestUpdateReview_WindowsMetadataPathIdentity(t *testing.T) {
 	})
 }
 
+// The alias must be a recognized legacy entry, which only Claude Code has.
 func TestUpdateReview_OrdinaryCanonicalPendingPrecedesAliasMigration(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude}}); err != nil {
 		t.Fatal(err)
 	}
-	target := entryRel(HostDSH, entrySkillName)
+	target := entryRel(HostClaude, entrySkillName)
 	vendor := readProjectFile(t, root, target)
 	local := strings.Replace(vendor, "# Using mulix", "# Local entry", 1)
 	base := strings.Replace(vendor, "# Using mulix", "# Old vendor entry", 1)
@@ -217,8 +218,8 @@ func TestUpdateReview_OrdinaryCanonicalPendingPrecedesAliasMigration(t *testing.
 	if err := os.Remove(filepath.Join(root, filepath.FromSlash(target))); err != nil {
 		t.Fatal(err)
 	}
-	source := entryRel(HostDSH, "using-mulix")
-	old := string(frozenEntry(t, HostDSH, "using-mulix"))
+	source := entryRel(HostClaude, "using-mulix")
+	old := string(frozenEntry(t, HostClaude, "using-mulix"))
 	writeProjectFile(t, root, source, old)
 	for i := 0; i < 2; i++ {
 		result, err := Update(UpdateOptions{Root: root})
@@ -246,7 +247,7 @@ func TestUpdateReview_OrdinaryCanonicalPendingPrecedesAliasMigration(t *testing.
 
 func TestUpdateReview_ObsoletePendingForceRecoversAfterSaveFailure(t *testing.T) {
 	root, run, _ := conflictFixture(t)
-	run.state.Hosts = []Host{HostDSH}
+	run.state.Hosts = []Host{HostCodex}
 	if err := saveInstallState(root, run.state); err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +279,7 @@ func TestUpdateReview_ObsoletePendingForceRecoversAfterSaveFailure(t *testing.T)
 	if got := readProjectFile(t, root, candidate); got != original {
 		t.Fatal("candidate discarded during recovery")
 	}
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
 		t.Fatalf("init still blocked after recovery: %v", err)
 	}
 }

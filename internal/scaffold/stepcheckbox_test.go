@@ -7,7 +7,7 @@ import (
 
 func TestTaskTemplate_InstalledStepCheckboxesStartUnchecked(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
 		t.Fatal(err)
 	}
 	template := readProjectFile(t, root, ".mulix/templates/tasks-template.md")

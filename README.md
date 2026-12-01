@@ -1,8 +1,8 @@
 # mulix-coding
 
 A Go CLI that brings spec-driven development, an enforced phase state
-machine, and the full superpowers skill set together for **Claude Code**,
-**Codex** and **DeepSeek Harness**. It borrows from four existing projects:
+machine, and the full superpowers skill set together for **Claude Code**
+and **Codex**. It borrows from four existing projects:
 
 - **spec-kit** — the constitution → specify → clarify front half of the
   workflow, its spec template and preset system.
@@ -23,9 +23,9 @@ machine, and the full superpowers skill set together for **Claude Code**,
 **Phase 1 scope** was Claude Code only: no other agent host, no caveman
 compression engine/BM25/browse infrastructure, no comet Native
 workflow/dashboard, no spec-kit self-update. DeepSeek Harness arrived
-later as a second agent host (Phase 14), and Codex followed
-([ADR 0004](docs/adr/0004-codex-replaces-deepseek-harness.md)) — see
-[Agent hosts](#agent-hosts). The rest of that list is still out of
+later as a second agent host (Phase 14) and has since been retired in
+favour of Codex ([ADR 0004](docs/adr/0004-codex-replaces-deepseek-harness.md)) —
+see [Agent hosts](#agent-hosts). The rest of that list is still out of
 scope; [`docs/PLAN.md`](docs/PLAN.md) has the full phase breakdown.
 
 For GitHub or GitLab delivery changes, use the
@@ -155,8 +155,7 @@ fall back to global active. An unidentifiable project root still warns and
 allows the call. No current change allows ordinary writes outside runtime, but retained runtime requires an
 owning change and session-mode control metadata stays CLI-only. Codex runs the hook only after you
 trust the project and approve the hook in `/hooks`, and lets the call through on any hook error;
-until then, and on DeepSeek Harness, which has no hook, agents follow phase discipline while CLI
-transitions run guards.
+until then agents follow phase discipline while CLI transitions run guards.
 
 `flow.Table.GuardRefs` is the single source of readiness checks. Guards consume
 CLI-generated execution receipts rather than handwritten pass claims. They do
@@ -234,9 +233,9 @@ concurrent bound sessions; automatic `CLAUDE_ENV_FILE` injection was not
 available in that mode, so explicit `--session-id` remains the fallback.
 Desktop, resumed sessions, subagents and Unix were not exercised.
 See [integration evidence and limits](docs/verification/session-hook-contract.md).
-Codex-only and DSH-only setups install no Claude hooks. Codex gives every shell command
+Codex-only setups install no Claude hooks. Codex gives every shell command
 `CODEX_SESSION_ID`, the same value its hooks receive as `session_id`; mulix uses it as the session
-identity when neither `--session-id` nor `MULIX_SESSION_ID` is set. DSH agents use explicit identities.
+identity when neither `--session-id` nor `MULIX_SESSION_ID` is set.
 
 ## Embedded superpowers
 
@@ -244,8 +243,7 @@ All fifteen [superpowers](https://github.com/obra/superpowers) skills
 are vendored into `assets/superpowers/` (MIT; license and version
 installed to `.mulix/superpowers/`) and installed by `setup-mulix` as
 plain project skills in the host's skills directory (`.claude/skills/`
-on Claude Code, `.agents/skills/` on Codex, `.dsh/skills/` on DeepSeek
-Harness) — whole directories,
+on Claude Code, `.agents/skills/` on Codex) — whole directories,
 with their prompt templates, references, and scripts. mulix doesn't
 detect or require the superpowers plugin; if it's also enabled, disable
 it for mulix projects so its bootstrap and namespaced copies don't
@@ -412,23 +410,17 @@ Skills are installed per host. Select one or more hosts when invoking `setup-mul
 |------|------------------|-------------|-----------|
 | `claude` (Claude Code) | `.claude/skills/` | PreToolUse hook + guards | — |
 | `codex` (Codex CLI) | `.agents/skills/` | `apply_patch` PreToolUse hook (after you trust the project and approve it in `/hooks`) + guards | mulix section merged into `AGENTS.md` |
-| `dsh` (DeepSeek Harness) | `.dsh/skills/` | guards only (no hook equivalent) | mulix section merged into `AGENTS.md` |
 
 Every host receives the same skill set: the `mulix-*` phase skills,
 the `mulix-using` bootstrap skill, and every embedded superpowers
 skill. mulix's own skills are written per host — wherever they state
 the project skills directory they name the installing host's
-directory. The `.dsh/skills/` root is DeepSeek Harness's
-highest-priority local discovery root, and the harness loads the
-project's `AGENTS.md` every session; the merged mulix section states
-the phase discipline that the hook enforces on Claude Code, because on
-this host nothing technical blocks an out-of-phase write — the guard
-checks inside `mulix state transition` are the enforcement.
+directory.
 
 `.agents/skills/` is the project skills root Codex scans from any working
 directory up to the repository root; Codex loads the project's `AGENTS.md`
-unless the project is marked untrusted, so setup merges the same mulix
-section there. In Codex's `workspace-write` sandbox `.agents/` and `.codex/`
+unless the project is marked untrusted, so setup merges a mulix section
+there that names the entry skill and the hook's boundary. In Codex's `workspace-write` sandbox `.agents/` and `.codex/`
 are read-only, so run `setup-mulix` and `mulix update` outside that sandbox
 or approve the escalation.
 
@@ -438,9 +430,18 @@ back only to exact current/legacy entry footprints), so no project grows
 a tree for a host it never selected; a user's own skills under
 `.agents/skills/` are not evidence of a Codex install. Without
 host evidence it asks for explicit selection through `setup-mulix`, not default Claude.
-A Codex or dsh project's `AGENTS.md` section is refreshed only when its canonical
+A Codex project's `AGENTS.md` section is refreshed only when its canonical
 entry is ready; blocked migration does not point it at a missing entry.
 To add a host to an existing project, re-run `setup-mulix` and select that host (idempotent — it fills in only what's missing).
+
+**DeepSeek Harness (`dsh`) is retired** ([ADR 0004](docs/adr/0004-codex-replaces-deepseek-harness.md)).
+Setup refuses `--host dsh`. In a project that still has a dsh install, `mulix update`
+retires it: files under `.dsh/skills/` that equal their baseline are backed up and
+removed, locally edited ones are kept and listed as `retained` (no longer managed),
+unresolved dsh conflicts lose their record but keep the local file and conflict
+material, and the `AGENTS.md` mulix section goes unless Codex is installed. Update
+never installs Codex in its place. If dsh is the only host, update changes nothing and
+asks you to run `setup-mulix` with `codex` or `claude` first.
 
 ## Everyday commands
 
