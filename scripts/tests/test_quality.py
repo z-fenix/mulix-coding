@@ -200,8 +200,8 @@ class NativeContextTest(unittest.TestCase):
                 return SimpleNamespace(stdout="\n".join(map(json.dumps, events)))
 
         for label, target, deadline, budget in (
-            ("root-full", "windows_amd64", ["-timeout=13m"], 840),
-            ("root-base", "windows_arm64", ["-timeout=13m"], 840),
+            ("root-full", "windows_amd64", ["-timeout=20m"], 1260),
+            ("root-base", "windows_arm64", ["-timeout=20m"], 1260),
             ("example-full", "windows_arm64", [], 600),
             ("root-full", "darwin_amd64", [], 600),
             ("root-full", "linux_amd64", [], 600),
