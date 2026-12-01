@@ -21,16 +21,19 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/layout"
 )
 
-// ToolInput is the subset of Claude Code's tool_input payload mulix reads.
-// Write and Edit both carry file_path; other fields are ignored.
+// ToolInput is the subset of the host's tool_input payload mulix reads.
+// Claude Code's Write and Edit carry file_path; Codex's apply_patch carries
+// the whole patch as command. Other fields are ignored.
 type ToolInput struct {
 	FilePath string `json:"file_path"`
+	Command  string `json:"command"`
 }
 
-// Request is the subset of Claude Code's PreToolUse hook stdin payload
-// mulix needs. See https://docs.claude.com/en/docs/claude-code/hooks for
-// the full schema; unknown fields are ignored (this is untrusted input
-// from the host, not mulix's own state).
+// Request is the subset of the PreToolUse hook stdin payload mulix needs.
+// Claude Code and Codex send the same field names for these; see
+// https://docs.claude.com/en/docs/claude-code/hooks and Codex's
+// pre-tool-use.command.input.schema.json. Unknown fields are ignored (this
+// is untrusted input from the host, not mulix's own state).
 type Request struct {
 	SessionID     *string   `json:"session_id,omitempty"`
 	HookEventName string    `json:"hook_event_name"`

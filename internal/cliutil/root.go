@@ -25,7 +25,7 @@ func NewRootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 
-	root.PersistentFlags().String("session-id", "", "session identity (otherwise MULIX_SESSION_ID, then global context)")
+	root.PersistentFlags().String("session-id", "", "session identity (otherwise MULIX_SESSION_ID, then CODEX_SESSION_ID, then global context)")
 	root.AddCommand(
 		newContextCmd(),
 		newInitCmd(),

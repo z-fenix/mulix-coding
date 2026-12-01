@@ -16,8 +16,12 @@ func sessionIdentity(cmd *cobra.Command, lookupEnv func(string) (string, bool)) 
 	}
 	if flag != nil && flag.Changed {
 		id = sessionctx.Identity{Value: flag.Value.String(), Present: true}
-	} else {
-		id.Value, id.Present = lookupEnv("MULIX_SESSION_ID")
+	} else if id.Value, id.Present = lookupEnv("MULIX_SESSION_ID"); !id.Present {
+		// Codex gives every shell command its root session id, the same value
+		// its hooks receive as session_id. An empty value is not an identity.
+		if value, ok := lookupEnv("CODEX_SESSION_ID"); ok && value != "" {
+			id = sessionctx.Identity{Value: value, Present: true}
+		}
 	}
 	return id, sessionctx.ValidateIdentity(id)
 }

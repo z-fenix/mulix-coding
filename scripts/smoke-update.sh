@@ -64,6 +64,8 @@ for n in 1 2 3; do
   test "$(grep -c '<!-- mulix:begin' "$codex/AGENTS.md")" = 1
 done
 grep -q '`.agents/skills/`' "$codex/AGENTS.md"
+grep -q '"matcher": "apply_patch"' "$codex/.codex/hooks.json"
+grep -q '"command": "mulix hook"' "$codex/.codex/hooks.json"
 
 printf '\n== Retire only the exact unmodified Issue exporter, even with force\n'
 retired="$work/retired"

@@ -238,7 +238,7 @@ func (r *updateRun) refreshBootstrap(hosts []Host, handledEntries map[string]boo
 		r.result.Skipped = append(r.result.Skipped, agentsBootstrapFile+" (entry not ready; bootstrap retained)")
 		return nil
 	}
-	changed, err := mergeAgentsBootstrap(r.opts.Root, host.skillsDir())
+	changed, err := mergeAgentsBootstrap(r.opts.Root, host)
 	if err != nil {
 		return err
 	}

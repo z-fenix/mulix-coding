@@ -416,6 +416,7 @@ func TestUpdate_CodexOnlyKeepsLocalRefreshesStaleAndStaysCodex(t *testing.T) {
 
 	agents := readProjectFile(t, root, "AGENTS.md")
 	writeProjectFile(t, root, "AGENTS.md", strings.Replace(agents, "mulix-using", "tampered", 1))
+	hooks := readProjectFile(t, root, ".codex/hooks.json")
 
 	for i := 0; i < 3; i++ {
 		if _, err := Update(UpdateOptions{Root: root}); err != nil {
@@ -434,10 +435,13 @@ func TestUpdate_CodexOnlyKeepsLocalRefreshesStaleAndStaysCodex(t *testing.T) {
 	if got := readProjectFile(t, root, "AGENTS.md"); got != agents {
 		t.Errorf("expected the tampered bootstrap section to be restored, got:\n%s", got)
 	}
-	for _, rel := range []string{".claude", ".dsh", ".codex"} {
+	for _, rel := range []string{".claude", ".dsh"} {
 		if _, err := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(err) {
 			t.Errorf("Codex-only update created %s", rel)
 		}
+	}
+	if got := readProjectFile(t, root, ".codex/hooks.json"); got != hooks {
+		t.Errorf("update must not edit the Codex hook file, got:\n%s", got)
 	}
 }
 

@@ -29,7 +29,7 @@ mkdir "$work/cli"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) cli_name=mulix.exe ;; *) cli_name=mulix ;; esac
 cp "$bin" "$work/cli/$cli_name"
 export PATH="$work/cli:$PATH"
-unset MULIX_SESSION_ID
+unset MULIX_SESSION_ID CODEX_SESSION_ID
 mulix() { "$bin" "$@"; }
 
 mkdir "$work/project"
@@ -52,6 +52,24 @@ expect_hook() {
   local got
   got=$(hook_decision Write "$2")
   [ "$got" = "$1" ] || { echo "FAIL: hook on $2 in phase $(phase): got $got, want $1" >&2; exit 1; }
+}
+# codex_patch_decision <path>: run the hook as Codex runs it for an
+# apply_patch adding <path>; print deny, or allow when the hook stays silent.
+# Codex reads the decision from JSON, so the hook must exit 0 either way.
+codex_patch_decision() {
+  local out status=0
+  out=$(printf '%s' '{"session_id":"codex-smoke","turn_id":"t1","hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_use_id":"c1","tool_input":{"command":"*** Begin Patch\n*** Add File: '"$1"'\n+x\n*** End Patch\n"}}' \
+    | mulix hook 2>/dev/null) || status=$?
+  if [ "$status" != 0 ]; then echo "exit-$status"
+  elif [ -z "$out" ]; then echo allow
+  elif printf '%s\n' "$out" | grep -q '"permissionDecision":"deny"'; then echo deny
+  else echo "unexpected-output"   # e.g. an allow JSON, which Codex records as a failed hook
+  fi
+}
+expect_codex_patch() {
+  local got
+  got=$(codex_patch_decision "$2")
+  [ "$got" = "$1" ] || { echo "FAIL: Codex apply_patch on $2 in phase $(phase): got $got, want $1" >&2; exit 1; }
 }
 phase() { mulix state show | sed -n 's/^phase: *//p'; }
 
@@ -126,6 +144,8 @@ else
   expect_hook deny "GLOSSARY.md"
 fi
 expect_hook deny "docs/notes.md"
+expect_codex_patch deny "src/main.go"
+expect_codex_patch allow "$spec"
 scratch=$(mulix context show --field scratch-dir)
 if command -v cygpath >/dev/null 2>&1; then scratch=$(cygpath -m "$scratch"); fi
 cat > "$spec" <<'EOF'

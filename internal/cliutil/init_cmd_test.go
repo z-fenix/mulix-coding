@@ -619,8 +619,11 @@ func TestInitCmd_HostCodexInstallsCodexTreeAndBothAgentsSections(t *testing.T) {
 	if !strings.Contains(agents, "`.agents/skills/`") {
 		t.Errorf("expected the bootstrap section to name .agents/skills, got:\n%s", agents)
 	}
-	if !strings.Contains(out, "Codex:") {
-		t.Errorf("expected a Codex note in the output, got: %s", out)
+	if !strings.Contains(out, "Codex:") || !strings.Contains(out, "/hooks") || !strings.Contains(out, "trust") {
+		t.Errorf("expected a Codex note on trusting the project and approving the hook, got: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(".codex", "hooks.json")); err != nil {
+		t.Errorf("expected .codex/hooks.json: %v", err)
 	}
 	if strings.Contains(out, "Claude Code:") || strings.Contains(out, "DeepSeek Harness") {
 		t.Errorf("expected only the Codex note, got: %s", out)

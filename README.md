@@ -130,7 +130,8 @@ Two mechanisms provide workflow control from that state:
    recovery `--force` cannot override it. Final verification runs every
    mandatory suite and binds the reviewed report.
 2. **The PreToolUse hook** (`mulix hook`) checks Claude Code's
-   `Write`/`Edit` against the phase whitelist. It protects exact published
+   `Write`/`Edit`, and every path in Codex's `apply_patch`, against the phase
+   whitelist. It protects exact published
    snapshots even where a phase permits drafts. For workflow v2 changes in
    specify and design it also permits the glossary files and ADR directories
    that setup registered in `.mulix/domain.json` from the links in
@@ -142,16 +143,20 @@ Two mechanisms provide workflow control from that state:
 
 ### Enforcement boundary — not a security sandbox
 
-The hook matches **only `Write|Edit`**. Bash, MCP, NotebookEdit, and other
+On Claude Code the hook matches **only `Write|Edit`**; on Codex **only
+`apply_patch`**, where one out-of-phase path blocks the whole patch. Bash
+(including Codex's shell form of `apply_patch`), MCP, NotebookEdit, and other
 filesystem-writing tools are not automatically intercepted. Missing tool-input
-`file_path` fields are allowed. **Legacy mode** retains fail-open behavior for
+`file_path` fields, and patches with no file header, are allowed. **Legacy mode** retains fail-open behavior for
 request parsing, root discovery, active/state loading, and output errors.
 **Session mode** blocks invalid bindings, configuration, active/state loading,
 and lock errors when the project is identifiable; missing bindings alone
 fall back to global active. An unidentifiable project root still warns and
 allows the call. No current change allows ordinary writes outside runtime, but retained runtime requires an
-owning change and session-mode control metadata stays CLI-only. Codex and DeepSeek Harness have no
-equivalent hook here: agents follow phase discipline, while CLI transitions run guards.
+owning change and session-mode control metadata stays CLI-only. Codex runs the hook only after you
+trust the project and approve the hook in `/hooks`, and lets the call through on any hook error;
+until then, and on DeepSeek Harness, which has no hook, agents follow phase discipline while CLI
+transitions run guards.
 
 `flow.Table.GuardRefs` is the single source of readiness checks. Guards consume
 CLI-generated execution receipts rather than handwritten pass claims. They do
@@ -229,7 +234,9 @@ concurrent bound sessions; automatic `CLAUDE_ENV_FILE` injection was not
 available in that mode, so explicit `--session-id` remains the fallback.
 Desktop, resumed sessions, subagents and Unix were not exercised.
 See [integration evidence and limits](docs/verification/session-hook-contract.md).
-Codex-only and DSH-only setups install no Claude hooks; their agents can use explicit identities.
+Codex-only and DSH-only setups install no Claude hooks. Codex gives every shell command
+`CODEX_SESSION_ID`, the same value its hooks receive as `session_id`; mulix uses it as the session
+identity when neither `--session-id` nor `MULIX_SESSION_ID` is set. DSH agents use explicit identities.
 
 ## Embedded superpowers
 
@@ -307,7 +314,8 @@ This writes `.mulix/` (shared constitution, bundled templates, the
 superpowers license/version, `.mulix/.runtime/.gitignore`, and the
 `active`-change marker once a change exists), the skills for the
 selected agent hosts, and — for Claude Code — merges `PreToolUse` and
-`SessionStart` hook entries into `.claude/settings.json` without disturbing any
+`SessionStart` hook entries into `.claude/settings.json`, or — for Codex — an
+`apply_patch` `PreToolUse` entry into `.codex/hooks.json`, without disturbing any
 hooks/settings you already have. New changes in a configured project use
 runtime paths, not new `docs/specs/` or `docs/changes/` directories. The
 destination is selected through the skill; an explicit force choice backs up
@@ -403,7 +411,7 @@ Skills are installed per host. Select one or more hosts when invoking `setup-mul
 | Host | Skills directory | Enforcement | Bootstrap |
 |------|------------------|-------------|-----------|
 | `claude` (Claude Code) | `.claude/skills/` | PreToolUse hook + guards | — |
-| `codex` (Codex CLI) | `.agents/skills/` | guards only | mulix section merged into `AGENTS.md` |
+| `codex` (Codex CLI) | `.agents/skills/` | `apply_patch` PreToolUse hook (after you trust the project and approve it in `/hooks`) + guards | mulix section merged into `AGENTS.md` |
 | `dsh` (DeepSeek Harness) | `.dsh/skills/` | guards only (no hook equivalent) | mulix section merged into `AGENTS.md` |
 
 Every host receives the same skill set: the `mulix-*` phase skills,
@@ -466,8 +474,9 @@ Settable fields: `design_track` (`bounded|architectural`, only upward),
 (in specify) and `commit_authorized` (in build); v1 keeps `clarify_skipped`. Legacy can also set `spec_path`,
 `tasks_path` and `report_path`; native paths are pinned.
 
-`mulix hook` is the `PreToolUse` entry point Claude Code invokes; you
-won't normally run it by hand.
+`mulix hook` is the `PreToolUse` entry point Claude Code and Codex invoke; you
+won't normally run it by hand. Its command string stays `mulix hook`, because
+Codex's hook approval is bound to it.
 
 ## Resume without repeating verified work
 

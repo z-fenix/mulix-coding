@@ -26,8 +26,10 @@ const (
 	HostDSH Host = "dsh"
 	// HostCodex is OpenAI Codex CLI. Skills go to .agents/skills/, the
 	// documented project skills root Codex scans from any working directory
-	// up to the repository root, and init merges the bootstrap section into
-	// AGENTS.md, which Codex loads for the project.
+	// up to the repository root; init merges the bootstrap section into
+	// AGENTS.md, which Codex loads for the project, and an apply_patch
+	// PreToolUse hook into .codex/hooks.json, which runs once the user
+	// trusts the project and approves it.
 	HostCodex Host = "codex"
 )
 
@@ -51,12 +53,6 @@ func (h Host) skillsDir() string {
 	default:
 		return ".claude/skills"
 	}
-}
-
-// installsHook reports whether init merges the PreToolUse hook for h.
-// The hook is a Claude Code integration; no other host runs it.
-func (h Host) installsHook() bool {
-	return h == HostClaude
 }
 
 // writesBootstrap reports whether init merges a section into the host's
