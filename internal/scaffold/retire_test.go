@@ -246,3 +246,99 @@ func TestUpdate_RetirementClearsDSHMigrationCheckpoint(t *testing.T) {
 		t.Fatalf("checkpoint survived retirement: %v %v", err, st.Pending)
 	}
 }
+
+func TestRemoveAgentsBootstrap(t *testing.T) {
+	section := agentsBootstrapBegin + "\nold dsh section\n" + agentsBootstrapEnd
+	for _, tc := range []struct {
+		name, before string
+		want         string // "" means the file must not exist
+		changed      bool
+	}{
+		{"user content on both sides", "# Before\n\n" + section + "\n\n# After\n", "# Before\n\n# After\n", true},
+		{"only the section", section + "\n", "", true},
+		{"no mulix section", "# Team rules\n", "# Team rules\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeProjectFile(t, root, "AGENTS.md", tc.before)
+			changed, err := removeAgentsBootstrap(root)
+			if err != nil || changed != tc.changed {
+				t.Fatalf("changed=%v err=%v, want changed=%v", changed, err, tc.changed)
+			}
+			got, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+			if tc.want == "" {
+				if !os.IsNotExist(err) {
+					t.Fatalf("expected AGENTS.md to be removed, got %q", got)
+				}
+				return
+			}
+			if string(got) != tc.want {
+				t.Fatalf("AGENTS.md = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	t.Run("missing file", func(t *testing.T) {
+		if changed, err := removeAgentsBootstrap(t.TempDir()); changed || err != nil {
+			t.Fatalf("changed=%v err=%v", changed, err)
+		}
+	})
+	t.Run("begin marker without end is refused untouched", func(t *testing.T) {
+		root := t.TempDir()
+		broken := "# Mine\n" + agentsBootstrapBegin + "\nno end\n"
+		writeProjectFile(t, root, "AGENTS.md", broken)
+		if _, err := removeAgentsBootstrap(root); err == nil {
+			t.Fatal("expected an unmatched marker to be refused")
+		}
+		if got := readProjectFile(t, root, "AGENTS.md"); got != broken {
+			t.Fatal("refused removal changed AGENTS.md")
+		}
+	})
+}
+
+// Releases before host metadata recorded only baselines; those alone must
+// identify the retired host.
+func TestUpdate_RetiresDSHFoundOnlyByBaselines(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	installRetiredDSHForTest(t, root, "")
+	st, err := loadInstallState(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Hosts = []Host{HostClaude}
+	if err := saveInstallState(root, st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(UpdateOptions{Root: root}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".dsh")); !os.IsNotExist(err) {
+		t.Fatalf("expected the baseline-only dsh install to be retired: %v", err)
+	}
+}
+
+func TestUpdate_RetirementRefusesSymlinkedDSHBaseline(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	installRetiredDSHForTest(t, root, "")
+	outside := filepath.Join(t.TempDir(), "outside.md")
+	writeProjectFile(t, filepath.Dir(outside), "outside.md", "not mulix\n")
+	link := baselinePath(root, ".dsh/skills/mulix-build/linked.md")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	pristine := ".dsh/skills/mulix-specify/SKILL.md"
+	if _, err := Update(UpdateOptions{Root: root}); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected the symlinked baseline to be refused, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(pristine))); err != nil {
+		t.Fatalf("a refused retirement removed files: %v", err)
+	}
+	if got := readProjectFile(t, filepath.Dir(outside), "outside.md"); got != "not mulix\n" {
+		t.Fatal("the symlink target was touched")
+	}
+}
