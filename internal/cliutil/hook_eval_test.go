@@ -379,6 +379,12 @@ func TestHookEval_CodexApplyPatchChecksEveryPath(t *testing.T) {
 	if err := os.Mkdir(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// macOS temp dirs are reached through /var -> /private/var: the request
+	// cwd may use a different spelling of the project root than mulix does.
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
 	for _, tc := range []struct {
 		name, cwd, patch, denied string
 	}{
@@ -390,6 +396,8 @@ func TestHookEval_CodexApplyPatchChecksEveryPath(t *testing.T) {
 		{"relative to request cwd", sub, codexPatch("*** Add File: ../src/code.go", "+x"), "src/code.go"},
 		{"allowed relative to request cwd", sub, codexPatch("*** Add File: ../"+design, "+x"), ""},
 		{"no file header", root, "not a patch", ""},
+		{"cwd spelled through a symlink", alias, codexPatch("*** Add File: "+design, "+x"), ""},
+		{"source through a symlinked cwd", alias, codexPatch("*** Add File: src/code.go", "+x"), "src/code.go"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := evaluatePreToolUse(context.Background(), root, codexPayload(t, "A", tc.cwd, tc.patch))

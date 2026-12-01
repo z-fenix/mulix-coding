@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/z-fenix/mulix-coding/internal/hook"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
@@ -119,12 +120,13 @@ func evaluateWrites(ctx context.Context, processCWD string, req hook.Request) ho
 	}
 	// Codex resolves patch paths against the turn's working directory, and
 	// every path must pass: one out-of-phase file blocks the whole patch.
+	base := spellUnderRoot(store.Root(), start)
 	for _, p := range paths {
 		one := req
 		one.ToolName = "Write"
 		one.ToolInput = hook.ToolInput{FilePath: p}
 		if !filepath.IsAbs(p) {
-			one.ToolInput.FilePath = filepath.Join(start, p)
+			one.ToolInput.FilePath = filepath.Join(base, p)
 		}
 		if d := hook.DecideContext(store.Root(), r, one); !d.Allow {
 			d.Reason = fmt.Sprintf("apply_patch %s: %s", p, d.Reason)
@@ -132,6 +134,26 @@ func evaluateWrites(ctx context.Context, processCWD string, req hook.Request) ho
 		}
 	}
 	return hookOutcome{Resolved: r, Decision: hook.Decision{Allow: true}}
+}
+
+// spellUnderRoot rewrites dir, when it lies inside root, with root's own
+// spelling. The request cwd may reach the project through a symlink (macOS
+// temp dirs live under /var -> /private/var); joined as is, every runtime
+// path would look like an alias of the project root.
+func spellUnderRoot(root, dir string) string {
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return dir
+	}
+	resolvedDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return dir
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedDir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return dir
+	}
+	return filepath.Join(root, rel)
 }
 
 func emitHook(out io.Writer, decision hook.Decision, strict bool, render func(hook.Decision) ([]byte, error), exitCode func(hook.Decision) int) int {
