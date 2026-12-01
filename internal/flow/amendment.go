@@ -81,5 +81,8 @@ func (s *State) BeginAmendment(a Amendment) {
 	if a.To == PhaseSpecify || a.To == PhaseDesign {
 		s.DesignTrack, s.DesignPath, s.DesignApproved = "", "", false
 	}
+	if a.To == PhaseSpecify {
+		s.SpecApproved = false
+	}
 	s.Phase = a.To
 }

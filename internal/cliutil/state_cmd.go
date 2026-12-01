@@ -49,6 +49,9 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("spec_path:     %s\n", s.SpecPath)
 		fmt.Printf("tasks_path:    %s\n", s.TasksPath)
 		fmt.Printf("design:        track=%s approved=%v path=%s\n", s.DesignTrack, s.DesignApproved, s.DesignPath)
+		if s.WorkflowVersion() == flow.WorkflowV2 {
+			fmt.Printf("spec_approved: %v\n", s.SpecApproved)
+		}
 		fmt.Printf("execution:     %s\n", s.ExecutionMethod)
 		if s.WorkflowVersion() == flow.WorkflowV2 {
 			fmt.Printf("commit_authorized: %v\n", s.CommitAuthorized)
@@ -278,7 +281,7 @@ func newStateSetFieldCmd() *cobra.Command {
 	var change string
 	cmd := &cobra.Command{
 		Use: "set <field> <value>", Short: "Set an allowed artifact-path or flag field without changing phase",
-		Long: "Set spec_path, tasks_path, report_path, clarify_skipped, design_track, design_path, design_approved, execution_method, commit_authorized (workflow v2 build only), verify_result or archive_confirmation. Use transition to advance phases.",
+		Long: "Set spec_path, tasks_path, report_path, clarify_skipped, design_track, design_path, design_approved, execution_method, spec_approved (workflow v2 specify only), commit_authorized (workflow v2 build only), verify_result or archive_confirmation. Use transition to advance phases.",
 		Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
@@ -329,6 +332,18 @@ func setField(s *flow.State, field, value string) error {
 		s.DesignTrack = flow.DesignTrack(value)
 	case "design_path":
 		s.DesignPath = value
+	case "spec_approved":
+		if s.WorkflowVersion() != flow.WorkflowV2 {
+			return fmt.Errorf("spec_approved applies only to workflow v2 changes; v1 changes approve their design")
+		}
+		if s.Phase != flow.PhaseSpecify {
+			return fmt.Errorf("record spec confirmation in specify, not %s", s.Phase)
+		}
+		b, err := parseBool(value)
+		if err != nil {
+			return err
+		}
+		s.SpecApproved = b
 	case "commit_authorized":
 		if s.WorkflowVersion() != flow.WorkflowV2 {
 			return fmt.Errorf("commit_authorized applies only to workflow v2 changes; v1 changes authorize each commit")

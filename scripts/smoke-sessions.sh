@@ -28,8 +28,8 @@ change() { mulix state show --session-id "$1" | sed -n 's/^change: *//p'; }
 a=$(change session-A)
 b=$(change session-B)
 # --force here only constructs phase fixtures; guard behavior is tested in e2e.
-for event in spec-complete clarify-complete; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-A >/dev/null; done
-for event in spec-complete clarify-complete design-approved tasks-complete; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-B >/dev/null; done
+for event in spec-complete; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-A >/dev/null; done
+for event in spec-complete design-approved tasks-complete; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-B >/dev/null; done
 expect_hook() {
   local id=$1 path=$2 expected=$3 out code
   if out=$(printf '{"session_id":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$id" "$path" | mulix hook 2>"$work/hook-error"); then code=0; else code=$?; fi

@@ -382,18 +382,10 @@ func TestIssueCloseUsesTaskReceiptAndArchive(t *testing.T) {
 			f.publishSpec()
 			deny("spec", "--change", f.s.Change, "--dry-run")
 			deny("spec", "--change", f.s.Change, "--expect", strings.Repeat("a", 64))
-			qualityCommand(t, "state", "transition", "spec-complete")
-			issues := f.remote()
-			issues[0].Body += "\n## Clarifications\n\n- Exactly two, for all callers.\n"
-			f.setRemote(issues)
-			token := f.token("preview", "spec")
-			f.success("apply", "spec", "--expect", token)
-			qualityCommand(t, "guard", "clarify-complete")
-			qualityCommand(t, "state", "transition", "clarify-complete")
+			// A v2 bounded change: the confirmed, published spec is its design.
 			qualityCommand(t, "state", "set", "design_track", "bounded")
-			qualityCommand(t, "state", "set", "design_path", f.writeBoundedDesign())
-			qualityCommand(t, "state", "set", "design_approved", "true")
-			qualityCommand(t, "state", "transition", "design-approved")
+			qualityCommand(t, "state", "set", "spec_approved", "true")
+			qualityCommand(t, "state", "transition", "design-skipped")
 			f.writeTwoTasks()
 			f.publishTasks()
 			deny("task-1", "--dry-run")
@@ -436,7 +428,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			qualityCLIFile(t, f.root, "value.go", currentSource+"\n// different source after approval\n")
 			deny("task-1", "--expect", m[1])
 			qualityCLIFile(t, f.root, "value.go", currentSource)
-			issues = f.remote()
+			issues := f.remote()
 			var changed []fakeHostedIssue
 			for i, slot := range []string{"spec", "task-1", "task-2"} {
 				changed = append([]fakeHostedIssue(nil), issues...)
@@ -493,7 +485,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			}
 			deny("task-1", "--change", f.s.Change, "--dry-run")
 			before = f.stateBytes()
-			token = f.token("close", "spec", "--change", f.s.Change, "--dry-run")
+			token := f.token("close", "spec", "--change", f.s.Change, "--dry-run")
 			if kind == "github" {
 				// A token for an archived record is not a route around an active
 				// binding to another change.

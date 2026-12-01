@@ -436,7 +436,7 @@ func checkTrackerSync(ctx context.Context, root string, s flow.State, event flow
 	}
 	var requireTasks bool
 	switch event {
-	case flow.EventSpecComplete, flow.EventClarifyComplete, flow.EventClarifySkipped, flow.EventDesignApproved:
+	case flow.EventSpecComplete, flow.EventClarifyComplete, flow.EventClarifySkipped, flow.EventDesignSkipped, flow.EventDesignApproved:
 	case flow.EventTasksComplete, flow.EventBuildComplete, flow.EventVerifyPass, flow.EventArchived:
 		requireTasks = true
 	default:

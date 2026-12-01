@@ -112,12 +112,9 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
                 return cases(new.pop())
 
             put(spec, '# Smoke specification\nFR-001: Preserve API behavior.\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Each endpoint returns its specified value.\n```\n')
-            transition('spec-complete')
-            state_set('clarify_skipped', 'true'); transition('clarify-skipped')
-            design = runtime + '/specs/bounded.md'
-            put(design, '# Scoped smoke design\nKeep the loopback API contract and verify task and final scopes.\n')
-            state_set('design_track', 'bounded'); state_set('design_path', design)
-            state_set('design_approved', 'true'); transition('design-approved')
+            # Workflow v2: a bounded change's confirmed spec is its design.
+            state_set('design_track', 'bounded'); state_set('spec_approved', 'true')
+            transition('design-skipped')
             first = 'features/task-1/first case.feature'
             second = 'features/task-2/second.feature'
             final = 'features/final/integration.feature'
@@ -192,7 +189,7 @@ And match response.value == {json.dumps(expected)}
             put(f'{workspace}/progress.md', f'# SDD progress — plan: {plan}\n' + ''.join(completions))
             transition('build-complete')
             assert karate_runs() == before
-            put(report, '# Synthetic smoke review\n```mulix-review\nreviewer: smoke fixture\nresult: approved\nblocking: []\n```\n')
+            put(report, '# Synthetic smoke review\n```mulix-review\nreviewer: smoke fixture\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n')
             failed = scenario_run('verify', ok=False)
             assert sorted(failed) == sorted([(first,'值保持不变',True),(second,'second',True),(final,'joined flow',False)])
             transition('verify-pass', ok=False)

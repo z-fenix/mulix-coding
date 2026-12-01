@@ -92,6 +92,9 @@ type State struct {
 	ReportPath string `yaml:"report_path,omitempty"`
 
 	ClarifySkipped bool `yaml:"clarify_skipped,omitempty"`
+	// SpecApproved records the human's confirmation of a v2 spec. For a
+	// bounded change it also approves the design the spec records.
+	SpecApproved bool `yaml:"spec_approved,omitempty"`
 
 	// An empty DesignPath is still readable for changes that passed Design
 	// before bounded approvals required a durable short design.

@@ -128,10 +128,12 @@ criteria:
 
 - Q: Is a newline required? → A: No; stdout is exactly hello.
 EOF
+expect_fail mulix state transition clarify-complete   # v2 asks before it writes
+mulix state set design_track architectural >/dev/null
+expect_fail mulix state transition spec-complete      # spec not confirmed yet
+expect_fail mulix state transition design-skipped     # architectural takes design
+mulix state set spec_approved true >/dev/null
 mulix state transition spec-complete >/dev/null
-
-step clarify
-mulix state transition clarify-complete >/dev/null
 [ "$(phase)" = design ]
 
 step design
