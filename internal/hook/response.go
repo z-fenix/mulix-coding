@@ -42,3 +42,24 @@ func ExitCode(d Decision) int {
 	}
 	return 2
 }
+
+// RenderCodex encodes d for Codex's PreToolUse contract (codex-rs
+// hooks/src/events/pre_tool_use.rs at rust-v0.172.0). Codex blocks on exit 0
+// with a deny decision and a non-empty reason. It records
+// permissionDecision "allow" without updatedInput as a failed hook, so an
+// allow writes nothing.
+func RenderCodex(d Decision) ([]byte, error) {
+	if d.Allow {
+		return nil, nil
+	}
+	if d.Reason == "" {
+		d.Reason = "mulix blocked this write."
+	}
+	return Render(d)
+}
+
+// CodexExitCode is always 0: Codex reads the decision from the JSON, and an
+// exit 2 without a reason on stderr would let the call through.
+func CodexExitCode(Decision) int {
+	return 0
+}

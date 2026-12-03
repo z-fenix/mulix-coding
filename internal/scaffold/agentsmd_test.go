@@ -8,7 +8,7 @@ import (
 )
 
 func TestAgentsBootstrapSectionContainsSkillsDir(t *testing.T) {
-	section := agentsBootstrapSection(".dsh/skills")
+	section := agentsBootstrapSection(HostDSH)
 	if !strings.Contains(section, "`.dsh/skills/`") {
 		t.Fatalf("expected the section to name the skills dir, got:\n%s", section)
 	}
@@ -19,7 +19,7 @@ func TestAgentsBootstrapSectionContainsSkillsDir(t *testing.T) {
 
 func TestMergeAgentsBootstrap_CreatesFileWhenMissing(t *testing.T) {
 	root := t.TempDir()
-	changed, err := mergeAgentsBootstrap(root, ".dsh/skills")
+	changed, err := mergeAgentsBootstrap(root, HostDSH)
 	if err != nil {
 		t.Fatalf("mergeAgentsBootstrap: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestMergeAgentsBootstrap_AppendsAfterUserContent(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	if _, err := mergeAgentsBootstrap(root, ".dsh/skills"); err != nil {
+	if _, err := mergeAgentsBootstrap(root, HostDSH); err != nil {
 		t.Fatalf("mergeAgentsBootstrap: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
@@ -64,14 +64,14 @@ func TestMergeAgentsBootstrap_AppendsAfterUserContent(t *testing.T) {
 
 func TestMergeAgentsBootstrap_IsIdempotent(t *testing.T) {
 	root := t.TempDir()
-	if _, err := mergeAgentsBootstrap(root, ".dsh/skills"); err != nil {
+	if _, err := mergeAgentsBootstrap(root, HostDSH); err != nil {
 		t.Fatal(err)
 	}
 	first, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed, err := mergeAgentsBootstrap(root, ".dsh/skills")
+	changed, err := mergeAgentsBootstrap(root, HostDSH)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestMergeAgentsBootstrap_ReplacesStaleSection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := mergeAgentsBootstrap(root, ".dsh/skills"); err != nil {
+	if _, err := mergeAgentsBootstrap(root, HostDSH); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
@@ -126,7 +126,7 @@ func TestMergeAgentsBootstrap_RejectsUnmatchedBeginMarker(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(broken), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mergeAgentsBootstrap(root, ".dsh/skills"); err == nil {
+	if _, err := mergeAgentsBootstrap(root, HostDSH); err == nil {
 		t.Fatal("expected an error when the begin marker has no end marker")
 	}
 }

@@ -14,7 +14,10 @@ Details behind `mulix-using`. Read the part you need.
    project is identifiable; only a missing binding permits global fallback.
    No current change allows ordinary writes outside runtime, but retained runtime
    needs an owning change and session control metadata is still CLI-only. An unidentifiable project root warns and allows the call.
-   Hosts without this hook (Codex, DeepSeek Harness) rely on your
+   On Codex, the same hook checks every path in an `apply_patch` call, but
+   only after the user trusts the project and approves it in `/hooks`; Codex
+   lets the call run on hook errors and never sends Bash writes. Hosts or
+   writers without this hook (DeepSeek Harness, Bash) rely on your
    discipline for all writes. This is not a filesystem security sandbox.
 2. **Guard checks** (`mulix guard <event>`, run automatically inside
    `mulix state transition <event>`) check recorded evidence (artifact
@@ -64,7 +67,8 @@ Enable session mode only on the human's instruction with
 `mulix context mode session`.
 
 In **session** mode, use the host-provided identity: `MULIX_SESSION_ID` from
-SessionStart, or explicit `--session-id '<host-id>'` when it is not inherited.
+SessionStart, `CODEX_SESSION_ID` that Codex gives every shell command, or
+explicit `--session-id '<host-id>'` when neither is inherited.
 Explicit identity overrides the environment. No identity means global use;
 an empty/invalid supplied identity is an error, not permission to guess one.
 For bundled helpers that query context themselves (including the visual

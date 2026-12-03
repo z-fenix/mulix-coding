@@ -87,9 +87,6 @@ func TestHostSkillsDir(t *testing.T) {
 }
 
 func TestHostCapabilities(t *testing.T) {
-	if !HostClaude.installsHook() || HostDSH.installsHook() {
-		t.Fatal("only Claude Code installs the PreToolUse hook")
-	}
 	if HostClaude.writesBootstrap() || !HostDSH.writesBootstrap() {
 		t.Fatal("only DSH writes the AGENTS.md bootstrap")
 	}

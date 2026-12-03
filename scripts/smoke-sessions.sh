@@ -14,7 +14,7 @@ mkdir "$work/cli"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) cli_name=mulix.exe ;; *) cli_name=mulix ;; esac
 cp "$bin" "$work/cli/$cli_name"
 export PATH="$work/cli:$PATH"
-unset MULIX_SESSION_ID
+unset MULIX_SESSION_ID CODEX_SESSION_ID
 mulix() { "$bin" "$@"; }
 mkdir "$work/project"
 cd "$work/project"

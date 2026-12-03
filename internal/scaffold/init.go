@@ -106,17 +106,14 @@ func Init(opts InitOptions) (res InitResult, err error) {
 	}
 
 	for _, h := range hosts {
-		if !h.installsHook() {
-			continue
-		}
-		if err := installClaudeHooks(&res, opts); err != nil {
+		if err := installHooks(h, &res, opts); err != nil {
 			return res, err
 		}
 	}
 
 	if _, selected := bootstrapHost(hosts); selected {
 		h, _ := bootstrapHost(append(existingHosts, hosts...))
-		changed, err := mergeAgentsBootstrap(opts.Root, h.skillsDir())
+		changed, err := mergeAgentsBootstrap(opts.Root, h)
 		if err != nil {
 			return res, err
 		}
@@ -287,12 +284,49 @@ type hookEntry struct {
 	Extra   map[string]json.RawMessage `json:"-"`
 }
 
-// installClaudeHooks merges mulix's PreToolUse hook into
+// mulixHookCommand is the PreToolUse command for every host. Codex's hook
+// approval hashes the command string, so it must stay stable.
+const mulixHookCommand = "mulix hook"
+
+// hookSpec is one mulix hook a host's hook file must contain.
+type hookSpec struct{ event, matcher, command string }
+
+// installHooks merges the host's mulix hooks into its hook file. DSH has no
+// hook mechanism, so it gets none.
+func installHooks(h Host, res *InitResult, opts InitOptions) error {
+	switch h {
+	case HostClaude:
+		return installClaudeHooks(res, opts)
+	case HostCodex:
+		return installCodexHooks(res, opts)
+	}
+	return nil
+}
+
+// installClaudeHooks merges mulix's PreToolUse and SessionStart hooks into
 // .claude/settings.json without disturbing hooks or settings the user
 // already has, matching comet's settings.local.json merge behavior rather
 // than overwriting the whole file.
 func installClaudeHooks(res *InitResult, opts InitOptions) error {
-	path := filepath.Join(opts.Root, ".claude", "settings.json")
+	return mergeHookFile(res, opts, ".claude/settings.json", []hookSpec{
+		{"PreToolUse", "Write|Edit", mulixHookCommand},
+		{"SessionStart", "", "mulix hook session-start"},
+	})
+}
+
+// installCodexHooks merges mulix's apply_patch PreToolUse hook into the
+// project's .codex/hooks.json. Codex runs it only once the user trusts the
+// project and approves the hook in /hooks; mulix never does either.
+func installCodexHooks(res *InitResult, opts InitOptions) error {
+	return mergeHookFile(res, opts, ".codex/hooks.json", []hookSpec{
+		{"PreToolUse", "apply_patch", mulixHookCommand},
+	})
+}
+
+// mergeHookFile adds specs to the "hooks" object of the JSON file at rel,
+// keeping every other key, hook and unknown field as it was.
+func mergeHookFile(res *InitResult, opts InitOptions, rel string, specs []hookSpec) error {
+	path := filepath.Join(opts.Root, filepath.FromSlash(rel))
 
 	raw := map[string]json.RawMessage{}
 	if data, err := os.ReadFile(path); err == nil {
@@ -313,16 +347,14 @@ func installClaudeHooks(res *InitResult, opts InitOptions) error {
 		hooks = map[string][]hookMatcherGroup{}
 	}
 
-	mulixHookCmd := "mulix hook"
-	changed := mergeHookEntry(hooks, "PreToolUse", "Write|Edit", mulixHookCmd, opts.Force)
-	if mergeHookEntry(hooks, "SessionStart", "", "mulix hook session-start", opts.Force) {
-		changed = true
-	}
-	if ensureMulixHookTimeout(hooks, "PreToolUse", mulixHookCmd) {
-		changed = true
-	}
-	if ensureMulixHookTimeout(hooks, "SessionStart", "mulix hook session-start") {
-		changed = true
+	changed := false
+	for _, spec := range specs {
+		if mergeHookEntry(hooks, spec.event, spec.matcher, spec.command, opts.Force) {
+			changed = true
+		}
+		if ensureMulixHookTimeout(hooks, spec.event, spec.command) {
+			changed = true
+		}
 	}
 
 	if len(hooks) > 0 {
@@ -334,12 +366,12 @@ func installClaudeHooks(res *InitResult, opts InitOptions) error {
 	}
 
 	if !changed {
-		res.Skipped = append(res.Skipped, ".claude/settings.json (hooks already present)")
+		res.Skipped = append(res.Skipped, rel+" (hooks already present)")
 		return nil
 	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("scaffold: creating .claude dir: %w", err)
+		return fmt.Errorf("scaffold: creating %s: %w", filepath.Dir(rel), err)
 	}
 	out, err := json.MarshalIndent(raw, "", "  ")
 	if err != nil {
@@ -352,7 +384,7 @@ func installClaudeHooks(res *InitResult, opts InitOptions) error {
 	if err := writeFileMode(path, out, mode); err != nil {
 		return fmt.Errorf("scaffold: writing %s: %w", path, err)
 	}
-	res.Written = append(res.Written, ".claude/settings.json")
+	res.Written = append(res.Written, rel)
 	return nil
 }
 

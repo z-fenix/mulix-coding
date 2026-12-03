@@ -336,10 +336,123 @@ type failingHookWriter struct{}
 func (failingHookWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 func TestEmitHook_DenyRenderFailureStillBlocks(t *testing.T) {
 	badRender := func(hook.Decision) ([]byte, error) { return nil, errors.New("encode failed") }
-	if code := emitHook(&bytes.Buffer{}, hook.Decision{Allow: false}, true, badRender); code != 2 {
+	if code := emitHook(&bytes.Buffer{}, hook.Decision{Allow: false}, true, badRender, hook.ExitCode); code != 2 {
 		t.Fatal("render fail-open", code)
 	}
-	if code := emitHook(failingHookWriter{}, hook.Decision{Allow: false}, true, hook.Render); code != 2 {
+	if code := emitHook(failingHookWriter{}, hook.Decision{Allow: false}, true, hook.Render, hook.ExitCode); code != 2 {
 		t.Fatal("writer fail-open", code)
+	}
+	// Codex blocks on exit 2 only with a reason on stderr, which emitHook writes.
+	if code := emitHook(&bytes.Buffer{}, hook.Decision{Allow: false}, true, badRender, hook.CodexExitCode); code != 2 {
+		t.Fatal("codex render fail-open", code)
+	}
+}
+
+// codexPayload is a Codex 0.172.0 PreToolUse request for apply_patch
+// (hooks/schema/generated/pre-tool-use.command.input.schema.json).
+func codexPayload(t *testing.T, id, cwd, patch string) []byte {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{
+		"session_id": id, "turn_id": "turn-1", "transcript_path": nil, "cwd": cwd,
+		"hook_event_name": "PreToolUse", "model": "gpt-5", "permission_mode": "default",
+		"tool_name": "apply_patch", "tool_use_id": "call-1",
+		"tool_input": map[string]string{"command": patch},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func codexPatch(lines ...string) string {
+	return "*** Begin Patch\n" + strings.Join(lines, "\n") + "\n*** End Patch\n"
+}
+
+func TestHookEval_CodexApplyPatchChecksEveryPath(t *testing.T) {
+	root, s := sessionProject(t)
+	x, _ := state.Load(root, "X")
+	x.Phase = flow.PhaseDesign
+	saveStateForTest(t, root, x)
+	selectForSession(t, s, "A", "X")
+	design := ".mulix/.runtime/X/specs/design.md"
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// macOS temp dirs are reached through /var -> /private/var: the request
+	// cwd may use a different spelling of the project root than mulix does.
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	for _, tc := range []struct {
+		name, cwd, patch, denied string
+	}{
+		{"allowed design doc", root, codexPatch("*** Add File: "+design, "+# Design"), ""},
+		{"one source file among allowed", root, codexPatch("*** Update File: "+design, "@@", "+more", "*** Add File: src/code.go", "+package src"), "src/code.go"},
+		{"move target outside phase", root, codexPatch("*** Update File: "+design, "*** Move to: src/moved.go", "@@", "+x"), "src/moved.go"},
+		{"delete outside phase", root, codexPatch("*** Delete File: src/old.go"), "src/old.go"},
+		{"absolute source path", root, codexPatch("*** Add File: "+filepath.Join(root, "src", "abs.go"), "+x"), "abs.go"},
+		{"relative to request cwd", sub, codexPatch("*** Add File: ../src/code.go", "+x"), "src/code.go"},
+		{"allowed relative to request cwd", sub, codexPatch("*** Add File: ../"+design, "+x"), ""},
+		{"no file header", root, "not a patch", ""},
+		{"cwd spelled through a symlink", alias, codexPatch("*** Add File: "+design, "+x"), ""},
+		{"source through a symlinked cwd", alias, codexPatch("*** Add File: src/code.go", "+x"), "src/code.go"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := evaluatePreToolUse(context.Background(), root, codexPayload(t, "A", tc.cwd, tc.patch))
+			if tc.denied == "" {
+				if !out.Decision.Allow {
+					t.Fatalf("expected allow, got %+v", out.Decision)
+				}
+				return
+			}
+			if out.Decision.Allow || !strings.Contains(out.Decision.Reason, tc.denied) {
+				t.Fatalf("expected a deny naming %s, got %+v", tc.denied, out.Decision)
+			}
+		})
+	}
+}
+
+func TestHookCLI_CodexOutputContract(t *testing.T) {
+	root, s := sessionProject(t)
+	x, _ := state.Load(root, "X")
+	x.Phase = flow.PhaseDesign
+	saveStateForTest(t, root, x)
+	selectForSession(t, s, "A", "X")
+	invoke := func(patch string) (int, string, string) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestHookCLIHelper$")
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "MULIX_TEST_HOOK_PROCESS=1")
+		cmd.Stdin = bytes.NewReader(codexPayload(t, "A", root, patch))
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		code := 0
+		if exit, ok := err.(*exec.ExitError); ok {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return code, stdout.String(), stderr.String()
+	}
+	// Codex blocks on exit 0 with a deny decision and a non-empty reason; it
+	// treats allow without updatedInput as a failed hook, so allow says nothing.
+	code, stdout, stderr := invoke(codexPatch("*** Add File: src/code.go", "+x"))
+	var resp struct {
+		HookSpecificOutput struct {
+			HookEventName, PermissionDecision, PermissionDecisionReason string
+		}
+	}
+	if err := json.Unmarshal([]byte(stdout), &resp); err != nil {
+		t.Fatalf("deny output is not JSON: %q (stderr %q, exit %d)", stdout, stderr, code)
+	}
+	if code != 0 || resp.HookSpecificOutput.HookEventName != "PreToolUse" || resp.HookSpecificOutput.PermissionDecision != "deny" || !strings.Contains(resp.HookSpecificOutput.PermissionDecisionReason, "src/code.go") {
+		t.Fatalf("deny: exit %d stdout %q", code, stdout)
+	}
+	code, stdout, _ = invoke(codexPatch("*** Add File: .mulix/.runtime/X/specs/design.md", "+x"))
+	if code != 0 || strings.TrimSpace(stdout) != "" {
+		t.Fatalf("allow: exit %d stdout %q", code, stdout)
 	}
 }

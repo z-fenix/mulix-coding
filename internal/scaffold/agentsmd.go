@@ -8,8 +8,9 @@ import (
 )
 
 // The AGENTS.md bootstrap exists for hosts that load AGENTS.md from the
-// project (Codex, DeepSeek Harness) and, unlike Claude Code, get no mulix
-// PreToolUse hook, so the phase whitelist binds by discipline.
+// project (Codex, DeepSeek Harness). It names the entry skill and states
+// what enforces the phase whitelist there: on Codex a hook the user must
+// approve, on DeepSeek Harness discipline alone.
 // mulix merges one sentinel-wrapped section stating that discipline and
 // where the skills live. The markers make the section idempotent to
 // install and refreshable later without touching any content the user
@@ -22,22 +23,38 @@ const (
 )
 
 // agentsBootstrapSection renders mulix's AGENTS.md section for a project
-// whose skills are installed under skillsDir. It carries no trailing
-// newline, so the merge controls the file's exact line endings.
-func agentsBootstrapSection(skillsDir string) string {
+// whose skills host is h. It carries no trailing newline, so the merge
+// controls the file's exact line endings.
+func agentsBootstrapSection(h Host) string {
 	lines := []string{
 		"",
 		"# mulix — spec-driven workflow controls",
 		"",
-		"This project is managed by mulix. Invoke `mulix-using` from `" + skillsDir + "/`",
+		"This project is managed by mulix. Invoke `mulix-using` from `" + h.skillsDir() + "/`",
 		"before work to route exploration or delivery.",
 		"",
 		"1. Inspect selection with `mulix context show`. For a delivery change,",
 		"   then read `mulix state show` and invoke the current phase's skill.",
-		"   In session mode carry the host identity with --session-id when",
-		"   MULIX_SESSION_ID is not inherited.",
-		"2. This host has no PreToolUse hook; follow phase discipline for delivery",
-		"   writes. CLI transitions check recorded evidence, not authentic human",
+	}
+	if h == HostCodex {
+		lines = append(lines,
+			"   Codex gives shell commands CODEX_SESSION_ID, which mulix uses as the",
+			"   session identity unless --session-id or MULIX_SESSION_ID is set.",
+			"2. A PreToolUse hook in `.codex/hooks.json` checks every path an",
+			"   `apply_patch` call writes against the phase whitelist, once you trust",
+			"   this project and approve the hook in `/hooks`; until then, and for Bash",
+			"   or any other writer, follow phase discipline. Hook errors let the call",
+			"   run. CLI transitions check recorded evidence, not authentic human",
+		)
+	} else {
+		lines = append(lines,
+			"   In session mode carry the host identity with --session-id when",
+			"   MULIX_SESSION_ID is not inherited.",
+			"2. This host has no PreToolUse hook; follow phase discipline for delivery",
+			"   writes. CLI transitions check recorded evidence, not authentic human",
+		)
+	}
+	lines = append(lines,
 		"   consent or proof of test execution. A failed guard is blocking.",
 		"   Transition --force skips readiness only, never an illegal event;",
 		"   do not use it to conceal missing consent or verification.",
@@ -47,7 +64,7 @@ func agentsBootstrapSection(skillsDir string) string {
 		"   These are workflow controls, not a security sandbox.",
 		"3. Keep delivery writes inside the current phase's permitted paths.",
 		"   Use the paths reported by state show; see mulix-using for scratch rules.",
-	}
+	)
 	return agentsBootstrapBegin + "\n" + strings.Join(lines, "\n") + "\n" + agentsBootstrapEnd
 }
 
@@ -56,14 +73,14 @@ func agentsBootstrapSection(skillsDir string) string {
 // appended to the user's content (or becomes the whole file when the file
 // doesn't exist yet). Content outside the markers is never modified. It
 // reports whether the file changed.
-func mergeAgentsBootstrap(root, skillsDir string) (bool, error) {
+func mergeAgentsBootstrap(root string, h Host) (bool, error) {
 	full := filepath.Join(root, agentsBootstrapFile)
 	existing, err := os.ReadFile(full)
 	if err != nil && !os.IsNotExist(err) {
 		return false, fmt.Errorf("scaffold: reading %s: %w", full, err)
 	}
 	text := string(existing)
-	section := agentsBootstrapSection(skillsDir)
+	section := agentsBootstrapSection(h)
 
 	var out string
 	begin := strings.Index(text, agentsBootstrapBegin)

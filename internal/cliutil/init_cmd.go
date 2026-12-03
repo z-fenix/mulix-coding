@@ -238,7 +238,8 @@ func newInitCmd() *cobra.Command {
 				fmt.Println("Claude Code: project skills and hooks installed.")
 			}
 			if h == scaffold.HostCodex {
-				fmt.Println("Codex: project skills installed in .agents/skills; no write hook yet, follow phase discipline.")
+				fmt.Println("Codex: project skills installed in .agents/skills and an apply_patch hook in .codex/hooks.json.")
+				fmt.Println("Codex: the hook runs only after you trust this project and approve it in /hooks; until then follow phase discipline. Bash is never checked.")
 			}
 			if h == scaffold.HostDSH {
 				fmt.Println("DeepSeek Harness: project skills installed; follow phase discipline.")

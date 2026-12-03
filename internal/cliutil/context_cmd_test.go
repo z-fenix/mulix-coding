@@ -17,8 +17,10 @@ import (
 
 func sessionProject(t *testing.T) (string, *sessionctx.Store) {
 	t.Helper()
-	t.Setenv("MULIX_SESSION_ID", "")
-	_ = os.Unsetenv("MULIX_SESSION_ID")
+	for _, name := range []string{"MULIX_SESSION_ID", "CODEX_SESSION_ID"} {
+		t.Setenv(name, "")
+		_ = os.Unsetenv(name)
+	}
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	for _, name := range []string{"X", "Y"} {
@@ -68,6 +70,31 @@ func TestSessionIdentity_ExplicitFlagOverridesEnv(t *testing.T) {
 		if (err != nil) != tc.fail || (!tc.fail && (got.Value != tc.want || got.Present != (tc.present || tc.set))) {
 			t.Fatalf("%+v: got=%+v err=%v", tc, got, err)
 		}
+	}
+}
+
+func TestContextCLI_CodexSessionIDIsTheSessionIdentity(t *testing.T) {
+	_, s := sessionProject(t)
+	selectForSession(t, s, "codex-thread-1", "Y")
+	show := func() sessionctx.Resolved {
+		t.Helper()
+		out, err := runPresetCLI(t, "context", "show", "--json")
+		if err != nil {
+			t.Fatalf("context show: %v %s", err, out)
+		}
+		var r sessionctx.Resolved
+		if err := json.Unmarshal([]byte(out), &r); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return r
+	}
+	t.Setenv("CODEX_SESSION_ID", "codex-thread-1")
+	if r := show(); r.Change != "Y" || r.Source != sessionctx.SessionBinding {
+		t.Fatalf("CODEX_SESSION_ID alone: %+v", r)
+	}
+	t.Setenv("MULIX_SESSION_ID", "unbound")
+	if r := show(); r.Change != "X" || r.Source != sessionctx.GlobalFallback {
+		t.Fatalf("MULIX_SESSION_ID must win over CODEX_SESSION_ID: %+v", r)
 	}
 }
 

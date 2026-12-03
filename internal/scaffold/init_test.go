@@ -299,6 +299,14 @@ func TestInit_HostCodexInstallsCodexTreeAndBootstrap(t *testing.T) {
 	if strings.Count(agents, agentsBootstrapBegin) != 1 || !strings.Contains(agents, "`.agents/skills/`") {
 		t.Errorf("expected one bootstrap section naming .agents/skills, got:\n%s", agents)
 	}
+	for _, want := range []string{"`apply_patch`", "`/hooks`", "Bash"} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("expected the Codex bootstrap to explain the hook boundary (%s), got:\n%s", want, agents)
+		}
+	}
+	if strings.Contains(agents, "has no PreToolUse hook") {
+		t.Errorf("the Codex bootstrap must not claim there is no hook:\n%s", agents)
+	}
 	if _, err := os.Stat(filepath.Join(root, ".mulix", ".installed", ".agents", "skills", "mulix-using", "SKILL.md")); err != nil {
 		t.Errorf("expected a baseline for the Codex tree: %v", err)
 	}
@@ -308,6 +316,45 @@ func TestInit_HostCodexInstallsCodexTreeAndBootstrap(t *testing.T) {
 	}
 	if !reflect.DeepEqual(st.Hosts, []Host{HostCodex}) {
 		t.Fatalf("hosts = %v, want [codex]", st.Hosts)
+	}
+}
+
+func TestInit_HostCodexMergesApplyPatchHookAndKeepsUserHooks(t *testing.T) {
+	root := t.TempDir()
+	user := `{"description":"team hooks","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"team-guard","timeout":5,"statusMessage":"team"}]}],"Stop":[{"hooks":[{"type":"command","command":"notify"}]}]},"x-team":{"keep":true}}`
+	writeProjectFile(t, root, ".codex/hooks.json", user)
+	for i := 0; i < 2; i++ {
+		if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
+			t.Fatalf("Init %d: %v", i+1, err)
+		}
+	}
+	var got struct {
+		Description string                        `json:"description"`
+		Team        map[string]bool               `json:"x-team"`
+		Hooks       map[string][]hookMatcherGroup `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(readProjectFile(t, root, ".codex/hooks.json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Description != "team hooks" || !got.Team["keep"] || len(got.Hooks["Stop"]) != 1 {
+		t.Fatalf("user hook content lost: %+v", got)
+	}
+	var mulix, team int
+	for _, g := range got.Hooks["PreToolUse"] {
+		for _, h := range g.Hooks {
+			switch {
+			case g.Matcher == "apply_patch" && h.Type == "command" && h.Command == "mulix hook" && h.Timeout == 15:
+				mulix++
+			case g.Matcher == "Bash" && h.Command == "team-guard" && h.Extra["statusMessage"] != nil:
+				team++
+			}
+		}
+	}
+	if mulix != 1 || team != 1 {
+		t.Fatalf("expected one mulix apply_patch hook and the team hook, got mulix=%d team=%d: %+v", mulix, team, got.Hooks["PreToolUse"])
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(err) {
+		t.Error("codex setup created .claude")
 	}
 }
 
