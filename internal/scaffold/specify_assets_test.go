@@ -49,6 +49,8 @@ func TestSpecifySkillKeepsV2MainPathShort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Skills follow the checkout's line endings (CRLF on Windows).
+	body = []byte(strings.ReplaceAll(string(body), "\r\n", "\n"))
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-specify SKILL.md has %d lines, want at most 80", lines)
 	}
@@ -134,6 +136,8 @@ func TestTaskTemplatesAndSkillForBothWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Skills follow the checkout's line endings (CRLF on Windows).
+	body = []byte(strings.ReplaceAll(string(body), "\r\n", "\n"))
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-tasks SKILL.md has %d lines, want at most 80", lines)
 	}
