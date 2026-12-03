@@ -84,7 +84,12 @@ func init() {
 	}
 	if args[1] == endpoint+query && strings.Join(args[4:], " ") == "--paginate" {
 		rows := make([]any, 0, len(issues))
+		// A listing that lags a create omits the new Issue; GET still has it.
+		lagging := os.Getenv("MULIX_TRACKER_WORKFLOW_LIST_LAG")
 		for _, issue := range issues {
+			if strconv.Itoa(issue.Number) == lagging {
+				continue
+			}
 			rows = append(rows, fakeIssueResponse(issue, gitlab))
 		}
 		_ = json.NewEncoder(os.Stdout).Encode(rows)
@@ -543,6 +548,28 @@ func TestPublishCheckpointFailureStopsBeforeMutation(t *testing.T) {
 	})
 	if !errors.Is(err, failure) || f.posts() != 0 || len(f.remote()) != 0 {
 		t.Fatalf("durability failure did not stop at the provider mutation boundary: %v, POSTs: %d", err, f.posts())
+	}
+}
+
+// A listing can lag the create it follows. The positive receipt names the
+// Issue, so publication binds it at once with a single create request.
+func TestPublishBindsCreatedIssueWhileListingLags(t *testing.T) {
+	for _, kind := range []string{"github", "gitlab"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newTrackerFixtureFor(t, kind)
+			t.Setenv("MULIX_TRACKER_WORKFLOW_LIST_LAG", "10")
+			f.publishSpec()
+			if f.posts() != 1 {
+				t.Fatalf("publication made %d create requests", f.posts())
+			}
+			s, err := state.Load(f.root, f.s.Change)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m := s.Tracker.Issues[0]; !m.Published() || m.Number != "10" {
+				t.Fatalf("created Issue was not bound: %+v", m)
+			}
+		})
 	}
 }
 

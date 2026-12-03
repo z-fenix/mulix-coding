@@ -173,6 +173,11 @@ func TestBoundIssueSnapshotAndRecovery(t *testing.T) {
 		{"unique readback", "[" + good + "]", issueRoute{Response: good}, nil, true},
 		{"positive receipt", "[" + good + "]", issueRoute{Response: good}, &tracker.CreateReceipt{Number: "7", ID: "512"}, true},
 		{"different receipt", "[" + good + "]", issueRoute{Response: good}, &tracker.CreateReceipt{Number: "7", ID: "513"}, false},
+		// A listing can lag the create; the receipt names the Issue to read.
+		{"receipt, lagging listing", "[]", issueRoute{Response: good}, &tracker.CreateReceipt{Number: "7", ID: "512"}, true},
+		{"receipt, marker elsewhere", "[" + good + "," + row(513, 8, body) + "]", issueRoute{Response: good}, &tracker.CreateReceipt{Number: "7", ID: "512"}, false},
+		{"receipt, changed readback", "[]", issueRoute{Response: row(512, 7, body+"x")}, &tracker.CreateReceipt{Number: "7", ID: "512"}, false},
+		{"receipt, read failure", "[" + good + "]", issueRoute{Fail: true}, &tracker.CreateReceipt{Number: "7", ID: "512"}, false},
 		{"missing", "[]", issueRoute{Response: good}, nil, false},
 		{"ambiguous", "[" + good + "," + row(513, 8, body) + "]", issueRoute{Response: good}, nil, false},
 		{"read failure", "[" + good + "]", issueRoute{Fail: true}, nil, false},

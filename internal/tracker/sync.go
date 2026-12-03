@@ -79,24 +79,26 @@ func (b ChangeBinding) VerifySnapshot(ctx context.Context, c Client, slot int, p
 	return issue, nil
 }
 
-// RecoverCreate reads back a unique marker match, then checks the exact body
-// approved before the POST. A listing alone is not enough to adopt a mapping.
-// If the create returned an identity, its durable receipt must also match.
+// RecoverCreate adopts the Issue a pending publication created, after
+// checking the exact body approved before the POST. When the create returned
+// an identity, its durable receipt names the Issue to read. Otherwise only a
+// unique marker match may be adopted: a listing alone is not enough to adopt
+// a mapping.
 func (b ChangeBinding) RecoverCreate(ctx context.Context, c Client, slot int) (Issue, error) {
 	m, ok := b.Issues[slot]
 	if !ok || m.Published() {
 		return Issue{}, fmt.Errorf("%s has no pending publication to reconcile", SlotName(slot))
 	}
 	marker := b.Marker(slot)
+	if m.Receipt != nil {
+		return b.recoverReceipt(ctx, c, slot, m, marker)
+	}
 	found, err := c.Find(ctx, b.Target, marker)
 	if err != nil {
 		return Issue{}, err
 	}
 	if len(found) != 1 {
 		return Issue{}, fmt.Errorf("%s has a pending publication with %d marker matches; resolve the ambiguity on the tracker, no POST will be retried", SlotName(slot), len(found))
-	}
-	if m.Receipt != nil && !m.Receipt.matches(found[0]) {
-		return Issue{}, fmt.Errorf("%s stored create receipt does not match the unique marker result; refusing to adopt a substitute", SlotName(slot))
 	}
 	issue, err := c.Get(ctx, b.Target, found[0].Number)
 	if err != nil {
@@ -105,6 +107,32 @@ func (b ChangeBinding) RecoverCreate(ctx context.Context, c Client, slot int) (I
 	if issue.ID != found[0].ID || issue.NodeID != found[0].NodeID || markerCount(issue.Body, marker) != 1 ||
 		BodyDigest(found[0].Body) != m.PublishDigest || BodyDigest(issue.Body) != m.PublishDigest {
 		return Issue{}, fmt.Errorf("%s readback does not match the pending Issue identity and approved body", SlotName(slot))
+	}
+	return issue, nil
+}
+
+// recoverReceipt reads the Issue a positive create named. A listing can lag
+// the create it follows, so it only rules out another Issue carrying the
+// marker; a lagging listing can omit Issues but never adds one.
+func (b ChangeBinding) recoverReceipt(ctx context.Context, c Client, slot int, m IssueBinding, marker string) (Issue, error) {
+	issue, err := c.Get(ctx, b.Target, m.Receipt.Number)
+	if err != nil {
+		return Issue{}, err
+	}
+	if !m.Receipt.matches(issue) {
+		return Issue{}, fmt.Errorf("%s stored create receipt does not match the Issue it names; refusing to adopt a substitute", SlotName(slot))
+	}
+	if markerCount(issue.Body, marker) != 1 || BodyDigest(issue.Body) != m.PublishDigest {
+		return Issue{}, fmt.Errorf("%s readback does not match the pending Issue identity and approved body", SlotName(slot))
+	}
+	found, err := c.Find(ctx, b.Target, marker)
+	if err != nil {
+		return Issue{}, err
+	}
+	for _, other := range found {
+		if other.Number != issue.Number || other.ID != issue.ID {
+			return Issue{}, fmt.Errorf("%s marker is also on Issue #%s; resolve the ambiguity on the tracker, no POST will be retried", SlotName(slot), other.Number)
+		}
 	}
 	return issue, nil
 }
