@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/z-fenix/mulix-coding/internal/domain"
 	"github.com/z-fenix/mulix-coding/internal/fileutil"
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/layout"
@@ -115,6 +116,10 @@ func Decide(root string, s flow.State, req Request) Decision {
 
 	if isUnder(rel, layout.RuntimeDir) {
 		return decideRuntime(s, rel)
+	}
+
+	if domainDocWritable(root, s, rel) {
+		return Decision{Allow: true}
 	}
 
 	allowed, unrestricted := allowedPrefixes(s)
@@ -221,6 +226,31 @@ func decideRuntime(s flow.State, rel string) Decision {
 		Reason: reason,
 		Next:   "Retained runtime artifacts belong to their phase: design docs under specs/ in design, execution workspaces under sdd/ in build. Query mulix context show --field scratch-dir for temporary companion, diagnostic, verification or migration output.",
 	}
+}
+
+// domainDocWritable permits the registered glossary files and ADR
+// directories while a v2 change is in specify or design, so terms and
+// decisions are recorded as the conversation settles them. A missing,
+// malformed or unsafe registration grants nothing.
+func domainDocWritable(root string, s flow.State, rel string) bool {
+	if s.WorkflowVersion() != flow.WorkflowV2 || (s.Phase != flow.PhaseSpecify && s.Phase != flow.PhaseDesign) {
+		return false
+	}
+	registered, err := domain.Load(root)
+	if err != nil {
+		return false
+	}
+	for _, glossary := range registered.Glossary {
+		if samePath(rel, glossary) {
+			return true
+		}
+	}
+	for _, dir := range registered.ADRDirs {
+		if isUnder(rel, dir) && !samePath(rel, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // allowedPrefixes returns the set of slash-separated, root-relative path

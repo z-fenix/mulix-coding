@@ -17,4 +17,4 @@ After confirmation call the hidden bridge with explicit arguments. For example:
 mulix _setup --dir /path/to/project --host claude,dsh --tracker gitlab --hostname git.example.com --project group/subgroup/project
 ```
 
-For Markdown omit `--hostname` and `--project`. Use `--force` only when the user requests replacement of managed files; review backup and conflict messages. Preserve user instructions and resolve any reported conflicts manually. Re-running the same selection is safe. Report pending verification and any skipped or conflicting files.
+For Markdown omit `--hostname` and `--project`. Use `--force` only when the user requests replacement of managed files; review backup and conflict messages. Preserve user instructions and resolve any reported conflicts manually. Re-running the same selection is safe. Setup also registers the glossary and ADR locations linked from `docs/agents/domain.md` in `.mulix/domain.json`; v2 changes may write them during specify and design, so report what was registered. Report pending verification and any skipped or conflicting files.

@@ -93,7 +93,10 @@ Two mechanisms provide workflow control from that state:
    mandatory suite and binds the reviewed report.
 2. **The PreToolUse hook** (`mulix hook`) checks Claude Code's
    `Write`/`Edit` against the phase whitelist. It protects exact published
-   snapshots even where a phase permits drafts. The check does not apply to
+   snapshots even where a phase permits drafts. For workflow v2 changes in
+   specify and design it also permits the glossary files and ADR directories
+   that setup registered in `.mulix/domain.json` from the links in
+   `docs/agents/domain.md`; without a valid registration it permits nothing extra. The check does not apply to
    other writers; use the confirmed `tracker apply` path, not another writer.
    Transient output is scoped to the resolved scratch directory:
    `brainstorm/` in design, `verification/` or `migrations/` in build/verify,
