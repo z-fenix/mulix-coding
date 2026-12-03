@@ -1,0 +1,95 @@
+package scaffold
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestCLIContract_SetupRecordsIt(t *testing.T) {
+	root := t.TempDir()
+	if got, err := ProjectCLIContract(root); err != nil || got != 0 {
+		t.Fatalf("no install state: contract %d, %v", got, err)
+	}
+	if _, err := Init(InitOptions{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ProjectCLIContract(root); err != nil || got != CLIContract {
+		t.Fatalf("after setup: contract %d, %v; want %d", got, err, CLIContract)
+	}
+	if err := CheckCLIContract(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(UpdateOptions{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ProjectCLIContract(root); err != nil || got != CLIContract {
+		t.Fatalf("after update: contract %d, %v; want %d", got, err, CLIContract)
+	}
+}
+
+func TestCLIContract_PreContractRecordLoadsAndGainsContract(t *testing.T) {
+	root := t.TempDir()
+	writeProjectFile(t, root, installStateRel, `{"schema":"mulix.install.v1","hosts":[],"files":{}}`)
+	if got, err := ProjectCLIContract(root); err != nil || got != 0 {
+		t.Fatalf("pre-contract record: contract %d, %v", got, err)
+	}
+	st, err := loadInstallState(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveInstallState(root, st); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ProjectCLIContract(root); err != nil || got != CLIContract {
+		t.Fatalf("saved record: contract %d, %v; want %d", got, err, CLIContract)
+	}
+}
+
+func TestCLIContract_LaterProjectIsRefusedUnchanged(t *testing.T) {
+	root := t.TempDir()
+	later := CLIContract + 1
+	full := writeProjectFile(t, root, installStateRel, fmt.Sprintf(`{"schema":"mulix.install.v1","cli_contract":%d,"hosts":["claude"],"files":{}}`, later))
+	before, err := os.ReadFile(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract *ContractError
+	if err := CheckCLIContract(root); !errors.As(err, &contract) || contract.Project != later || contract.Binary != CLIContract {
+		t.Fatalf("check: %v", err)
+	}
+	for name, run := range map[string]func() error{
+		"load":   func() error { _, err := loadInstallState(root); return err },
+		"setup":  func() error { _, err := Init(InitOptions{Root: root}); return err },
+		"update": func() error { _, err := Update(UpdateOptions{Root: root}); return err },
+	} {
+		if err := run(); !errors.As(err, &contract) {
+			t.Errorf("%s accepted a later contract: %v", name, err)
+		}
+	}
+	after, err := os.ReadFile(full)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("refused project's install state changed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(err) {
+		t.Fatalf("refused setup wrote host files: %v", err)
+	}
+}
+
+func TestCLIContract_InvalidRecords(t *testing.T) {
+	root := t.TempDir()
+	writeProjectFile(t, root, installStateRel, `{"schema":"mulix.install.v1","cli_contract":-1,"hosts":[],"files":{}}`)
+	if _, err := loadInstallState(root); err == nil {
+		t.Fatal("negative contract was accepted")
+	}
+	writeProjectFile(t, root, installStateRel, "{")
+	if _, err := ProjectCLIContract(root); err == nil {
+		t.Fatal("malformed record read as no contract")
+	}
+	var contract *ContractError
+	if err := CheckCLIContract(root); err == nil || errors.As(err, &contract) {
+		t.Fatalf("malformed record: %v", err)
+	}
+}

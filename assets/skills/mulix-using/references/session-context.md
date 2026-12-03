@@ -27,6 +27,13 @@ Details behind `mulix-using`. Read the part you need.
    consent, assertion quality or a writer controlling all files. `--force` with
    a nonempty `--reason` records a recovery bypass, never test qualification,
    and cannot make an illegal event legal or bypass remote sync.
+3. **Which mulix runs.** Hooks and shell commands run the first `mulix` on
+   the PATH the host captured when the session started (Codex takes it from
+   its shell snapshot). A mulix whose CLI contract is lower than the one the
+   project records refuses it: commands fail and the hook denies writes,
+   naming the binary and version that ran. A mulix older than CLI contracts
+   cannot tell: its `context show` prints no `cli_contract:` line and its hook
+   may allow every write. Treat either as a blocker until the human fixes PATH.
 
 ## Resolve the delivery phase
 

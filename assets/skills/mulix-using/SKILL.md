@@ -10,6 +10,9 @@ description: Use when starting a session, exploring a throwaway prototype, resum
 Run `mulix context show` with the current session identity. An empty `change`
 is a valid no-change context; a resolution error is not, so stay read-only
 until it is resolved ([session context](references/session-context.md)).
+Output without a `cli_contract:` line, or a CLI contract mismatch, means the
+`mulix` on PATH is too old for this project: stay read-only and ask the human
+to put a current mulix first on PATH.
 
 - **Discussion:** answer read-only in the current context. Don't register,
   select, advance or prototype just to discuss.

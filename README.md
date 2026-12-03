@@ -168,6 +168,29 @@ bypasses, never makes an illegal phase/event legal and never creates test
 qualification. Neither hook nor local receipts authenticate a writer controlling
 the filesystem; this is not cryptographic attestation.
 
+### Which mulix the host runs
+
+Hook entries are the plain command `mulix hook`, so hosts run whichever `mulix`
+comes first on PATH, as do the session's shell commands. Hosts capture that PATH
+when a session starts; Codex takes it from its shell snapshot of your
+interactive shell. **Keep a current mulix first on PATH in your shell profile**,
+and start a new session after changing it.
+
+Setup and update record a **CLI contract** number in
+`.mulix/install-state.json`. A mulix whose contract is lower than the project's
+refuses the project: `context show`, `state show` and every other command that
+resolves context fail, the PreToolUse hook denies writes on both hosts, and
+Claude Code's session start says so. Each names the binary path and version that
+ran. Setup and update also refuse to rewrite a project set up for a later
+contract. `mulix context show` prints `cli_contract:`, and the bootstrap tells
+agents to stay read-only when that line is missing.
+
+**Boundary:** a mulix built before CLI contracts cannot detect the mismatch. Its
+hook keeps its old rules (on Codex it allows every `apply_patch`), so the only
+signal is the missing `cli_contract:` line or a state decoding error from
+`context show`. The hook command stays `mulix hook` because Codex's approval
+binds the command string; changing it would require re-approval in `/hooks`.
+
 ## Multiple sessions in one checkout
 
 Existing and newly initialized projects default to **legacy** mode. To opt in:

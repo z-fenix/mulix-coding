@@ -31,6 +31,11 @@ func resolveCommandContext(cmd *cobra.Command, explicit string, access sessionct
 	if err != nil {
 		return nil, sessionctx.Resolved{}, err
 	}
+	// Before reading any state: a newer project's state is what an older
+	// binary misreads.
+	if err := requireCLIContract(s.Root(), os.Stderr); err != nil {
+		return s, sessionctx.Resolved{}, err
+	}
 	id, err := sessionIdentity(cmd, os.LookupEnv)
 	if err != nil {
 		return s, sessionctx.Resolved{}, err

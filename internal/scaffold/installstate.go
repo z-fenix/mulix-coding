@@ -44,10 +44,11 @@ type pendingUpdate struct {
 // Registered hashes describe pure vendor bytes, not the last merged output.
 // They check consistency, not authenticity against a malicious local writer.
 type installState struct {
-	Schema  string                   `json:"schema"`
-	Hosts   []Host                   `json:"hosts"`
-	Files   map[string]vendorRecord  `json:"files"`
-	Pending map[string]pendingUpdate `json:"pending,omitempty"`
+	Schema      string                   `json:"schema"`
+	CLIContract int                      `json:"cli_contract,omitempty"`
+	Hosts       []Host                   `json:"hosts"`
+	Files       map[string]vendorRecord  `json:"files"`
+	Pending     map[string]pendingUpdate `json:"pending,omitempty"`
 }
 
 func newInstallState() *installState {
@@ -95,6 +96,10 @@ func loadInstallState(root string) (*installState, error) {
 	if err := st.validate(); err != nil {
 		return nil, fmt.Errorf("scaffold: invalid %s: %w", installStateRel, err)
 	}
+	// An older binary must not rewrite resources a later one installed.
+	if err := checkContract(st.CLIContract); err != nil {
+		return nil, fmt.Errorf("scaffold: %w; setup and update need a mulix that supports it", err)
+	}
 	if st.Files == nil {
 		st.Files = map[string]vendorRecord{}
 	}
@@ -105,6 +110,8 @@ func loadInstallState(root string) (*installState, error) {
 }
 
 func saveInstallState(root string, st *installState) error {
+	// Loading refused any later contract, so this never lowers the record.
+	st.CLIContract = CLIContract
 	if err := st.validate(); err != nil {
 		return fmt.Errorf("scaffold: invalid %s: %w", installStateRel, err)
 	}
@@ -126,6 +133,9 @@ func saveInstallState(root string, st *installState) error {
 func (st *installState) validate() error {
 	if st.Schema != installSchema {
 		return fmt.Errorf("schema %q, expected %q", st.Schema, installSchema)
+	}
+	if st.CLIContract < 0 {
+		return fmt.Errorf("negative cli_contract %d", st.CLIContract)
 	}
 	seenHosts := map[Host]bool{}
 	for _, host := range st.Hosts {

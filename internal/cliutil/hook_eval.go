@@ -97,6 +97,18 @@ func evaluateWrites(ctx context.Context, processCWD string, req hook.Request) ho
 	if err != nil {
 		return contextFailure(sessionctx.Resolved{}, err)
 	}
+	// A binary older than the project would judge writes by rules the
+	// project has outgrown, so it blocks in every mode instead of guessing.
+	contract, err := projectContract(store.Root())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mulix hook: warning: CLI contract not checked: %v\n", err)
+	}
+	if contract != nil {
+		return hookOutcome{Resolved: sessionctx.Resolved{Root: store.Root()}, Cause: contractFailure(contract), Decision: hook.Decision{
+			Reason: contractReason(contract),
+			Next:   contractFix,
+		}}
+	}
 	id := sessionctx.Identity{}
 	if req.SessionID != nil {
 		id = sessionctx.Identity{Value: *req.SessionID, Present: true}

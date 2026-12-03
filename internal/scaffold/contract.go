@@ -1,0 +1,69 @@
+package scaffold
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+// CLIContract is the compatibility level between this binary and the
+// projects it sets up: their installed skills, hook entries, and the state
+// those read and write. Setup and update record it in install-state.json.
+// Raise it whenever a project set up or updated by this binary holds
+// something an earlier binary would misread or let through unchecked, so
+// that a binary with this check refuses the project instead of failing open.
+const CLIContract = 1
+
+// ContractError reports a project set up for a later CLI contract than this
+// binary supports.
+type ContractError struct {
+	Project int
+	Binary  int
+}
+
+func (e *ContractError) Error() string {
+	return fmt.Sprintf("this project was set up for mulix CLI contract %d, but this mulix supports only contract %d", e.Project, e.Binary)
+}
+
+// ProjectCLIContract returns the CLI contract recorded in root's
+// install-state.json. 0 means none: no install state, or one written before
+// contracts existed. It reads only that field, so the hook and read commands
+// do not depend on the rest of the file being valid; mulix update reports
+// a damaged file.
+func ProjectCLIContract(root string) (int, error) {
+	full, err := projectFilePath(root, installStateRel)
+	if err != nil {
+		return 0, err
+	}
+	data, err := os.ReadFile(full)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("scaffold: reading %s: %w", installStateRel, err)
+	}
+	var record struct {
+		CLIContract int `json:"cli_contract"`
+	}
+	if err := json.Unmarshal(data, &record); err != nil {
+		return 0, fmt.Errorf("scaffold: decoding %s: %w", installStateRel, err)
+	}
+	return record.CLIContract, nil
+}
+
+// CheckCLIContract returns a *ContractError when root was set up for a later
+// CLI contract than this binary supports, and any error reading the record.
+func CheckCLIContract(root string) error {
+	project, err := ProjectCLIContract(root)
+	if err != nil {
+		return err
+	}
+	return checkContract(project)
+}
+
+func checkContract(project int) error {
+	if project > CLIContract {
+		return &ContractError{Project: project, Binary: CLIContract}
+	}
+	return nil
+}
