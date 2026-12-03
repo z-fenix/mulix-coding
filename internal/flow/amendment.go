@@ -40,6 +40,9 @@ func (s State) CheckAmendmentTarget(to Phase) error {
 	if s.Archived {
 		return fmt.Errorf("archived change %q is read-only; create a new change", s.Change)
 	}
+	if to == PhaseClarify && s.WorkflowVersion() == WorkflowV2 {
+		return fmt.Errorf("workflow v2 has no clarify phase; amend to specify, design or tasks")
+	}
 	if to != PhaseSpecify && to != PhaseClarify && to != PhaseDesign && to != PhaseTasks {
 		return fmt.Errorf("amend to specify, clarify, design, or tasks; use the existing build recovery for implementation-only feedback")
 	}
@@ -79,10 +82,27 @@ func (s *State) BeginAmendment(a Amendment) {
 		s.ClarifySkipped = false
 	}
 	if a.To == PhaseSpecify || a.To == PhaseDesign {
+		track := s.DesignTrack
 		s.DesignTrack, s.DesignPath, s.DesignApproved = "", "", false
+		// A v2 classification only moves up: returning to specify keeps it,
+		// and design work makes a bounded change architectural.
+		if s.WorkflowVersion() == WorkflowV2 {
+			s.DesignTrack = track
+			if a.To == PhaseDesign {
+				s.DesignTrack = TrackArchitectural
+			}
+		}
 	}
 	if a.To == PhaseSpecify {
 		s.SpecApproved = false
 	}
 	s.Phase = a.To
+}
+
+// CanDowngradeTrack reports whether a v2 change may still move from
+// architectural to bounded: only while its first spec is unconfirmed in
+// specify. v1 changes classify freely in design.
+func (s State) CanDowngradeTrack() bool {
+	return s.WorkflowVersion() != WorkflowV2 || s.DesignTrack != TrackArchitectural ||
+		(s.Phase == PhaseSpecify && !s.SpecApproved && len(s.Amendments) == 0)
 }

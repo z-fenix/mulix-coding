@@ -67,3 +67,32 @@ func TestSpecifySkillKeepsV2MainPathShort(t *testing.T) {
 		t.Error("mulix-clarify should trigger only for workflow v1 changes")
 	}
 }
+
+func TestDesignSkillKeepsV2MainPathShort(t *testing.T) {
+	body, err := fs.ReadFile(assets.Skills, "skills/mulix-design/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(string(body), "\n"); lines > 80 {
+		t.Errorf("mulix-design SKILL.md has %d lines, want at most 80", lines)
+	}
+	for _, want := range []string{"`grilling`", "`codebase-design`", "references/builder-check.md", "references/v1.md", "design-approved", "architectural"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("mulix-design SKILL.md should mention %s", want)
+		}
+	}
+	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
+		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-design", m[1])); err != nil {
+			t.Errorf("linked reference %s is missing: %v", m[1], err)
+		}
+	}
+	amend, err := fs.ReadFile(assets.Skills, "skills/mulix-using/references/amendment.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Workflow v2 has no clarify phase", "bounded change amended to design becomes architectural"} {
+		if !strings.Contains(string(amend), want) {
+			t.Errorf("the amendment reference should state %q", want)
+		}
+	}
+}
