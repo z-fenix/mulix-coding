@@ -157,3 +157,33 @@ func TestHandoffUsesCurrentReceiptWithoutRecordingOrRerunning(t *testing.T) {
 		t.Fatal("handoff started or recorded work")
 	}
 }
+
+// The ready line is the frontier parallel execution dispatches from: every
+// task whose blockers have verified completion, and no other.
+func TestHandoffListsTheReadyFrontier(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
+	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue")+"\n**Blocked by:** none\n")
+	for _, tc := range []struct {
+		blockers, line string
+		ready          []int
+	}{
+		{"none", "ready: Task 1, Task 2\n", []int{1, 2}},
+		{"Task 1", "ready: Task 1\n", []int{1}},
+	} {
+		qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting")+"\n**Blocked by:** "+tc.blockers+"\n")
+		var v struct {
+			Ready []int `json:"ready"`
+		}
+		if err := json.Unmarshal([]byte(qualityCommand(t, "handoff", "--json")), &v); err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(v.Ready) != fmt.Sprint(tc.ready) {
+			t.Fatalf("blocked by %s: ready %v, want %v", tc.blockers, v.Ready, tc.ready)
+		}
+		if out := qualityCommand(t, "handoff"); !strings.Contains(out, tc.line) {
+			t.Fatalf("blocked by %s: text handoff lacks %q:\n%s", tc.blockers, tc.line, out)
+		}
+	}
+}

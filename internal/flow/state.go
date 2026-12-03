@@ -58,10 +58,14 @@ const (
 	// ExecInline: every plan task implemented in the session itself, one
 	// whole-branch review at the end.
 	ExecInline ExecutionMethod = "inline"
+	// ExecParallel: a fresh implementer per ready task, each in its own
+	// worktree at once, integrated one at a time in the main checkout where
+	// the receipts are taken. Workflow v2 with commit authorization only.
+	ExecParallel ExecutionMethod = "parallel"
 )
 
 // ExecutionMethods lists every valid execution method.
-var ExecutionMethods = []ExecutionMethod{ExecSubagentDriven, ExecInline}
+var ExecutionMethods = []ExecutionMethod{ExecSubagentDriven, ExecInline, ExecParallel}
 
 // Valid reports whether m is a known execution method.
 func (m ExecutionMethod) Valid() bool {

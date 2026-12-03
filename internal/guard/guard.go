@@ -224,7 +224,7 @@ func checkDesignApproved(root string, s flow.State) Result {
 func checkExecutionMethodChosen(_ string, s flow.State) Result {
 	const name = "execution-method-chosen"
 	if !s.ExecutionMethod.Valid() {
-		return Result{Name: name, Pass: false, Next: fmt.Sprintf("execution_method is %q. At the start of build, recommend subagent-driven or inline, get the human's choice, then `mulix state set execution_method <method>`.", s.ExecutionMethod)}
+		return Result{Name: name, Pass: false, Next: fmt.Sprintf("execution_method is %q. At the start of build, recommend inline, subagent-driven or parallel, get the human's choice, then `mulix state set execution_method <method>`.", s.ExecutionMethod)}
 	}
 	return Result{Name: name, Pass: true}
 }

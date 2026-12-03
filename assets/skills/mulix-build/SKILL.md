@@ -35,6 +35,8 @@ choice with `mulix state set execution_method <method>`.
 - **inline:** `executing-plans` implements the tasks in this session.
 - **subagent-driven:** `subagent-driven-development` gives each task a fresh
   implementer and a task review.
+- **parallel:** needs commit authorization; [parallel](references/parallel.md)
+  builds ready tasks at once in worktrees and integrates them one at a time.
 
 If implementation would exceed the approved scope or acceptance, stop for a
 new decision; the existing approval does not stretch.
@@ -63,9 +65,8 @@ task card name; a new seam needs the human's confirmation first.
 5. With commit authorization, commit the task's changes on the change's
    branch in the same step as its ledger line.
 
-Run tasks in parallel only when their prerequisites are verified independent
-and their files, fixtures, services and other resources are disjoint. After an
-amendment, resume from current receipts; old ledger entries stay history.
+Run tasks at once only through the parallel executor. After an amendment,
+resume from current receipts; old ledger entries stay history.
 
 ## Advance
 
