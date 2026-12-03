@@ -32,6 +32,9 @@ func TestSpecTemplatesForBothWorkflows(t *testing.T) {
 	if err := quality.Block(v2, "mulix-acceptance", &block); err != nil {
 		t.Errorf("v2 spec template keeps one acceptance fence: %v", err)
 	}
+	if _, assumptions, _ := strings.Cut(string(v2), "\n## Assumptions\n"); !strings.Contains(assumptions, "**Classification**") {
+		t.Error("v2 spec template records the classification under Assumptions")
+	}
 	v1, err := fs.ReadFile(assets.Templates, "templates/v1/spec-template.md")
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +52,9 @@ func TestSpecifySkillKeepsV2MainPathShort(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-specify SKILL.md has %d lines, want at most 80", lines)
 	}
-	for _, want := range []string{"`grilling`", "`domain-modeling`", "spec_approved", "design-skipped", "Testing Decisions", "references/v1.md", "references/remote.md"} {
+	// Questions are for product decisions; Mulix's bookkeeping is decided and
+	// listed under Assumptions for the one spec confirmation (#57).
+	for _, want := range []string{"`grilling`", "`domain-modeling`", "spec_approved", "design-skipped", "Testing Decisions", "references/v1.md", "references/remote.md", "only about the\n  product", "never ask it as a question", "under Assumptions"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-specify SKILL.md should mention %s", want)
 		}

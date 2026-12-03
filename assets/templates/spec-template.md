@@ -76,7 +76,9 @@ sufficient: review normal, boundary, error, permission and integration behavior.
 
 ## Assumptions
 
+- **Classification**: [bounded or architectural, and the impact that decides it.]
 - [Reasonable defaults chosen where the request was silent.]
+- [Bookkeeping decided without asking: glossary or ADR edits, an empty or missing constitution, documentation updates.]
 
 ## Clarifications
 
