@@ -44,8 +44,8 @@ func TestGitHubLinksUseNodeIDs(t *testing.T) {
 	const blocked = `mutation($issue:ID!,$blocker:ID!){addBlockedBy(input:{issueId:$issue,blockingIssueId:$blocker}){issue{id}}}`
 	for _, tc := range []struct {
 		name, query, variable, operation, response string
-		add                                       func() error
-		ok                                        bool
+		add                                        func() error
+		ok                                         bool
 	}{
 		{"sub-issue", sub, "child", "addSubIssue", `{"data":{"addSubIssue":{"issue":{"id":"I_spec"}}}}`, func() error { return (tracker.Client{}).AddChild(ctx, linkGitHub, specIssue, taskIssue) }, true},
 		{"blocker", blocked, "blocker", "addBlockedBy", `{"data":{"addBlockedBy":{"issue":{"id":"I_spec"}}}}`, func() error { return (tracker.Client{}).AddBlocker(ctx, linkGitHub, specIssue, taskIssue) }, true},

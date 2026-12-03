@@ -163,3 +163,31 @@ func TestArchiveSkillKeepsV2MainPathShort(t *testing.T) {
 		}
 	}
 }
+
+// Every v2 phase skill keeps its main path short and links only references
+// that ship with it.
+func TestV2PhaseSkillsStayShortWithResolvableReferences(t *testing.T) {
+	for _, name := range []string{"mulix-using", "mulix-specify", "mulix-design", "mulix-tasks", "mulix-build", "mulix-verify", "mulix-archive"} {
+		body, err := fs.ReadFile(assets.Skills, "skills/"+name+"/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := strings.Count(string(body), "\n"); lines > 80 {
+			t.Errorf("%s SKILL.md has %d lines, want at most 80", name, lines)
+		}
+		for _, m := range regexp.MustCompile(`\]\(((?:\.\./)*[^)#:]+\.md)`).FindAllStringSubmatch(string(body), -1) {
+			if _, err := fs.Stat(assets.Skills, path.Join("skills", name, m[1])); err != nil {
+				t.Errorf("%s links %s, which does not ship: %v", name, m[1], err)
+			}
+		}
+	}
+	using, err := fs.ReadFile(assets.Skills, "skills/mulix-using/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"`prototype`", "`research`", "scratch-dir", "never a repository branch", "/clear", "mulix handoff", "design-skipped", "`two-axis-review`", "{{SKILLS_DIR}}", "references/session-context.md", "references/runtime-artifacts.md"} {
+		if !strings.Contains(string(using), want) {
+			t.Errorf("mulix-using should mention %s", want)
+		}
+	}
+}
