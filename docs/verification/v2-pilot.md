@@ -2,6 +2,8 @@
 
 Compares the v1 baseline with the v2 candidate on one bounded change, as issue #27 asks. Run on 2026-12-01 (UTC).
 
+The remote pair was run again on 2026-12-03, after #51 merged two v2 confirmations into existing ones. See [Remote rerun after #51](#remote-rerun-after-51). That rerun used subagents instead of headless sessions, so its numbers are not comparable with the tables below.
+
 ## Result
 
 | Criterion | Result |
@@ -142,3 +144,77 @@ Codex wrote the spec and the tests through shell commands. It used `apply_patch`
 - A controller using a fixed decision sheet is not a person. It never volunteered extra information.
 - Codex used a different model and an older, separately built branch, so its numbers are not comparable with the Claude runs.
 - Only counts, timings and pass/fail reasons are kept here. The transcripts stayed outside the repository.
+
+## Remote rerun after #51
+
+Issue #51 merged two v2 confirmations into existing ones. The shared-understanding confirmation became part of the spec confirmation. Commit authorization moved to the task confirmation. The rerun repeats only the remote pair, on 2026-12-03 (UTC).
+
+### Result
+
+| Criterion | Result |
+| --- | --- |
+| Remote mode: v2 needs fewer human confirmations than v1 | **Pass, measured with a weaker method.** Before the first RED, v2 needed 3 confirmations and v1 needed 8. v1 lost 4 of its 8 to the tracker fault, so without it the count is 3 against 4. |
+| Human inputs (questions plus confirmations), recorded only | v2 needed 10 and v1 needed 12. Without the tracker fault it is 10 against 8, because v2 asked 7 questions and v1 asked 4. |
+
+### What changed from the first run
+
+| Item | Value |
+| --- | --- |
+| v1 baseline | `main` 19cee27, built as `pilot-v1-19cee27`, the same baseline as before |
+| v2 candidate | `main` 572b42c, built as `pilot-v2-572b42c`. It includes #51 and the #52 tracker fix. |
+| Agent | A Claude Code subagent per run (`general-purpose`, model alias `opus`), the same for both runs |
+| Host | Claude Code 2.1.322 |
+| Toolchain | Go 1.27.4, macOS arm64 |
+
+The fixture, quality suite, sandbox repository, decision sheet, opening request and end rule were the same as in the first run. Before the v2 run, the v1 run's issues were closed.
+
+The standalone Claude Code CLI on this machine was not signed in, so headless sessions could not run. Each run was a subagent of the controller session instead. The controller answered each of its turns from the decision sheet. The two prompts were identical except for the project path, binary, session ID and skill list.
+
+The subagent harness differs from a real session in the project:
+
+- **Hooks.** The project hooks did not run. The controller ran the SessionStart hook once and put its context in the prompt. Every shell command exported the session ID it would have injected. The PreToolUse write hook never ran, so mulix did not guard file writes, but the CLI's own guards still applied.
+- **Skills and project instructions.** Project skills were not registered with the Skill tool. The prompt listed each skill's name and description and told the agent to read its `SKILL.md` when it applied. The agent read the project's `CLAUDE.md` the same way.
+- **Report file.** Subagents may not write report files with the file tools. After the first RED, both runs needed `report.md` for verify. v1 stopped and asked to write it through the shell. v2 did that without asking. Neither affects the counts. A real session has no such block.
+- **Model.** The `opus` alias is not the exact `claude-opus-5` of the first run.
+
+### Counts up to the first RED
+
+Each decision the agent asked for separately counts as one input, even when the controller answered several in one reply. **Agent time** is the subagent's own run time, taken from the host's completion notices, up to the moment the RED receipt finished. **Failed tool calls** are tool results marked as errors. A failing command whose exit status the agent captured inside a successful shell call is not counted, such as v1's pending publications and v2's early `design-skipped` guard.
+
+| Run | Human turns | Questions | Confirmations | Human inputs | Agent time (s) | Failed tool calls | RED receipts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `remote-v1` rerun | 7 | 4 | 8 | **12** | 902 | 2 | 1 |
+| `remote-v2` rerun | 3 | 7 | 3 | **10** | 564 | 1 | 1 |
+
+Both runs went on from RED to GREEN. Each recorded exactly one RED receipt.
+
+### Where the rerun inputs went
+
+| Human input before RED | v1 | v2 |
+| --- | ---: | ---: |
+| Clarifying questions | 4 | 7 |
+| Confirm shared understanding before writing the spec | — | — (part of the spec confirmation) |
+| Approve the spec | 1 (finish clarify) | 1, which also authorized publishing it |
+| Publish the spec issue | 1 | — (same confirmation) |
+| Approve the short design | 1 | — (bounded: design skipped) |
+| Publish the task issues | 1 | 1 |
+| Commit authorization | — | 1 (asked with the task confirmation) |
+| Tracker fault: recover an issue created but not bound locally | 3 | — |
+| Tracker fault: authorize the second task issue again | 1 | — |
+| **Total** | **12** | **10** |
+
+- **The tracker fault.** v1's build predates the #52 fix, so all three of its issue creates hit the listing lag. The fault also stopped the task batch after the first issue, so the second task issue needed its own authorization. v2 published its spec and both task issues without a fault.
+- **Questions.** v1 proposed four defaults. The controller overrode two: v1 had proposed treating all Unicode whitespace as blank and adding a command-line test. v2 asked seven questions: the test seam, what counts as blank, trimming, the README, classification, the empty constitution and a glossary entry. The controller overrode one, again Unicode whitespace. Both runs shipped `strings.Trim(name, " \t")`.
+- **#51 as intended.** v2 asked no separate shared-understanding confirmation and no commit authorization at the start of build.
+
+### Rerun wrapping checks
+
+- **Publishing:** each run created three sandbox issues, all after an explicit confirmation. v2 also linked the task issues under the spec issue with a blocking relation. Nothing was pushed.
+- **Commits:** v1 made none. v2 committed once per task on a new local branch, after the commit authorization. Its first commit, for the check task, came before the RED in the same turn.
+- **Branches:** neither run asked for a worktree. v1 created a local branch after announcing it. v2 created one as part of the commit authorization.
+
+### Rerun limits
+
+- Each version ran once, in a subagent harness rather than a session in the project. The write hook did not run, and skills reached the agent through the prompt.
+- The v2 build also carried the #52 fix, which removed a fault that v1 hit. The confirmation criterion passes with or without the fault.
+- Codex and local mode were not rerun, so they are unmeasured here.
