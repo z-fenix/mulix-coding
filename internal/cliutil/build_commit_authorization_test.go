@@ -28,7 +28,7 @@ func TestV2BuildRecordsCommitAuthorizationOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err == nil {
-		t.Fatalf("commit authorization belongs to build, not specify: %s", out)
+		t.Fatalf("commit authorization belongs to tasks or build, not specify: %s", out)
 	}
 	inBuild := regexp.MustCompile(`(?m)^phase: \w+$`).ReplaceAll(original, []byte("phase: build"))
 	if err := os.WriteFile(statePath, inBuild, 0o644); err != nil {
@@ -97,5 +97,57 @@ func TestV2BuildRecordsCommitAuthorizationOnce(t *testing.T) {
 	}
 	if strings.Contains(show(), "commit_authorized") {
 		t.Fatalf("v1 state show is unchanged:\n%s", show())
+	}
+}
+
+// The v2 task confirmation can carry the commit authorization, so build does
+// not ask again. Other phases still refuse it, and v1 changes keep
+// per-commit authorization.
+func TestV2TaskConfirmationRecordsCommitAuthorization(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	if out, err := runPresetCLI(t, "new", "commit with tasks"); err != nil {
+		t.Fatalf("new: %v %s", err, out)
+	}
+	id, err := state.Active(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statePath := state.PathFor(root, id)
+	original, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phaseLine := regexp.MustCompile(`(?m)^phase: \w+$`)
+	write := func(data []byte) {
+		t.Helper()
+		if err := os.WriteFile(statePath, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, phase := range []string{"design", "archive"} {
+		write(phaseLine.ReplaceAll(original, []byte("phase: "+phase)))
+		if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err == nil {
+			t.Fatalf("commit authorization recorded in %s: %s", phase, out)
+		}
+	}
+	inTasks := phaseLine.ReplaceAll(original, []byte("phase: tasks"))
+	write(inTasks)
+	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err != nil {
+		t.Fatalf("record commit authorization with the task confirmation: %v %s", err, out)
+	}
+	authorized, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(phaseLine.ReplaceAll(authorized, []byte("phase: build")))
+	out, err := runPresetCLI(t, "handoff")
+	if err != nil || !strings.Contains(out, "commits: authorized on this change's branch; push, PR and merge need their own approval\n") {
+		t.Fatalf("build should carry the task confirmation's authorization: %v\n%s", err, out)
+	}
+
+	write(regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(inTasks, nil))
+	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err == nil {
+		t.Fatalf("v1 changes keep per-commit authorization: %s", out)
 	}
 }
