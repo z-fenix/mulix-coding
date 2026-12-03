@@ -1,9 +1,12 @@
 ---
 name: mulix-clarify
-description: Use when the active change is in the clarify phase, to resolve ambiguity in the spec before design begins.
+description: Use when a workflow v1 change is in the clarify phase, to resolve ambiguity in the spec before design begins.
 ---
 
 # Clarify phase
+
+Only workflow v1 changes have this phase; v2 changes resolve ambiguity by
+asking before they write, in `mulix-specify`.
 
 Run `mulix state show` and read the spec at `spec_path`. The output is a
 spec with the answers incorporated before design, or an explicit skip.

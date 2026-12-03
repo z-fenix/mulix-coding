@@ -16,7 +16,7 @@ func recordApprovedInputs(root string, s *flow.State, event flow.Event) error {
 		approved = *s.ApprovedInputs
 	}
 	switch event {
-	case flow.EventSpecComplete, flow.EventClarifyComplete, flow.EventClarifySkipped:
+	case flow.EventSpecComplete, flow.EventClarifyComplete, flow.EventClarifySkipped, flow.EventDesignSkipped:
 		p.DesignPath = ""
 		p.TasksPath, p.TasksDir = "", ""
 	case flow.EventDesignApproved:

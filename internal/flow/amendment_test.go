@@ -194,3 +194,19 @@ func TestArchiveFeedbackRecordsFinalReceiptAndRetainsOnlyTrackablePreparations(t
 		})
 	}
 }
+
+// Returning to specify reopens the spec, so its confirmation no longer holds.
+func TestAmendingToSpecifyWithdrawsSpecConfirmation(t *testing.T) {
+	s := New("words", "")
+	s.Workflow, s.Phase, s.SpecApproved, s.DesignTrack = WorkflowV2, PhaseTasks, true, TrackBounded
+	s.BeginAmendment(Amendment{From: PhaseTasks, To: PhaseSpecify, Reason: "acceptance changed"})
+	if s.SpecApproved || s.Phase != PhaseSpecify || s.DesignTrack != "" {
+		t.Fatalf("amendment to specify kept the old confirmation: %+v", s)
+	}
+	s = New("words", "")
+	s.Workflow, s.Phase, s.SpecApproved, s.DesignTrack = WorkflowV2, PhaseBuild, true, TrackBounded
+	s.BeginAmendment(Amendment{From: PhaseBuild, To: PhaseTasks, Reason: "reorder"})
+	if !s.SpecApproved {
+		t.Fatal("amending tasks keeps the confirmed spec")
+	}
+}

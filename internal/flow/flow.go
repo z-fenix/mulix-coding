@@ -74,6 +74,9 @@ const (
 	EventSpecComplete    Event = "spec-complete"
 	EventClarifyComplete Event = "clarify-complete"
 	EventClarifySkipped  Event = "clarify-skipped"
+	// EventDesignSkipped leaves a v2 specify for tasks: a bounded change's
+	// confirmed spec is its short design.
+	EventDesignSkipped   Event = "design-skipped"
 	EventDesignApproved  Event = "design-approved"
 	EventTasksComplete   Event = "tasks-complete"
 	EventBuildComplete   Event = "build-complete"
@@ -191,9 +194,27 @@ var Table = []Transition{
 	},
 }
 
-// TableV2 is the full set of legal v2 transitions. It starts identical to
-// the v1 table; v2 changes diverge from it phase by phase.
-var TableV2 = Table
+// TableV2 is the full set of legal v2 transitions. Specify asks before it
+// writes, so there is no clarify phase; a confirmed spec leaves for design
+// (architectural) or straight for tasks (bounded). Later phases match v1.
+var TableV2 = tableV2()
+
+func tableV2() []Transition {
+	exit := func(event Event, to Phase, track string) Transition {
+		return Transition{Event: event, From: PhaseSpecify, To: to,
+			GuardRefs: []string{"spec-artifact-present", "acceptance-criteria-present", "spec-approved", track, "amendment-current"}}
+	}
+	out := []Transition{
+		exit(EventSpecComplete, PhaseDesign, "design-track-architectural"),
+		exit(EventDesignSkipped, PhaseTasks, "design-track-bounded"),
+	}
+	for _, t := range Table {
+		if t.From != PhaseSpecify && t.From != PhaseClarify {
+			out = append(out, t)
+		}
+	}
+	return out
+}
 
 // TableFor returns the transition table workflow w follows.
 func TableFor(w Workflow) []Transition {

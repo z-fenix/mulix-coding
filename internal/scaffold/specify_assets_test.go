@@ -1,0 +1,69 @@
+package scaffold
+
+import (
+	"io/fs"
+	"path"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/z-fenix/mulix-coding/assets"
+	"github.com/z-fenix/mulix-coding/internal/quality"
+)
+
+// The v2 spec template merges Matt Pocock's spec sections with the native
+// acceptance fence; the v1 template stays available for v1 changes.
+func TestSpecTemplatesForBothWorkflows(t *testing.T) {
+	raw, err := fs.ReadFile(assets.Templates, "templates/spec-template.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Templates follow the checkout's line endings (CRLF on Windows).
+	v2 := []byte(strings.ReplaceAll(string(raw), "\r\n", "\n"))
+	last := -1
+	for _, heading := range []string{"## Problem Statement", "## Solution", "## User Stories", "## Requirements", "## Acceptance", "## Implementation Decisions", "## Testing Decisions", "## Out of Scope", "## Assumptions", "## Clarifications"} {
+		i := strings.Index(string(v2), "\n"+heading+"\n")
+		if i <= last {
+			t.Errorf("v2 spec template should have %q after the previous section", heading)
+		}
+		last = i
+	}
+	var block map[string]any
+	if err := quality.Block(v2, "mulix-acceptance", &block); err != nil {
+		t.Errorf("v2 spec template keeps one acceptance fence: %v", err)
+	}
+	v1, err := fs.ReadFile(assets.Templates, "templates/v1/spec-template.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(v1), "## Success Criteria *(mandatory)*") || quality.Block(v1, "mulix-acceptance", &block) != nil {
+		t.Error("the v1 spec template is kept unchanged for v1 changes")
+	}
+}
+
+func TestSpecifySkillKeepsV2MainPathShort(t *testing.T) {
+	body, err := fs.ReadFile(assets.Skills, "skills/mulix-specify/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(string(body), "\n"); lines > 80 {
+		t.Errorf("mulix-specify SKILL.md has %d lines, want at most 80", lines)
+	}
+	for _, want := range []string{"`grilling`", "`domain-modeling`", "spec_approved", "design-skipped", "Testing Decisions", "references/v1.md", "references/remote.md"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("mulix-specify SKILL.md should mention %s", want)
+		}
+	}
+	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
+		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-specify", m[1])); err != nil {
+			t.Errorf("linked reference %s is missing: %v", m[1], err)
+		}
+	}
+	clarify, err := fs.ReadFile(assets.Skills, "skills/mulix-clarify/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^description: .*workflow v1`).Match(clarify) {
+		t.Error("mulix-clarify should trigger only for workflow v1 changes")
+	}
+}

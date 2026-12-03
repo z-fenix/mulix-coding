@@ -82,6 +82,9 @@ var checksByName = map[string]checkFunc{
 	"verification-evidence-current": checkVerificationEvidence,
 	"review-approval-current":       checkReviewApproval,
 	"amendment-current":             checkAmendmentReadiness,
+	"spec-approved":                 checkSpecApproved,
+	"design-track-bounded":          checkDesignTrack(flow.TrackBounded),
+	"design-track-architectural":    checkDesignTrack(flow.TrackArchitectural),
 }
 
 // Run executes the legal transition's declared checks. Illegal events and
@@ -416,4 +419,29 @@ func slashRel(root, p string) string {
 		return filepath.ToSlash(rel)
 	}
 	return filepath.ToSlash(p)
+}
+
+// checkSpecApproved requires the human's confirmation of the exact v2 spec.
+func checkSpecApproved(_ string, s flow.State) Result {
+	const name = "spec-approved"
+	if s.SpecApproved {
+		return Result{Name: name, Pass: true}
+	}
+	return Result{Name: name, Next: "Present the spec (on a remote tracker, the exact `mulix tracker publish spec --dry-run` content). Once the human confirms it, run `mulix state set spec_approved true`."}
+}
+
+// checkDesignTrack keeps each v2 specify exit to its classification:
+// bounded changes skip design, architectural changes enter it.
+func checkDesignTrack(want flow.DesignTrack) checkFunc {
+	name := "design-track-" + string(want)
+	return func(_ string, s flow.State) Result {
+		if s.DesignTrack == want {
+			return Result{Name: name, Pass: true}
+		}
+		next := "This exit is for bounded changes, whose confirmed spec is the short design. Classify with `mulix state set design_track bounded`, or take spec-complete to design for an architectural change."
+		if want == flow.TrackArchitectural {
+			next = "spec-complete leads architectural changes to design. Classify with `mulix state set design_track architectural`, or take design-skipped for a bounded change."
+		}
+		return Result{Name: name, Next: next}
+	}
 }

@@ -5,114 +5,63 @@ description: Use when the active change is in the specify phase, to write the fu
 
 # Specify phase
 
-Run `mulix state show`. Write the draft at the pinned `spec_path`, or at
-`docs/specs/<change>/spec.md` for legacy if unset. For a bound spec under
-amendment, draft separately from its read-only snapshot and update the
-original Issue through the confirmed route below. Fill the applicable `.mulix/templates/spec-template.md`
-(or `mulix preset resolve spec-template` if a preset overrides it) with
-concrete details, preserving the section order and headings.
+Run `mulix state show`. If it reports `workflow: v1`, follow
+[the v1 specify phase](references/v1.md) instead. The rest of this skill is
+v2: ask first, then write.
 
-This phase fixes WHAT the change must do and WHY. HOW — approaches,
-components, data flow — is the design phase's job (brainstorming), and
-the task breakdown is the tasks phase's (writing-plans). Don't classify
-the work, propose approaches, or explore designs here; if the request is
-already a design, extract the requirements it implies and leave the
-design itself for the design phase.
+## Ask until nothing material is open
 
-spec.md is the change's durable requirements record: it outlives the
-change, and every later phase checks its output against it.
+**REQUIRED SUB-SKILLS:** run `grilling` together with `domain-modeling` on the
+request before writing anything. An empty request is not a feature: ask for one.
 
-## Quick guidelines
+- Read `docs/agents/domain.md` and the glossary and ADRs it points to, the
+  actual `.mulix/memory/constitution.md`, and the relevant code. Look facts up
+  yourself; ask the human only for decisions.
+- Ask in rounds, each question with your recommendation, until nothing that
+  would change scope, acceptance or the test seams is open. Use stated
+  defaults for the rest and record them as assumptions.
+- Update the glossary and ADRs as terms and decisions settle; the hook permits
+  the registered domain files in this phase. Offer an ADR only for a decision
+  that is hard to reverse, surprising without context and a real trade-off.
+- Agree the test seams: the public interfaces acceptance tests will drive.
+  Prefer existing seams and the highest one that works.
+- Classify by impact, out loud. **bounded**: no change to a public interface,
+  permission boundary, data migration or deployment contract. Otherwise
+  **architectural**; when in doubt, architectural. Record it with
+  `mulix state set design_track bounded` (or `architectural`).
 
-- Focus on **WHAT** users need and **WHY**. Avoid **HOW** to implement (no
-  tech stack, APIs, code structure) — that belongs in the design phase.
-- Write for business stakeholders, not developers.
-- Mandatory sections must be completed for every feature. Include optional
-  sections only when relevant. When a section doesn't apply, remove it
-  entirely — don't leave it as "N/A".
-- Do not create a separate requirements-quality checklist here; mulix has
-  no `/checklist` equivalent. Spec quality is judged directly against the
-  bullets below before calling `spec-complete`.
+## Write the spec
 
-## Execution flow
+Fill `.mulix/templates/spec-template.md` (or `mulix preset resolve
+spec-template`) at the pinned `spec_path`, keeping its section order. Don't
+interview while writing: the spec records what the questions settled.
 
-Read the actual `.mulix/memory/constitution.md`, not its template. Fill
-Acceptance Baseline & Scope and Acceptance Mapping: anchor each requirement
-to an observable AC, the applicable source versions, approved exclusions and
-unresolved gates. Use a separate acceptance source only when the project
-explicitly defines it; preserve its original IDs without assuming approval.
-Keep the native `mulix-acceptance` criteria regardless of that source.
+- **Requirements:** testable FR identifiers; measurable SC items only when
+  they matter.
+- **Acceptance:** the Baseline & Scope and exactly one `mulix-acceptance`
+  fence, every FR covered by an observable AC.
+- **Implementation Decisions:** module-level decisions and the ADRs they
+  rely on, without file paths. For a bounded change this is the short design.
+- **Testing Decisions:** the agreed seams, each with what it catches and
+  misses.
+- **Clarifications:** each answered question as `- Q: … → A: …` under
+  `### Session YYYY-MM-DD`.
 
-1. Parse the feature description. If it's empty, stop and ask for one —
-   don't invent a feature out of nothing.
-2. Extract key concepts: actors, actions, data, constraints.
-3. For unclear aspects:
-   - Check the repository and applicable domain decisions for facts; use a
-     reasonable, stated default for decisions that do not affect acceptance.
-   - Only mark inline with `NEEDS CLARIFICATION: <specific question>` when
-     the choice significantly impacts scope or user experience, multiple
-     reasonable interpretations exist with different implications, or no
-     reasonable default exists.
-   - Prioritize by impact: scope > security/privacy > user experience >
-     technical detail. Guessing wrong here is more expensive to unwind
-     than asking later in the clarify phase — but marking everything
-     `NEEDS CLARIFICATION` just to avoid a judgment call defeats the
-     point of this phase.
-4. Fill User Scenarios & Testing. If no clear user flow can be determined,
-   stop — you can't spec a feature you can't describe a user using.
-5. Generate Functional Requirements. Each one must be testable. Use
-   reasonable defaults for unspecified details and record them in
-   Assumptions instead of leaving a gap.
-6. Define Success Criteria: measurable, technology-agnostic outcomes.
-   Include both quantitative metrics (time, performance, volume) and
-   qualitative measures (satisfaction, completion rate). Each criterion
-   must be verifiable without knowing the implementation.
-7. Identify Key Entities, if the feature involves data.
+## Confirm once and leave
 
-### Success criteria guidelines
-
-Good: "Users can complete checkout in under 3 minutes", "95% of searches
-return results in under 1 second" — measurable, technology-agnostic,
-user-focused, verifiable without implementation details.
-
-Bad: "API response time is under 200ms" (too technical — say "users see
-results instantly" instead), "Redis cache hit rate above 80%"
-(technology-specific). If a criterion names a framework, database, or
-tool, rewrite it from the user's point of view.
-
-### Reasonable defaults (don't ask about these)
-
-Data retention, performance targets, error handling, and integration
-pattern all have industry-standard defaults for the domain — use them and
-note the assumption rather than raising a clarification question.
-
-## Advancing out of this phase
-
-For legacy only, record the actual path using `mulix state set spec_path
-<path>`. The native path is already set.
-
-For a native GitHub/GitLab change, publish the spec through this one route:
-
-1. Run `mulix tracker publish spec --dry-run`. Show the human the exact
-   target and content and obtain authorization to publish them.
-2. Run `mulix tracker publish spec --expect TOKEN` with that token. If an
-   earlier publication is pending, use a fresh dry run and authorization
-   for reconciliation; do not create another Issue by hand.
-
-If the spec is already bound, its Issue body remains authoritative. For an
-approved amendment, show the exact revised body and verify the target; edit
-that same Issue only with separate authorization. Preserve its markers,
-preview the local snapshot with `mulix tracker preview spec`, and apply with
-`--expect TOKEN` only after confirmation. Do not republish. Local Markdown
-and legacy changes skip publication. Then:
+Present the exact spec. On a GitHub or GitLab tracker present the
+`mulix tracker publish spec --dry-run` preview instead: confirming that content
+also authorizes publishing it, as [remote specs](references/remote.md)
+describes. After the human's clear yes:
 
 ```sh
-mulix guard spec-complete
-mulix state transition spec-complete
+mulix state set spec_approved true
+mulix guard design-skipped               # bounded: the spec is the design
+mulix state transition design-skipped    # straight to tasks
 ```
 
-The guard checks a real spec and exactly one `mulix-acceptance` YAML fence
-from the template: unique AC identifiers, a concrete expected result, and
-coverage of every FR identifier. Define observable expectations independently
-of future implementation. Semantic completeness and product value still need
-review; structure alone does not establish them.
+An architectural change uses `spec-complete` instead, which leads to design.
+The guards check a real spec, the acceptance fence, the classification and the
+confirmation; whether the spec is complete and valuable still needs review.
+Editing the spec after confirmation needs a new confirmation; once it has left
+specify, use the amendment route in `mulix-using`.
