@@ -55,6 +55,7 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("execution:     %s\n", s.ExecutionMethod)
 		if s.WorkflowVersion() == flow.WorkflowV2 {
 			fmt.Printf("commit_authorized: %v\n", s.CommitAuthorized)
+			fmt.Printf("autonomous:    %v\n", s.Autonomous)
 		}
 		fmt.Printf("report_path:   %s\n", s.ReportPath)
 		fmt.Printf("verify_result: %s (failures: %d)\n", s.VerifyResult, s.VerifyFailures)

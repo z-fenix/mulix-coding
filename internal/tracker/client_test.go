@@ -165,3 +165,38 @@ func TestTrackerLoadConfigDistinguishesInvalidAndMissing(t *testing.T) {
 		t.Fatalf("unsafe target accepted: found %v err %v", found, err)
 	}
 }
+
+// The autonomy setting (ADR 0005) rides in tracker.json beside the target; it
+// applies only to GitHub and GitLab, and an older file without it is unset.
+func TestTrackerProjectConfigAutonomy(t *testing.T) {
+	root := t.TempDir()
+	on, off := true, false
+	remote := tracker.Target{Kind: "github", Host: "github.example", Project: "team/repo"}
+	if err := tracker.SaveProjectConfig(root, tracker.ProjectConfig{Target: tracker.Target{Kind: "markdown"}, Autonomous: &on}); err == nil {
+		t.Fatal("saved an autonomous Markdown tracker")
+	}
+	for _, setting := range []*bool{nil, &off, &on} {
+		if err := tracker.SaveProjectConfig(root, tracker.ProjectConfig{Target: remote, Autonomous: setting}); err != nil {
+			t.Fatal(err)
+		}
+		c, found, err := tracker.LoadProjectConfig(root)
+		if err != nil || !found || c.Target != remote || c.IsAutonomous() != (setting == &on) || (c.Autonomous == nil) != (setting == nil) {
+			t.Fatalf("round trip of %v: %+v %v %v", setting, c, found, err)
+		}
+		if target, _, err := tracker.LoadConfig(root); err != nil || target != remote {
+			t.Fatalf("LoadConfig still reads the target: %+v %v", target, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, ".mulix/tracker.json"), []byte(`{"kind":"markdown","autonomous":true}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tracker.LoadProjectConfig(root); err == nil {
+		t.Fatal("loaded an autonomous Markdown tracker")
+	}
+	if err := os.WriteFile(filepath.Join(root, ".mulix/tracker.json"), []byte(`{"kind":"github","host":"github.example","project":"team/repo","autonomy":"on"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tracker.LoadProjectConfig(root); err == nil {
+		t.Fatal("accepted an unknown field")
+	}
+}

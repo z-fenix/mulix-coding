@@ -110,6 +110,11 @@ type State struct {
 	// locally on the change's branch. It never covers pushing, opening a
 	// request or merging.
 	CommitAuthorized bool `yaml:"commit_authorized,omitempty"`
+	// Autonomous is pinned by mulix new from the project's tracker setting
+	// (ADR 0005): the agent publishes, synchronizes and closes this change's
+	// Issues and commits locally without asking, so CommitAuthorized starts
+	// true. Pushing, opening a request and merging still need the human.
+	Autonomous bool `yaml:"autonomous,omitempty"`
 
 	VerifyResult   VerifyResult             `yaml:"verify_result,omitempty"`
 	VerifyFailures int                      `yaml:"verify_failures"`

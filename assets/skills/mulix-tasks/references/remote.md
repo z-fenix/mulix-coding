@@ -3,6 +3,10 @@
 Local Markdown changes skip this page. Bound task Issue bodies are
 authoritative; their local files are read-only gate snapshots.
 
+When `mulix state show` reports `autonomous: true`, publishing and editing the
+change's task Issues need no authorization of their own: the confirmation of
+the breakdown or the revised task is enough.
+
 ## Publish the confirmed breakdown
 
 1. Run `mulix tracker publish tasks --dry-run`. It shows every Issue to
@@ -26,7 +30,8 @@ membership or order. Keep each surviving task's ID, path and Issue binding;
 retired documents stay as history.
 
 - For an already published task, show the exact proposed body and obtain
-  separate authorization to edit that same Issue. Then run
+  separate authorization to edit that same Issue (an autonomous change takes
+  it from the confirmation that follows). Then run
   `mulix tracker preview task-N` and, after confirmation,
   `mulix tracker apply task-N --expect TOKEN`. Do not republish a bound task.
 - New tasks from the amendment go through the publication steps above.

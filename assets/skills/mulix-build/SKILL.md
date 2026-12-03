@@ -18,13 +18,13 @@ current receipt and ledger closure is done: record it, don't rerun it.
 
 ## Authorize local commits once
 
-The task confirmation may already have recorded it. If state shows
-`commit_authorized: false`, ask the human once whether you may commit each
-completed task on this change's branch. On a clear yes run
-`mulix state set commit_authorized true`; otherwise leave work uncommitted.
-It never covers pushing, opening a PR or merging: Archive previews and
-authorizes those separately. Use a worktree only with the human's
-permission; commands and hook context must refer to the same checkout.
+The task confirmation, or an autonomous change's registration, may already
+have recorded it. If state shows `commit_authorized: false`, ask the human
+once whether you may commit each completed task on this change's branch. On
+a clear yes run `mulix state set commit_authorized true`; otherwise leave work
+uncommitted. It never covers pushing, opening a PR or merging: Archive
+previews and authorizes those separately. Use a worktree only with the
+human's permission; commands and hook context must refer to the same checkout.
 
 ## Choose the executor
 

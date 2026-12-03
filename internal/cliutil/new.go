@@ -34,13 +34,13 @@ func newNewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			targetConfig, configured, err := tracker.LoadConfig(store.Root())
+			projectConfig, configured, err := tracker.LoadProjectConfig(store.Root())
 			if err != nil {
 				return fmt.Errorf("loading tracker configuration: %w", err)
 			}
 			var binding *tracker.ChangeBinding
 			if configured {
-				binding, err = tracker.NewChangeBinding(targetConfig)
+				binding, err = tracker.NewChangeBinding(projectConfig.Target)
 				if err != nil {
 					return err
 				}
@@ -62,6 +62,9 @@ func newNewCmd() *cobra.Command {
 				s.SpecPath = layout.ChangeRuntimePath(nc.Change, layout.RuntimeSpecFile)
 				s.TasksDir = layout.ChangeRuntimePath(nc.Change, layout.RuntimeIssuesDir)
 				s.ReportPath = layout.ChangeRuntimePath(nc.Change, layout.RuntimeReportFile)
+				if projectConfig.IsAutonomous() {
+					s.Autonomous, s.CommitAuthorized = true, true
+				}
 			}
 			if err := lockfile.With(cmd.Context(), store.Root(), lockfile.ChangeKey(nc.Change), func() error { return state.Save(store.Root(), s) }); err != nil {
 				return fmt.Errorf("allocated change %q; saving initial state failed: %w", nc.Change, err)
@@ -74,6 +77,9 @@ func newNewCmd() *cobra.Command {
 			selected, err := store.Select(cmd.Context(), target, nc.Change)
 			if err != nil {
 				return fmt.Errorf("created change %q but context selection failed: %w", nc.Change, err)
+			}
+			if s.Autonomous {
+				fmt.Println("autonomous: the agent publishes, synchronizes and closes this change's Issues and commits locally without asking; pushing, opening a request and merging still need you")
 			}
 			printSelection(selected)
 			printNextEvents(s.WorkflowVersion(), s.Phase)

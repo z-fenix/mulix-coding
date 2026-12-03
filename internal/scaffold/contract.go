@@ -12,7 +12,10 @@ import (
 // Raise it whenever a project set up or updated by this binary holds
 // something an earlier binary would misread or let through unchecked, so
 // that a binary with this check refuses the project instead of failing open.
-const CLIContract = 1
+//
+// 2: tracker.json and change state may record autonomy (ADR 0005), which
+// contract-1 binaries reject as unknown fields.
+const CLIContract = 2
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.
