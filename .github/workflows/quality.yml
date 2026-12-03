@@ -57,8 +57,10 @@ jobs:
   native:
     name: Native ${{ matrix.target }}
     needs: bundles
-    # Windows needs room for two bounded 14-minute root suites plus the other checks.
-    timeout-minutes: ${{ startsWith(matrix.target, 'windows_') && 40 || 25 }}
+    # Windows needs room for two bounded 21-minute root suites plus the other checks;
+    # internal/scaffold alone takes 12-13 minutes on windows_arm64.
+    # Hosted macOS runners vary widely (16-25 minutes for the same commit).
+    timeout-minutes: ${{ startsWith(matrix.target, 'windows_') && 55 || 35 }}
     strategy:
       fail-fast: false
       matrix:

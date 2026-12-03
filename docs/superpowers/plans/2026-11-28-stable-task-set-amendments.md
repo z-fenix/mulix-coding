@@ -8,7 +8,7 @@
 
 **Tech stack:** Go, Cobra, YAML, existing GitHub/GitLab adapters, native/legacy Markdown plans and SDD ledgers.
 
-**Spec:** [ADR 0001](../../adr/0001-separate-exploration-from-delivery.md), [ADR 0002](../../adr/0002-tracker-and-acceptance-evidence.md), and the approved 2B scope. Overlapping 2A work in the checkout is the baseline, not a commit to rewrite.
+**Spec:** [ADR 0001](https://github.com/z-fenix/mulix-coding/blob/19cee27/docs/adr/0001-separate-exploration-from-delivery.md), [ADR 0002](../../adr/0002-tracker-and-acceptance-evidence.md), and the approved 2B scope. Overlapping 2A work in the checkout is the baseline, not a commit to rewrite.
 
 ## Task 1: Approve order and reserve stable IDs
 

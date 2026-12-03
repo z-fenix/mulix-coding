@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go, Cobra, existing native/legacy Markdown, state and SDD ledger, Claude Code and DeepSeek Harness skill assets.
 
-**Spec:** [ADR 0001](../../adr/0001-separate-exploration-from-delivery.md), [ADR 0002](../../adr/0002-tracker-and-acceptance-evidence.md), and the approved third-batch design. Preserve first-batch/2A/2B changes in the shared checkout.
+**Spec:** [ADR 0001](https://github.com/z-fenix/mulix-coding/blob/19cee27/docs/adr/0001-separate-exploration-from-delivery.md), [ADR 0002](../../adr/0002-tracker-and-acceptance-evidence.md), and the approved third-batch design. Preserve first-batch/2A/2B changes in the shared checkout.
 
 ## Global Constraints
 

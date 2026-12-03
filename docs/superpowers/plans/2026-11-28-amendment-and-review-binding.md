@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go, the current Cobra CLI/YAML state, Git fixture repositories, and Markdown skills for both hosts.
 
-**Spec:** [ADR 0001](../../adr/0001-separate-exploration-from-delivery.md), [ADR 0002](../../adr/0002-tracker-and-acceptance-evidence.md), and [delivery workflow specification](../../specs/adr-0001-delivery-workflow.md). This batch keeps task identities, paths and Issue bindings; task add/remove/split/rebinding belong to 2B.
+**Spec:** [ADR 0001](https://github.com/z-fenix/mulix-coding/blob/19cee27/docs/adr/0001-separate-exploration-from-delivery.md), [ADR 0002](../../adr/0002-tracker-and-acceptance-evidence.md), and [delivery workflow specification](../../specs/adr-0001-delivery-workflow.md). This batch keeps task identities, paths and Issue bindings; task add/remove/split/rebinding belong to 2B.
 
 ## Global Constraints
 
