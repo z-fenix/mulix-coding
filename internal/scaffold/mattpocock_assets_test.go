@@ -16,7 +16,8 @@ import (
 // installed as two-axis-review because hosts ship their own /code-review.
 var mattPocockLeafSkills = []string{
 	"codebase-design", "diagnosing-bugs", "domain-modeling", "grilling",
-	"pr", "prototype", "research", "tdd", "two-axis-review",
+	"pr", "prototype", "research", "retro", "tdd", "two-axis-review",
+	"writing-for-agents",
 }
 
 // Superpowers skills that workflow v2 replaces; v1 changes still name them.

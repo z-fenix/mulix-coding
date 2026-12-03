@@ -159,7 +159,7 @@ func TestArchiveSkillKeepsV2MainPathShort(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-archive SKILL.md has %d lines, want at most 80", lines)
 	}
-	for _, want := range []string{"`pr`", "Summary", "Evidence", "Merge Danger", "mulix tracker close all --change", "references/v1.md"} {
+	for _, want := range []string{"`pr`", "Summary", "Evidence", "Merge Danger", "mulix tracker close all --change", "references/v1.md", "`/retro`"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-archive SKILL.md should mention %s", want)
 		}

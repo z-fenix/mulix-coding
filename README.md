@@ -306,13 +306,17 @@ remain valid.
 
 ## Embedded Matt Pocock skills
 
-Nine [Matt Pocock](https://github.com/mattpocock/skills) leaf skills are
+Eleven [Matt Pocock](https://github.com/mattpocock/skills) skills are
 vendored into `assets/mattpocock/` (MIT; license and version installed to
 `.mulix/mattpocock/`) and installed beside the superpowers skills:
 `grilling`, `domain-modeling`, `codebase-design`, `tdd`, `two-axis-review`,
-`diagnosing-bugs`, `prototype`, `research` and `pr`. Workflow v2 phase skills
-wrap them ([ADR 0003](docs/adr/0003-delivery-flow-v2.md)); the bundle has no
-orchestrating skills that publish, commit or hand off on their own.
+`diagnosing-bugs`, `prototype`, `research`, `pr`, `writing-for-agents` and
+`retro`. Workflow v2 phase skills wrap the leaf skills
+([ADR 0003](docs/adr/0003-delivery-flow-v2.md)); the bundle has no
+orchestrating skills that publish, commit or hand off on their own. `retro` is
+the one you invoke yourself: run `/retro` after a change is archived for
+suggested fixes to the agent's environment, most severe first. It changes
+nothing and gates nothing.
 
 `scripts/sync-mattpocock.sh <mattpocock-skills-dir>` regenerates the bundle
 from the pinned `v1.3.2` tag at `d1478fcb140db0b93c0c8df17bcfd311844749d0`.

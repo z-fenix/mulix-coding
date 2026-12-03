@@ -35,8 +35,10 @@ skills=(
   "skills/engineering/pr:pr"
   "skills/engineering/prototype:prototype"
   "skills/engineering/research:research"
+  "skills/engineering/retro:retro"
   "skills/engineering/tdd:tdd"
   "skills/productivity/grilling:grilling"
+  "skills/productivity/writing-for-agents:writing-for-agents"
 )
 
 [ -e "$src/.git" ] && [ "$(git -C "$src" rev-parse HEAD)" = "$expected_commit" ] || { printf 'expected a checkout of upstream commit %s\n' "$expected_commit" >&2; exit 2; }
