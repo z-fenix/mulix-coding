@@ -10,6 +10,26 @@ import (
 	"slices"
 )
 
+// Workflow is the phase-rule version a change was registered under. A
+// change keeps it until archived; a tool upgrade never switches it.
+type Workflow string
+
+const (
+	// WorkflowV1 is the seven-phase flow. State written before versions
+	// existed records no workflow and reads as v1.
+	WorkflowV1 Workflow = "v1"
+	// WorkflowV2 is the flow every newly registered change follows (ADR 0003).
+	WorkflowV2 Workflow = "v2"
+)
+
+// Workflows lists every known workflow version.
+var Workflows = []Workflow{WorkflowV1, WorkflowV2}
+
+// Valid reports whether w is a known workflow version.
+func (w Workflow) Valid() bool {
+	return slices.Contains(Workflows, w)
+}
+
 // Phase is one step of the mulix workflow.
 type Phase string
 
@@ -77,7 +97,7 @@ type Transition struct {
 	Effect func(s *State)
 }
 
-// Table is the full set of legal transitions.
+// Table is the full set of legal v1 transitions.
 var Table = []Transition{
 	{
 		Event:     EventSpecComplete,
@@ -171,10 +191,22 @@ var Table = []Transition{
 	},
 }
 
-// Find returns the transition matching the current phase and event, or
-// false if no such transition exists.
-func Find(from Phase, event Event) (Transition, bool) {
-	for _, t := range Table {
+// TableV2 is the full set of legal v2 transitions. It starts identical to
+// the v1 table; v2 changes diverge from it phase by phase.
+var TableV2 = Table
+
+// TableFor returns the transition table workflow w follows.
+func TableFor(w Workflow) []Transition {
+	if w == WorkflowV2 {
+		return TableV2
+	}
+	return Table
+}
+
+// Find returns the transition matching the workflow, current phase and
+// event, or false if no such transition exists.
+func Find(w Workflow, from Phase, event Event) (Transition, bool) {
+	for _, t := range TableFor(w) {
 		if t.From == from && t.Event == event {
 			return t, true
 		}
@@ -182,12 +214,13 @@ func Find(from Phase, event Event) (Transition, bool) {
 	return Transition{}, false
 }
 
-// NextEvents returns every event that is legal from phase, in table order.
-// CLI commands use this to tell the user (or agent) what they can do next
-// without hardcoding phase-specific logic outside this package.
-func NextEvents(phase Phase) []Event {
+// NextEvents returns every event that is legal from phase under workflow w,
+// in table order. CLI commands use this to tell the user (or agent) what
+// they can do next without hardcoding phase-specific logic outside this
+// package.
+func NextEvents(w Workflow, phase Phase) []Event {
 	var events []Event
-	for _, t := range Table {
+	for _, t := range TableFor(w) {
 		if t.From == phase {
 			events = append(events, t.Event)
 		}
@@ -203,7 +236,7 @@ func NextEvents(phase Phase) []Event {
 // *structure* (what moves are legal at all), guards enforce *readiness*
 // (whether the artifacts/evidence justify the move right now).
 func Apply(s State, event Event) (State, error) {
-	t, ok := Find(s.Phase, event)
+	t, ok := Find(s.WorkflowVersion(), s.Phase, event)
 	if !ok {
 		return State{}, fmt.Errorf("flow: no transition for event %q from phase %q", event, s.Phase)
 	}

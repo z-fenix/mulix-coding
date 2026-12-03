@@ -36,6 +36,7 @@ func newStateShowCmd() *cobra.Command {
 		printContextSummary(r)
 		fmt.Printf("change:        %s\n", s.Change)
 		fmt.Printf("phase:         %s\n", s.Phase)
+		fmt.Printf("workflow:      %s\n", s.WorkflowVersion())
 		fmt.Printf("branch:        %s\n", s.Branch)
 		fmt.Printf("runtime_dir:   %s\n", layout.ChangeRuntimeDir(s.Change))
 		fmt.Printf("artifact_layout: %s\n", s.ArtifactLayout)
@@ -79,7 +80,7 @@ func newStateShowCmd() *cobra.Command {
 		}
 		fmt.Printf("quality_runs:  %d (latest task/stage attempts)\n", len(s.QualityRuns))
 		fmt.Printf("guard_overrides: %d (recovery bypasses, not acceptance)\n", len(s.GuardOverrides))
-		printNextEvents(s.Phase)
+		printNextEvents(s.WorkflowVersion(), s.Phase)
 		return nil
 	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (defaults to effective context)")
@@ -115,7 +116,7 @@ func newStateTransitionCmd() *cobra.Command {
 			}
 			from = s.Phase
 			event := flow.Event(args[0])
-			if _, ok := flow.Find(s.Phase, event); !ok {
+			if _, ok := flow.Find(s.WorkflowVersion(), s.Phase, event); !ok {
 				return fmt.Errorf("event %q is not legal from phase %q", event, s.Phase)
 			}
 			// Remote synchronization is an invariant, not recovery readiness.
@@ -231,7 +232,7 @@ func newStateTransitionCmd() *cobra.Command {
 		if result.Saved {
 			printContextSummary(r)
 			fmt.Printf("transitioned %q: %s -> %s\n", r.Change, from, result.State.Phase)
-			printNextEvents(result.State.Phase)
+			printNextEvents(result.State.WorkflowVersion(), result.State.Phase)
 		}
 		if err != nil && result.Saved {
 			return fmt.Errorf("state saved; post-save cleanup failed: %w", err)

@@ -64,8 +64,8 @@ func printGuardReport(report guard.Report) {
 
 // printNextEvents prints the events legal from the current phase, to tell
 // the user (or agent) what they can do next.
-func printNextEvents(phase flow.Phase) {
-	events := flow.NextEvents(phase)
+func printNextEvents(w flow.Workflow, phase flow.Phase) {
+	events := flow.NextEvents(w, phase)
 	if len(events) == 0 {
 		fmt.Printf("no outbound events from phase %q\n", phase)
 		return

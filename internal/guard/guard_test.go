@@ -68,25 +68,28 @@ func TestRun_RejectsIllegalPhaseEvent(t *testing.T) {
 }
 
 func TestRun_AllTransitionsUseDeclaredOrder(t *testing.T) {
-	for _, transition := range flow.Table {
-		t.Run(string(transition.Event), func(t *testing.T) {
-			s := flow.New("001-x", "")
-			s.Phase = transition.From
-			report := Run(t.TempDir(), s, transition.Event)
-			if len(report.Results) != len(transition.GuardRefs) {
-				t.Fatalf("got %d results for %v", len(report.Results), transition.GuardRefs)
-			}
-			seen := map[string]bool{}
-			for i, name := range transition.GuardRefs {
-				if seen[name] {
-					t.Fatalf("duplicate guard %q", name)
+	for _, w := range flow.Workflows {
+		for _, transition := range flow.TableFor(w) {
+			t.Run(string(w)+"/"+string(transition.Event), func(t *testing.T) {
+				s := flow.New("001-x", "")
+				s.Workflow = w
+				s.Phase = transition.From
+				report := Run(t.TempDir(), s, transition.Event)
+				if len(report.Results) != len(transition.GuardRefs) {
+					t.Fatalf("got %d results for %v", len(report.Results), transition.GuardRefs)
 				}
-				seen[name] = true
-				if report.Results[i].Name != name {
-					t.Fatalf("result %d = %q, want %q", i, report.Results[i].Name, name)
+				seen := map[string]bool{}
+				for i, name := range transition.GuardRefs {
+					if seen[name] {
+						t.Fatalf("duplicate guard %q", name)
+					}
+					seen[name] = true
+					if report.Results[i].Name != name {
+						t.Fatalf("result %d = %q, want %q", i, report.Results[i].Name, name)
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
@@ -107,12 +110,14 @@ func TestRun_LegalTransitionWithNoGuardsPasses(t *testing.T) {
 
 func TestGuardRegistry_CoversEveryDeclaredCheck(t *testing.T) {
 	used := map[string]bool{}
-	for _, transition := range flow.Table {
-		for _, name := range transition.GuardRefs {
-			if checksByName[name] == nil {
-				t.Fatalf("transition %q references unregistered guard %q", transition.Event, name)
+	for _, w := range flow.Workflows {
+		for _, transition := range flow.TableFor(w) {
+			for _, name := range transition.GuardRefs {
+				if checksByName[name] == nil {
+					t.Fatalf("%s transition %q references unregistered guard %q", w, transition.Event, name)
+				}
+				used[name] = true
 			}
-			used[name] = true
 		}
 	}
 	for name := range checksByName {

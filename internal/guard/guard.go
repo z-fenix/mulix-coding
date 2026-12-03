@@ -88,7 +88,7 @@ var checksByName = map[string]checkFunc{
 // unregistered references fail closed rather than silently omitting checks.
 func Run(root string, s flow.State, event flow.Event) Report {
 	report := Report{Event: event}
-	transition, ok := flow.Find(s.Phase, event)
+	transition, ok := flow.Find(s.WorkflowVersion(), s.Phase, event)
 	if !ok {
 		report.Results = append(report.Results, Result{
 			Name: "legal-transition",
