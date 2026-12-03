@@ -105,9 +105,10 @@ type State struct {
 	// ExecutionMethod is the human's choice, at the start of the build
 	// phase, of how tasks.md's "## Task N" sections get executed.
 	ExecutionMethod ExecutionMethod `yaml:"execution_method,omitempty"`
-	// CommitAuthorized records the human's one-time permission, given in a
-	// v2 build, to commit completed tasks locally on the change's branch.
-	// It never covers pushing, opening a request or merging.
+	// CommitAuthorized records the human's one-time permission, given with
+	// the v2 task confirmation or else in build, to commit completed tasks
+	// locally on the change's branch. It never covers pushing, opening a
+	// request or merging.
 	CommitAuthorized bool `yaml:"commit_authorized,omitempty"`
 
 	VerifyResult   VerifyResult             `yaml:"verify_result,omitempty"`

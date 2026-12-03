@@ -53,10 +53,10 @@ specify → [design] → tasks → build → verify → archive
 
 | Phase   | What happens | Artifact |
 |---------|--------------|----------|
-| specify | `grilling` with `domain-modeling` asks until nothing material is open, then writes once; classify bounded or architectural; one confirmation, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
+| specify | `grilling` with `domain-modeling` asks until nothing material is open, then writes once with no separate shared-understanding check; classify bounded or architectural; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
-| tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded local plan self-reviews, others confirm once, which also authorizes publishing the Issues and their links | per-task Markdown in `tasks_dir` |
-| build   | `tdd` per task through an executor; one authorization covers the task commits | code, tests and `sdd/<plan>/` evidence |
+| tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded local plan self-reviews, others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits | per-task Markdown in `tasks_dir` |
+| build   | `tdd` per task through an executor; one authorization covers the task commits, asked here only if the task confirmation did not give it | code, tests and `sdd/<plan>/` evidence |
 | verify  | full suite, then one `two-axis-review` (Standards and Spec) | `report_path` and current verification receipt |
 | archive | confirm target, `pr` body, prove actual integration, then close every bound Issue with one authorization | Git or PR/MR integration evidence |
 
@@ -495,7 +495,7 @@ Receipts, integration records, and override records are not settable through
 Settable fields: `design_track` (`bounded|architectural`, only upward),
 `design_path`, `design_approved`, `execution_method` (`subagent-driven|inline`),
 `verify_result`, and `archive_confirmation`. Workflow v2 adds `spec_approved`
-(in specify) and `commit_authorized` (in build); v1 keeps `clarify_skipped`. Legacy can also set `spec_path`,
+(in specify) and `commit_authorized` (in tasks or build); v1 keeps `clarify_skipped`. Legacy can also set `spec_path`,
 `tasks_path` and `report_path`; native paths are pinned.
 
 `mulix hook` is the `PreToolUse` entry point Claude Code and Codex invoke; you

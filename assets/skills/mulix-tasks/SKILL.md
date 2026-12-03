@@ -56,7 +56,11 @@ blocks it.
 - **Architectural, or any GitHub/GitLab change:** get one confirmation. On a
   remote tracker present the `mulix tracker publish tasks --dry-run` plan:
   confirming it also authorizes publishing the Issues and their links, as
-  [remote tasks](references/remote.md) describes.
+  [remote tasks](references/remote.md) describes. In the same question, if
+  state shows `commit_authorized: false`, ask whether build may commit each
+  completed task locally on this change's branch; on a clear yes to that part
+  run `mulix state set commit_authorized true`. It never covers pushing,
+  opening a PR or merging.
 - If the plan would change approved scope or acceptance, stop for a new
   decision before publishing or advancing.
 

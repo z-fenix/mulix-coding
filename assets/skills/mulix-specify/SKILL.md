@@ -29,6 +29,9 @@ request before writing anything. An empty request is not a feature: ask for one.
   permission boundary, data migration or deployment contract. Otherwise
   **architectural**; when in doubt, architectural. Record it with
   `mulix state set design_track bounded` (or `architectural`).
+- Once nothing material is open, write the spec. Don't ask separately whether
+  you share an understanding: the spec confirmation below is the confirmation
+  `grilling` waits for, given on the written result.
 
 ## Write the spec
 
