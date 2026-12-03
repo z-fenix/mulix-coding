@@ -209,36 +209,45 @@ func Update(opts UpdateOptions) (result UpdateResult, err error) {
 			return result, err
 		}
 	}
-	for _, host := range hosts {
-		if !host.writesBootstrap() {
-			continue
-		}
-		target := entryRel(host, entrySkillName)
-		if !handledEntries[target] {
-			ready, err := run.entryReady(target)
-			if err != nil {
-				return result, err
-			}
-			readyEntries[host] = ready
-		}
-		if !readyEntries[host] {
-			run.result.Skipped = append(run.result.Skipped, agentsBootstrapFile+" (entry not ready; bootstrap retained)")
-			continue
-		}
-		changed, err := mergeAgentsBootstrap(opts.Root, host.skillsDir())
-		if err != nil {
-			return result, err
-		}
-		if changed {
-			run.result.Updated = append(run.result.Updated, agentsBootstrapFile+" (mulix section)")
-		} else {
-			run.result.Skipped = append(run.result.Skipped, agentsBootstrapFile+" (mulix section, already current)")
-		}
+	if err := run.refreshBootstrap(hosts, handledEntries, readyEntries); err != nil {
+		return result, err
 	}
 	if err := run.saveState(run.state); err != nil {
 		return result, err
 	}
 	return result, nil
+}
+
+// refreshBootstrap rewrites the shared AGENTS.md section for the preferred
+// bootstrap host, but only once its canonical entry is ready, so a blocked
+// migration never points the section at a missing entry.
+func (r *updateRun) refreshBootstrap(hosts []Host, handledEntries map[string]bool, readyEntries map[Host]bool) error {
+	host, ok := bootstrapHost(hosts)
+	if !ok {
+		return nil
+	}
+	target := entryRel(host, entrySkillName)
+	if !handledEntries[target] {
+		ready, err := r.entryReady(target)
+		if err != nil {
+			return err
+		}
+		readyEntries[host] = ready
+	}
+	if !readyEntries[host] {
+		r.result.Skipped = append(r.result.Skipped, agentsBootstrapFile+" (entry not ready; bootstrap retained)")
+		return nil
+	}
+	changed, err := mergeAgentsBootstrap(r.opts.Root, host.skillsDir())
+	if err != nil {
+		return err
+	}
+	if changed {
+		r.result.Updated = append(r.result.Updated, agentsBootstrapFile+" (mulix section)")
+	} else {
+		r.result.Skipped = append(r.result.Skipped, agentsBootstrapFile+" (mulix section, already current)")
+	}
+	return nil
 }
 
 // updateHosts is symmetric: there is no implicit Claude fallback. Historical
@@ -274,7 +283,7 @@ func updateHosts(root string, st *installState) ([]Host, error) {
 		}
 	}
 	if len(hosts) == 0 {
-		return nil, fmt.Errorf("scaffold: no installed agent host found; run the setup-mulix skill and select claude or dsh")
+		return nil, fmt.Errorf("scaffold: no installed agent host found; run the setup-mulix skill and select claude, codex or dsh")
 	}
 	return hosts, nil
 }

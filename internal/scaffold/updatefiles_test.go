@@ -456,10 +456,19 @@ func trackerRetirementBackup(t *testing.T, backup, kind, rel string) string {
 func TestUpdateHosts_NoEvidenceIsAnError(t *testing.T) {
 	root := t.TempDir()
 	writeProjectFile(t, root, ".dsh/skills/unrelated/SKILL.md", "user skill\n")
-	if _, err := Update(UpdateOptions{Root: root}); err == nil {
+	// .agents/skills is shared with other tools; a user's own skill there is
+	// not evidence of a Codex install.
+	writeProjectFile(t, root, ".agents/skills/unrelated/SKILL.md", "user skill\n")
+	_, err := Update(UpdateOptions{Root: root})
+	if err == nil {
 		t.Fatal("uninstalled project got a default host")
 	}
-	if _, err := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(err) {
-		t.Fatal("missing evidence created Claude")
+	if !strings.Contains(err.Error(), "codex") {
+		t.Errorf("expected the error to offer codex, got %v", err)
+	}
+	for _, rel := range []string{".claude", ".agents/skills/mulix-using"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Fatalf("missing evidence created %s", rel)
+		}
 	}
 }

@@ -49,6 +49,22 @@ test -f "$project/.dsh/skills/mulix-using/SKILL.md"
 (cd "$project" && mulix preset resolve spec-template) > "$work/resolved.md"
 ! grep -q SMOKE_LOCAL_CUSTOMIZATION "$work/resolved.md"
 
+printf '\n== Codex-only: three updates keep local skill edits and pure baseline\n'
+codex="$work/codex"
+mulix _setup --tracker markdown --dir "$codex" --host codex >/dev/null
+skill=.agents/skills/mulix-build/SKILL.md
+cp "$codex/$skill" "$work/codex-vendor.md"
+printf '\nSMOKE_CODEX_CUSTOMIZATION\n' >> "$codex/$skill"
+for n in 1 2 3; do
+  update "$codex" >/dev/null
+  grep -q SMOKE_CODEX_CUSTOMIZATION "$codex/$skill"
+  cmp "$work/codex-vendor.md" "$codex/.mulix/.installed/$skill"
+  test ! -e "$codex/.claude"
+  test ! -e "$codex/.dsh"
+  test "$(grep -c '<!-- mulix:begin' "$codex/AGENTS.md")" = 1
+done
+grep -q '`.agents/skills/`' "$codex/AGENTS.md"
+
 printf '\n== Retire only the exact unmodified Issue exporter, even with force\n'
 retired="$work/retired"
 mulix _setup --tracker markdown --dir "$retired" --host claude --host dsh >/dev/null

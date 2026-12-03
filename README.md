@@ -1,8 +1,8 @@
 # mulix-coding
 
 A Go CLI that brings spec-driven development, an enforced phase state
-machine, and the full superpowers skill set together for **Claude Code**
-and **DeepSeek Harness**. It borrows from four existing projects:
+machine, and the full superpowers skill set together for **Claude Code**,
+**Codex** and **DeepSeek Harness**. It borrows from four existing projects:
 
 - **spec-kit** — the constitution → specify → clarify front half of the
   workflow, its spec template and preset system.
@@ -23,8 +23,9 @@ and **DeepSeek Harness**. It borrows from four existing projects:
 **Phase 1 scope** was Claude Code only: no other agent host, no caveman
 compression engine/BM25/browse infrastructure, no comet Native
 workflow/dashboard, no spec-kit self-update. DeepSeek Harness arrived
-later as a second agent host (Phase 14) — see [Install into a
-project](#install-into-a-project). The rest of that list is still out of
+later as a second agent host (Phase 14), and Codex followed
+([ADR 0004](docs/adr/0004-codex-replaces-deepseek-harness.md)) — see
+[Agent hosts](#agent-hosts). The rest of that list is still out of
 scope; [`docs/PLAN.md`](docs/PLAN.md) has the full phase breakdown.
 
 For GitHub or GitLab delivery changes, use the
@@ -149,8 +150,8 @@ request parsing, root discovery, active/state loading, and output errors.
 and lock errors when the project is identifiable; missing bindings alone
 fall back to global active. An unidentifiable project root still warns and
 allows the call. No current change allows ordinary writes outside runtime, but retained runtime requires an
-owning change and session-mode control metadata stays CLI-only. DeepSeek Harness has no equivalent hook:
-agents follow phase discipline, while CLI transitions run guards.
+owning change and session-mode control metadata stays CLI-only. Codex and DeepSeek Harness have no
+equivalent hook here: agents follow phase discipline, while CLI transitions run guards.
 
 `flow.Table.GuardRefs` is the single source of readiness checks. Guards consume
 CLI-generated execution receipts rather than handwritten pass claims. They do
@@ -228,7 +229,7 @@ concurrent bound sessions; automatic `CLAUDE_ENV_FILE` injection was not
 available in that mode, so explicit `--session-id` remains the fallback.
 Desktop, resumed sessions, subagents and Unix were not exercised.
 See [integration evidence and limits](docs/verification/session-hook-contract.md).
-DSH-only init installs no Claude hooks; its agents can use explicit identities.
+Codex-only and DSH-only setups install no Claude hooks; their agents can use explicit identities.
 
 ## Embedded superpowers
 
@@ -236,7 +237,8 @@ All fifteen [superpowers](https://github.com/obra/superpowers) skills
 are vendored into `assets/superpowers/` (MIT; license and version
 installed to `.mulix/superpowers/`) and installed by `setup-mulix` as
 plain project skills in the host's skills directory (`.claude/skills/`
-on Claude Code, `.dsh/skills/` on DeepSeek Harness) — whole directories,
+on Claude Code, `.agents/skills/` on Codex, `.dsh/skills/` on DeepSeek
+Harness) — whole directories,
 with their prompt templates, references, and scripts. mulix doesn't
 detect or require the superpowers plugin; if it's also enabled, disable
 it for mulix projects so its bootstrap and namespaced copies don't
@@ -293,7 +295,7 @@ descriptions limited to being named by a v1 phase skill.
 Obtain [`assets/skills/setup-mulix/`](assets/skills/setup-mulix/) from the
 source release matching your installed binary. This setup skill is not
 installed by the binary. Copy it to your host's skill discovery directory
-(for example, `.claude/skills/setup-mulix/` or `.dsh/skills/setup-mulix/`), then
+(for example, `.claude/skills/setup-mulix/` or `.agents/skills/setup-mulix/`), then
 invoke `setup-mulix` in the destination project. The skill asks you to choose
 hosts and a Markdown, GitHub, or GitLab tracker, presents the selection for
 confirmation, and runs the bundled setup bridge. Remote targets require an
@@ -396,14 +398,15 @@ filesystems atomicity promise.
 
 ### Agent hosts
 
-Skills are installed per host. Select Claude Code, DeepSeek Harness, or both when invoking `setup-mulix`.
+Skills are installed per host. Select one or more hosts when invoking `setup-mulix`.
 
 | Host | Skills directory | Enforcement | Bootstrap |
 |------|------------------|-------------|-----------|
 | `claude` (Claude Code) | `.claude/skills/` | PreToolUse hook + guards | — |
+| `codex` (Codex CLI) | `.agents/skills/` | guards only | mulix section merged into `AGENTS.md` |
 | `dsh` (DeepSeek Harness) | `.dsh/skills/` | guards only (no hook equivalent) | mulix section merged into `AGENTS.md` |
 
-Both hosts receive the same skill set: the `mulix-*` phase skills,
+Every host receives the same skill set: the `mulix-*` phase skills,
 the `mulix-using` bootstrap skill, and every embedded superpowers
 skill. mulix's own skills are written per host — wherever they state
 the project skills directory they name the installing host's
@@ -414,12 +417,20 @@ the phase discipline that the hook enforces on Claude Code, because on
 this host nothing technical blocks an out-of-phase write — the guard
 checks inside `mulix state transition` are the enforcement.
 
+`.agents/skills/` is the project skills root Codex scans from any working
+directory up to the repository root; Codex loads the project's `AGENTS.md`
+unless the project is marked untrusted, so setup merges the same mulix
+section there. In Codex's `workspace-write` sandbox `.agents/` and `.codex/`
+are read-only, so run `setup-mulix` and `mulix update` outside that sandbox
+or approve the escalation.
+
 `mulix update` keeps every host tree the project installed (it derives
 them from installation metadata and baseline skill footprints, falling
-back only to exact current/legacy entry footprints), so neither a
-claude-only nor a dsh-only project grows the other host's tree. Without
+back only to exact current/legacy entry footprints), so no project grows
+a tree for a host it never selected; a user's own skills under
+`.agents/skills/` are not evidence of a Codex install. Without
 host evidence it asks for explicit selection through `setup-mulix`, not default Claude.
-A dsh project's `AGENTS.md` section is refreshed only when its canonical
+A Codex or dsh project's `AGENTS.md` section is refreshed only when its canonical
 entry is ready; blocked migration does not point it at a missing entry.
 To add a host to an existing project, re-run `setup-mulix` and select that host (idempotent — it fills in only what's missing).
 

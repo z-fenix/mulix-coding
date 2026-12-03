@@ -14,7 +14,7 @@ Details behind `mulix-using`. Read the part you need.
    project is identifiable; only a missing binding permits global fallback.
    No current change allows ordinary writes outside runtime, but retained runtime
    needs an owning change and session control metadata is still CLI-only. An unidentifiable project root warns and allows the call.
-   Hosts without this hook (such as DeepSeek Harness) rely on your
+   Hosts without this hook (Codex, DeepSeek Harness) rely on your
    discipline for all writes. This is not a filesystem security sandbox.
 2. **Guard checks** (`mulix guard <event>`, run automatically inside
    `mulix state transition <event>`) check recorded evidence (artifact

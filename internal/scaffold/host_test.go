@@ -21,7 +21,7 @@ func TestParseHosts(t *testing.T) {
 		{name: "case and space tolerant", values: []string{" DSH "}, want: []Host{HostDSH}},
 		{name: "empty segments ignored", values: []string{",claude,,"}, want: []Host{HostClaude}},
 		{name: "unknown host", values: []string{"cursor"}, wantErr: true},
-		{name: "unknown host in list", values: []string{"claude,codex"}, wantErr: true},
+		{name: "unknown host in list", values: []string{"claude,cursor"}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -71,7 +71,7 @@ func TestNormalizeHosts(t *testing.T) {
 		}
 	})
 	t.Run("unknown host rejected", func(t *testing.T) {
-		if _, err := normalizeHosts([]Host{"codex"}); err == nil {
+		if _, err := normalizeHosts([]Host{"cursor"}); err == nil {
 			t.Fatal("expected an error for an unknown host")
 		}
 	})

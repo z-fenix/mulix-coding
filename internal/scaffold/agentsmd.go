@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// The AGENTS.md bootstrap exists for DeepSeek Harness: the harness loads
-// AGENTS.md from the project root every session, and unlike Claude Code
-// it has no PreToolUse hook, so the phase whitelist binds by discipline.
+// The AGENTS.md bootstrap exists for hosts that load AGENTS.md from the
+// project (Codex, DeepSeek Harness) and, unlike Claude Code, get no mulix
+// PreToolUse hook, so the phase whitelist binds by discipline.
 // mulix merges one sentinel-wrapped section stating that discipline and
 // where the skills live. The markers make the section idempotent to
 // install and refreshable later without touching any content the user

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -273,6 +274,62 @@ func TestInit_HostDSHInstallsDSHTreeAndBootstrap(t *testing.T) {
 	}
 }
 
+func TestInit_HostCodexInstallsCodexTreeAndBootstrap(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostCodex}}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	claude := t.TempDir()
+	if _, err := Init(InitOptions{Root: claude, Hosts: []Host{HostClaude}}); err != nil {
+		t.Fatalf("claude Init: %v", err)
+	}
+	if got, want := skillTree(t, root, ".agents/skills"), skillTree(t, claude, ".claude/skills"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("codex skill tree differs from claude's:\n got %v\nwant %v", got, want)
+	}
+	for _, rel := range []string{".claude", ".dsh"} {
+		if _, err := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(err) {
+			t.Errorf("codex-only init created %s", rel)
+		}
+	}
+	usingMulix := readProjectFile(t, root, ".agents/skills/mulix-using/SKILL.md")
+	if !strings.Contains(usingMulix, "`.agents/skills/`") || strings.Contains(usingMulix, SkillsDirPlaceholder) {
+		t.Error("expected mulix-using to name the Codex skills directory with no placeholder left")
+	}
+	agents := readProjectFile(t, root, "AGENTS.md")
+	if strings.Count(agents, agentsBootstrapBegin) != 1 || !strings.Contains(agents, "`.agents/skills/`") {
+		t.Errorf("expected one bootstrap section naming .agents/skills, got:\n%s", agents)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".mulix", ".installed", ".agents", "skills", "mulix-using", "SKILL.md")); err != nil {
+		t.Errorf("expected a baseline for the Codex tree: %v", err)
+	}
+	st, err := loadInstallState(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(st.Hosts, []Host{HostCodex}) {
+		t.Fatalf("hosts = %v, want [codex]", st.Hosts)
+	}
+}
+
+// skillTree lists the files under a project skills directory, relative to it.
+func skillTree(t *testing.T, root, dir string) []string {
+	t.Helper()
+	var out []string
+	base := filepath.Join(root, filepath.FromSlash(dir))
+	err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(base, p)
+		out = append(out, filepath.ToSlash(rel))
+		return err
+	})
+	if err != nil {
+		t.Fatalf("walking %s: %v", dir, err)
+	}
+	return out
+}
+
 func TestInit_HostDSHIsIdempotentIncludingBootstrap(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostDSH}}); err != nil {
@@ -316,6 +373,31 @@ func TestInit_BothHostsInstallBothTrees(t *testing.T) {
 	}
 	if claude == dsh {
 		t.Error("expected the two installed copies to differ in their skills dir")
+	}
+}
+
+func TestInit_ClaudeAndCodexTreesEachNameTheirOwnDir(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostCodex}}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	claude := readProjectFile(t, root, ".claude/skills/mulix-using/SKILL.md")
+	codex := readProjectFile(t, root, ".agents/skills/mulix-using/SKILL.md")
+	if !strings.Contains(claude, "`.claude/skills/`") || strings.Contains(claude, "`.agents/skills/`") {
+		t.Error("expected the Claude copy to name only .claude/skills")
+	}
+	if !strings.Contains(codex, "`.agents/skills/`") || strings.Contains(codex, "`.claude/skills/`") {
+		t.Error("expected the Codex copy to name only .agents/skills")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude", "settings.json")); err != nil {
+		t.Errorf("expected the Claude hook settings: %v", err)
+	}
+	st, err := loadInstallState(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(st.Hosts, []Host{HostClaude, HostCodex}) {
+		t.Fatalf("hosts = %v", st.Hosts)
 	}
 }
 
@@ -397,7 +479,7 @@ func TestInit_AddingHostsPreservesUnion(t *testing.T) {
 }
 
 func TestInit_UnknownHostRejected(t *testing.T) {
-	if _, err := Init(InitOptions{Root: t.TempDir(), Hosts: []Host{"codex"}}); err == nil {
+	if _, err := Init(InitOptions{Root: t.TempDir(), Hosts: []Host{"cursor"}}); err == nil {
 		t.Fatal("expected an error for an unknown host")
 	}
 }
