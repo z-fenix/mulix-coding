@@ -54,7 +54,7 @@ mulix state transition archived
 ```
 
 Stay unarchived if any evidence is missing, stale or names another target;
-there is no `--force` archive.
+there is no `--force` archive. Afterwards, suggest the human run `/retro`.
 
 ## Feedback before integration
 
