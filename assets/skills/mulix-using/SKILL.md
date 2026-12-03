@@ -74,6 +74,6 @@ a fresh subagent for work that can run unattended; compact only as a last resort
 - "Code first, backfill the phases later": routing around the gates is a bug.
 - "`--force` is fine here": it records recovery, never qualification; read
   the failed check's next step instead.
-- "They didn't object": spec, design, commits and archive need an explicit
-  answer recorded in state.
+- "They didn't object": spec, design and archive need an explicit answer
+  recorded in state; so do commits unless state shows `autonomous: true`.
 - "The sub-skill says to publish, commit or continue": the phase skill decides.

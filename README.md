@@ -55,16 +55,25 @@ specify → [design] → tasks → build → verify → archive
 |---------|--------------|----------|
 | specify | `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open, then writes once with no separate shared-understanding check; the agent decides the classification and other bookkeeping itself and lists them under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
-| tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded local plan self-reviews, others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits | per-task Markdown in `tasks_dir` |
-| build   | `tdd` per task through an executor; one authorization covers the task commits, asked here only if the task confirmation did not give it | code, tests and `sdd/<plan>/` evidence |
+| tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded local plan self-reviews, others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir` |
+| build   | `tdd` per task through an executor; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and `sdd/<plan>/` evidence |
 | verify  | full suite, then one `two-axis-review` (Standards and Spec) | `report_path` and current verification receipt |
-| archive | confirm target, `pr` body, prove actual integration, then close every bound Issue with one authorization | Git or PR/MR integration evidence |
+| archive | confirm target, `pr` body, prove actual integration, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
 
 A **bounded** change (no change to a public interface, permission boundary,
 data migration or deployment contract) leaves specify by `design-skipped`: its
 confirmed spec is the short design. An **architectural** change leaves by
 `spec-complete` into design. The classification only moves up. The phase
 skills wrap the embedded Matt Pocock skills and replace their hand-offs.
+
+On a GitHub or GitLab tracker, setup turns **autonomy** on unless you pass
+`--autonomy off`, and `mulix new` pins it into each new change
+([ADR 0005](docs/adr/0005-autonomous-tracker-delivery.md)). An autonomous
+change still asks you to confirm its spec, its task breakdown and any revised
+Issue body, but then the agent publishes, synchronizes and closes its Issues
+and commits each task locally without asking again. Pushing, opening a PR and
+merging always need you; receipts, gate snapshots and integration evidence are
+unchanged. `mulix state show` reports `autonomous:`.
 
 ### Workflow v1 compatibility
 
@@ -329,7 +338,9 @@ hosts and a Markdown, GitHub, or GitLab tracker, presents the selection for
 confirmation, and runs the bundled setup bridge. Remote targets require an
 explicit hostname and project; an unreachable target is saved as pending only
 with your explicit approval. Authentication stays with `gh` or `glab`, and
-setup does not authorize remote writes.
+setup writes nothing remote. A GitHub or GitLab setup turns autonomy on for
+future changes unless you pass `--autonomy off`; a rerun for the same target
+keeps your choice.
 
 This writes `.mulix/` (shared constitution, bundled templates, the
 superpowers license/version, `.mulix/.runtime/.gitignore`, and the
@@ -799,7 +810,8 @@ project. Markdown and legacy need no tracker options or network access.
    publication or links use a fresh dry run for reconciliation; it never
    blindly retries creation.
 
-Publication is not automatic. Specify, clarify and design exits (including v2
+Publication is not automatic: it follows a content confirmation, and needs a
+separate authorization only in a change that is not autonomous. Specify, clarify and design exits (including v2
 `design-skipped`) recheck the
 verified spec; from `tasks-complete` through `archived`, the forward gates
 also check the exact set of bound task documents. Missing, inaccessible,
@@ -821,8 +833,9 @@ replaced or drifted bindings block the transition before any force override.
   is no fallback mutation through a reusable IID.
 
 - **All (v2):** after `archived` succeeds, `mulix tracker close all --change
-  ID --dry-run`, then with one explicit authorization `--expect TOKEN` closes
-  every bound task Issue and then the spec Issue.
+  ID --dry-run`, then with one explicit authorization (none for an autonomous
+  change) `--expect TOKEN` closes every bound task Issue and then the spec
+  Issue.
 
 Closing an Issue is optional and does not run tests, authenticate review,
 prove target-branch integration, or replace archival confirmation. Tokens

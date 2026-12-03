@@ -672,3 +672,64 @@ func TestInitCmd_UnknownHostFails(t *testing.T) {
 		t.Errorf("expected the error to name the unknown host, got err=%v out=%s", err, out)
 	}
 }
+
+// Setup turns autonomy on for GitHub and GitLab, keeps an explicit choice on
+// rerun, and never turns it on for Markdown (ADR 0005).
+func TestSetupAutonomyDefaultsOnForRemoteTrackers(t *testing.T) {
+	root := t.TempDir()
+	setupFakeGH(t)
+	args := []string{"_setup", "--dir", root, "--host", "claude", "--tracker", "github", "--hostname", "github.example.test", "--project", "Team/Repo"}
+	autonomous := func() *bool {
+		t.Helper()
+		c, _, err := tracker.LoadProjectConfig(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Autonomous
+	}
+	for _, step := range []struct {
+		extra []string
+		want  bool
+		line  string
+	}{
+		{nil, true, "Autonomy: on"},
+		{[]string{"--autonomy", "off"}, false, "Autonomy: off"},
+		{nil, false, "Autonomy: off"},
+		{[]string{"--autonomy", "on"}, true, "Autonomy: on"},
+	} {
+		out, err := runPresetCLI(t, append(append([]string{}, args...), step.extra...)...)
+		if err != nil {
+			t.Fatalf("setup %v: %v %s", step.extra, err, out)
+		}
+		if got := autonomous(); got == nil || *got != step.want || !strings.Contains(out, step.line) {
+			t.Fatalf("setup %v: autonomous %v, output %s", step.extra, got, out)
+		}
+	}
+	if out, err := runPresetCLI(t, append(append([]string{}, args...), "--autonomy", "maybe")...); err == nil {
+		t.Fatalf("accepted an invalid autonomy value: %s", out)
+	}
+	// A project set up before the setting existed gets the remote default.
+	c, _, err := tracker.LoadProjectConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tracker.SaveConfig(root, c.Target); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runPresetCLI(t, args...); err != nil || !strings.Contains(out, "Autonomy: on") {
+		t.Fatalf("rerun over an unset setting: %v %s", err, out)
+	}
+
+	local := t.TempDir()
+	markdown := []string{"_setup", "--dir", local, "--host", "claude", "--tracker", "markdown"}
+	if out, err := runPresetCLI(t, append(append([]string{}, markdown...), "--autonomy", "on")...); err == nil {
+		t.Fatalf("Markdown accepted autonomy: %s", out)
+	}
+	out, err := runPresetCLI(t, markdown...)
+	if err != nil || strings.Contains(out, "Autonomy:") {
+		t.Fatalf("Markdown setup: %v %s", err, out)
+	}
+	if c, _, err := tracker.LoadProjectConfig(local); err != nil || c.IsAutonomous() {
+		t.Fatalf("Markdown setup is autonomous: %+v %v", c, err)
+	}
+}

@@ -8,17 +8,16 @@ description: Use when the active change is in the archive phase, after verificat
 Run `mulix state show`. If it reports `workflow: v1`, follow
 [the v1 archive phase](references/v1.md) instead. The rest of this skill is v2.
 
-Read the verified report at `report_path` and the current verification
-receipt. If the constitution names an extra delivery gate, confirm its
-evidence is current. Stop on missing evidence, input drift or an unresolved
-blocker and return to the phase that owns the fix.
+Read the verified report at `report_path`, the current verification receipt
+and the evidence of any delivery gate the constitution adds. Stop on missing
+evidence, input drift or an open blocker; return to the phase that owns it.
 
 ## Pin the target
 
 Offer `finishing-a-development-branch`'s choices (local merge, push and open
 a PR, or keep the work), using this skill's evidence rules instead of its
-finish gate. Each commit, push, PR and merge needs its own authorization;
-build's commit authorization covered local task commits only.
+finish gate. Each push, PR and merge needs its own authorization, and so
+does each commit unless state shows `autonomous: true`.
 
 ```sh
 mulix integration target local main --dry-run   # github|gitlab: add --host and --project
@@ -75,6 +74,7 @@ mulix tracker close all --change ID --dry-run
 mulix tracker close all --change ID --expect TOKEN
 ```
 
-One authorization closes every bound task Issue, then the spec Issue. A failure
-leaves the local archive intact; retry from a fresh dry run. Closing is tracker
-status, not proof of tests, review, integration or release.
+One authorization, or none when state shows `autonomous: true`, closes every
+bound task Issue, then the spec Issue. A failure leaves the local archive
+intact; retry from a fresh dry run. Closing is tracker status, not proof of
+tests, review, integration or release.

@@ -54,39 +54,75 @@ func (t Target) Validate() error {
 
 // LoadConfig distinguishes an absent file from a malformed or unsafe config.
 func LoadConfig(root string) (Target, bool, error) {
-	var target Target
+	c, ok, err := LoadProjectConfig(root)
+	return c.Target, ok, err
+}
+
+// ProjectConfig is .mulix/tracker.json: the target identity and the project's
+// autonomy setting for changes registered from now on (ADR 0005).
+type ProjectConfig struct {
+	Target
+	// Autonomous is nil in a file written before the setting existed.
+	Autonomous *bool `json:"autonomous,omitempty"`
+}
+
+// IsAutonomous reports whether new changes against this target are
+// autonomous: the agent publishes, synchronizes and closes their Issues and
+// commits locally without asking. Pushing, requests and merging still need
+// the human.
+func (c ProjectConfig) IsAutonomous() bool { return c.Autonomous != nil && *c.Autonomous }
+
+func (c ProjectConfig) validate() error {
+	if err := c.Target.Validate(); err != nil {
+		return err
+	}
+	if c.IsAutonomous() && c.Kind == "markdown" {
+		return fmt.Errorf("autonomy applies only to GitHub or GitLab trackers")
+	}
+	return nil
+}
+
+// LoadProjectConfig is LoadConfig with the project's autonomy setting.
+func LoadProjectConfig(root string) (ProjectConfig, bool, error) {
+	var c ProjectConfig
 	path, err := fileutil.ControlPath(root, ".mulix/tracker.json", false)
 	if err != nil {
-		return target, false, err
+		return c, false, err
 	}
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return target, false, nil
+		return c, false, nil
 	}
 	if err != nil {
-		return target, false, err
+		return c, false, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&target); err != nil {
-		return Target{}, true, fmt.Errorf("invalid tracker configuration: %w", err)
+	if err := dec.Decode(&c); err != nil {
+		return ProjectConfig{}, true, fmt.Errorf("invalid tracker configuration: %w", err)
 	}
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
-		return Target{}, true, fmt.Errorf("invalid tracker configuration: trailing data")
+		return ProjectConfig{}, true, fmt.Errorf("invalid tracker configuration: trailing data")
 	}
-	if err := target.Validate(); err != nil {
-		return Target{}, true, err
+	if err := c.validate(); err != nil {
+		return ProjectConfig{}, true, err
 	}
-	return target, true, nil
+	return c, true, nil
 }
 
-// SaveConfig writes only the target identity, never credentials.
+// SaveConfig writes only the target identity, never credentials, and leaves
+// the autonomy setting unset.
 func SaveConfig(root string, target Target) error {
-	if err := target.Validate(); err != nil {
+	return SaveProjectConfig(root, ProjectConfig{Target: target})
+}
+
+// SaveProjectConfig writes the target identity and the autonomy setting.
+func SaveProjectConfig(root string, c ProjectConfig) error {
+	if err := c.validate(); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(target, "", "  ")
+	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}

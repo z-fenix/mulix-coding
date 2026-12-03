@@ -3,6 +3,10 @@
 Local Markdown changes skip this page. On a remote tracker the bound Issue
 body is the authoritative spec; the local file is a gate snapshot.
 
+When `mulix state show` reports `autonomous: true`, the change's Issue writes
+need no authorization of their own: the confirmation of the content they
+carry is enough, and the steps below that ask for one go straight on.
+
 ## Publish a new spec with its confirmation
 
 1. Run `mulix tracker publish spec --dry-run`. Present the exact target and
@@ -21,8 +25,9 @@ Use this for an approved amendment back to specify. The bound snapshot is
 read-only: draft the revised body separately.
 
 1. Show the exact revised body and the verified host, project and Issue
-   number. Edit that same Issue only with separate authorization, keeping
-   its Mulix marker. Do not republish.
+   number. Edit that same Issue only with separate authorization (an
+   autonomous change takes it from the confirmation in step 2), keeping its
+   Mulix marker. Do not republish.
 2. Run `mulix tracker preview spec` and have the human confirm the exact
    snapshot and token, then `mulix tracker apply spec --expect TOKEN`. For
    a conflicting local edit, review `preview spec --backup-local` and apply

@@ -200,3 +200,32 @@ func TestV2PhaseSkillsStayShortWithResolvableReferences(t *testing.T) {
 		}
 	}
 }
+
+// An autonomous change (ADR 0005) needs no authorization of its own for Issue
+// writes and local commits; every skill that asks for one names the exception,
+// and none extends it to pushing, requests or merging.
+func TestV2SkillsNameTheAutonomousException(t *testing.T) {
+	for _, rel := range []string{
+		"skills/mulix-archive/SKILL.md",
+		"skills/mulix-build/SKILL.md",
+		"skills/mulix-using/SKILL.md",
+		"skills/mulix-specify/references/remote.md",
+		"skills/mulix-tasks/references/remote.md",
+		"skills/mulix-using/references/amendment.md",
+	} {
+		body, err := fs.ReadFile(assets.Skills, rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(body), "autonomous") {
+			t.Errorf("%s should name the autonomous exception", rel)
+		}
+	}
+	archive, err := fs.ReadFile(assets.Skills, "skills/mulix-archive/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(archive), "Each push, PR and merge needs its own authorization") {
+		t.Error("autonomy must not cover pushing, requests or merging")
+	}
+}
