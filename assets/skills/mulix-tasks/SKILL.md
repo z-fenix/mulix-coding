@@ -51,11 +51,13 @@ Self-review the whole plan for scope, coverage and executable checks, then
 present the numbered breakdown: each task's title, what it delivers and what
 blocks it.
 
-- **Bounded, local Markdown:** after the self-review, proceed; the confirmed
-  spec already approved this scope.
-- **Architectural, or any GitHub/GitLab change:** get one confirmation. On a
-  remote tracker present the `mulix tracker publish tasks --dry-run` plan:
-  confirming it also authorizes publishing the Issues and their links, as
+- **Bounded and local Markdown, or bounded with one task and
+  `autonomous: true`:** after the self-review, proceed; the confirmed spec
+  already approved this scope, and one task has no granularity or blockers to
+  confirm. An autonomous change publishes it without asking.
+- **Otherwise** get one confirmation. On a remote tracker present the
+  `mulix tracker publish tasks --dry-run` plan: confirming it also authorizes
+  publishing the Issues and their links, as
   [remote tasks](references/remote.md) describes. In the same question, if
   state shows `commit_authorized: false`, ask whether build may commit each
   completed task locally on this change's branch; on a clear yes to that part
