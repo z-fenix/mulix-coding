@@ -343,6 +343,9 @@ cat > "$report" <<'EOF'
 ```mulix-review
 reviewer: smoke fixture review (synthetic, not human approval)
 result: approved
+axes:
+  standards: approved
+  spec: approved
 blocking: []
 ```
 EOF

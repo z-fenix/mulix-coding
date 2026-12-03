@@ -69,8 +69,9 @@ amendment, resume from current receipts; old ledger entries stay history.
 ## Advance
 
 Keep ad-hoc logs and build output in the context's scratch `verification/`
-directory (see `mulix-using`). Finish the executor's review and report its
-rulings and deferred findings; leave integration to Archive. Then run
+directory (see `mulix-using`). Report the task reviews' rulings and deferred
+findings; the whole change gets one two-axis review in verify, and
+integration waits for Archive. Then run
 `mulix guard build-complete` and `mulix state transition build-complete`. The
 guard checks the owning ledger and runner receipts; a ruling or checkbox is
 not proof of execution. If the plan needs a substantive change, stop and

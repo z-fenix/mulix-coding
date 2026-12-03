@@ -117,40 +117,53 @@ func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Ta
 	}
 	return green, nil
 }
-func ValidateReview(root, report string) error {
-	_, err := ReadReviewedReport(root, report)
+func ValidateReview(root, report string, twoAxis bool) error {
+	_, err := ReadReviewedReport(root, report, twoAxis)
 	return err
 }
 
 // ReadReviewedReport returns the exact bytes that contain the review record.
 // The reviewer reference is a local claim, not identity authentication.
-func ReadReviewedReport(root, report string) ([]byte, error) {
+func ReadReviewedReport(root, report string, twoAxis bool) ([]byte, error) {
 	data, err := ReadProjectFile(root, report)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateReview(data); err != nil {
+	if err := validateReview(data, twoAxis); err != nil {
 		return nil, err
 	}
 	return data, nil
 }
 
-func validateReview(data []byte) error {
-	_, err := reviewReference(data)
+func validateReview(data []byte, twoAxis bool) error {
+	_, err := reviewReference(data, twoAxis)
 	return err
 }
 
-func reviewReference(data []byte) (string, error) {
+// reviewAxes are the two independent verdicts of a two-axis review: the
+// repository's standards and the change's spec.
+type reviewAxes struct {
+	Standards string `yaml:"standards"`
+	Spec      string `yaml:"spec"`
+}
+
+func reviewReference(data []byte, twoAxis bool) (string, error) {
 	var review struct {
-		Reviewer string   `yaml:"reviewer"`
-		Result   string   `yaml:"result"`
-		Blocking []string `yaml:"blocking"`
+		Reviewer string      `yaml:"reviewer"`
+		Result   string      `yaml:"result"`
+		Axes     *reviewAxes `yaml:"axes,omitempty"`
+		Blocking []string    `yaml:"blocking"`
 	}
 	if err := Block(data, "mulix-review", &review); err != nil {
 		return "", err
 	}
 	if !concrete(review.Reviewer) || review.Result != "approved" || len(review.Blocking) != 0 {
 		return "", fmt.Errorf("review requires an identified reviewer, approved result and no blocking findings")
+	}
+	// Axes are optional for v1 records but, once written, must agree with
+	// the approved result.
+	if (twoAxis || review.Axes != nil) && (review.Axes == nil || review.Axes.Standards != "approved" || review.Axes.Spec != "approved") {
+		return "", fmt.Errorf("review requires approved standards and spec axes")
 	}
 	return strings.TrimSpace(review.Reviewer), nil
 }
@@ -219,7 +232,7 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 	if r.ReportDigest == "" || r.ReportDigest != Digest(data) {
 		return fmt.Errorf("verification report changed after execution")
 	}
-	return validateReview(data)
+	return validateReview(data, p.TwoAxisReview)
 }
 
 // Summary is retained in existing reports; full streams stay in private

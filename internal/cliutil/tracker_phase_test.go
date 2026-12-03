@@ -472,7 +472,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			} // Leave the other provider's qualified task open; closure is optional.
 			qualityCommand(t, "guard", "build-complete")
 			qualityCommand(t, "state", "transition", "build-complete")
-			qualityCLIFile(t, f.root, f.s.ReportPath, "# Fixture review\n```mulix-review\nreviewer: test fixture reviewer\nresult: approved\nblocking: []\n```\n")
+			qualityCLIFile(t, f.root, f.s.ReportPath, "# Fixture review\n```mulix-review\nreviewer: test fixture reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 			qualityCommand(t, "verify")
 			issues = f.remote()
 			changed = append([]fakeHostedIssue(nil), issues...)

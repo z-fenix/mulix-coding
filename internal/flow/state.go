@@ -208,6 +208,7 @@ func (s State) QualityProject(root string) quality.Project {
 		p.TasksPath = s.PlanPath()
 	}
 	p.TaskSet = s.TaskSet()
+	p.TwoAxisReview = s.WorkflowVersion() == WorkflowV2
 	if a := s.LatestAmendment(); a != nil {
 		p.AmendedContract = a.ApprovedPlan
 		for _, task := range a.RetainedPrefix() {

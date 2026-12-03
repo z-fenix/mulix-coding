@@ -48,7 +48,7 @@ func CurrentReviewReference(p Project) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read review verdict: %w", err)
 	}
-	return reviewReference(data)
+	return reviewReference(data, p.TwoAxisReview)
 }
 
 func ValidateContentReview(p Project, c Contract, approval *ReviewApproval) error {
