@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/scaffold"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 )
 
@@ -68,6 +69,8 @@ func newContextCmd() *cobra.Command {
 			fmt.Println(string(data))
 			return nil
 		}
+		// Sessions check this line: a mulix older than CLI contracts omits it.
+		fmt.Printf("cli_contract:  %d\n", scaffold.CLIContract)
 		printContextSummary(r)
 		fmt.Printf("change:        %s\nphase:         %s\nruntime_dir:   %s\nscratch_dir:   %s\n", r.Change, r.Phase, r.RuntimeDir, r.ScratchDir)
 		return nil

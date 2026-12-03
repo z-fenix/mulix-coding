@@ -233,6 +233,7 @@ func newInitCmd() *cobra.Command {
 			return err
 		}
 		fmt.Println("mulix setup complete. Run `mulix new \"<title>\"` to start a change.")
+		fmt.Printf("Hooks and sessions run the `mulix` on PATH; it must support CLI contract %d, as this one (version %s) does. An older mulix refuses the project if it checks contracts, and otherwise fails open, so keep a current mulix first on PATH in your shell profile.\n", scaffold.CLIContract, Version)
 		for _, h := range parsed {
 			if h == scaffold.HostClaude {
 				fmt.Println("Claude Code: project skills and hooks installed.")

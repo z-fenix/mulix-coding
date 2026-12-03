@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/hook"
+	"github.com/z-fenix/mulix-coding/internal/scaffold"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 )
 
@@ -60,7 +61,17 @@ func runSessionStart(ctx context.Context, processCWD, envFile string, payload []
 			}
 			if dirErr == nil {
 				store, err := sessionctx.Open(start)
+				var contract *scaffold.ContractError
 				if err == nil {
+					var contractErr error
+					contract, contractErr = projectContract(store.Root())
+					if contractErr != nil {
+						fmt.Fprintf(diagnostics, "mulix session context: CLI contract not checked: %v\n", contractErr)
+					}
+				}
+				if err == nil && contract != nil {
+					text += " " + contractFailure(contract).Error() + " Until then stay read-only: phase checks are unreliable."
+				} else if err == nil {
 					r, err := store.Resolve(ctx, sessionctx.ResolveRequest{Identity: id})
 					if err != nil {
 						text += " Context invalid: " + err.Error() + ". Repair with state select or context unbind for this session; do not fall back."
