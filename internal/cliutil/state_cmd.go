@@ -372,6 +372,10 @@ func setField(s *flow.State, field, value string) error {
 		if !flow.ExecutionMethod(value).Valid() {
 			return fmt.Errorf("execution_method must be one of %v, got %q", flow.ExecutionMethods, value)
 		}
+		// Parallel integrates each task as commits on the change's branch.
+		if flow.ExecutionMethod(value) == flow.ExecParallel && (s.WorkflowVersion() != flow.WorkflowV2 || !s.CommitAuthorized) {
+			return fmt.Errorf("parallel execution needs a workflow v2 change with commit_authorized: true, because each task is integrated as commits")
+		}
 		s.ExecutionMethod = flow.ExecutionMethod(value)
 	case "verify_result":
 		switch value {

@@ -31,6 +31,10 @@ type handoffView struct {
 	NextTask         int                 `json:"next_task,omitempty"`
 	Blockers         []string            `json:"blockers,omitempty"`
 	Tasks            []guard.HandoffTask `json:"tasks,omitempty"`
+	// Ready is the frontier: every task whose blockers have verified
+	// completion and that has not started closing. Parallel execution
+	// dispatches from it.
+	Ready []int `json:"ready,omitempty"`
 }
 
 func newHandoffCmd() *cobra.Command {
@@ -81,6 +85,11 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 			return v
 		}
 		v.Tasks, v.Ledger = rows, ledger
+		for _, task := range rows {
+			if task.Status == "ready" {
+				v.Ready = append(v.Ready, task.ID)
+			}
+		}
 		if note != "" {
 			v.Blockers = append(v.Blockers, note)
 		}
@@ -147,6 +156,13 @@ func printHandoff(w io.Writer, v handoffView) error {
 			if field.path != "" {
 				fmt.Fprintf(&out, "%s: %s\n", field.name, field.path)
 			}
+		}
+		if len(v.Ready) > 0 {
+			ready := make([]string, len(v.Ready))
+			for i, id := range v.Ready {
+				ready[i] = fmt.Sprintf("Task %d", id)
+			}
+			fmt.Fprintf(&out, "ready: %s\n", strings.Join(ready, ", "))
 		}
 		for _, task := range v.Tasks {
 			fmt.Fprintf(&out, "Task %d: %s (%s)", task.ID, task.Status, task.Path)

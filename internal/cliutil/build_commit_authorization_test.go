@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
@@ -149,5 +150,51 @@ func TestV2TaskConfirmationRecordsCommitAuthorization(t *testing.T) {
 	write(regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(inTasks, nil))
 	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err == nil {
 		t.Fatalf("v1 changes keep per-commit authorization: %s", out)
+	}
+}
+
+// Parallel execution integrates each task as commits, so it needs a v2
+// change with commit authorization.
+func TestParallelExecutionNeedsCommitAuthorization(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	if out, err := runPresetCLI(t, "new", "parallel"); err != nil {
+		t.Fatalf("new: %v %s", err, out)
+	}
+	id, err := state.Active(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statePath := state.PathFor(root, id)
+	original, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inBuild := regexp.MustCompile(`(?m)^phase: \w+$`).ReplaceAll(original, []byte("phase: build"))
+	if err := os.WriteFile(statePath, inBuild, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runPresetCLI(t, "state", "set", "execution_method", "parallel"); err == nil || !strings.Contains(out+err.Error(), "commit_authorized") {
+		t.Fatalf("parallel accepted without commit authorization: %v %s", err, out)
+	}
+	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err != nil {
+		t.Fatalf("authorize commits: %v %s", err, out)
+	}
+	if out, err := runPresetCLI(t, "state", "set", "execution_method", "parallel"); err != nil {
+		t.Fatalf("parallel refused after commit authorization: %v %s", err, out)
+	}
+	if out, err := runPresetCLI(t, "state", "show"); err != nil || !strings.Contains(out, "execution:     parallel") {
+		t.Fatalf("state show: %v %s", err, out)
+	}
+
+	v1 := flow.New("legacy-parallel", "")
+	v1.Phase = flow.PhaseBuild
+	v1.CommitAuthorized = true
+	saveStateForTest(t, root, v1)
+	if err := state.SetActive(root, v1.Change); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runPresetCLI(t, "state", "set", "execution_method", "parallel"); err == nil || !strings.Contains(out+err.Error(), "workflow v2") {
+		t.Fatalf("parallel accepted for a v1 change: %v %s", err, out)
 	}
 }

@@ -56,7 +56,7 @@ specify → [design] → tasks → build → verify → archive
 | specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open, then writes once with no separate shared-understanding check; the agent decides the classification and other bookkeeping itself and lists them under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
 | tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded local plan, or a bounded single-task plan in an autonomous change, self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir` |
-| build   | `tdd` per task through an executor; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and `sdd/<plan>/` evidence |
+| build   | `tdd` per task through an executor (`inline`, `subagent-driven`, or `parallel`: ready tasks built at once in worktrees, integrated and receipted one at a time); one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and `sdd/<plan>/` evidence |
 | verify  | full suite, then one `two-axis-review` (Standards and Spec) | `report_path` and current verification receipt |
 | archive | confirm target, `pr` body, prove actual integration, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
 
@@ -527,7 +527,9 @@ Each task card leads with a verifiable behavior and first mapped RED/CHECK
 before files and implementation. Use `**Blocked by:** none` or active
 `Task N` IDs to make prerequisites explicit. A missing or unclear hint
 calls for inspecting the plan, not assuming readiness; it adds no gate.
-Check shared resources separately before parallelizing. Neither the view nor
+The `ready:` line lists every task whose blockers have verified completion:
+the frontier the `parallel` executor dispatches from, after it checks that
+the tasks share no files, fixtures or services. Neither the view nor
 its `ready` status runs tests, approves work, verifies remote snapshots, or
 proves integration. Use the normal phase skills and guards.
 
