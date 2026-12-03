@@ -23,10 +23,10 @@ type InitOptions struct {
 	// differ from what mulix would write. Without Force, existing files
 	// are left alone and reported as skipped.
 	Force bool
-	// Hosts selects the agent hosts to install skills for (claude, codex,
-	// dsh). The zero value keeps the historical default, Claude Code alone.
-	// The PreToolUse hook is installed for Claude Code only; the AGENTS.md
-	// bootstrap section is written for Codex and DeepSeek Harness. The
+	// Hosts selects the agent hosts to install skills for (claude, codex).
+	// The zero value keeps the historical default, Claude Code alone. Each
+	// host gets its own PreToolUse hook file; the AGENTS.md bootstrap
+	// section is written for Codex only. The
 	// host-independent scaffolding (.mulix/) is written either way.
 	Hosts []Host
 }
@@ -48,9 +48,9 @@ const runtimeGitignore = "# Written by mulix init.\n*/" + layout.BrainstormDir +
 // Init materializes .mulix/ (templates, shared constitution, the runtime
 // directory), the phase skills plus every embedded superpowers skill into
 // each selected host's project skills directory (.claude/skills/ for
-// Claude Code, .agents/skills/ for Codex, .dsh/skills/ for DeepSeek
-// Harness), the PreToolUse hook entry in .claude/settings.json for Claude
-// Code, and a bootstrap section in AGENTS.md for Codex and DeepSeek Harness. It does not create docs/changes/ or
+// Claude Code, .agents/skills/ for Codex), the hook entries in
+// .claude/settings.json for Claude Code or .codex/hooks.json for Codex, and
+// a bootstrap section in AGENTS.md for Codex. It does not create docs/changes/ or
 // docs/specs/ — those come from `mulix new`, once there's an actual
 // change to hold. It is idempotent: re-running without --force only
 // fills in what's missing.
@@ -291,8 +291,7 @@ const mulixHookCommand = "mulix hook"
 // hookSpec is one mulix hook a host's hook file must contain.
 type hookSpec struct{ event, matcher, command string }
 
-// installHooks merges the host's mulix hooks into its hook file. DSH has no
-// hook mechanism, so it gets none.
+// installHooks merges the host's mulix hooks into its hook file.
 func installHooks(h Host, res *InitResult, opts InitOptions) error {
 	switch h {
 	case HostClaude:

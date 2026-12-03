@@ -145,7 +145,7 @@ func TestManagedRel_RejectsEscapesAndOverrides(t *testing.T) {
 			t.Fatalf("accepted %q", rel)
 		}
 	}
-	for _, rel := range []string{".claude/skills/a/SKILL.md", ".dsh/skills/a/scripts/run", ".mulix/templates/unit.md", ".mulix/superpowers/VERSION"} {
+	for _, rel := range []string{".claude/skills/a/SKILL.md", ".agents/skills/a/SKILL.md", ".dsh/skills/a/scripts/run", ".mulix/templates/unit.md", ".mulix/superpowers/VERSION"} {
 		if !validManagedRel(rel) {
 			t.Fatalf("rejected managed path %q", rel)
 		}

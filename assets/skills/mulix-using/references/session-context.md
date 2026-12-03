@@ -16,9 +16,8 @@ Details behind `mulix-using`. Read the part you need.
    needs an owning change and session control metadata is still CLI-only. An unidentifiable project root warns and allows the call.
    On Codex, the same hook checks every path in an `apply_patch` call, but
    only after the user trusts the project and approves it in `/hooks`; Codex
-   lets the call run on hook errors and never sends Bash writes. Hosts or
-   writers without this hook (DeepSeek Harness, Bash) rely on your
-   discipline for all writes. This is not a filesystem security sandbox.
+   lets the call run on hook errors and never sends Bash writes. Writers
+   without this hook (Bash, MCP and others) rely on your discipline. This is not a filesystem security sandbox.
 2. **Guard checks** (`mulix guard <event>`, run automatically inside
    `mulix state transition <event>`) check recorded evidence (artifact
    existence, acceptance mappings, approval flags, ledger completion and

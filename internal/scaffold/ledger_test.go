@@ -52,8 +52,8 @@ func ledgerFixture(t *testing.T, host Host) (string, string) {
 		t.Fatal(err)
 	}
 	skills := ".claude/skills"
-	if host == HostDSH {
-		skills = ".dsh/skills"
+	if host == HostCodex {
+		skills = ".agents/skills"
 	}
 	return root, skills
 }
@@ -71,7 +71,7 @@ func ledgerCommand(t *testing.T, root, name string, args ...string) string {
 }
 
 func TestLedgerInit_SectionedMarkdown(t *testing.T) {
-	for _, host := range []Host{HostClaude, HostDSH} {
+	for _, host := range []Host{HostClaude, HostCodex} {
 		t.Run(string(host), func(t *testing.T) {
 			root, skills := ledgerFixture(t, host)
 			init := skills + "/subagent-driven-development/scripts/progress-init"

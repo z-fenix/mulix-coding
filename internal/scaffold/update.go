@@ -22,7 +22,10 @@ type UpdateResult struct {
 	Accepted   []string
 	Migrated   []string
 	Blocked    []string
-	Backups    []string
+	// Retained lists files a retired host left that update kept because
+	// they differ from their baseline; they are no longer managed.
+	Retained []string
+	Backups  []string
 	// Partial lists completed mutations whose later per-file stage failed.
 	Partial []string
 }
@@ -92,8 +95,15 @@ func Update(opts UpdateOptions) (result UpdateResult, err error) {
 			result.Backups = []string{filepath.Join(opts.Root, filepath.FromSlash(run.backups.dir))}
 		}
 	}()
+	retiring, err := installedRetiredHosts(opts.Root, run.state)
+	if err != nil {
+		return result, err
+	}
 	hosts, err := updateHosts(opts.Root, run.state)
 	if err != nil {
+		if len(retiring) > 0 {
+			return result, fmt.Errorf("scaffold: %s. It is the only agent host installed here, so nothing was changed: run the setup-mulix skill with codex or claude, then run mulix update again to retire %s/", retiredHostMessage(retiring[0]), retiring[0].skillsDir())
+		}
 		return result, err
 	}
 	run.state.Hosts = hosts
@@ -209,6 +219,20 @@ func Update(opts UpdateOptions) (result UpdateResult, err error) {
 			return result, err
 		}
 	}
+	if len(retiring) > 0 {
+		if err := run.retireHosts(retiring); err != nil {
+			return result, err
+		}
+		if _, ok := bootstrapHost(hosts); !ok {
+			removed, err := removeAgentsBootstrap(opts.Root)
+			if err != nil {
+				return result, err
+			}
+			if removed {
+				run.result.Removed = append(run.result.Removed, agentsBootstrapFile+" (mulix section)")
+			}
+		}
+	}
 	if err := run.refreshBootstrap(hosts, handledEntries, readyEntries); err != nil {
 		return result, err
 	}
@@ -283,7 +307,7 @@ func updateHosts(root string, st *installState) ([]Host, error) {
 		}
 	}
 	if len(hosts) == 0 {
-		return nil, fmt.Errorf("scaffold: no installed agent host found; run the setup-mulix skill and select claude, codex or dsh")
+		return nil, fmt.Errorf("scaffold: no installed agent host found; run the setup-mulix skill and select claude or codex")
 	}
 	return hosts, nil
 }

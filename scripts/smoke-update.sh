@@ -31,9 +31,9 @@ expect_update_fail() {
   fi
 }
 
-printf '\n== DSH-only: three updates keep local edits and pure baseline\n'
-project="$work/dsh"
-mulix _setup --tracker markdown --dir "$project" --host dsh >/dev/null
+printf '\n== Codex-only: three updates keep local template edits and pure baseline\n'
+project="$work/codex-template"
+mulix _setup --tracker markdown --dir "$project" --host codex >/dev/null
 rel=.mulix/templates/spec-template.md
 cp "$project/$rel" "$work/vendor.md"
 printf '\nSMOKE_LOCAL_CUSTOMIZATION\n' >> "$project/$rel"
@@ -43,13 +43,13 @@ for n in 1 2 3; do
   cmp "$work/vendor.md" "$project/.mulix/.installed/$rel"
   test ! -e "$project/.claude"
 done
-test -f "$project/.dsh/skills/mulix-using/SKILL.md"
+test -f "$project/.agents/skills/mulix-using/SKILL.md"
 # The deferred preset issue remains explicit: resolve uses embedded core,
 # not the locally edited installed core. This is not claimed as a fix.
 (cd "$project" && mulix preset resolve spec-template) > "$work/resolved.md"
 ! grep -q SMOKE_LOCAL_CUSTOMIZATION "$work/resolved.md"
 
-printf '\n== Codex-only: three updates keep local skill edits and pure baseline\n'
+printf '\n== Codex-only: skill edits, AGENTS.md section and hook file survive updates\n'
 codex="$work/codex"
 mulix _setup --tracker markdown --dir "$codex" --host codex >/dev/null
 skill=.agents/skills/mulix-build/SKILL.md
@@ -69,9 +69,9 @@ grep -q '"command": "mulix hook"' "$codex/.codex/hooks.json"
 
 printf '\n== Retire only the exact unmodified Issue exporter, even with force\n'
 retired="$work/retired"
-mulix _setup --tracker markdown --dir "$retired" --host claude --host dsh >/dev/null
+mulix _setup --tracker markdown --dir "$retired" --host claude --host codex >/dev/null
 old=.claude/skills/mulix-taskstoissues/SKILL.md
-custom=.dsh/skills/mulix-taskstoissues/SKILL.md
+custom=.agents/skills/mulix-taskstoissues/SKILL.md
 snapshot="$repo/examples/todo-cli/.mulix/.installed/$old"
 test ! -e "$retired/$old"
 test ! -e "$retired/$custom"
@@ -81,7 +81,7 @@ cp "$snapshot" "$retired/$custom"
 printf '\nUSER CUSTOMIZATION\n' >> "$retired/$custom"
 cp "$retired/$custom" "$work/custom-exporter.md"
 printf 'KEEP AUXILIARY\n' > "$(dirname "$retired/$old")/user-notes.md"
-expect_update_fail "$retired" --force # modified DSH copy must remain blocked
+expect_update_fail "$retired" --force # modified Codex copy must remain blocked
 test ! -e "$retired/$old"
 cmp "$work/custom-exporter.md" "$retired/$custom"
 grep -q 'KEEP AUXILIARY' "$(dirname "$retired/$old")/user-notes.md"
@@ -96,8 +96,7 @@ cmp "$work/custom-exporter.md" "$retired/$custom"
 
 printf '\n== Known entry aliases migrate and retry without deleting auxiliary files\n'
 for alias in using-mulix mulix-using-mulix; do
-  host=dsh
-  [ "$alias" = mulix-using-mulix ] && host=claude
+  host=claude  # only Claude Code had these historical entries
   legacy="$work/$alias"
   mulix _setup --tracker markdown --dir "$legacy" --host "$host" >/dev/null
   old=".$host/skills/$alias/SKILL.md"
@@ -115,13 +114,12 @@ PY
   grep -q 'KEEP AUXILIARY' "$(dirname "$legacy/$old")/user-notes.md"
   grep -q '^name: mulix-using' "$legacy/.$host/skills/mulix-using/SKILL.md"
   update "$legacy" >/dev/null
-  if [ "$host" = dsh ]; then test ! -e "$legacy/.claude"; fi
 done
 
 printf '\n== Unknown old source stays blocked across retries\n'
 unknown="$work/unknown"
-mulix _setup --tracker markdown --dir "$unknown" --host dsh >/dev/null
-old=.dsh/skills/using-mulix/SKILL.md
+mulix _setup --tracker markdown --dir "$unknown" --host codex >/dev/null
+old=.agents/skills/using-mulix/SKILL.md
 mkdir -p "$(dirname "$unknown/$old")"
 printf 'UNKNOWN USER ENTRY\n' > "$unknown/$old"
 cp "$unknown/$old" "$work/unknown-original.md"
@@ -134,7 +132,7 @@ done
 
 printf '\n== Conflict is sidecar-only; explicit acceptance keeps resolution\n'
 conflict="$work/conflict"
-mulix _setup --tracker markdown --dir "$conflict" --host dsh >/dev/null
+mulix _setup --tracker markdown --dir "$conflict" --host codex >/dev/null
 # Model a previously recorded vendor version using fixture metadata; current
 # N remains the real embedded template. Never modify/rebuild repository assets.
 "$python_bin" -I - "$conflict" "$rel" <<'PY'
@@ -185,4 +183,78 @@ test ! -e "$conflict/.claude"
 import json, pathlib, sys
 assert not json.loads(pathlib.Path(sys.argv[1]).read_text()).get('pending')
 PY
-printf '\nsmoke-update: repeated update, aliases, blocked legacy, conflict/accept passed\n'
+printf '\n== Retired DeepSeek Harness: dsh-only refuses untouched; update retires it beside claude or codex\n'
+# fabricate_dsh <project> [only]: turn a fresh Claude install into what a
+# release with dsh support left behind (.dsh/skills with pure baselines,
+# vendor records, the dsh host record and the AGENTS.md section). "only"
+# drops the Claude install so dsh is the sole host.
+fabricate_dsh() {
+  "$python_bin" -I - "$@" <<'PY'
+import hashlib, json, pathlib, shutil, sys
+root, only = pathlib.Path(sys.argv[1]), len(sys.argv) > 2
+for base in (root, root / '.mulix/.installed'):
+    src = base / '.claude/skills'
+    for f in sorted(p for p in src.rglob('*') if p.is_file()):
+        dst = base / '.dsh/skills' / f.relative_to(src)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(f.read_bytes().replace(b'.claude/skills', b'.dsh/skills'))
+meta = root / '.mulix/install-state.json'
+st = json.loads(meta.read_text())
+for rel in [r for r in st['files'] if r.startswith('.claude/skills/')]:
+    new = '.dsh/skills/' + rel[len('.claude/skills/'):]
+    st['files'][new] = {'vendor_sha256': hashlib.sha256((root / '.mulix/.installed' / new).read_bytes()).hexdigest()}
+    if only:
+        del st['files'][rel]
+st['hosts'] = (['dsh'] if only else st['hosts'] + ['dsh'])
+meta.write_text(json.dumps(st, indent=2))
+if only:
+    shutil.rmtree(root / '.claude')
+    shutil.rmtree(root / '.mulix/.installed/.claude')
+agents = root / 'AGENTS.md'
+text = agents.read_text() if agents.exists() else ''
+agents.write_text(text + '\n<!-- mulix:begin (do not edit between these markers) -->\nInvoke `mulix-using` from `.dsh/skills/`.\n<!-- mulix:end -->\n')
+PY
+}
+tree_digest() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 "$python_bin" -I -c 'import hashlib,sys; [print(hashlib.sha256(open(p,"rb").read()).hexdigest(), p) for p in sys.argv[1:]]'); }
+
+only="$work/dsh-only"
+mulix _setup --tracker markdown --dir "$only" --host claude >/dev/null
+fabricate_dsh "$only" only
+tree_digest "$only" > "$work/dsh-only-before.txt"
+expect_update_fail "$only"
+grep -q 'DeepSeek Harness' "$work/failure.log"
+grep -q codex "$work/failure.log"
+tree_digest "$only" > "$work/dsh-only-after.txt"
+cmp "$work/dsh-only-before.txt" "$work/dsh-only-after.txt"   # refused without writing
+mulix _setup --tracker markdown --dir "$only" --host codex >/dev/null
+update "$only" > "$work/retire-only.log"
+grep -Fq 'removed: .dsh/skills/mulix-using/SKILL.md (retired host dsh)' "$work/retire-only.log"
+test ! -e "$only/.dsh"
+test ! -e "$only/.mulix/.installed/.dsh"
+test -f "$only/.agents/skills/mulix-using/SKILL.md"
+grep -q '`.agents/skills/`' "$only/AGENTS.md"
+! grep -q '.dsh/' "$only/AGENTS.md"
+test ! -e "$only/.claude"
+
+beside="$work/dsh-beside-claude"
+mulix _setup --tracker markdown --dir "$beside" --host claude >/dev/null
+printf '# Team rules\n' > "$beside/AGENTS.md"
+fabricate_dsh "$beside"
+printf '\nLOCAL DSH RULE\n' >> "$beside/.dsh/skills/mulix-build/SKILL.md"
+update "$beside" > "$work/retire-beside.log"
+grep -Fq 'retained: .dsh/skills/mulix-build/SKILL.md (retired host dsh, locally modified' "$work/retire-beside.log"
+grep -q 'LOCAL DSH RULE' "$beside/.dsh/skills/mulix-build/SKILL.md"
+test ! -e "$beside/.dsh/skills/mulix-specify"
+test ! -e "$beside/.mulix/.installed/.dsh"
+test ! -e "$beside/.agents"
+[ "$(cat "$beside/AGENTS.md")" = '# Team rules' ]   # only the mulix section goes
+"$python_bin" -I - "$beside/.mulix/install-state.json" <<'PY'
+import json, pathlib, sys
+st = json.loads(pathlib.Path(sys.argv[1]).read_text())
+assert st['hosts'] == ['claude'], st['hosts']
+assert not [r for r in st['files'] if r.startswith('.dsh/')]
+PY
+update "$beside" > "$work/retire-again.log"
+! grep -q '\.dsh/' "$work/retire-again.log"
+
+printf '\nsmoke-update: repeated update, aliases, blocked legacy, conflict/accept, dsh retirement passed\n'

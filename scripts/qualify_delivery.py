@@ -34,7 +34,9 @@ def qualify(bundle, baseline, output, target):
         version = runner.run("baseline-version", [cli, "version"])
         require(version.stdout.strip() == "mulix " + previous["version"], "historical installed version mismatch")
         project, fresh = output / "old project", output / "fresh project"
-        runner.run("init-old-project", [cli, "init", "--dir", project, "--host", "dsh"])
+        # The historical release still supported DeepSeek Harness; the candidate
+        # must retire it (ADR 0004) while upgrading the Claude Code install.
+        runner.run("init-old-project", [cli, "init", "--dir", project, "--host", "claude,dsh"])
         relative = ".mulix/templates/spec-template.md"
         local, base = project / relative, project / ".mulix/.installed" / relative
         old_template = local.read_bytes()
@@ -56,7 +58,7 @@ def qualify(bundle, baseline, output, target):
         require(d.sha(cli.read_bytes()) == native_row["binary_sha256"], "installed binary differs from final artifact")
         version = runner.run("candidate-version", [cli, "version"])
         require(version.stdout.strip() == "mulix " + current["version"], "final installed version mismatch")
-        runner.run("init-current-project", [cli, "_setup", "--dir", fresh, "--host", "dsh", "--tracker", "markdown"])
+        runner.run("init-current-project", [cli, "_setup", "--dir", fresh, "--host", "claude", "--tracker", "markdown"])
         incoming = (fresh / relative).read_bytes()
         require(incoming != old_template, "upgrade fixture has no actual old/current upstream difference")
         conflict = runner.run("upgrade-conflict", [cli, "update"], cwd=project, expected="nonzero")
@@ -76,8 +78,10 @@ def qualify(bundle, baseline, output, target):
         runner.run("retry-upgrade", [cli, "update"], cwd=project)
         require(local.read_bytes() == resolved and base.read_bytes() == incoming and user.read_bytes() == b"DELIVER-02 user data must survive\n", "accepted upgrade/retry lost resolution, baseline or user data")
         require(not strict_json((project / ".mulix/install-state.json").read_bytes()).get("pending"), "upgrade still has unresolved pending entries")
-        require(not (project / ".claude").exists(), "DSH-only historical upgrade installed an unintended host")
-        report["cases"]["DELIVER-02"] = {"status": "PASS", "old_binary_sha256": old_hash, "candidate_binary_sha256": d.sha(cli.read_bytes()), "actual_historical_revision": previous["source"]["commit"], "user_data_preserved": True, "resolution": "explicit test fixture; not human sign-off"}
+        require(not (project / ".dsh").exists() and not (project / ".mulix/.installed/.dsh").exists(), "historical DeepSeek Harness install was not retired")
+        require((project / ".claude/skills/mulix-using/SKILL.md").is_file() and not (project / ".agents").exists(), "retirement lost Claude Code or installed an unselected host")
+        require(strict_json((project / ".mulix/install-state.json").read_bytes()).get("hosts") == ["claude"], "retired host still recorded")
+        report["cases"]["DELIVER-02"] = {"status": "PASS", "retired_hosts": ["dsh"], "old_binary_sha256": old_hash, "candidate_binary_sha256": d.sha(cli.read_bytes()), "actual_historical_revision": previous["source"]["commit"], "user_data_preserved": True, "resolution": "explicit test fixture; not human sign-off"}
         for name in ("e2e", "sessions", "update"):
             # Forward-slash relative script path is portable to native Git Bash.
             runner.run("smoke-" + name, ["bash", "scripts/smoke-" + name + ".sh", cli.as_posix()], timeout=600)

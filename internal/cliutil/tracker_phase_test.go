@@ -346,13 +346,13 @@ func TestWorkflowProtectsOnlyBoundSnapshots(t *testing.T) {
 func TestIssueCloseUsesTaskReceiptAndArchive(t *testing.T) {
 	for _, kind := range []string{"github", "gitlab"} {
 		t.Run(kind, func(t *testing.T) {
-			host := "claude"
+			host, skills := "claude", ".claude"
 			if kind == "gitlab" {
-				host = "dsh"
+				host, skills = "codex", ".agents"
 			}
 			f := fakeTrackerProject(t)
 			qualityCommand(t, "_setup", "--host", host, "--tracker", kind, "--hostname", "tracker.example.test", "--project", "team/project")
-			if _, err := os.Lstat(filepath.Join(f.root, "."+host, "skills", "mulix-taskstoissues", "SKILL.md")); !os.IsNotExist(err) {
+			if _, err := os.Lstat(filepath.Join(f.root, skills, "skills", "mulix-taskstoissues", "SKILL.md")); !os.IsNotExist(err) {
 				t.Fatalf("new installation shipped the obsolete exporter: %v", err)
 			}
 			qualityCommand(t, "new", "Deliver value", "--global")

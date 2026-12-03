@@ -83,7 +83,7 @@ func ensureMulixHookTimeout(hooks map[string][]hookMatcherGroup, event, command 
 }
 
 // NeedsSessionHook only inspects an existing Claude installation; it never
-// edits settings and does not mistake a DSH-only install for Claude.
+// edits settings and does not mistake a Codex-only install for Claude.
 func NeedsSessionHook(root string) (bool, error) {
 	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", entrySkillName, "SKILL.md")); err != nil {
 		if os.IsNotExist(err) {

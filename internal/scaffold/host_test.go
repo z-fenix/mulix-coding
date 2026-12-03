@@ -2,6 +2,7 @@ package scaffold
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -14,11 +15,12 @@ func TestParseHosts(t *testing.T) {
 	}{
 		{name: "empty selects nothing", values: nil, want: nil},
 		{name: "single host", values: []string{"claude"}, want: []Host{HostClaude}},
-		{name: "dsh", values: []string{"dsh"}, want: []Host{HostDSH}},
-		{name: "comma separated", values: []string{"claude,dsh"}, want: []Host{HostClaude, HostDSH}},
-		{name: "repeated flag", values: []string{"dsh", "claude"}, want: []Host{HostDSH, HostClaude}},
-		{name: "duplicates collapse", values: []string{"claude,dsh", "dsh"}, want: []Host{HostClaude, HostDSH}},
-		{name: "case and space tolerant", values: []string{" DSH "}, want: []Host{HostDSH}},
+		{name: "codex", values: []string{"codex"}, want: []Host{HostCodex}},
+		{name: "comma separated", values: []string{"claude,codex"}, want: []Host{HostClaude, HostCodex}},
+		{name: "repeated flag", values: []string{"codex", "claude"}, want: []Host{HostCodex, HostClaude}},
+		{name: "duplicates collapse", values: []string{"claude,codex", "codex"}, want: []Host{HostClaude, HostCodex}},
+		{name: "case and space tolerant", values: []string{" CODEX "}, want: []Host{HostCodex}},
+		{name: "retired dsh", values: []string{"claude,dsh"}, wantErr: true},
 		{name: "empty segments ignored", values: []string{",claude,,"}, want: []Host{HostClaude}},
 		{name: "unknown host", values: []string{"cursor"}, wantErr: true},
 		{name: "unknown host in list", values: []string{"claude,cursor"}, wantErr: true},
@@ -62,12 +64,18 @@ func TestNormalizeHosts(t *testing.T) {
 		}
 	})
 	t.Run("explicit hosts pass through", func(t *testing.T) {
-		got, err := normalizeHosts([]Host{HostDSH})
+		got, err := normalizeHosts([]Host{HostCodex})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(got, []Host{HostDSH}) {
-			t.Fatalf("normalizeHosts([dsh]) = %v, want [dsh]", got)
+		if !reflect.DeepEqual(got, []Host{HostCodex}) {
+			t.Fatalf("normalizeHosts([codex]) = %v, want [codex]", got)
+		}
+	})
+	t.Run("retired host names its replacement", func(t *testing.T) {
+		_, err := normalizeHosts([]Host{HostDSH})
+		if err == nil || !strings.Contains(err.Error(), "codex") {
+			t.Fatalf("expected the retired host to be refused with codex named, got %v", err)
 		}
 	})
 	t.Run("unknown host rejected", func(t *testing.T) {
@@ -81,13 +89,17 @@ func TestHostSkillsDir(t *testing.T) {
 	if got := HostClaude.skillsDir(); got != ".claude/skills" {
 		t.Fatalf("claude skillsDir = %q", got)
 	}
+	if got := HostCodex.skillsDir(); got != ".agents/skills" {
+		t.Fatalf("codex skillsDir = %q", got)
+	}
+	// The retired host keeps its directory so update can retire its files.
 	if got := HostDSH.skillsDir(); got != ".dsh/skills" {
 		t.Fatalf("dsh skillsDir = %q", got)
 	}
 }
 
 func TestHostCapabilities(t *testing.T) {
-	if HostClaude.writesBootstrap() || !HostDSH.writesBootstrap() {
-		t.Fatal("only DSH writes the AGENTS.md bootstrap")
+	if HostClaude.writesBootstrap() || !HostCodex.writesBootstrap() {
+		t.Fatal("only Codex writes the AGENTS.md bootstrap")
 	}
 }

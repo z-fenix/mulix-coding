@@ -110,10 +110,10 @@ func TestSetupCaseOnlySpellingRetainsPin(t *testing.T) {
 }
 
 func TestSetupRejectsStaleLayoutResources(t *testing.T) {
-	for _, rel := range []string{".claude/skills/mulix-clarify/SKILL.md", ".claude/skills/subagent-driven-development/scripts/task-brief", ".dsh/skills/executing-plans/scripts/task-start"} {
+	for _, rel := range []string{".claude/skills/mulix-clarify/SKILL.md", ".claude/skills/subagent-driven-development/scripts/task-brief", ".agents/skills/executing-plans/scripts/task-start"} {
 		t.Run(rel, func(t *testing.T) {
 			root := t.TempDir()
-			args := []string{"_setup", "--dir", root, "--host", "claude,dsh", "--tracker", "markdown"}
+			args := []string{"_setup", "--dir", root, "--host", "claude,codex", "--tracker", "markdown"}
 			if out, err := runPresetCLI(t, args...); err != nil {
 				t.Fatalf("fresh setup: %v %s", err, out)
 			}
@@ -143,15 +143,15 @@ func TestSetupRejectsStaleRetainedHost(t *testing.T) {
 	for _, force := range []bool{false, true} {
 		t.Run(fmt.Sprintf("force=%v", force), func(t *testing.T) {
 			root := t.TempDir()
-			if out, err := runPresetCLI(t, "_setup", "--dir", root, "--host", "claude,dsh", "--tracker", "markdown"); err != nil {
+			if out, err := runPresetCLI(t, "_setup", "--dir", root, "--host", "claude,codex", "--tracker", "markdown"); err != nil {
 				t.Fatalf("initial dual-host setup: %v %s", err, out)
 			}
 			config := filepath.Join(root, ".mulix/tracker.json")
 			if err := os.Remove(config); err != nil {
 				t.Fatal(err)
 			}
-			const rel = ".dsh/skills/mulix-clarify/SKILL.md"
-			const stale = "stale DeepSeek Harness phase skill\n"
+			const rel = ".agents/skills/mulix-clarify/SKILL.md"
+			const stale = "stale Codex phase skill\n"
 			file := filepath.Join(root, filepath.FromSlash(rel))
 			if err := os.WriteFile(file, []byte(stale), 0644); err != nil {
 				t.Fatal(err)
@@ -181,7 +181,7 @@ func TestSetupProducesProjectGuidance(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "docs", "GLOSSARY.md"), []byte("glossary"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runPresetCLI(t, "_setup", "--dir", root, "--host", "dsh", "--tracker", "markdown"); err != nil {
+	if _, err := runPresetCLI(t, "_setup", "--dir", root, "--host", "codex", "--tracker", "markdown"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "docs/agents/triage-labels.md"))
@@ -356,10 +356,10 @@ func TestSetupUnownedGuidanceBlocksBeforeWrites(t *testing.T) {
 	if err := os.WriteFile(user, []byte("keep me\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runPresetCLI(t, "_setup", "--dir", root, "--host", "claude,dsh", "--tracker", "markdown"); err == nil {
+	if _, err := runPresetCLI(t, "_setup", "--dir", root, "--host", "claude,codex", "--tracker", "markdown"); err == nil {
 		t.Fatal("unowned guidance accepted")
 	}
-	for _, rel := range []string{".mulix", ".claude", ".dsh", "AGENTS.md", "docs/agents/domain.md", "docs/agents/triage-labels.md"} {
+	for _, rel := range []string{".mulix", ".claude", ".agents", ".codex", "AGENTS.md", "docs/agents/domain.md", "docs/agents/triage-labels.md"} {
 		if _, err := os.Lstat(filepath.Join(root, rel)); !os.IsNotExist(err) {
 			t.Errorf("preflight changed %s: %v", rel, err)
 		}
@@ -440,7 +440,7 @@ func testSetupStandalone(t *testing.T, skill []byte) {
 			t.Errorf("setup did not install %s: %v", rel, err)
 		}
 	}
-	for _, rel := range []string{".dsh/skills/setup-mulix", ".mulix/.installed/.claude/skills/setup-mulix"} {
+	for _, rel := range []string{".agents/skills/setup-mulix", ".mulix/.installed/.claude/skills/setup-mulix"} {
 		if _, err := os.Lstat(filepath.Join(root, rel)); !os.IsNotExist(err) {
 			t.Errorf("setup skill must not be installed or registered by the bridge: %s: %v", rel, err)
 		}
@@ -483,7 +483,7 @@ func TestSetupPendingRequiresExplicitChoice(t *testing.T) {
 	if err := os.WriteFile(userFile, []byte("keep user instructions\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"_setup", "--dir", root, "--host", "dsh", "--tracker", "gitlab", "--hostname", "git.example.test", "--project", "team/project"}
+	args := []string{"_setup", "--dir", root, "--host", "codex", "--tracker", "gitlab", "--hostname", "git.example.test", "--project", "team/project"}
 	if _, err := runPresetCLI(t, args...); err == nil {
 		t.Fatal("unreachable tracker accepted without explicit permission")
 	}
@@ -531,11 +531,11 @@ func TestSetupRejectsLinkedInstructionDirectory(t *testing.T) {
 
 func TestSetupRepeatAndConflictProtection(t *testing.T) {
 	root := t.TempDir()
-	args := []string{"_setup", "--dir", root, "--host", "dsh", "--tracker", "markdown"}
+	args := []string{"_setup", "--dir", root, "--host", "codex", "--tracker", "markdown"}
 	if _, err := runPresetCLI(t, args...); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, ".dsh/skills/brainstorming/SKILL.md")
+	path := filepath.Join(root, ".agents/skills/brainstorming/SKILL.md")
 	if err := os.WriteFile(path, []byte("custom user skill\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -554,35 +554,18 @@ func TestSetupRepeatAndConflictProtection(t *testing.T) {
 	}
 }
 
-func TestInitCmd_HostDSHInstallsDSHTree(t *testing.T) {
-	_ = chdirTemp(t)
+func TestInitCmd_RetiredDSHIsRefusedBeforeWriting(t *testing.T) {
+	dir := chdirTemp(t)
 
 	out, err := runPresetCLI(t, "_setup", "--tracker", "markdown", "--dir", ".", "--host", "dsh")
-	if err != nil {
-		t.Fatalf("init --host dsh: %v (output: %s)", err, out)
+	if err == nil {
+		t.Fatalf("_setup --host dsh succeeded: %s", out)
 	}
-
-	for _, rel := range []string{
-		filepath.Join(".dsh", "skills", "mulix-using", "SKILL.md"),
-		filepath.Join(".dsh", "skills", "brainstorming", "SKILL.md"),
-		filepath.Join("AGENTS.md"),
-	} {
-		if _, err := os.Stat(rel); err != nil {
-			t.Errorf("expected %s to exist: %v", rel, err)
-		}
+	if !strings.Contains(err.Error()+out, "codex") {
+		t.Errorf("expected the refusal to point at codex, got err=%v out=%s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(".claude", "settings.json")); !os.IsNotExist(err) {
-		t.Error("expected --host dsh to not write .claude/settings.json")
-	}
-	data, err := os.ReadFile(filepath.Join("AGENTS.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "`.dsh/skills/`") {
-		t.Errorf("expected AGENTS.md to name the dsh skills dir, got:\n%s", data)
-	}
-	if !strings.Contains(out, "DeepSeek Harness") {
-		t.Errorf("expected the DSH note in the output, got: %s", out)
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("refused setup wrote %d entries", len(entries))
 	}
 }
 
@@ -625,7 +608,7 @@ func TestInitCmd_HostCodexInstallsCodexTreeAndBothAgentsSections(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(".codex", "hooks.json")); err != nil {
 		t.Errorf("expected .codex/hooks.json: %v", err)
 	}
-	if strings.Contains(out, "Claude Code:") || strings.Contains(out, "DeepSeek Harness") {
+	if strings.Contains(out, "Claude Code:") {
 		t.Errorf("expected only the Codex note, got: %s", out)
 	}
 
@@ -648,8 +631,8 @@ func TestInitCmd_HostClaudeKeepsClaudeNote(t *testing.T) {
 	if !strings.Contains(out, "Claude Code") {
 		t.Errorf("expected the Claude Code note in the output, got: %s", out)
 	}
-	if strings.Contains(out, "DeepSeek Harness") {
-		t.Errorf("did not expect the DSH note for a claude-only init, got: %s", out)
+	if strings.Contains(out, "Codex:") {
+		t.Errorf("did not expect the Codex note for a claude-only init, got: %s", out)
 	}
 	if _, err := os.Stat(filepath.Join(".claude", "settings.json")); err != nil {
 		t.Errorf("expected the Claude hook settings to exist: %v", err)
@@ -659,13 +642,13 @@ func TestInitCmd_HostClaudeKeepsClaudeNote(t *testing.T) {
 func TestInitCmd_BothHosts(t *testing.T) {
 	_ = chdirTemp(t)
 
-	out, err := runPresetCLI(t, "_setup", "--tracker", "markdown", "--dir", ".", "--host", "claude,dsh")
+	out, err := runPresetCLI(t, "_setup", "--tracker", "markdown", "--dir", ".", "--host", "claude,codex")
 	if err != nil {
-		t.Fatalf("init --host claude,dsh: %v (output: %s)", err, out)
+		t.Fatalf("init --host claude,codex: %v (output: %s)", err, out)
 	}
 	for _, rel := range []string{
 		filepath.Join(".claude", "skills", "mulix-using", "SKILL.md"),
-		filepath.Join(".dsh", "skills", "mulix-using", "SKILL.md"),
+		filepath.Join(".agents", "skills", "mulix-using", "SKILL.md"),
 		filepath.Join(".claude", "settings.json"),
 		filepath.Join("AGENTS.md"),
 	} {
@@ -673,7 +656,7 @@ func TestInitCmd_BothHosts(t *testing.T) {
 			t.Errorf("expected %s to exist: %v", rel, err)
 		}
 	}
-	if !strings.Contains(out, "Claude Code") || !strings.Contains(out, "DeepSeek Harness") {
+	if !strings.Contains(out, "Claude Code:") || !strings.Contains(out, "Codex:") {
 		t.Errorf("expected both host notes in the output, got: %s", out)
 	}
 }
