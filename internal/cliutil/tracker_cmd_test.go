@@ -91,6 +91,15 @@ func init() {
 		os.Exit(0)
 	}
 	callOptions := strings.Join(args[4:], " ")
+	if gitlab && args[1] == "graphql" && len(args) >= 8 && args[4] == "-f" && args[6] == "-f" {
+		query, id := strings.TrimPrefix(args[5], "query="), strings.TrimPrefix(args[7], "id=")
+		if strings.Contains(query, "WorkItemWidgetLinkedItems") && len(args) == 8 {
+			fakeReadLinks(dir, id, true)
+		}
+		if strings.Contains(query, "workItemAddLinkedItems(") && len(args) == 12 {
+			fakeAddLink(dir, id, strings.TrimPrefix(args[9], "target="), strings.TrimPrefix(args[11], "type="), "workItemAddLinkedItems", true)
+		}
+	}
 	if gitlab && args[1] == "graphql" && len(args) == 8 && args[4] == "-f" && args[6] == "-f" && strings.Contains(args[5], "workItemUpdate(input:{id:$id,stateEvent:CLOSE})") {
 		fakeCloseIssue(dir, file, issues, strings.TrimPrefix(args[7], "id="), gitlab)
 	}
@@ -103,6 +112,15 @@ func init() {
 		}
 		if json.NewDecoder(os.Stdin).Decode(&request) != nil {
 			os.Exit(2)
+		}
+		if !gitlab && strings.Contains(request.Query, "subIssues(first:100)") {
+			fakeReadLinks(dir, request.Variables["issue"], false)
+		}
+		if !gitlab && strings.Contains(request.Query, "addSubIssue(") {
+			fakeAddLink(dir, request.Variables["issue"], request.Variables["child"], "RELATED", "addSubIssue", false)
+		}
+		if !gitlab && strings.Contains(request.Query, "addBlockedBy(") {
+			fakeAddLink(dir, request.Variables["issue"], request.Variables["blocker"], "BLOCKED_BY", "addBlockedBy", false)
 		}
 		if !gitlab && strings.Contains(request.Query, "closeIssue(input:{issueId:$issue})") {
 			fakeCloseIssue(dir, file, issues, request.Variables["issue"], gitlab)
@@ -167,6 +185,71 @@ func init() {
 		}
 	}
 	os.Exit(1)
+}
+
+type fakeLinkStore struct {
+	Children map[string][]string `json:"children"`
+	Blockers map[string][]string `json:"blockers"`
+}
+
+func loadFakeLinks(dir string) fakeLinkStore {
+	l := fakeLinkStore{Children: map[string][]string{}, Blockers: map[string][]string{}}
+	if data, err := os.ReadFile(filepath.Join(dir, "links.json")); err == nil && json.Unmarshal(data, &l) != nil {
+		os.Exit(2)
+	}
+	return l
+}
+
+// fakeReadLinks answers a provider's link listing for one Issue.
+func fakeReadLinks(dir, id string, gitlab bool) {
+	l := loadFakeLinks(dir)
+	type node struct {
+		ID string `json:"id"`
+	}
+	if !gitlab {
+		nodes := func(ids []string) map[string][]node {
+			out := []node{}
+			for _, id := range ids {
+				out = append(out, node{id})
+			}
+			return map[string][]node{"nodes": out}
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"node": map[string]any{"subIssues": nodes(l.Children[id]), "blockedBy": nodes(l.Blockers[id])}}})
+		os.Exit(0)
+	}
+	var items []map[string]any
+	for kind, ids := range map[string][]string{"RELATED": l.Children[id], "BLOCKED_BY": l.Blockers[id]} {
+		for _, target := range ids {
+			items = append(items, map[string]any{"linkType": kind, "workItem": node{target}})
+		}
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"workItem": map[string]any{"id": id, "widgets": []any{map[string]any{}, map[string]any{"linkedItems": map[string]any{"nodes": items}}}}}})
+	os.Exit(0)
+}
+
+// fakeAddLink records one link, or fails it on request to leave links pending.
+func fakeAddLink(dir, from, to, kind, operation string, gitlab bool) {
+	logFakeTrackerCall(dir, "links", kind+" "+from+" "+to)
+	if os.Getenv("MULIX_TRACKER_WORKFLOW_LINK_FAIL") != "" {
+		fmt.Fprintln(os.Stderr, "link failed: fake-sensitive-token")
+		os.Exit(1)
+	}
+	l := loadFakeLinks(dir)
+	if kind == "RELATED" {
+		l.Children[from] = append(l.Children[from], to)
+	} else {
+		l.Blockers[from] = append(l.Blockers[from], to)
+	}
+	data, err := json.Marshal(l)
+	if err != nil || os.WriteFile(filepath.Join(dir, "links.json"), data, 0600) != nil {
+		os.Exit(2)
+	}
+	if gitlab {
+		fmt.Printf(`{"data":{"workItemAddLinkedItems":{"workItem":{"id":%q},"errors":[]}}}`, from)
+	} else {
+		fmt.Printf(`{"data":{%q:{"issue":{"id":%q}}}}`, operation, from)
+	}
+	os.Exit(0)
 }
 
 func logFakeTrackerCall(dir, name, line string) {

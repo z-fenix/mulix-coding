@@ -96,3 +96,50 @@ func TestDesignSkillKeepsV2MainPathShort(t *testing.T) {
 		}
 	}
 }
+
+// v2 task cards lead with behavior, first verification and blockers, stay at
+// module level, and keep the native test mapping; v1 keeps its own card.
+func TestTaskTemplatesAndSkillForBothWorkflows(t *testing.T) {
+	raw, err := fs.ReadFile(assets.Templates, "templates/issue-task-template.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	last := -1
+	for _, field := range []string{"**Observable behavior:**", "**First verification:**", "**Blocked by:**", "**Seam:**", "**Modules and interfaces:**"} {
+		i := strings.Index(v2, field)
+		if i <= last {
+			t.Errorf("v2 task card should have %s after the previous field", field)
+		}
+		last = i
+	}
+	if strings.Contains(v2, "**Files and interfaces:**") || strings.Contains(v2, "exact signature") {
+		t.Error("v2 task cards stay at module level")
+	}
+	var block map[string]any
+	if err := quality.Block([]byte(v2), "mulix-tests", &block); err != nil {
+		t.Errorf("v2 task card keeps one mulix-tests fence: %v", err)
+	}
+	v1, err := fs.ReadFile(assets.Templates, "templates/v1/issue-task-template.md")
+	if err != nil || !strings.Contains(string(v1), "**Files and interfaces:**") {
+		t.Errorf("the v1 task card is kept for v1 changes: %v", err)
+	}
+
+	body, err := fs.ReadFile(assets.Skills, "skills/mulix-tasks/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(string(body), "\n"); lines > 80 {
+		t.Errorf("mulix-tasks SKILL.md has %d lines, want at most 80", lines)
+	}
+	for _, want := range []string{"single fresh context window", "**Blocked by:**", "mulix tracker publish tasks --dry-run", "references/v1.md", "references/remote.md"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("mulix-tasks SKILL.md should mention %s", want)
+		}
+	}
+	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
+		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-tasks", m[1])); err != nil {
+			t.Errorf("linked reference %s is missing: %v", m[1], err)
+		}
+	}
+}
