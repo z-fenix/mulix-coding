@@ -17,6 +17,10 @@ request before writing anything. An empty request is not a feature: ask for one.
 - Read `docs/agents/domain.md` and the glossary and ADRs it points to, the
   actual `.mulix/memory/constitution.md`, and the relevant code. Look facts up
   yourself; ask the human only for decisions.
+- Reproduce a reported defect before asking: run the observable behavior, or
+  for a hard bug follow `diagnosing-bugs` through its feedback loop only, in
+  private scratch. Its actual result goes in the Problem Statement and the
+  expected one becomes an AC; ask only what the reproduction leaves open.
 - Ask in rounds, each question with your recommendation, only about the
   product: its behavior, scope, acceptance and test seams. Stop when none of
   those is open; use stated defaults for the rest and record them as
