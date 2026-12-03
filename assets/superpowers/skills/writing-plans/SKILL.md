@@ -1,6 +1,6 @@
 ---
 name: writing-plans
-description: Use when you have a spec or requirements for a multi-step task, before touching code
+description: Use only when a mulix phase skill for a workflow v1 change names this skill.
 ---
 
 # Writing Plans

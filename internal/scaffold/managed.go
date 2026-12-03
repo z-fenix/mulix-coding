@@ -32,6 +32,10 @@ func (f managedFile) Mode() fs.FileMode {
 // project skills directory, like mulix's own.
 const SuperpowersDir = ".mulix/superpowers"
 
+// MattPocockDir is where the embedded Matt Pocock skills' license and
+// version stamp are installed; the skills go to each host's skills dir.
+const MattPocockDir = ".mulix/mattpocock"
+
 // managedFiles lists every file init installs and update refreshes, in a
 // stable order:
 //
@@ -42,7 +46,11 @@ const SuperpowersDir = ".mulix/superpowers"
 //     directory (SKILL.md plus its prompts, references, and scripts):
 //     assets/superpowers/skills/<name>/** → <host skills dir>/<name>/**,
 //     copied verbatim (no placeholder substitution)
+//   - for each requested host, every embedded Matt Pocock leaf skill, whole
+//     directory, copied verbatim:
+//     assets/mattpocock/skills/<name>/** → <host skills dir>/<name>/**
 //   - the superpowers license and version: → .mulix/superpowers/
+//   - the Matt Pocock license and version: → .mulix/mattpocock/
 //   - templates: assets/templates/* → .mulix/templates/*
 //
 // The constitution is deliberately not here: it's seeded once by init and
@@ -66,23 +74,32 @@ func managedFiles(hosts []Host) ([]managedFile, error) {
 			return nil
 		})
 	}
+	// mulix's own skills are host-aware; the embedded superpowers and Matt
+	// Pocock skills are upstream content and install verbatim.
+	skillSources := []struct {
+		fsys       fs.FS
+		srcRoot    string
+		substitute bool
+	}{{assets.Skills, "skills", true}, {assets.Superpowers, "superpowers/skills", false}, {assets.MattPocock, "mattpocock/skills", false}}
 	for _, h := range hosts {
-		dir := h.skillsDir()
-		// mulix's own skills are host-aware; the embedded superpowers
-		// skills are upstream content and install verbatim.
-		if err := add(assets.Skills, "skills", dir, true); err != nil {
-			return nil, err
-		}
-		if err := add(assets.Superpowers, "superpowers/skills", dir, false); err != nil {
-			return nil, err
+		for _, src := range skillSources {
+			if err := add(src.fsys, src.srcRoot, h.skillsDir(), src.substitute); err != nil {
+				return nil, err
+			}
 		}
 	}
-	for _, name := range []string{"LICENSE", "VERSION"} {
-		data, err := fs.ReadFile(assets.Superpowers, "superpowers/"+name)
-		if err != nil {
-			return nil, err
+	for _, vendor := range []struct {
+		fsys    fs.FS
+		srcRoot string
+		dest    string
+	}{{assets.Superpowers, "superpowers", SuperpowersDir}, {assets.MattPocock, "mattpocock", MattPocockDir}} {
+		for _, name := range []string{"LICENSE", "VERSION"} {
+			data, err := fs.ReadFile(vendor.fsys, vendor.srcRoot+"/"+name)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, managedFile{Rel: path.Join(vendor.dest, name), Data: data})
 		}
-		out = append(out, managedFile{Rel: path.Join(SuperpowersDir, name), Data: data})
 	}
 	if err := add(assets.Templates, "templates", ".mulix/templates", false); err != nil {
 		return nil, err

@@ -216,7 +216,7 @@ func validManagedRel(rel string) bool {
 	if identity == ".mulix/templates/overrides" || strings.HasPrefix(identity, ".mulix/templates/overrides/") {
 		return false
 	}
-	for _, prefix := range []string{".claude/skills/", ".dsh/skills/", ".mulix/templates/", ".mulix/superpowers/"} {
+	for _, prefix := range []string{".claude/skills/", ".dsh/skills/", ".mulix/templates/", ".mulix/superpowers/", ".mulix/mattpocock/"} {
 		if strings.HasPrefix(identity, prefix) && len(identity) > len(prefix) {
 			return true
 		}

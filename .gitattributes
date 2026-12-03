@@ -2,6 +2,8 @@
 # a CRLF checkout breaks their bash scripts (shebang + here-strings).
 assets/superpowers/** text eol=lf
 assets/superpowers/**/*.png binary
+# Embedded Matt Pocock skills install byte-for-byte as well.
+assets/mattpocock/** text eol=lf
 scripts/superpowers-overrides/** text eol=lf
 # Repository verification/sync scripts must also execute in a CRLF checkout.
 scripts/*.sh text eol=lf

@@ -1,6 +1,6 @@
 ---
 name: test-driven-development
-description: Use when implementing any feature or bugfix, before writing implementation code
+description: Use only when a mulix phase skill for a workflow v1 change names this skill.
 ---
 
 # Test-Driven Development (TDD)

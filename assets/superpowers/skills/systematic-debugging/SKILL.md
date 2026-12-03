@@ -1,6 +1,6 @@
 ---
 name: systematic-debugging
-description: Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes
+description: Use only when a mulix phase skill for a workflow v1 change names this skill.
 ---
 
 # Systematic Debugging

@@ -53,6 +53,7 @@
     {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestSessionScripts_BrainstormRejectsRelativeTempRoot", "os": ["windows"], "reason": "Unix TMPDIR semantics"},
     {"test": "github.com/z-fenix/mulix-coding/internal/cliutil#TestContextCLI_RelativeTempRootProducesNoPath", "os": ["windows"], "reason": "host expands relative temporary roots"},
     {"test": "github.com/z-fenix/mulix-coding/internal/sessionctx#TestScratchDir_RelativeTempRootIsRejected", "os": ["windows"], "reason": "host expands relative temporary roots"},
-    {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestVendorPatches_ResolveContextInsteadOfReadingActive", "os": ["linux", "darwin", "windows"], "reason": "set MULIX_SUPERPOWERS_SOURCE to matching upstream for regeneration proof"}
+    {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestVendorPatches_ResolveContextInsteadOfReadingActive", "os": ["linux", "darwin", "windows"], "reason": "set MULIX_SUPERPOWERS_SOURCE to matching upstream for regeneration proof"},
+    {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestMattPocockSync_RegeneratesPinnedBundle", "os": ["linux", "darwin", "windows"], "reason": "set MULIX_MATTPOCOCK_SOURCE to the pinned mattpocock/skills checkout for regeneration proof"}
   ]
 }

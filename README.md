@@ -225,6 +225,29 @@ separate completion markers and linked evidence. Existing files stay
 unchanged: legacy `# SDD ledger` identities and plain completion lines
 remain valid.
 
+## Embedded Matt Pocock skills
+
+Nine [Matt Pocock](https://github.com/mattpocock/skills) leaf skills are
+vendored into `assets/mattpocock/` (MIT; license and version installed to
+`.mulix/mattpocock/`) and installed beside the superpowers skills:
+`grilling`, `domain-modeling`, `codebase-design`, `tdd`, `two-axis-review`,
+`diagnosing-bugs`, `prototype`, `research` and `pr`. Workflow v2 phase skills
+wrap them ([ADR 0003](docs/adr/0003-delivery-flow-v2.md)); the bundle has no
+orchestrating skills that publish, commit or hand off on their own.
+
+`scripts/sync-mattpocock.sh <mattpocock-skills-dir>` regenerates the bundle
+from the pinned `v1.3.2` tag at `d1478fcb140db0b93c0c8df17bcfd311844749d0`.
+Files are copied verbatim except one rename: `code-review` installs as
+`two-axis-review`, because hosts ship their own `/code-review`, and the
+in-bundle reference to it follows. References to unbundled upstream skills
+are reported, not rewritten. Patches must match exactly once, and a failed
+sync leaves the embedded tree unchanged.
+
+The superpowers skills replaced by these (`brainstorming`, `writing-plans`,
+`test-driven-development`, `requesting-code-review`,
+`systematic-debugging`) stay installed for workflow v1 changes, with their
+descriptions limited to being named by a v1 phase skill.
+
 ## Install into a project
 
 Obtain [`assets/skills/setup-mulix/`](assets/skills/setup-mulix/) from the
@@ -721,6 +744,7 @@ bash scripts/smoke-e2e.sh       # seven phases in a throwaway Git repository
 bash scripts/smoke-sessions.sh  # multi-process sessions and stale-state gates
 bash scripts/smoke-update.sh    # update/rename/conflict/accept; needs Python 3
 bash scripts/sync-superpowers.sh <superpowers-dir>   # re-vendor superpowers
+bash scripts/sync-mattpocock.sh <mattpocock-skills-dir>   # re-vendor Matt Pocock skills
 ```
 
 Module: `github.com/z-fenix/mulix-coding`, Go 1.27.

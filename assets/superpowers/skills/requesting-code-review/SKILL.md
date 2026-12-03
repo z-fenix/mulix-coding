@@ -1,6 +1,6 @@
 ---
 name: requesting-code-review
-description: Use when completing tasks, implementing major features, or before merging to verify work meets requirements
+description: Use only when a mulix phase skill for a workflow v1 change names this skill.
 ---
 
 # Requesting Code Review
