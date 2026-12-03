@@ -53,7 +53,7 @@ specify → [design] → tasks → build → verify → archive
 
 | Phase   | What happens | Artifact |
 |---------|--------------|----------|
-| specify | `grilling` with `domain-modeling` asks until nothing material is open, then writes once with no separate shared-understanding check; classify bounded or architectural; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
+| specify | `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open, then writes once with no separate shared-understanding check; the agent decides the classification and other bookkeeping itself and lists them under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
 | tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded local plan self-reviews, others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits | per-task Markdown in `tasks_dir` |
 | build   | `tdd` per task through an executor; one authorization covers the task commits, asked here only if the task confirmation did not give it | code, tests and `sdd/<plan>/` evidence |

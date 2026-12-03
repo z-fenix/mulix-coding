@@ -17,18 +17,24 @@ request before writing anything. An empty request is not a feature: ask for one.
 - Read `docs/agents/domain.md` and the glossary and ADRs it points to, the
   actual `.mulix/memory/constitution.md`, and the relevant code. Look facts up
   yourself; ask the human only for decisions.
-- Ask in rounds, each question with your recommendation, until nothing that
-  would change scope, acceptance or the test seams is open. Use stated
-  defaults for the rest and record them as assumptions.
+- Ask in rounds, each question with your recommendation, only about the
+  product: its behavior, scope, acceptance and test seams. Stop when none of
+  those is open; use stated defaults for the rest and record them as
+  assumptions.
+- Decide Mulix's own bookkeeping yourself and never ask it as a question: the
+  classification, glossary and ADR edits, an empty or missing constitution,
+  and documentation the changed behavior makes stale. List each under the
+  spec's Assumptions; the human overrules any of them at the spec confirmation.
 - Update the glossary and ADRs as terms and decisions settle; the hook permits
-  the registered domain files in this phase. Offer an ADR only for a decision
+  the registered domain files in this phase. Add an ADR only for a decision
   that is hard to reverse, surprising without context and a real trade-off.
 - Agree the test seams: the public interfaces acceptance tests will drive.
   Prefer existing seams and the highest one that works.
-- Classify by impact, out loud. **bounded**: no change to a public interface,
+- Classify by impact yourself. **bounded**: no change to a public interface,
   permission boundary, data migration or deployment contract. Otherwise
   **architectural**; when in doubt, architectural. Record it with
-  `mulix state set design_track bounded` (or `architectural`).
+  `mulix state set design_track bounded` (or `architectural`) and state it,
+  with the impact that decides it, under Assumptions.
 - Once nothing material is open, write the spec. Don't ask separately whether
   you share an understanding: the spec confirmation below is the confirmation
   `grilling` waits for, given on the written result.
