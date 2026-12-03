@@ -158,7 +158,7 @@ authority the plan argues from, and conflicts inside the plan resolve
 against it. A plan with no reachable spec gets a ledger note saying so —
 rulings made without one are provisional.
 
-**REQUIRED SUB-SKILL:** load test-driven-development now,
+**REQUIRED SUB-SKILL:** load the TDD skill now: `tdd` for a mulix workflow v2 change and `test-driven-development` for v1 (`mulix state show` reports the workflow),
 before Task 1. It governs every step of every task below; a plan whose
 steps already say "write the failing test first" does not exempt you
 from reading it.
@@ -200,7 +200,7 @@ never in a call of its own.
 ### 2. Work the steps
 
 The plan's steps are already in RED-GREEN order; follow them in that
-order under test-driven-development, loaded at setup. A test
+order under the TDD skill loaded at setup. A test
 step's code is written first and run first. Watching it fail is a step,
 not a formality — a test that passes before the implementation exists is
 a finding about the test.

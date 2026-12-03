@@ -13,22 +13,24 @@ import (
 )
 
 type handoffView struct {
-	Change         string              `json:"change,omitempty"`
-	Phase          flow.Phase          `json:"phase,omitempty"`
-	Workflow       flow.Workflow       `json:"workflow,omitempty"`
-	Source         sessionctx.Source   `json:"source"`
-	LocalOnly      bool                `json:"local_only"`
-	Archived       bool                `json:"archived"`
-	Spec           string              `json:"spec,omitempty"`
-	Design         string              `json:"design,omitempty"`
-	DesignApproved bool                `json:"design_approved"`
-	Plan           string              `json:"plan,omitempty"`
-	Ledger         string              `json:"ledger,omitempty"`
-	Report         string              `json:"report,omitempty"`
-	Next           string              `json:"next"`
-	NextTask       int                 `json:"next_task,omitempty"`
-	Blockers       []string            `json:"blockers,omitempty"`
-	Tasks          []guard.HandoffTask `json:"tasks,omitempty"`
+	Change   string        `json:"change,omitempty"`
+	Phase    flow.Phase    `json:"phase,omitempty"`
+	Workflow flow.Workflow `json:"workflow,omitempty"`
+	// CommitAuthorized is reported for v2 changes in build only.
+	CommitAuthorized *bool               `json:"commit_authorized,omitempty"`
+	Source           sessionctx.Source   `json:"source"`
+	LocalOnly        bool                `json:"local_only"`
+	Archived         bool                `json:"archived"`
+	Spec             string              `json:"spec,omitempty"`
+	Design           string              `json:"design,omitempty"`
+	DesignApproved   bool                `json:"design_approved"`
+	Plan             string              `json:"plan,omitempty"`
+	Ledger           string              `json:"ledger,omitempty"`
+	Report           string              `json:"report,omitempty"`
+	Next             string              `json:"next"`
+	NextTask         int                 `json:"next_task,omitempty"`
+	Blockers         []string            `json:"blockers,omitempty"`
+	Tasks            []guard.HandoffTask `json:"tasks,omitempty"`
 }
 
 func newHandoffCmd() *cobra.Command {
@@ -60,6 +62,10 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 	}
 	s := *r.State
 	v.Workflow = s.WorkflowVersion()
+	if v.Workflow == flow.WorkflowV2 && s.Phase == flow.PhaseBuild && !s.Archived {
+		authorized := s.CommitAuthorized
+		v.CommitAuthorized = &authorized
+	}
 	v.Archived, v.Spec, v.Design, v.DesignApproved = s.Archived, s.SpecPath, s.DesignPath, s.DesignApproved
 	v.Plan, v.Report = s.PlanPath(), s.ReportPath
 	if s.Archived {
@@ -130,6 +136,13 @@ func printHandoff(w io.Writer, v handoffView) error {
 			fmt.Fprintf(&out, "workflow: %s\n", v.Workflow)
 		}
 		fmt.Fprintf(&out, "context: %s\n", v.Source)
+		if v.CommitAuthorized != nil {
+			if *v.CommitAuthorized {
+				fmt.Fprintln(&out, "commits: authorized on this change's branch; push, PR and merge need their own approval")
+			} else {
+				fmt.Fprintln(&out, "commits: not authorized; ask once before committing task work")
+			}
+		}
 		for _, field := range []struct{ name, path string }{{"spec", v.Spec}, {"design", v.Design}, {"plan", v.Plan}, {"ledger", v.Ledger}, {"report", v.Report}} {
 			if field.path != "" {
 				fmt.Fprintf(&out, "%s: %s\n", field.name, field.path)
