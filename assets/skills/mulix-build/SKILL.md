@@ -59,22 +59,22 @@ task card name; a new seam needs the human's confirmation first.
 3. Record verified step outcomes and command results in the task's
    `### Task N` ledger section. Task files are inputs, not progress files.
 4. Check the current GREEN/CHECK with `mulix test receipt --task N` (inline:
-   pass it to `task-done`) and close with
-   `- Task N: complete (receipt <id>)`. A missing or stale receipt is not
-   completion.
+   pass it to `task-done`) and close with `- Task N: complete (receipt <id>)`;
+   a missing or stale receipt is not completion.
 5. With commit authorization, commit the task's changes on the change's
    branch in the same step as its ledger line.
 
 Run tasks at once only through the parallel executor. After an amendment,
-resume from current receipts; old ledger entries stay history.
+resume from current receipts; old ledger entries stay history. Fix a
+blocked review that `mulix handoff` lists as one batch:
+[review fix](references/review-fix.md).
 
 ## Advance
 
 Keep ad-hoc logs and build output in the context's scratch `verification/`
 directory (see `mulix-using`). Report the task reviews' rulings and deferred
 findings; the whole change gets one two-axis review in verify, and
-integration waits for Archive. Then run
-`mulix guard build-complete` and `mulix state transition build-complete`. The
-guard checks the owning ledger and runner receipts; a ruling or checkbox is
-not proof of execution. If the plan needs a substantive change, stop and
-raise it with the human instead of editing approved inputs or forcing drift.
+integration waits for Archive. Then run `mulix guard build-complete` and
+`mulix state transition build-complete`: the guard checks the owning ledger
+and runner receipts, not rulings or checkboxes. Raise a substantive plan
+change with the human instead of editing approved inputs or forcing drift.
