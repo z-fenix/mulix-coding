@@ -25,7 +25,11 @@ src=$1
 repo=$(cd "$(dirname "$0")/.." && pwd)
 live="$repo/assets/mattpocock"
 expected_version=1.3.2
-expected_commit=d1478fcb140db0b93c0c8df17bcfd311844749d0
+expected_commit=58af1d77d729302e277e034758973e42561a63f8
+# The pin is upstream main after v1.3.2, which upstream has not released yet
+# and still calls 1.3.2 (#62). The build suffix keeps VERSION from claiming
+# the v1.3.2 release; leave it empty when the pin is a release tag.
+build_suffix=+58af1d77d729
 # upstream path -> installed name
 skills=(
   "skills/engineering/codebase-design:codebase-design"
@@ -79,7 +83,7 @@ for entry in "${skills[@]}"; do
   mv -- "$tree/${entry%%:*}" "$dest/skills/${entry##*:}"
 done
 mv -- "$tree/LICENSE" "$dest/LICENSE"
-printf '%s\n' "$version" > "$dest/VERSION"
+printf '%s\n' "$version$build_suffix" > "$dest/VERSION"
 
 # Installed byte-for-byte: a CRLF shebang line breaks scripts under bash.
 find "$dest" -type f -exec perl -pi -e 's/\r\n/\n/g' {} +
@@ -129,4 +133,4 @@ fi
 [ ! -e "$live" ] && [ ! -L "$live" ] || { printf 'vendor destination appeared during sync\n' >&2; exit 1; }
 mv -- "$dest" "$live"
 published=1
-printf 'vendored mattpocock-skills %s into %s (%s files)\n' "$version" "$live" "$files"
+printf 'vendored mattpocock-skills %s into %s (%s files)\n' "$version$build_suffix" "$live" "$files"

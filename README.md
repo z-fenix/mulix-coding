@@ -319,7 +319,10 @@ suggested fixes to the agent's environment, most severe first. It changes
 nothing and gates nothing.
 
 `scripts/sync-mattpocock.sh <mattpocock-skills-dir>` regenerates the bundle
-from the pinned `v1.3.2` tag at `d1478fcb140db0b93c0c8df17bcfd311844749d0`.
+from the pinned upstream commit `58af1d77d729302e277e034758973e42561a63f8`:
+`main` after `v1.3.2`, not yet released upstream, so the installed `VERSION`
+reads `1.3.2+58af1d77d729`. The pin moves to the next release tag once
+upstream publishes one.
 Files are copied verbatim except one rename: `code-review` installs as
 `two-axis-review`, because hosts ship their own `/code-review`, and the
 in-bundle reference to it follows. References to unbundled upstream skills

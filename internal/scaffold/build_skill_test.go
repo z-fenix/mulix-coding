@@ -87,10 +87,15 @@ func TestVerifySkillKeepsV2MainPathShort(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-verify SKILL.md has %d lines, want at most 80", lines)
 	}
-	for _, want := range []string{"`two-axis-review`", "standards: approved", "spec: approved", "review-package --worktree", "references/v1.md"} {
+	for _, want := range []string{"`two-axis-review`", "standards: approved", "spec: approved", "uncommitted and untracked", "references/v1.md"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-verify SKILL.md should mention %s", want)
 		}
+	}
+	// two-axis-review reviews uncommitted and untracked changes itself (#62),
+	// so v2 needs neither a worktree package nor a commit-only range.
+	if strings.Contains(string(body), "review-package") || strings.Contains(string(body), "...HEAD") {
+		t.Error("v2 verify should hand the whole candidate to two-axis-review")
 	}
 	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
 		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-verify", m[1])); err != nil {

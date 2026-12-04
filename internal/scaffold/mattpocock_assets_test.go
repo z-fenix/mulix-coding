@@ -79,8 +79,8 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 	if license := readProjectFile(t, root, ".mulix/mattpocock/LICENSE"); !strings.HasPrefix(license, "MIT License") {
 		t.Errorf("expected the MIT license, got %q", license)
 	}
-	if version := readProjectFile(t, root, ".mulix/mattpocock/VERSION"); version != "1.3.2\n" {
-		t.Errorf("expected pinned version 1.3.2, got %q", version)
+	if version := readProjectFile(t, root, ".mulix/mattpocock/VERSION"); version != "1.3.2+58af1d77d729\n" {
+		t.Errorf("expected pinned version 1.3.2+58af1d77d729, got %q", version)
 	}
 
 	files, err := managedFiles([]Host{HostClaude, HostCodex})
