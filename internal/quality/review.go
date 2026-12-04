@@ -3,6 +3,7 @@ package quality
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -39,16 +40,67 @@ func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
 	return subject, nil
 }
 
-func CurrentReviewReference(p Project) (string, error) {
+// ReviewBlock is a recorded two-axis review that found blocking findings in
+// its subject. It justifies returning to build while that subject is current.
+type ReviewBlock struct {
+	Subject  ReviewSubject `yaml:"subject" json:"subject"`
+	Reviewer string        `yaml:"reviewer" json:"reviewer"`
+	Blocking []string      `yaml:"blocking" json:"blocking"`
+	At       time.Time     `yaml:"at" json:"at"`
+}
+
+func currentReviewReport(p Project) ([]byte, error) {
 	report, err := VerificationReportPath(p)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	data, err := ReadProjectFile(p.Root, report)
 	if err != nil {
-		return "", fmt.Errorf("read review verdict: %w", err)
+		return nil, fmt.Errorf("read review verdict: %w", err)
+	}
+	return data, nil
+}
+
+func CurrentReviewReference(p Project) (string, error) {
+	data, err := currentReviewReport(p)
+	if err != nil {
+		return "", err
 	}
 	return reviewReference(data, p.TwoAxisReview)
+}
+
+// CurrentReviewVerdict reads the approved or blocked review record in the
+// verification report.
+func CurrentReviewVerdict(p Project) (ReviewVerdict, error) {
+	data, err := currentReviewReport(p)
+	if err != nil {
+		return ReviewVerdict{}, err
+	}
+	return parseReviewVerdict(data, p.TwoAxisReview)
+}
+
+// ValidateBlockedReview checks that a recorded blocked review still applies:
+// the delivery content is the one reviewed and the report still holds that
+// verdict.
+func ValidateBlockedReview(p Project, c Contract, block *ReviewBlock) error {
+	if block == nil || block.At.IsZero() {
+		return fmt.Errorf("no blocked review recorded; record the actual verdict with mulix review")
+	}
+	subject, err := CurrentReviewSubject(p, c)
+	if err != nil {
+		return err
+	}
+	if block.Subject != subject {
+		return fmt.Errorf("the blocked review no longer applies: reviewed content or acceptance inputs changed")
+	}
+	v, err := CurrentReviewVerdict(p)
+	if err != nil {
+		return err
+	}
+	if v.Result != ReviewBlocked || v.Reviewer != block.Reviewer || !slices.Equal(v.Blocking, block.Blocking) {
+		return fmt.Errorf("the blocked review no longer applies: the report holds a different verdict")
+	}
+	return nil
 }
 
 func ValidateContentReview(p Project, c Contract, approval *ReviewApproval) error {

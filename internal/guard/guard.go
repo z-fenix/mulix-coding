@@ -384,15 +384,25 @@ func checkVerifyResultPass(_ string, s flow.State) Result {
 	return Result{Name: "verify-result-pass", Pass: true}
 }
 
-func checkVerifyResultFail(_ string, s flow.State) Result {
-	if s.VerifyResult != flow.VerifyFail {
-		return Result{
-			Name: "verification-failed",
-			Pass: false,
-			Next: fmt.Sprintf("verify_result is %q, not %q; verify-fail should only be used when verification actually failed.", s.VerifyResult, flow.VerifyFail),
-		}
+// checkVerifyResultFail accepts a failed final run or, for a two-axis review
+// (ADR 0006), a recorded blocked review of the current delivery content.
+func checkVerifyResultFail(root string, s flow.State) Result {
+	if s.VerifyResult == flow.VerifyFail {
+		return Result{Name: "verification-failed", Pass: true}
 	}
-	return Result{Name: "verification-failed", Pass: true}
+	next := fmt.Sprintf("verify_result is %q, not %q, and no blocked review of the current content is recorded; verify-fail should only be used when verification actually failed.", s.VerifyResult, flow.VerifyFail)
+	if s.ReviewBlocked != nil {
+		p := s.QualityProject(root)
+		c, err := quality.LoadContract(p)
+		if err == nil {
+			err = quality.ValidateBlockedReview(p, c, s.ReviewBlocked)
+		}
+		if err == nil {
+			return Result{Name: "verification-failed", Pass: true}
+		}
+		next = err.Error()
+	}
+	return Result{Name: "verification-failed", Pass: false, Next: next}
 }
 
 func checkArchiveConfirmed(_ string, s flow.State) Result {

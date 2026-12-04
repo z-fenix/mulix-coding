@@ -15,7 +15,11 @@ import (
 //
 // 2: tracker.json and change state may record autonomy (ADR 0005), which
 // contract-1 binaries reject as unknown fields.
-const CLIContract = 2
+//
+// 3: change state may record a blocked review and a report digest rule on
+// the final receipt (ADR 0006). Contract-2 binaries reject the new fields
+// and would hash a report with a later review as changed.
+const CLIContract = 3
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.

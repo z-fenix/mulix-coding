@@ -66,6 +66,9 @@ func newStateShowCmd() *cobra.Command {
 		} else if !s.Archived {
 			fmt.Println("review_approval: not recorded")
 		}
+		if b := s.ReviewBlocked; b != nil && !s.Archived {
+			fmt.Printf("review_blocked: %d blocking findings by %q (validity checked at the guard)\n", len(b.Blocking), b.Reviewer)
+		}
 		if a := s.LatestAmendment(); a != nil {
 			fmt.Printf("amendments:    %d (latest %s -> %s; reason: %q; retired runs: %d)\n", len(s.Amendments), a.From, a.To, a.Reason, len(a.RetiredRuns))
 		}
