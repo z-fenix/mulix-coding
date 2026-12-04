@@ -147,25 +147,101 @@ type reviewAxes struct {
 	Spec      string `yaml:"spec"`
 }
 
-func reviewReference(data []byte, twoAxis bool) (string, error) {
+// Review results. Only a two-axis review may be blocked (ADR 0006).
+const (
+	ReviewApproved = "approved"
+	ReviewBlocked  = "blocked"
+)
+
+// DeferredFinding is a finding a two-axis review records without letting it
+// block approval: a judgement call, or a blocking finding the human waived.
+type DeferredFinding struct {
+	Axis    string `yaml:"axis" json:"axis"`
+	Finding string `yaml:"finding" json:"finding"`
+	Waiver  string `yaml:"waiver,omitempty" json:"waiver,omitempty"`
+}
+
+// ReviewVerdict is the review record written in the verification report.
+// The reviewer reference is a local claim, not identity authentication.
+type ReviewVerdict struct {
+	Reviewer string
+	Result   string
+	Blocking []string
+	Deferred []DeferredFinding
+}
+
+var (
+	errReviewNotApproved = errors.New("review requires an identified reviewer, approved result and no blocking findings")
+	errReviewAxes        = errors.New("review requires approved standards and spec axes")
+)
+
+func parseReviewVerdict(data []byte, twoAxis bool) (ReviewVerdict, error) {
 	var review struct {
-		Reviewer string      `yaml:"reviewer"`
-		Result   string      `yaml:"result"`
-		Axes     *reviewAxes `yaml:"axes,omitempty"`
-		Blocking []string    `yaml:"blocking"`
+		Reviewer string            `yaml:"reviewer"`
+		Result   string            `yaml:"result"`
+		Axes     *reviewAxes       `yaml:"axes,omitempty"`
+		Blocking []string          `yaml:"blocking"`
+		Deferred []DeferredFinding `yaml:"deferred,omitempty"`
 	}
 	if err := Block(data, "mulix-review", &review); err != nil {
+		return ReviewVerdict{}, err
+	}
+	v := ReviewVerdict{Reviewer: strings.TrimSpace(review.Reviewer), Result: review.Result, Blocking: review.Blocking, Deferred: review.Deferred}
+	if !concrete(review.Reviewer) {
+		return v, errReviewNotApproved
+	}
+	if !twoAxis {
+		// The v1 record is unchanged: approved only, axes optional but,
+		// once written, approved.
+		if review.Deferred != nil {
+			return v, fmt.Errorf("deferred findings need a two-axis review")
+		}
+		if review.Result != ReviewApproved || len(review.Blocking) != 0 {
+			return v, errReviewNotApproved
+		}
+		if review.Axes != nil && (review.Axes.Standards != ReviewApproved || review.Axes.Spec != ReviewApproved) {
+			return v, errReviewAxes
+		}
+		return v, nil
+	}
+	axis := func(s string) bool { return s == ReviewApproved || s == ReviewBlocked }
+	if review.Axes == nil || !axis(review.Axes.Standards) || !axis(review.Axes.Spec) {
+		return v, fmt.Errorf("review requires standards and spec axes, each approved or blocked")
+	}
+	for _, d := range review.Deferred {
+		if (d.Axis != "standards" && d.Axis != "spec") || !concrete(d.Finding) || (d.Waiver != "" && !concrete(d.Waiver)) {
+			return v, fmt.Errorf("each deferred finding needs axis standards or spec and a cited finding, and a waiver needs its reason")
+		}
+	}
+	switch review.Result {
+	case ReviewApproved:
+		if len(review.Blocking) != 0 {
+			return v, errReviewNotApproved
+		}
+		if review.Axes.Standards != ReviewApproved || review.Axes.Spec != ReviewApproved {
+			return v, errReviewAxes
+		}
+	case ReviewBlocked:
+		cited := len(review.Blocking) != 0 && !slices.ContainsFunc(review.Blocking, func(f string) bool { return !concrete(f) })
+		if !cited || (review.Axes.Standards != ReviewBlocked && review.Axes.Spec != ReviewBlocked) {
+			return v, fmt.Errorf("a blocked review needs at least one blocked axis and its cited blocking findings")
+		}
+	default:
+		return v, fmt.Errorf("review result must be approved or blocked, got %q", review.Result)
+	}
+	return v, nil
+}
+
+// reviewReference returns the reviewer of an approved review record.
+func reviewReference(data []byte, twoAxis bool) (string, error) {
+	v, err := parseReviewVerdict(data, twoAxis)
+	if err != nil {
 		return "", err
 	}
-	if !concrete(review.Reviewer) || review.Result != "approved" || len(review.Blocking) != 0 {
-		return "", fmt.Errorf("review requires an identified reviewer, approved result and no blocking findings")
+	if v.Result != ReviewApproved {
+		return "", errReviewNotApproved
 	}
-	// Axes are optional for v1 records but, once written, must agree with
-	// the approved result.
-	if (twoAxis || review.Axes != nil) && (review.Axes == nil || review.Axes.Standards != "approved" || review.Axes.Spec != "approved") {
-		return "", fmt.Errorf("review requires approved standards and spec axes")
-	}
-	return strings.TrimSpace(review.Reviewer), nil
+	return v.Reviewer, nil
 }
 
 // VerificationReportPath selects the one report a final run can attest to.
@@ -229,10 +305,61 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 	if err != nil {
 		return err
 	}
-	if r.ReportDigest == "" || r.ReportDigest != Digest(data) {
+	digest, err := ReportDigest(r.ReportDigestRule, data)
+	if err != nil {
+		return err
+	}
+	if r.ReportDigest == "" || r.ReportDigest != digest {
 		return fmt.Errorf("verification report changed after execution")
 	}
 	return validateReview(data, p.TwoAxisReview)
+}
+
+// ReportDigestExcludesReview names the receipt rule that leaves mulix-review
+// fences and blank lines out of the report digest, so a two-axis review
+// recorded after the final run keeps that run's receipt current (ADR 0006).
+// The review stays bound to the delivery content by its own subject.
+const ReportDigestExcludesReview = "excludes-review"
+
+// ReportDigest hashes a verification report under a receipt's digest rule.
+// The empty rule, used by receipts that predate rules, hashes every byte.
+func ReportDigest(rule string, data []byte) (string, error) {
+	switch rule {
+	case "":
+		return Digest(data), nil
+	case ReportDigestExcludesReview:
+		return Digest(withoutReviewFences(data)), nil
+	}
+	return "", fmt.Errorf("unknown report digest rule %q; this receipt needs a newer mulix", rule)
+}
+
+// withoutReviewFences drops every mulix-review fence and every blank line
+// outside fences: inserting a review anywhere, with the blank lines around
+// it, leaves the result unchanged; any other edit changes it.
+func withoutReviewFences(data []byte) []byte {
+	var out []string
+	var fence string
+	var review bool
+	for _, line := range strings.Split(string(data), "\n") {
+		t := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		switch {
+		case fence == "" && fenceStart(t) != "":
+			fence = fenceStart(t)
+			review = strings.TrimSpace(t[len(fence):]) == "mulix-review"
+		case fence != "" && fenceEnd(t, fence):
+			fence = ""
+			if review {
+				review = false
+				continue
+			}
+		case fence == "" && t == "":
+			continue
+		}
+		if !review {
+			out = append(out, line)
+		}
+	}
+	return []byte(strings.Join(out, "\n"))
 }
 
 // Summary is retained in existing reports; full streams stay in private

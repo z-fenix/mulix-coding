@@ -17,9 +17,9 @@ import (
 func newReviewCmd() *cobra.Command {
 	var change, expect string
 	var dryRun bool
-	cmd := &cobra.Command{Use: "review", Short: "Preview or record an actual review of the current delivery content", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "review", Short: "Preview or record an actual review verdict on the current delivery content", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if dryRun == (expect != "") {
-			return fmt.Errorf("use --dry-run before review, then --expect TOKEN after actual approval")
+			return fmt.Errorf("use --dry-run before review, then --expect TOKEN after the actual verdict")
 		}
 		mode := sessionctx.Mutate
 		if dryRun {
@@ -49,23 +49,33 @@ func newReviewCmd() *cobra.Command {
 			if token != expect {
 				return fmt.Errorf("review token is stale; review the exact current content and acceptance again")
 			}
-			reviewer, err := quality.CurrentReviewReference(s.QualityProject(root))
+			verdict, err := quality.CurrentReviewVerdict(s.QualityProject(root))
 			if err != nil {
 				return err
 			}
 			s.RetireReviewApproval()
-			s.ReviewApproval = &quality.ReviewApproval{Subject: subject, Reviewer: reviewer, At: time.Now().UTC()}
+			now := time.Now().UTC()
+			if verdict.Result == quality.ReviewBlocked {
+				s.ReviewBlocked = &quality.ReviewBlock{Subject: subject, Reviewer: verdict.Reviewer, Blocking: verdict.Blocking, At: now}
+				return nil
+			}
+			s.ReviewBlocked = nil
+			s.ReviewApproval = &quality.ReviewApproval{Subject: subject, Reviewer: verdict.Reviewer, At: now}
 			return nil
 		}, nil)
 		if err != nil {
 			return err
+		}
+		if b := result.State.ReviewBlocked; b != nil && result.State.ReviewApproval == nil {
+			fmt.Printf("recorded blocked review for %s by %q with %d blocking findings; no tests were run. Return to build with mulix state transition verify-fail.\n", r.Change, b.Reviewer, len(b.Blocking))
+			return nil
 		}
 		fmt.Printf("recorded content-bound review for %s by %q; no tests were run\n", r.Change, result.State.ReviewApproval.Reviewer)
 		return nil
 	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (defaults to effective context)")
 	cmd.Flags().StringVar(&expect, "expect", "", "exact subject token shown before review")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview without recording approval")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview without recording a verdict")
 	return cmd
 }
 

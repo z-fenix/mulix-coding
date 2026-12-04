@@ -124,6 +124,10 @@ type State struct {
 	VerifyFailures int                      `yaml:"verify_failures"`
 	ReviewApproval *quality.ReviewApproval  `yaml:"review_approval,omitempty"`
 	ReviewHistory  []quality.ReviewApproval `yaml:"review_history,omitempty"`
+	// ReviewBlocked is the latest two-axis review that found blocking
+	// findings (ADR 0006). It lets verify-fail return to build and stays
+	// through the fix until an approval replaces it.
+	ReviewBlocked *quality.ReviewBlock `yaml:"review_blocked,omitempty"`
 
 	// QualityRuns are written by the test/verify commands, never state set.
 	// Reports are readable summaries; these receipts drive readiness checks.

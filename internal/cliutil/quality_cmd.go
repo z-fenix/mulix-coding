@@ -180,7 +180,10 @@ func replaceRun(s *flow.State, record quality.RunRecord) {
 	}
 	s.QualityRuns = append(records, record)
 }
-func appendQualityReport(root, rel, summary string, reviewed []byte) (string, error) {
+
+// appendQualityReport appends a run summary and returns the report digest
+// under rule. A non-nil reviewed snapshot must still match the report.
+func appendQualityReport(root, rel, summary string, reviewed []byte, rule string) (string, error) {
 	full, err := fileutil.ControlPath(root, rel, true)
 	if err != nil {
 		return "", err
@@ -199,7 +202,21 @@ func appendQualityReport(root, rel, summary string, reviewed []byte) (string, er
 	if err := fileutil.WriteFile(full, data, 0644); err != nil {
 		return "", err
 	}
-	return quality.Digest(data), nil
+	return quality.ReportDigest(rule, data)
+}
+
+// readReportSnapshot returns the report's current bytes, empty when it does
+// not exist yet, so appendQualityReport can refuse edits made during a run.
+func readReportSnapshot(root, rel string) ([]byte, error) {
+	full, err := fileutil.ControlPath(root, rel, true)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(full)
+	if os.IsNotExist(err) {
+		return []byte{}, nil
+	}
+	return data, err
 }
 
 func taskReceiptSummary(c quality.Contract, records []quality.RunRecord) string {
@@ -339,7 +356,11 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 	if task == 0 {
 		runErr = quality.ValidateTaskEvidence(p, contract, initial.QualityRuns)
 		if runErr == nil {
-			if p.TasksDir != "" {
+			if p.TwoAxisReview {
+				// v2 runs the final suite before the two-axis review (ADR
+				// 0006); only keep the report from changing during the run.
+				reviewed, runErr = readReportSnapshot(p.Root, report)
+			} else if p.TasksDir != "" {
 				reviewed, runErr = quality.ReadReviewedReport(p.Root, report, p.TwoAxisReview)
 			} else {
 				runErr = quality.ValidateReview(p.Root, report, p.TwoAxisReview)
@@ -385,7 +406,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 				record.Error = e.Error()
 				runErr = e
 			}
-			if p.TasksDir == "" {
+			if p.TasksDir == "" && !p.TwoAxisReview {
 				if e := quality.ValidateReview(p.Root, report, p.TwoAxisReview); e != nil {
 					record.Success = false
 					record.Error = e.Error()
@@ -404,7 +425,11 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 		if record.Success && task == 0 && p.TasksDir != "" {
 			summary += taskReceiptSummary(contract, current.QualityRuns)
 		}
-		digest, e := appendQualityReport(p.Root, report, summary, reviewed)
+		rule := ""
+		if task == 0 && p.TwoAxisReview {
+			rule = quality.ReportDigestExcludesReview
+		}
+		digest, e := appendQualityReport(p.Root, report, summary, reviewed, rule)
 		if e != nil {
 			if p.TasksDir != "" {
 				record.Success = false
@@ -414,6 +439,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 		}
 		if task == 0 {
 			record.ReportDigest = digest
+			record.ReportDigestRule = rule
 		}
 		replaceRun(current, record)
 		if task == 0 {

@@ -62,6 +62,7 @@ type RunRecord struct {
 	Success           bool            `yaml:"success" json:"success"`
 	Error             string          `yaml:"error,omitempty" json:"error,omitempty"`
 	ReportDigest      string          `yaml:"report_sha256,omitempty" json:"report_sha256,omitempty"`
+	ReportDigestRule  string          `yaml:"report_digest_rule,omitempty" json:"report_digest_rule,omitempty"`
 	ArtifactInputs    []ArtifactInput `yaml:"artifact_inputs,omitempty" json:"artifact_inputs,omitempty"`
 }
 
