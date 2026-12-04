@@ -32,9 +32,9 @@ current, then `mulix integration prepare`. Stage deliverable inputs only.
 
 **REQUIRED SUB-SKILL:** `pr` for a PR or MR body, in the glossary's terms.
 - **Summary:** the smallest view that shows the change.
-- **Evidence:** the actual final verification receipt and suites from
-  `report_path`, the two-axis review record, and the task receipts that
-  matter, as before and after runs. Claim nothing the receipts don't show.
+- **Evidence:** the final verification receipt and suites from `report_path`,
+  the two-axis review record with its `deferred` findings, and the task
+  receipts that matter, as before and after runs. Claim nothing else.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
 
 Record the request with `mulix integration link <number>`. A PR or kept work
