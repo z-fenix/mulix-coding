@@ -21,11 +21,11 @@ Build ran task reviews only; this is the change's one whole-change review.
 
 1. Run `mulix review --dry-run` for the current subject and keep its token.
 2. Invoke `two-axis-review` with the branch's recorded starting commit as the
-   fixed point, so it reviews `<base>...HEAD`, and the spec plus task files as
-   the spec source. If approved delivery content is still uncommitted, build
-   the scoped `review-package --worktree` described in `executing-plans` and
-   review that; a filtered or commit-only package cannot approve a dirty
-   candidate. Stop if the scope is unclear or packaging refuses the checkout.
+   fixed point and the spec plus task files as the spec source. It reviews
+   every change since that commit, uncommitted and untracked files included,
+   so a dirty candidate needs no separate package. If that diff holds work
+   outside this change, stop and ask; never stage, commit, stash or switch
+   branches to narrow it.
 3. Run each axis in a fresh subagent; on a host without subagents, run them
    one after the other here. Standards checks the repository's documented
    standards. Spec checks every AC/TC against the Acceptance Baseline &
