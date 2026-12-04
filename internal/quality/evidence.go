@@ -166,8 +166,11 @@ type DeferredFinding struct {
 type ReviewVerdict struct {
 	Reviewer string
 	Result   string
-	Blocking []string
-	Deferred []DeferredFinding
+	// BlockedAxes names the two-axis review's blocked axes, in the order
+	// standards, spec.
+	BlockedAxes []string
+	Blocking    []string
+	Deferred    []DeferredFinding
 }
 
 var (
@@ -207,6 +210,12 @@ func parseReviewVerdict(data []byte, twoAxis bool) (ReviewVerdict, error) {
 	axis := func(s string) bool { return s == ReviewApproved || s == ReviewBlocked }
 	if review.Axes == nil || !axis(review.Axes.Standards) || !axis(review.Axes.Spec) {
 		return v, fmt.Errorf("review requires standards and spec axes, each approved or blocked")
+	}
+	if review.Axes.Standards == ReviewBlocked {
+		v.BlockedAxes = append(v.BlockedAxes, "standards")
+	}
+	if review.Axes.Spec == ReviewBlocked {
+		v.BlockedAxes = append(v.BlockedAxes, "spec")
 	}
 	for _, d := range review.Deferred {
 		if (d.Axis != "standards" && d.Axis != "spec") || !concrete(d.Finding) || (d.Waiver != "" && !concrete(d.Waiver)) {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/guard"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
@@ -56,7 +57,10 @@ func newReviewCmd() *cobra.Command {
 			s.RetireReviewApproval()
 			now := time.Now().UTC()
 			if verdict.Result == quality.ReviewBlocked {
-				s.ReviewBlocked = &quality.ReviewBlock{Subject: subject, Reviewer: verdict.Reviewer, Blocking: verdict.Blocking, At: now}
+				// The commit is where the incremental re-review starts; a
+				// project outside Git records none.
+				revision, _ := gitread.Commit(cmd.Context(), root, "HEAD")
+				s.ReviewBlocked = &quality.ReviewBlock{Subject: subject, Reviewer: verdict.Reviewer, Revision: revision, Axes: verdict.BlockedAxes, Blocking: verdict.Blocking, At: now}
 				return nil
 			}
 			s.ReviewBlocked = nil

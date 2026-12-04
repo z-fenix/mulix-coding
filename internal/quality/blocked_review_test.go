@@ -123,3 +123,10 @@ func TestTwoAxisApprovalRefusesBlockingFindings(t *testing.T) {
 		t.Fatalf("placeholder reviewer accepted: %v", err)
 	}
 }
+
+func TestBlockedVerdictNamesItsBlockedAxes(t *testing.T) {
+	v, err := parseReviewVerdict([]byte("```mulix-review\nreviewer: independent reviewer\nresult: blocked\naxes:\n  standards: blocked\n  spec: blocked\nblocking:\n  - 'CONTRIBUTING.md: exported names need doc comments'\n  - 'AC-001: value lost'\n```\n"), true)
+	if err != nil || len(v.BlockedAxes) != 2 || v.BlockedAxes[0] != "standards" || v.BlockedAxes[1] != "spec" {
+		t.Fatalf("blocked axes = %v, %v; want [standards spec]", v.BlockedAxes, err)
+	}
+}

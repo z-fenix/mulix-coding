@@ -45,8 +45,12 @@ func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
 type ReviewBlock struct {
 	Subject  ReviewSubject `yaml:"subject" json:"subject"`
 	Reviewer string        `yaml:"reviewer" json:"reviewer"`
-	Blocking []string      `yaml:"blocking" json:"blocking"`
-	At       time.Time     `yaml:"at" json:"at"`
+	// Revision is the Git commit checked out when the verdict was recorded,
+	// the starting point of the incremental re-review. Empty outside Git.
+	Revision string    `yaml:"revision,omitempty" json:"revision,omitempty"`
+	Axes     []string  `yaml:"axes,omitempty" json:"axes,omitempty"`
+	Blocking []string  `yaml:"blocking" json:"blocking"`
+	At       time.Time `yaml:"at" json:"at"`
 }
 
 func currentReviewReport(p Project) ([]byte, error) {

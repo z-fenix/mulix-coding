@@ -9,8 +9,23 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/guard"
+	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 )
+
+// handoffBlockedReview is the latest blocked two-axis review (ADR 0006):
+// what the fix must address and where the incremental re-review starts.
+type handoffBlockedReview struct {
+	Reviewer string   `json:"reviewer"`
+	Revision string   `json:"revision,omitempty"`
+	Axes     []string `json:"axes,omitempty"`
+	Blocking []string `json:"blocking"`
+	// Status is "unfixed" while the delivery content is the one reviewed,
+	// "awaiting-re-review" once it changed, and "unknown" when the current
+	// content cannot be read for comparison.
+	Status string `json:"status"`
+	Note   string `json:"note,omitempty"`
+}
 
 type handoffView struct {
 	Change   string        `json:"change,omitempty"`
@@ -35,6 +50,9 @@ type handoffView struct {
 	// completion and that has not started closing. Parallel execution
 	// dispatches from it.
 	Ready []int `json:"ready,omitempty"`
+	// ReviewBlocked is listed until an approval replaces it or the change
+	// is archived.
+	ReviewBlocked *handoffBlockedReview `json:"review_blocked,omitempty"`
 }
 
 func newHandoffCmd() *cobra.Command {
@@ -76,6 +94,7 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 		v.Next = "Archived change: read historical evidence only."
 		return v
 	}
+	v.ReviewBlocked = readBlockedReview(root, s)
 	switch s.Phase {
 	case flow.PhaseBuild:
 		rows, ledger, note, err := guard.HandoffTasks(root, s)
@@ -118,16 +137,67 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 			return v
 		}
 		v.Next = "Active task evidence and closure agree locally. Use the normal build-complete guard."
+		if b := v.ReviewBlocked; b != nil && b.Status == "unfixed" {
+			v.Next = fmt.Sprintf("Fix the %s from the blocked review in one batch, under the tasks that own them, and take their receipts before build-complete.", blockingCount(b))
+		}
 	case flow.PhaseVerify:
 		appendLocalBlockers(&v, root, s, flow.EventVerifyPass)
 		v.Next = "Check current review and final test evidence through the normal Verify phase."
+		nextAfterBlockedReview(&v)
 	case flow.PhaseArchive:
 		appendLocalBlockers(&v, root, s, flow.EventArchived)
 		v.Next = "Check the approved target and actual integration through the normal Archive phase."
+		nextAfterBlockedReview(&v)
 	default:
 		v.Next = fmt.Sprintf("Resume %s using the recorded inputs and its normal guard.", s.Phase)
 	}
 	return v
+}
+
+func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
+	b := s.ReviewBlocked
+	if b == nil {
+		return nil
+	}
+	view := &handoffBlockedReview{Reviewer: b.Reviewer, Revision: b.Revision, Axes: b.Axes, Blocking: b.Blocking, Status: "unfixed"}
+	p := s.QualityProject(root)
+	c, err := quality.LoadContract(p)
+	var subject quality.ReviewSubject
+	if err == nil {
+		subject, err = quality.CurrentReviewSubject(p, c)
+	}
+	switch {
+	case err != nil:
+		view.Status, view.Note = "unknown", "the current content could not be compared with the reviewed content: "+err.Error()
+	case subject != b.Subject:
+		view.Status = "awaiting-re-review"
+	}
+	return view
+}
+
+func blockingCount(b *handoffBlockedReview) string {
+	if len(b.Blocking) == 1 {
+		return "1 blocking finding"
+	}
+	return fmt.Sprintf("%d blocking findings", len(b.Blocking))
+}
+
+// nextAfterBlockedReview points Verify and Archive at the blocked review:
+// back to build while it is unfixed, otherwise at the incremental re-review.
+func nextAfterBlockedReview(v *handoffView) {
+	b := v.ReviewBlocked
+	if b == nil {
+		return
+	}
+	if b.Status == "unfixed" {
+		v.Next = fmt.Sprintf("Return to build with mulix state transition verify-fail to fix the %s.", blockingCount(b))
+		return
+	}
+	since := "since the blocked review"
+	if b.Revision != "" {
+		since = "since revision " + b.Revision
+	}
+	v.Next = fmt.Sprintf("Re-review incrementally %s: confirm each listed finding is resolved, review only the changes since, then record the verdict.", since)
 }
 
 func appendLocalBlockers(v *handoffView, root string, s flow.State, event flow.Event) {
@@ -163,6 +233,29 @@ func printHandoff(w io.Writer, v handoffView) error {
 				ready[i] = fmt.Sprintf("Task %d", id)
 			}
 			fmt.Fprintf(&out, "ready: %s\n", strings.Join(ready, ", "))
+		}
+		if b := v.ReviewBlocked; b != nil {
+			fmt.Fprintf(&out, "blocked review: %s by %q", blockingCount(b), b.Reviewer)
+			if b.Revision != "" {
+				fmt.Fprintf(&out, " at revision %s", b.Revision)
+			}
+			switch b.Status {
+			case "unfixed":
+				fmt.Fprintln(&out, " (unfixed: the content is the one reviewed)")
+			case "awaiting-re-review":
+				fmt.Fprintln(&out, " (awaiting re-review: the content changed since)")
+			default:
+				fmt.Fprintf(&out, " (%s)\n", b.Status)
+			}
+			if len(b.Axes) > 0 {
+				fmt.Fprintf(&out, "  axes: %s\n", strings.Join(b.Axes, ", "))
+			}
+			for _, finding := range b.Blocking {
+				fmt.Fprintf(&out, "  - %s\n", finding)
+			}
+			if b.Note != "" {
+				fmt.Fprintf(&out, "  note: %s\n", b.Note)
+			}
 		}
 		for _, task := range v.Tasks {
 			fmt.Fprintf(&out, "Task %d: %s (%s)", task.ID, task.Status, task.Path)
