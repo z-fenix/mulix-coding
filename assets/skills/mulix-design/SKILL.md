@@ -5,10 +5,8 @@ description: Use when the active change is in the design phase, before any plan 
 
 # Design phase
 
-Run `mulix state show`. If it reports `workflow: v1`, follow
-[the v1 design phase](references/v1.md) instead. The rest of this skill is v2,
-where only **architectural** changes reach design: a bounded change's
-confirmed spec is its short design, and it leaves specify by `design-skipped`.
+Only **architectural** changes reach design: a bounded change's confirmed
+spec is its short design, and it leaves specify by `design-skipped`.
 
 Use this phase for the selected delivery change only. An unrelated request or
 a throwaway spike goes back to `mulix-using` for routing.

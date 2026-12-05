@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const approvedV1Review = "```mulix-review\nreviewer: independent reviewer\nresult: approved\nblocking: []\n```\n"
+const approvedReview = "```mulix-review\nreviewer: independent reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n"
 
 // A receipt names the rule its report digest used. Receipts without one
 // predate ADR 0006 and still bind every byte of the report.
@@ -24,7 +24,7 @@ func TestVerificationReportDigestRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewed := string(ran) + "\n" + approvedV1Review
+	reviewed := string(ran) + "\n" + approvedReview
 
 	legacy := record
 	legacy.ReportDigest = Digest(ran)
@@ -40,7 +40,7 @@ func TestVerificationReportDigestRules(t *testing.T) {
 		t.Fatalf("review recorded after the final run staled the receipt: %v", err)
 	}
 
-	put(t, p.Root, report, string(ran)+"Edited summary line.\n\n"+approvedV1Review)
+	put(t, p.Root, report, string(ran)+"Edited summary line.\n\n"+approvedReview)
 	requireQualityError(t, ValidateVerification(p, c, []RunRecord{current}, report), "verification report changed after execution")
 
 	put(t, p.Root, report, reviewed)
@@ -60,10 +60,10 @@ func TestReportDigestExcludesOnlyReviewFences(t *testing.T) {
 		return d
 	}
 	want := digest(base)
-	if got := digest(base + "\n" + approvedV1Review + "\n"); got != want {
+	if got := digest(base + "\n" + approvedReview + "\n"); got != want {
 		t.Fatal("an appended review fence changed the digest")
 	}
-	if got := digest("# Evidence\n\n" + approvedV1Review + "\n```text\nkept\n\n```\n- Suite unit: exit 0\n"); got != want {
+	if got := digest("# Evidence\n\n" + approvedReview + "\n```text\nkept\n\n```\n- Suite unit: exit 0\n"); got != want {
 		t.Fatal("a review fence placed between sections changed the digest")
 	}
 	for _, edited := range []string{

@@ -28,10 +28,9 @@ const (
 	ArchiveConfirmed ArchiveConfirmation = "confirmed"
 )
 
-// DesignTrack is the brainstorming path the design phase classified the
-// change into: how much design process it needed before approval. There
-// is no spike track: by the design phase the change has a clarified spec,
-// so its output is code that ships, not a throwaway answer.
+// DesignTrack is the impact class specify gives the change: how much design
+// process it needs before tasks. There is no spike track: exploration is not
+// registered as a delivery change, so its output is code that ships.
 type DesignTrack string
 
 const (
@@ -60,7 +59,7 @@ const (
 	ExecInline ExecutionMethod = "inline"
 	// ExecParallel: a fresh implementer per ready task, each in its own
 	// worktree at once, integrated one at a time in the main checkout where
-	// the receipts are taken. Workflow v2 with commit authorization only.
+	// the receipts are taken. Only with commit authorization.
 	ExecParallel ExecutionMethod = "parallel"
 )
 
@@ -74,10 +73,10 @@ func (m ExecutionMethod) Valid() bool {
 
 // State is the full persisted record for one change/feature moving through
 // the mulix workflow. One State lives at
-// .mulix/.runtime/<change-id>/state.yaml, next to the brainstorming and
-// execution artifacts the design and build phases produce for that
-// change. Unknown fields on disk are treated as errors by the
-// state package's loader (strict decoding): the state file is data the
+// .mulix/.runtime/<change-id>/state.yaml, next to the design and execution
+// artifacts the design and build phases produce for that change. Unknown
+// fields on disk are treated as errors by the state package's loader
+// (strict decoding): the state file is data the
 // tooling trusts, not free-form notes.
 type State struct {
 	Schema string `yaml:"schema"`
@@ -95,8 +94,7 @@ type State struct {
 	TasksPath  string `yaml:"tasks_path,omitempty"`
 	ReportPath string `yaml:"report_path,omitempty"`
 
-	ClarifySkipped bool `yaml:"clarify_skipped,omitempty"`
-	// SpecApproved records the human's confirmation of a v2 spec. For a
+	// SpecApproved records the human's confirmation of the spec. For a
 	// bounded change it also approves the design the spec records.
 	SpecApproved bool `yaml:"spec_approved,omitempty"`
 
@@ -110,7 +108,7 @@ type State struct {
 	// phase, of how tasks.md's "## Task N" sections get executed.
 	ExecutionMethod ExecutionMethod `yaml:"execution_method,omitempty"`
 	// CommitAuthorized records the human's one-time permission, given with
-	// the v2 task confirmation or else in build, to commit completed tasks
+	// the task confirmation or else in build, to commit completed tasks
 	// locally on the change's branch. It never covers pushing, opening a
 	// request or merging.
 	CommitAuthorized bool `yaml:"commit_authorized,omitempty"`
@@ -225,7 +223,6 @@ func (s State) QualityProject(root string) quality.Project {
 		p.TasksPath = s.PlanPath()
 	}
 	p.TaskSet = s.TaskSet()
-	p.TwoAxisReview = s.WorkflowVersion() == WorkflowV2
 	if a := s.LatestAmendment(); a != nil {
 		p.AmendedContract = a.ApprovedPlan
 		for _, task := range a.RetainedPrefix() {
@@ -233,15 +230,6 @@ func (s State) QualityProject(root string) quality.Project {
 		}
 	}
 	return p
-}
-
-// WorkflowVersion is the workflow the change follows: its recorded version,
-// or v1 for state written before versions were recorded.
-func (s State) WorkflowVersion() Workflow {
-	if s.Workflow == "" {
-		return WorkflowV1
-	}
-	return s.Workflow
 }
 
 // New returns a fresh State for a newly created change, starting in the
@@ -253,6 +241,7 @@ func New(change, branch string) State {
 		Change:       change,
 		Branch:       branch,
 		Phase:        PhaseSpecify,
+		Workflow:     WorkflowV2,
 		VerifyResult: VerifyPending,
 		CreatedAt:    now,
 		UpdatedAt:    now,

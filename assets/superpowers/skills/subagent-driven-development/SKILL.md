@@ -77,8 +77,8 @@ digraph process {
     "Setup: worktree, ledger check, read plan, pre-flight review" [shape=box];
     "More tasks remain?" [shape=diamond];
     "Final review and finish: read references/final-review.md" [shape=box];
-    "Final review clean: keep this plan's workspace" [shape=box];
-    "Use finishing-a-development-branch" [shape=box style=filled fillcolor=lightgreen];
+    "Keep this plan's workspace" [shape=box];
+    "Return to mulix-build" [shape=box style=filled fillcolor=lightgreen];
 
     "Setup: worktree, ledger check, read plan, pre-flight review" -> "Dispatch implementer subagent (./implementer-prompt.md)";
     "Dispatch implementer subagent (./implementer-prompt.md)" -> "Implementer asks questions?";
@@ -93,8 +93,8 @@ digraph process {
     "Append completion to ledger, mark todo complete" -> "More tasks remain?";
     "More tasks remain?" -> "Dispatch implementer subagent (./implementer-prompt.md)" [label="yes"];
     "More tasks remain?" -> "Final review and finish: read references/final-review.md" [label="no"];
-    "Final review and finish: read references/final-review.md" -> "Final review clean: keep this plan's workspace";
-    "Final review clean: keep this plan's workspace" -> "Use finishing-a-development-branch";
+    "Final review and finish: read references/final-review.md" -> "Keep this plan's workspace";
+    "Keep this plan's workspace" -> "Return to mulix-build";
 }
 ```
 
@@ -345,15 +345,10 @@ parked-with-ruling at the cap.
 
 ## Final Review
 
-**Mulix workflow v2:** skip this final whole-change review. Append
-`Final review: deferred to mulix verify (workflow v2)` to the ledger with
-the last task's bookkeeping, keep this plan's workspace, and return to the
-mulix-build phase skill: the change gets one two-axis review in verify.
-Workflow v1 changes run the review below.
-
 When every task is complete, read
-[references/final-review.md](references/final-review.md) and follow it. It
-covers the whole-branch review, its single fix wave, and how you finish.
+[references/final-review.md](references/final-review.md) and follow it.
+Under mulix it defers the whole-change review to `mulix verify` and covers
+how you finish.
 
 ## Common Rationalizations
 

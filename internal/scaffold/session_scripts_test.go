@@ -1,10 +1,8 @@
 package scaffold
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -14,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
@@ -159,123 +156,6 @@ func TestSessionScripts_BadBindingFailsWithoutCreatingSharedArtifacts(t *testing
 	}
 }
 
-// The probe replaces only the external server process in an installed temporary
-// skill. The real Bash script and mulix CLI still determine every path/env value.
-const brainProbeJS = `const fs = require('fs');
-const snapshot = {dir:process.env.BRAINSTORM_DIR,port:process.env.BRAINSTORM_PORT_FILE,token:process.env.BRAINSTORM_TOKEN_FILE};
-console.log(JSON.stringify(snapshot));
-const timer=setInterval(()=>{if(fs.existsSync(process.env.MULIX_PROBE_STOP)){clearInterval(timer);process.exit(0)}},20);
-`
-
-type brainSnapshot struct {
-	Dir   string `json:"dir"`
-	Port  string `json:"port"`
-	Token string `json:"token"`
-}
-
-func installBrainProbe(t *testing.T, script string) {
-	t.Helper()
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node unavailable")
-	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(script), "server.cjs"), []byte(brainProbeJS), 0600); err != nil {
-		t.Fatal(err)
-	}
-}
-func brainProbe(t *testing.T, root, script, id string) brainSnapshot {
-	t.Helper()
-	installBrainProbe(t, script)
-	stop := filepath.Join(t.TempDir(), "stop")
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	cmd := scriptCommand(ctx, root, id, script, "--project-dir", filepath.ToSlash(root), "--foreground")
-	cmd.Env = append(cmd.Env, "MULIX_PROBE_STOP="+stop)
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.WriteFile(stop, []byte("stop"), 0600)
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			cancel()
-			<-done
-		}
-		cancel()
-	})
-	ready := make(chan string, 1)
-	go func() { line, _ := bufio.NewReader(out).ReadString('\n'); ready <- line }()
-	var snapshot brainSnapshot
-	select {
-	case line := <-ready:
-		if err := json.Unmarshal([]byte(line), &snapshot); err != nil {
-			t.Fatalf("probe output: %q %v", line, err)
-		}
-	case <-ctx.Done():
-		t.Fatal("probe startup timeout")
-	}
-	return snapshot
-}
-func TestSessionScripts_GlobalSwitchOnlyAffectsNewInvocation(t *testing.T) {
-	root, skills, store := sessionScriptFixture(t)
-	script := filepath.Join(root, skills, "brainstorming", "scripts", "start-server.sh")
-	if err := state.SetActive(root, "X"); err != nil {
-		t.Fatal(err)
-	}
-	firstScratch := scriptScratch(t, store, "")
-	first := brainProbe(t, root, script, "")
-	if err := state.SetActive(root, "Y"); err != nil {
-		t.Fatal(err)
-	}
-	secondScratch := scriptScratch(t, store, "")
-	second := brainProbe(t, root, script, "")
-	for _, item := range []struct {
-		got     brainSnapshot
-		scratch string
-	}{{first, firstScratch}, {second, secondScratch}} {
-		assertBrainScratch(t, item.got, item.scratch)
-	}
-	if firstScratch == secondScratch {
-		t.Fatal("global switch did not scope the next invocation")
-	}
-	boundScratch := scriptScratch(t, store, "A")
-	bound := brainProbe(t, root, script, "A")
-	assertBrainScratch(t, bound, boundScratch)
-}
-func TestSessionScripts_BrainstormBadBindingCreatesNoArtifacts(t *testing.T) {
-	root, skills, store := sessionScriptFixture(t)
-	scratch := scriptScratch(t, store, "A")
-	script := filepath.Join(root, skills, "brainstorming", "scripts", "start-server.sh")
-	installBrainProbe(t, script)
-	p := filepath.Join(root, ".mulix", "sessions", fmt.Sprintf("%x.json", sha256.Sum256([]byte("A"))))
-	if err := os.WriteFile(p, []byte("{"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	stop := filepath.Join(t.TempDir(), "stop")
-	if err := os.WriteFile(stop, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	before := runtimeFiles(t, root)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := scriptCommand(ctx, root, "A", script, "--project-dir", filepath.ToSlash(root), "--foreground")
-	cmd.Env = append(cmd.Env, "MULIX_PROBE_STOP="+stop)
-	out, err := cmd.CombinedOutput()
-	after := runtimeFiles(t, root)
-	if err == nil || !slices.Equal(before, after) {
-		t.Fatalf("brainstorm hid error or wrote artifacts: %v %s", err, out)
-	}
-	if _, err := os.Lstat(scratch); !os.IsNotExist(err) {
-		t.Fatalf("bad binding created scratch output: %v", err)
-	}
-}
 func TestSessionScripts_NestedRootAndSpaceInPath(t *testing.T) {
 	root, _, _ := sessionScriptFixture(t)
 	inner := filepath.Join(root, "nested project")
@@ -311,10 +191,10 @@ func TestVendorPatches_ResolveContextInsteadOfReadingActive(t *testing.T) {
 		t.Fatalf("clone pinned source: %v %s", err, out)
 	}
 	exclude := filepath.Join(checkout, ".git", "info", "exclude")
-	if err := os.WriteFile(exclude, []byte("/skills/brainstorming/local-note.md\n"), 0600); err != nil {
+	if err := os.WriteFile(exclude, []byte("/skills/executing-plans/local-note.md\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	writeProjectFile(t, checkout, "skills/brainstorming/local-note.md", "local ignored note\n")
+	writeProjectFile(t, checkout, "skills/executing-plans/local-note.md", "local ignored note\n")
 	source = checkout
 	scripts := filepath.Join(repo, "scripts")
 	if err := os.MkdirAll(scripts, 0700); err != nil {
@@ -343,7 +223,7 @@ func TestVendorPatches_ResolveContextInsteadOfReadingActive(t *testing.T) {
 	sync := func() ([]byte, error) {
 		return exec.Command("bash", filepath.ToSlash(copyScript), filepath.ToSlash(source)).CombinedOutput()
 	}
-	drifted := strings.Replace(string(data), "# Generate unique session directory", "# Intentional test drift", 1)
+	drifted := strings.Replace(string(data), "Enumerate subagent transcripts", "Intentional test drift", 1)
 	if drifted == string(data) {
 		t.Fatal("test cannot inject patch drift")
 	}
@@ -366,7 +246,7 @@ func TestVendorPatches_ResolveContextInsteadOfReadingActive(t *testing.T) {
 	if got, err := os.ReadFile(before); err != nil || strings.TrimSpace(string(got)) != "7.0.2" {
 		t.Fatalf("published wrong version: %q %v", got, err)
 	}
-	if _, err := os.Lstat(filepath.Join(vendorRoot, "skills", "brainstorming", "local-note.md")); !os.IsNotExist(err) {
+	if _, err := os.Lstat(filepath.Join(vendorRoot, "skills", "executing-plans", "local-note.md")); !os.IsNotExist(err) {
 		t.Fatalf("ignored checkout file was published: %v", err)
 	}
 	snapshot := func() []string {
@@ -396,12 +276,10 @@ func TestVendorPatches_ResolveContextInsteadOfReadingActive(t *testing.T) {
 	if out, err := sync(); err != nil || !slices.Equal(first, snapshot()) {
 		t.Fatalf("same pinned input did not regenerate byte-for-byte: %v %s", err, out)
 	}
-	root, _, store := sessionScriptFixture(t)
+	root, _, _ := sessionScriptFixture(t)
 	sdd := filepath.Join(repo, "assets", "superpowers", "skills", "subagent-driven-development", "scripts", "sdd-workspace")
 	out, err = scriptCommand(context.Background(), root, "A", sdd, "docs/changes/X/tasks.md").CombinedOutput()
 	if err != nil || !strings.Contains(filepath.ToSlash(string(out)), "/.mulix/.runtime/X/sdd/tasks") {
 		t.Fatalf("regenerated workspace: %v %s", err, out)
 	}
-	brain := brainProbe(t, root, filepath.Join(repo, "assets", "superpowers", "skills", "brainstorming", "scripts", "start-server.sh"), "A")
-	assertBrainScratch(t, brain, scriptScratch(t, store, "A"))
 }

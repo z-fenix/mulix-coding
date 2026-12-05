@@ -5,9 +5,6 @@ description: Use when the active change is in the archive phase, after verificat
 
 # Archive phase
 
-Run `mulix state show`. If it reports `workflow: v1`, follow
-[the v1 archive phase](references/v1.md) instead. The rest of this skill is v2.
-
 Read the verified report at `report_path`, the current verification receipt
 and the evidence of any delivery gate the constitution adds. Stop on missing
 evidence, input drift or an open blocker; return to the phase that owns it.

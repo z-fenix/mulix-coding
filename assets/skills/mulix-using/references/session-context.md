@@ -97,8 +97,8 @@ not Y, until explicitly repaired or unbound.
 
 For retained runtime artifacts, query `mulix context show --field runtime-dir`
 with the same identity; the SDD scripts use that query themselves. For temporary
-material, query `mulix context show --field scratch-dir`; the brainstorm launcher
-uses this query. A query error stops creation. With no current change, JSON
+material, query `mulix context show --field scratch-dir`. A query error stops
+creation. With no current change, JSON
 inspection succeeds with an empty `runtime_dir` and a valid `scratch_dir`, while
 querying `runtime-dir` alone fails. Each running tool/script keeps its startup
 snapshot; a switch affects the next call, not an already-running process.

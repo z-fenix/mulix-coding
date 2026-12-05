@@ -1,4 +1,4 @@
-# Review fix (workflow v2)
+# Review fix
 
 `mulix handoff` lists the blocked review: its blocking findings, each led by
 its axis, and the revision it reviewed. Fix every listed finding as one batch;

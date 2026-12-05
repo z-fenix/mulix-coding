@@ -40,11 +40,8 @@ func (s State) CheckAmendmentTarget(to Phase) error {
 	if s.Archived {
 		return fmt.Errorf("archived change %q is read-only; create a new change", s.Change)
 	}
-	if to == PhaseClarify && s.WorkflowVersion() == WorkflowV2 {
-		return fmt.Errorf("workflow v2 has no clarify phase; amend to specify, design or tasks")
-	}
-	if to != PhaseSpecify && to != PhaseClarify && to != PhaseDesign && to != PhaseTasks {
-		return fmt.Errorf("amend to specify, clarify, design, or tasks; use the existing build recovery for implementation-only feedback")
+	if to != PhaseSpecify && to != PhaseDesign && to != PhaseTasks {
+		return fmt.Errorf("amend to specify, design, or tasks; use the existing build recovery for implementation-only feedback")
 	}
 	if !IsBefore(to, s.Phase) {
 		return fmt.Errorf("an amendment must return to an earlier phase (current %s, requested %s)", s.Phase, to)
@@ -56,7 +53,7 @@ func (s *State) BeginAmendment(a Amendment) {
 	if s.Integration != nil && s.Integration.Candidate != nil {
 		a.PriorCandidate = s.Integration.Candidate.OID
 	}
-	a.RetainedDesign = s.DesignApproved && (a.To == PhaseClarify || a.To == PhaseTasks)
+	a.RetainedDesign = s.DesignApproved && a.To == PhaseTasks
 	a.DesignTrack = s.DesignTrack
 	var live []quality.RunRecord
 	prefix := a.RetainedPrefix()
@@ -78,19 +75,12 @@ func (s *State) BeginAmendment(a Amendment) {
 	s.RetireReviewApproval()
 	s.invalidateVerification()
 	s.ArchiveConfirmation = ArchivePending
-	if a.To == PhaseSpecify || a.To == PhaseClarify {
-		s.ClarifySkipped = false
-	}
 	if a.To == PhaseSpecify || a.To == PhaseDesign {
-		track := s.DesignTrack
-		s.DesignTrack, s.DesignPath, s.DesignApproved = "", "", false
-		// A v2 classification only moves up: returning to specify keeps it,
+		// A classification only moves up: returning to specify keeps it,
 		// and design work makes a bounded change architectural.
-		if s.WorkflowVersion() == WorkflowV2 {
-			s.DesignTrack = track
-			if a.To == PhaseDesign {
-				s.DesignTrack = TrackArchitectural
-			}
+		s.DesignPath, s.DesignApproved = "", false
+		if a.To == PhaseDesign {
+			s.DesignTrack = TrackArchitectural
 		}
 	}
 	if a.To == PhaseSpecify {
@@ -99,10 +89,10 @@ func (s *State) BeginAmendment(a Amendment) {
 	s.Phase = a.To
 }
 
-// CanDowngradeTrack reports whether a v2 change may still move from
+// CanDowngradeTrack reports whether a change may still move from
 // architectural to bounded: only while its first spec is unconfirmed in
-// specify. v1 changes classify freely in design.
+// specify.
 func (s State) CanDowngradeTrack() bool {
-	return s.WorkflowVersion() != WorkflowV2 || s.DesignTrack != TrackArchitectural ||
+	return s.DesignTrack != TrackArchitectural ||
 		(s.Phase == PhaseSpecify && !s.SpecApproved && len(s.Amendments) == 0)
 }

@@ -43,7 +43,7 @@ Subagent (general-purpose):
 
     Once you're clear on requirements:
     1. Implement exactly what the task specifies
-    2. Write tests (following TDD if task says to: `tdd` for a mulix workflow v2 change and `test-driven-development` for v1)
+    2. Write tests (following TDD with `tdd` if task says to)
     3. Verify implementation works
     4. Commit your work
     5. Self-review (see below)

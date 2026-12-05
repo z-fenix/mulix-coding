@@ -110,20 +110,3 @@ func TestV2TaskPublicationLinksSubIssuesAndBlockers(t *testing.T) {
 		})
 	}
 }
-
-// v1 changes publish tasks exactly as before, without links.
-func TestV1TaskPublicationAddsNoLinks(t *testing.T) {
-	f := newTrackerFixture(t)
-	f.publishSpec()
-	f.writeTwoTasks()
-	s := f.load()
-	s.Phase = flow.PhaseTasks
-	saveStateForTest(t, f.root, s)
-	if preview := f.success("publish", "tasks", "--dry-run"); strings.Contains(preview, "Link ") {
-		t.Fatalf("v1 plans no links:\n%s", preview)
-	}
-	f.publishTasks()
-	if calls := f.calls("links"); calls != "" {
-		t.Fatalf("v1 publication wrote links: %s", calls)
-	}
-}

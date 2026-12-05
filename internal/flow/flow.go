@@ -10,40 +10,33 @@ import (
 	"slices"
 )
 
-// Workflow is the phase-rule version a change was registered under. A
-// change keeps it until archived; a tool upgrade never switches it.
+// Workflow is the phase-rule version a change was registered under. v2 is
+// the only one left: the seven-phase v1 flow was retired (ADR 0007), and
+// the state loader refuses a change that records v1 or no workflow.
 type Workflow string
 
-const (
-	// WorkflowV1 is the seven-phase flow. State written before versions
-	// existed records no workflow and reads as v1.
-	WorkflowV1 Workflow = "v1"
-	// WorkflowV2 is the flow every newly registered change follows (ADR 0003).
-	WorkflowV2 Workflow = "v2"
-)
+// WorkflowV2 is the flow every change follows (ADR 0003).
+const WorkflowV2 Workflow = "v2"
 
-// Workflows lists every known workflow version.
-var Workflows = []Workflow{WorkflowV1, WorkflowV2}
-
-// Valid reports whether w is a known workflow version.
+// Valid reports whether w is the supported workflow version.
 func (w Workflow) Valid() bool {
-	return slices.Contains(Workflows, w)
+	return w == WorkflowV2
 }
 
 // Phase is one step of the mulix workflow.
 type Phase string
 
 const (
+	// PhaseSpecify asks before it writes, then classifies the change as
+	// bounded or architectural.
 	PhaseSpecify Phase = "specify"
-	PhaseClarify Phase = "clarify"
-	// PhaseDesign runs the brainstorming skill: classify the change,
-	// design it, get explicit approval.
+	// PhaseDesign gives an architectural change its full design and
+	// explicit approval; a bounded change skips it.
 	PhaseDesign Phase = "design"
-	// PhaseTasks runs the writing-plans skill: the approved design becomes
-	// tasks.md, an executable "## Task N" plan.
+	// PhaseTasks slices the approved scope into "## Task N" task cards.
 	PhaseTasks Phase = "tasks"
-	// PhaseBuild executes tasks.md under test-driven-development, through
-	// subagent-driven-development or executing-plans.
+	// PhaseBuild executes the tasks under tdd, inline, subagent-driven or
+	// in parallel.
 	PhaseBuild   Phase = "build"
 	PhaseVerify  Phase = "verify"
 	PhaseArchive Phase = "archive"
@@ -53,7 +46,6 @@ const (
 // validation and for rendering progress.
 var Phases = []Phase{
 	PhaseSpecify,
-	PhaseClarify,
 	PhaseDesign,
 	PhaseTasks,
 	PhaseBuild,
@@ -71,10 +63,9 @@ func (p Phase) Valid() bool {
 type Event string
 
 const (
-	EventSpecComplete    Event = "spec-complete"
-	EventClarifyComplete Event = "clarify-complete"
-	EventClarifySkipped  Event = "clarify-skipped"
-	// EventDesignSkipped leaves a v2 specify for tasks: a bounded change's
+	// EventSpecComplete leaves specify for design: an architectural change.
+	EventSpecComplete Event = "spec-complete"
+	// EventDesignSkipped leaves specify for tasks: a bounded change's
 	// confirmed spec is its short design.
 	EventDesignSkipped   Event = "design-skipped"
 	EventDesignApproved  Event = "design-approved"
@@ -100,29 +91,24 @@ type Transition struct {
 	Effect func(s *State)
 }
 
-// Table is the full set of legal v1 transitions.
+// Table is the full set of legal transitions. Specify asks before it
+// writes, so a confirmed spec leaves for design (architectural) or straight
+// for tasks (bounded).
 var Table = []Transition{
 	{
 		Event:     EventSpecComplete,
 		From:      PhaseSpecify,
-		To:        PhaseClarify,
-		GuardRefs: []string{"spec-artifact-present", "acceptance-criteria-present", "amendment-current"},
-	},
-	{
-		Event:     EventClarifyComplete,
-		From:      PhaseClarify,
 		To:        PhaseDesign,
-		GuardRefs: []string{"clarify-recorded", "amendment-current"},
+		GuardRefs: []string{"spec-artifact-present", "acceptance-criteria-present", "spec-approved", "design-track-architectural", "amendment-current"},
 	},
 	{
-		Event:     EventClarifySkipped,
-		From:      PhaseClarify,
-		To:        PhaseDesign,
-		GuardRefs: []string{"clarify-skip-acknowledged", "amendment-current"},
+		Event:     EventDesignSkipped,
+		From:      PhaseSpecify,
+		To:        PhaseTasks,
+		GuardRefs: []string{"spec-artifact-present", "acceptance-criteria-present", "spec-approved", "design-track-bounded", "amendment-current"},
 	},
 	{
-		// There is no skip event: every brainstorming path ends in an
-		// explicit approval.
+		// Design has no skip event: it ends in an explicit approval.
 		Event:     EventDesignApproved,
 		From:      PhaseDesign,
 		To:        PhaseTasks,
@@ -194,40 +180,10 @@ var Table = []Transition{
 	},
 }
 
-// TableV2 is the full set of legal v2 transitions. Specify asks before it
-// writes, so there is no clarify phase; a confirmed spec leaves for design
-// (architectural) or straight for tasks (bounded). Later phases match v1.
-var TableV2 = tableV2()
-
-func tableV2() []Transition {
-	exit := func(event Event, to Phase, track string) Transition {
-		return Transition{Event: event, From: PhaseSpecify, To: to,
-			GuardRefs: []string{"spec-artifact-present", "acceptance-criteria-present", "spec-approved", track, "amendment-current"}}
-	}
-	out := []Transition{
-		exit(EventSpecComplete, PhaseDesign, "design-track-architectural"),
-		exit(EventDesignSkipped, PhaseTasks, "design-track-bounded"),
-	}
+// Find returns the transition matching the current phase and event, or
+// false if no such transition exists.
+func Find(from Phase, event Event) (Transition, bool) {
 	for _, t := range Table {
-		if t.From != PhaseSpecify && t.From != PhaseClarify {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-// TableFor returns the transition table workflow w follows.
-func TableFor(w Workflow) []Transition {
-	if w == WorkflowV2 {
-		return TableV2
-	}
-	return Table
-}
-
-// Find returns the transition matching the workflow, current phase and
-// event, or false if no such transition exists.
-func Find(w Workflow, from Phase, event Event) (Transition, bool) {
-	for _, t := range TableFor(w) {
 		if t.From == from && t.Event == event {
 			return t, true
 		}
@@ -235,13 +191,12 @@ func Find(w Workflow, from Phase, event Event) (Transition, bool) {
 	return Transition{}, false
 }
 
-// NextEvents returns every event that is legal from phase under workflow w,
-// in table order. CLI commands use this to tell the user (or agent) what
-// they can do next without hardcoding phase-specific logic outside this
-// package.
-func NextEvents(w Workflow, phase Phase) []Event {
+// NextEvents returns every event that is legal from phase, in table order.
+// CLI commands use this to tell the user (or agent) what they can do next
+// without hardcoding phase-specific logic outside this package.
+func NextEvents(phase Phase) []Event {
 	var events []Event
-	for _, t := range TableFor(w) {
+	for _, t := range Table {
 		if t.From == phase {
 			events = append(events, t.Event)
 		}
@@ -257,7 +212,7 @@ func NextEvents(w Workflow, phase Phase) []Event {
 // *structure* (what moves are legal at all), guards enforce *readiness*
 // (whether the artifacts/evidence justify the move right now).
 func Apply(s State, event Event) (State, error) {
-	t, ok := Find(s.WorkflowVersion(), s.Phase, event)
+	t, ok := Find(s.Phase, event)
 	if !ok {
 		return State{}, fmt.Errorf("flow: no transition for event %q from phase %q", event, s.Phase)
 	}

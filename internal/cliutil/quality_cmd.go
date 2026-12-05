@@ -356,15 +356,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 	if task == 0 {
 		runErr = quality.ValidateTaskEvidence(p, contract, initial.QualityRuns)
 		if runErr == nil {
-			if p.TwoAxisReview {
-				// v2 runs the final suite before the two-axis review (ADR
-				// 0006); only keep the report from changing during the run.
-				reviewed, runErr = readReportSnapshot(p.Root, report)
-			} else if p.TasksDir != "" {
-				reviewed, runErr = quality.ReadReviewedReport(p.Root, report, p.TwoAxisReview)
-			} else {
-				runErr = quality.ValidateReview(p.Root, report, p.TwoAxisReview)
-			}
+			// The final suite runs before the two-axis review (ADR 0006);
+			// only keep the report from changing during the run.
+			reviewed, runErr = readReportSnapshot(p.Root, report)
 		}
 	}
 	record := pending
@@ -406,13 +400,6 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 				record.Error = e.Error()
 				runErr = e
 			}
-			if p.TasksDir == "" && !p.TwoAxisReview {
-				if e := quality.ValidateReview(p.Root, report, p.TwoAxisReview); e != nil {
-					record.Success = false
-					record.Error = e.Error()
-					runErr = e
-				}
-			}
 		}
 		// The independent context permits persisting failure after cancellation;
 		// it must not turn a cancelled successful subprocess into pass evidence.
@@ -426,7 +413,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 			summary += taskReceiptSummary(contract, current.QualityRuns)
 		}
 		rule := ""
-		if task == 0 && p.TwoAxisReview {
+		if task == 0 {
 			rule = quality.ReportDigestExcludesReview
 		}
 		digest, e := appendQualityReport(p.Root, report, summary, reviewed, rule)

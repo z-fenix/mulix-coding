@@ -1,4 +1,4 @@
-# Specs on a GitHub or GitLab tracker (workflow v2)
+# Specs on a GitHub or GitLab tracker
 
 Local Markdown changes skip this page. On a remote tracker the bound Issue
 body is the authoritative spec; the local file is a gate snapshot.

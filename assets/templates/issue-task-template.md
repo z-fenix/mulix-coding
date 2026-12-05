@@ -1,10 +1,10 @@
 ## Task 1: [Observable behavior delivered]
 
-<!-- Workflow v2. Save one file per task directly in the change's `issues/`
-     directory, e.g. `01-short-name.md`, with at least two filename digits.
-     Keep the positive number stable and match it in the heading and YAML.
-     Number the first plan 1..n; after a structural amendment, use the stable
-     IDs in state's task_order. v1 changes use templates/v1/. -->
+<!-- Save one file per task directly in the change's `issues/` directory,
+     e.g. `01-short-name.md`, with at least two filename digits. Keep the
+     positive number stable and match it in the heading and YAML. Number the
+     first plan 1..n; after a structural amendment, use the stable IDs in
+     state's task_order. -->
 
 **Spec:** `.mulix/.runtime/<change>/spec.md` — [requirement and AC IDs]
 

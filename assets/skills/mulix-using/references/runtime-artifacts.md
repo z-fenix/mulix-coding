@@ -29,7 +29,7 @@ Details behind `mulix-using`. Read the part you need.
 
 For new work the user intends to deliver, run `mulix new "<title>"`
 before drafting the delivery spec. It creates an owned runtime directory
-and state in `specify`, pinned to workflow v2, and selects it for the effective context. With
+and state in `specify`, and selects it for the effective context. With
 tracker setup it pins the tracker and native paths; otherwise it creates
 the legacy docs directories.
 

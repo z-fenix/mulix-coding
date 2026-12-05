@@ -9,7 +9,7 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
-// A v2 change amends to specify, design or tasks, never clarify. Hidden
+// A change amends to specify, design or tasks; clarify was retired. Hidden
 // complexity found after a bounded change left specify makes it
 // architectural; the classification never moves back down.
 func TestV2AmendmentsRatchetBoundedToArchitectural(t *testing.T) {
@@ -29,7 +29,7 @@ func TestV2AmendmentsRatchetBoundedToArchitectural(t *testing.T) {
 	qualityCommand(t, "state", "set", "spec_approved", "true")
 	qualityCommand(t, "state", "transition", "design-skipped")
 
-	rejectDeliveryCommand(t, "no clarify phase", "amend", "clarify", "--reason", "revisit answers", "--dry-run")
+	rejectDeliveryCommand(t, "amend to specify, design, or tasks", "amend", "clarify", "--reason", "revisit answers", "--dry-run")
 	out := qualityCommand(t, "amend", "design", "--reason", "hidden complexity", "--dry-run")
 	if !strings.Contains(out, "Reclassify: bounded -> architectural (the design track only moves up)") {
 		t.Fatalf("the preview should show the reclassification:\n%s", out)

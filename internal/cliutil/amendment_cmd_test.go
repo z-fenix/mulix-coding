@@ -46,7 +46,7 @@ func TestTaskAmendmentKeepsUnaffectedReceiptAndRejectsTaskSetEdits(t *testing.T)
 	entries := fmt.Sprintf("# SDD progress — plan: %s\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n", s.TasksDir, first, oldSecond)
 	qualityCLIFile(t, root, ledger, entries)
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, s.ReportPath, "```mulix-review\nreviewer: test reviewer\nresult: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, s.ReportPath, "```mulix-review\nreviewer: test reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 	recordFixtureReview(t)
 	qualityCommand(t, "verify")
 	qualityCommand(t, "state", "transition", "verify-pass")
@@ -96,27 +96,5 @@ func TestTaskAmendmentKeepsUnaffectedReceiptAndRejectsTaskSetEdits(t *testing.T)
 	qualityCommand(t, "state", "transition", "verify-pass")
 	if got := trackerRead(t, path); !strings.Contains(got, oldSecond) || !strings.Contains(got, args[4]) {
 		t.Fatal("state lost the affected attempt or recorded reason")
-	}
-}
-
-func TestClarificationAmendmentKeepsCriteriaAndDesign(t *testing.T) {
-	root := chdirTemp(t)
-	initMulixRoot(t, root)
-	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
-	s.DesignTrack, s.DesignApproved = flow.TrackBounded, true
-	s.DesignPath = ".mulix/.runtime/issue/specs/design.md"
-	qualityCLIFile(t, root, s.DesignPath, "# Approved design\nPreserve behavior.\n")
-	saveStateForTest(t, root, s)
-	confirmAmendment(t, "clarify", "--reason", "make the error message explicit without altering acceptance")
-	spec := trackerRead(t, filepath.Join(root, filepath.FromSlash(s.SpecPath)))
-	answer := "\n## Clarifications\n- Q: Is the existing wording retained? → A: Yes, unchanged.\n"
-	qualityCLIFile(t, root, s.SpecPath, strings.Replace(spec, "exactly two", "exactly three", 1)+answer)
-	rejectDeliveryCommand(t, "acceptance criteria", "state", "transition", "clarify-complete", "--force", "--reason", "must start from specify")
-	qualityCLIFile(t, root, s.SpecPath, spec+answer)
-	qualityCommand(t, "state", "transition", "clarify-complete")
-	qualityCommand(t, "state", "transition", "design-approved")
-	view := qualityCommand(t, "state", "show")
-	if !strings.Contains(view, "phase:         tasks") || !strings.Contains(view, "approved=true path="+s.DesignPath) {
-		t.Fatalf("unaffected design lost across clarification:\n%s", view)
 	}
 }

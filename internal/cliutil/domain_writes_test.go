@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/z-fenix/mulix-coding/internal/state"
@@ -59,10 +60,10 @@ func TestSetupRegistersDomainDocLocations(t *testing.T) {
 	}
 }
 
-// Glossary and ADR writes are part of a v2 change's specify and design
-// conversation. Everything else keeps the phase whitelist, and v1 changes
-// gain nothing from the registration.
-func TestHookPermitsRegisteredDomainDocsOnlyInV2SpecifyAndDesign(t *testing.T) {
+// Glossary and ADR writes are part of a change's specify and design
+// conversation. Everything else keeps the phase whitelist, and a retired v1
+// change gains nothing from the registration.
+func TestHookPermitsRegisteredDomainDocsOnlyInSpecifyAndDesign(t *testing.T) {
 	root := chdirTemp(t)
 	writeTestFile(t, filepath.Join(root, "docs", "GLOSSARY.md"), "# Glossary\n")
 	if out, err := runPresetCLI(t, "_setup", "--dir", root, "--host", "claude", "--tracker", "markdown"); err != nil {
@@ -105,12 +106,12 @@ func TestHookPermitsRegisteredDomainDocsOnlyInV2SpecifyAndDesign(t *testing.T) {
 		setState(phase, true)
 		for _, p := range domainDocs {
 			if !decide(p) {
-				t.Errorf("v2 %s should permit %s", phase, p)
+				t.Errorf("%s should permit %s", phase, p)
 			}
 		}
 		for _, p := range elsewhere {
 			if decide(p) {
-				t.Errorf("v2 %s must still deny %s", phase, p)
+				t.Errorf("%s must still deny %s", phase, p)
 			}
 		}
 	}
@@ -118,16 +119,15 @@ func TestHookPermitsRegisteredDomainDocsOnlyInV2SpecifyAndDesign(t *testing.T) {
 		setState(phase, true)
 		for _, p := range domainDocs {
 			if decide(p) {
-				t.Errorf("v2 %s must deny %s", phase, p)
+				t.Errorf("%s must deny %s", phase, p)
 			}
 		}
 	}
-	for _, phase := range []string{"specify", "clarify", "design"} {
-		setState(phase, false)
-		for _, p := range domainDocs {
-			if decide(p) {
-				t.Errorf("v1 %s must not gain %s from the registration", phase, p)
-			}
+	setState("specify", false)
+	for _, p := range domainDocs {
+		out := evaluatePreToolUse(context.Background(), root, hookPayload(t, root, "", "Write", p))
+		if out.Decision.Allow || out.Cause == nil || !strings.Contains(out.Cause.Error(), "workflow v1") {
+			t.Errorf("a retired v1 change must not gain %s from the registration: %+v", p, out)
 		}
 	}
 

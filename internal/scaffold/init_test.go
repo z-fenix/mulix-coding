@@ -28,9 +28,8 @@ func TestInit_WritesExpectedFiles(t *testing.T) {
 		".mulix/templates/spec-template.md",
 		".claude/skills/mulix-build/SKILL.md",
 		".claude/skills/mulix-using/SKILL.md",
-		".claude/skills/brainstorming/SKILL.md",
-		".claude/skills/brainstorming/scripts/start-server.sh",
-		".claude/skills/test-driven-development/SKILL.md",
+		".claude/skills/verification-before-completion/SKILL.md",
+		".claude/skills/tdd/SKILL.md",
 		".claude/skills/subagent-driven-development/scripts/sdd-workspace",
 		".mulix/superpowers/LICENSE",
 		".mulix/.runtime/.gitignore",
@@ -236,11 +235,11 @@ func TestInit_HostCodexInstallsCodexTreeAndBootstrap(t *testing.T) {
 	if !strings.Contains(usingMulix, "`.agents/skills/`") || strings.Contains(usingMulix, SkillsDirPlaceholder) {
 		t.Error("expected mulix-using to name the Codex skills directory with no placeholder left")
 	}
-	bundled, err := fs.ReadFile(assets.Superpowers, "superpowers/skills/brainstorming/SKILL.md")
+	bundled, err := fs.ReadFile(assets.Superpowers, "superpowers/skills/verification-before-completion/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readProjectFile(t, root, ".agents/skills/brainstorming/SKILL.md"); got != string(bundled) {
+	if got := readProjectFile(t, root, ".agents/skills/verification-before-completion/SKILL.md"); got != string(bundled) {
 		t.Error("expected the embedded superpowers skill to be copied verbatim")
 	}
 	agents := readProjectFile(t, root, "AGENTS.md")

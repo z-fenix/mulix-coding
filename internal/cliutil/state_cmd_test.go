@@ -59,7 +59,7 @@ func TestStateSet_RejectsUnknownTrackAndMethod(t *testing.T) {
 		t.Fatalf("SetActive: %v", err)
 	}
 
-	// spike is a brainstorming path, but not one a change with a spec,
+	// spike is an exploration path, but not one a change with a spec,
 	// plan, and tasks can take.
 	if _, err := runPresetCLI(t, "state", "set", "design_track", "spike"); err == nil {
 		t.Fatal("expected design_track=spike to be rejected")

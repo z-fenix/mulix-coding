@@ -9,42 +9,6 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/flow"
 )
 
-func TestClarificationExitRequiresRecordAndNoBlocker(t *testing.T) {
-	for _, tc := range []struct {
-		name, spec     string
-		complete, skip bool
-	}{
-		{"empty heading", "## Clarifications\n### Session 2026-11-28\n", false, true},
-		{"comment and fenced example", "## Clarifications\n<!--\n- This is only a placeholder.\n-->\n````markdown\n```\n- example answer\n```\n````\n", false, true},
-		{"header quoted in an example", "```\n## Clarifications\n- Example answer\n```\n", false, true},
-		{"legacy decision", "## Clarifications\n- Errors leave existing data unchanged.\n", true, true},
-		{"approved answers", "## Clarifications\n### Session 2026-11-28\n- Q: Retention? → A: Keep for sixty days.\n", true, true},
-		{"unanswered question", "## Clarifications\n- Q: Retention? → A: [answer]\n- Another choice was confirmed.\n", false, false},
-		{"unresolved marker", "- FR-001: [NEEDS CLARIFICATION: retention]\n## Clarifications\n- Errors leave existing data unchanged.\n", false, false},
-		{"hidden marker", "<!-- NEEDS CLARIFICATION: example -->\n```\nNEEDS CLARIFICATION: sample\n```\n## Clarifications\n- Errors leave existing data unchanged.\n", true, true},
-		{"record after a different heading", "## Clarifications\n\n## Requirements\n- Retain records.\n", false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			s := flow.New("001-x", "")
-			s.Phase, s.SpecPath, s.ClarifySkipped = flow.PhaseClarify, "docs/specs/001-x/spec.md", true
-			writeFile(t, root, s.SpecPath, tc.spec)
-			for _, outcome := range []struct {
-				event flow.Event
-				want  bool
-			}{{flow.EventClarifyComplete, tc.complete}, {flow.EventClarifySkipped, tc.skip}} {
-				if report := Run(root, s, outcome.event); report.Passed() != outcome.want {
-					t.Errorf("%s pass=%v, want %v; %+v", outcome.event, report.Passed(), outcome.want, report.Failures())
-				}
-			}
-			s.ClarifySkipped = false
-			if Run(root, s, flow.EventClarifySkipped).Passed() {
-				t.Fatal("an unapproved skip passed")
-			}
-		})
-	}
-}
-
 func TestDesignApprovedRequiresOwnedNonblankBoundedDesign(t *testing.T) {
 	root := t.TempDir()
 	s := designFixture()

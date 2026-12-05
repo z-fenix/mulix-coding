@@ -5,9 +5,6 @@ description: Use when the active change is in the build phase, before writing an
 
 # Build phase
 
-Run `mulix state show`. If it reports `workflow: v1`, follow
-[the v1 build phase](references/v1.md) instead. The rest of this skill is v2.
-
 ## Start from a fresh context
 
 Begin build after `/clear` or in a new session, then run `mulix handoff`. It

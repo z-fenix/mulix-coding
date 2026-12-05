@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const approvedReviewFixture = "# Delivery review\n\n```mulix-review\nreviewer: '  independent reviewer  '\nresult: approved\nblocking: []\n```\n"
+const approvedReviewFixture = "# Delivery review\n\n```mulix-review\nreviewer: '  independent reviewer  '\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n"
 
 func reviewApprovalFixture(t *testing.T, p Project, c Contract) ReviewApproval {
 	t.Helper()

@@ -344,6 +344,7 @@ func TestNew_LegacyNumberedChangeCanStillSelectAndTransition(t *testing.T) {
 	initMulixRoot(t, root)
 	old := flow.New("001-legacy", "")
 	old.SpecPath = "docs/specs/001-legacy/spec.md"
+	old.SpecApproved, old.DesignTrack = true, flow.TrackArchitectural
 	if err := state.Save(root, old); err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +363,7 @@ func TestNew_LegacyNumberedChangeCanStillSelectAndTransition(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(full, []byte("# Legacy specification\nFR-001: Preserve legacy selection.\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: The legacy change can transition to clarify.\n```\n"), 0o644); err != nil {
+	if err := os.WriteFile(full, []byte("# Legacy specification\nFR-001: Preserve legacy selection.\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: The legacy change can transition to design.\n```\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out, err = runPresetCLI(t, "state", "transition", "spec-complete")
@@ -370,7 +371,7 @@ func TestNew_LegacyNumberedChangeCanStillSelectAndTransition(t *testing.T) {
 		t.Fatalf("legacy transition: %v %s", err, out)
 	}
 	loaded, err := state.Load(root, old.Change)
-	if err != nil || loaded.Phase != flow.PhaseClarify {
+	if err != nil || loaded.Phase != flow.PhaseDesign {
 		t.Fatalf("legacy phase: %+v %v", loaded, err)
 	}
 	data, err := os.ReadFile(state.PathFor(root, old.Change))

@@ -26,9 +26,6 @@ type Project struct {
 	AmendedContract                   string
 	RetainedTasks                     []int
 	TaskSet                           *TaskSet
-	// TwoAxisReview requires the review record to carry approved standards
-	// and spec axes (workflow v2).
-	TwoAxisReview bool
 }
 type Criterion struct {
 	ID          string `yaml:"id" json:"id"`

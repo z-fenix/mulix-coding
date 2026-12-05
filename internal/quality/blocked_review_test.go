@@ -14,7 +14,6 @@ const blockedTwoAxisReview = "```mulix-review\nreviewer: independent reviewer\nr
 // content is the one reviewed and the report still holds that verdict.
 func TestBlockedReviewAppliesOnlyToItsSubjectAndVerdict(t *testing.T) {
 	p := nativeApprovalFixture(t)
-	p.TwoAxisReview = true
 	c := mustLoadQualityContract(t, p)
 	requireQualityError(t, ValidateBlockedReview(p, c, nil), "no blocked review recorded")
 	requireQualityError(t, ValidateBlockedReview(p, c, &ReviewBlock{}), "no blocked review recorded")
@@ -71,27 +70,23 @@ func TestReviewVerdictRules(t *testing.T) {
 	const approvedAxes = "axes:\n  standards: approved\n  spec: approved\n"
 	const specBlocked = "axes:\n  standards: approved\n  spec: blocked\n"
 	for _, tc := range []struct {
-		name    string
-		twoAxis bool
-		record  string
-		result  string // empty: refused with reason
-		reason  string
+		name   string
+		record string
+		result string // empty: refused with reason
+		reason string
 	}{
-		{"v1 approval", false, review("result: approved\nblocking: []\n"), ReviewApproved, ""},
-		{"v1 refuses deferred findings", false, review("result: approved\nblocking: []\ndeferred:\n  - axis: spec\n    finding: 'possible Middle Man'\n"), "", "deferred findings need a two-axis review"},
-		{"v1 refuses a blocked result", false, review("result: blocked\n" + specBlocked + "blocking: [x]\n"), "", "approved result and no blocking findings"},
-		{"v1 written axes must approve", false, review("result: approved\n" + specBlocked + "blocking: []\n"), "", "approved standards and spec axes"},
-		{"v2 approval keeps deferred and waived findings", true, review("result: approved\n" + approvedAxes + "blocking: []\ndeferred:\n  - axis: standards\n    finding: 'possible Feature Envy in value.go'\n  - axis: spec\n    finding: 'AC-001 checks one literal'\n    waiver: 'accepted for this change'\n"), ReviewApproved, ""},
-		{"v2 deferred needs a known axis", true, review("result: approved\n" + approvedAxes + "blocking: []\ndeferred:\n  - axis: tests\n    finding: 'possible Middle Man'\n"), "", "each deferred finding"},
-		{"v2 waiver needs its reason", true, review("result: approved\n" + approvedAxes + "blocking: []\ndeferred:\n  - axis: spec\n    finding: 'possible Middle Man'\n    waiver: TODO\n"), "", "each deferred finding"},
-		{"v2 approval needs both axes approved", true, review("result: approved\n" + specBlocked + "blocking: []\n"), "", "approved standards and spec axes"},
-		{"v2 blocked verdict", true, review("result: blocked\n" + specBlocked + "blocking:\n  - 'AC-001: value lost'\n"), ReviewBlocked, ""},
-		{"v2 blocked needs a blocked axis", true, review("result: blocked\n" + approvedAxes + "blocking:\n  - 'AC-001: value lost'\n"), "", "a blocked review needs"},
-		{"v2 blocked needs cited findings", true, review("result: blocked\n" + specBlocked + "blocking:\n  - TBD\n"), "", "a blocked review needs"},
-		{"v2 result is approved or blocked", true, review("result: changes-requested\n" + specBlocked + "blocking: [x]\n"), "", "approved or blocked"},
+		{"an approval needs both axes", review("result: approved\nblocking: []\n"), "", "standards and spec axes, each approved or blocked"},
+		{"approval keeps deferred and waived findings", review("result: approved\n" + approvedAxes + "blocking: []\ndeferred:\n  - axis: standards\n    finding: 'possible Feature Envy in value.go'\n  - axis: spec\n    finding: 'AC-001 checks one literal'\n    waiver: 'accepted for this change'\n"), ReviewApproved, ""},
+		{"deferred needs a known axis", review("result: approved\n" + approvedAxes + "blocking: []\ndeferred:\n  - axis: tests\n    finding: 'possible Middle Man'\n"), "", "each deferred finding"},
+		{"waiver needs its reason", review("result: approved\n" + approvedAxes + "blocking: []\ndeferred:\n  - axis: spec\n    finding: 'possible Middle Man'\n    waiver: TODO\n"), "", "each deferred finding"},
+		{"approval needs both axes approved", review("result: approved\n" + specBlocked + "blocking: []\n"), "", "approved standards and spec axes"},
+		{"blocked verdict", review("result: blocked\n" + specBlocked + "blocking:\n  - 'AC-001: value lost'\n"), ReviewBlocked, ""},
+		{"blocked needs a blocked axis", review("result: blocked\n" + approvedAxes + "blocking:\n  - 'AC-001: value lost'\n"), "", "a blocked review needs"},
+		{"blocked needs cited findings", review("result: blocked\n" + specBlocked + "blocking:\n  - TBD\n"), "", "a blocked review needs"},
+		{"result is approved or blocked", review("result: changes-requested\n" + specBlocked + "blocking: [x]\n"), "", "approved or blocked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			v, err := parseReviewVerdict([]byte(tc.record), tc.twoAxis)
+			v, err := parseReviewVerdict([]byte(tc.record))
 			if tc.result == "" {
 				requireQualityError(t, err, tc.reason)
 				return
@@ -99,7 +94,7 @@ func TestReviewVerdictRules(t *testing.T) {
 			if err != nil || v.Result != tc.result {
 				t.Fatalf("verdict = %+v, %v; want %s", v, err, tc.result)
 			}
-			_, err = reviewReference([]byte(tc.record), tc.twoAxis)
+			_, err = reviewReference([]byte(tc.record))
 			if tc.result == ReviewApproved && err != nil {
 				t.Fatalf("approved verdict has no reviewer reference: %v", err)
 			}
@@ -113,7 +108,6 @@ func TestReviewVerdictRules(t *testing.T) {
 // A two-axis approval with blocking findings is not an approval.
 func TestTwoAxisApprovalRefusesBlockingFindings(t *testing.T) {
 	p := nativeApprovalFixture(t)
-	p.TwoAxisReview = true
 	put(t, p.Root, p.ReportPath, "```mulix-review\nreviewer: independent reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking:\n  - 'AC-001: the requested value is lost'\n```\n")
 	if _, err := CurrentReviewVerdict(p); err == nil || !strings.Contains(err.Error(), "approved result and no blocking findings") {
 		t.Fatalf("approval with blocking findings accepted: %v", err)
@@ -125,7 +119,7 @@ func TestTwoAxisApprovalRefusesBlockingFindings(t *testing.T) {
 }
 
 func TestBlockedVerdictNamesItsBlockedAxes(t *testing.T) {
-	v, err := parseReviewVerdict([]byte("```mulix-review\nreviewer: independent reviewer\nresult: blocked\naxes:\n  standards: blocked\n  spec: blocked\nblocking:\n  - 'CONTRIBUTING.md: exported names need doc comments'\n  - 'AC-001: value lost'\n```\n"), true)
+	v, err := parseReviewVerdict([]byte("```mulix-review\nreviewer: independent reviewer\nresult: blocked\naxes:\n  standards: blocked\n  spec: blocked\nblocking:\n  - 'CONTRIBUTING.md: exported names need doc comments'\n  - 'AC-001: value lost'\n```\n"))
 	if err != nil || len(v.BlockedAxes) != 2 || v.BlockedAxes[0] != "standards" || v.BlockedAxes[1] != "spec" {
 		t.Fatalf("blocked axes = %v, %v; want [standards spec]", v.BlockedAxes, err)
 	}

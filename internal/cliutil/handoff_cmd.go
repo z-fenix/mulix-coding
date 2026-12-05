@@ -83,8 +83,8 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 		return v
 	}
 	s := *r.State
-	v.Workflow = s.WorkflowVersion()
-	if v.Workflow == flow.WorkflowV2 && s.Phase == flow.PhaseBuild && !s.Archived {
+	v.Workflow = s.Workflow
+	if s.Phase == flow.PhaseBuild && !s.Archived {
 		authorized := s.CommitAuthorized
 		v.CommitAuthorized = &authorized
 	}

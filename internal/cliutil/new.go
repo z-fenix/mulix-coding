@@ -55,7 +55,6 @@ func newNewCmd() *cobra.Command {
 				return err
 			}
 			s := flow.New(nc.Change, branch)
-			s.Workflow = flow.WorkflowV2
 			if configured {
 				s.ArtifactLayout = flow.RuntimeIssuesLayout
 				s.Tracker = binding
@@ -82,7 +81,7 @@ func newNewCmd() *cobra.Command {
 				fmt.Println("autonomous: the agent publishes, synchronizes and closes this change's Issues and commits locally without asking; pushing, opening a request and merging still need you")
 			}
 			printSelection(selected)
-			printNextEvents(s.WorkflowVersion(), s.Phase)
+			printNextEvents(s.Phase)
 			return nil
 		},
 	}

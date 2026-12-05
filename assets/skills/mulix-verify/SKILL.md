@@ -7,9 +7,6 @@ description: Use when the active change is in the verify phase, or archive evide
 
 **REQUIRED SUB-SKILL:** `verification-before-completion` governs claims.
 
-Run `mulix state show`. If it reports `workflow: v1`, follow
-[the v1 verify phase](references/v1.md) instead. The rest of this skill is v2.
-
 Read the spec, the approved task files, the owning ledger and
 `.mulix/memory/constitution.md`, then run `mulix handoff`: a blocked review
 it lists makes this a re-review.

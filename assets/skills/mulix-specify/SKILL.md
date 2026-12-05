@@ -5,9 +5,7 @@ description: Use when the active change is in the specify phase, to write the fu
 
 # Specify phase
 
-Run `mulix state show`. If it reports `workflow: v1`, follow
-[the v1 specify phase](references/v1.md) instead. The rest of this skill is
-v2: ask first, then write.
+Ask first, then write.
 
 ## Ask until nothing material is open
 

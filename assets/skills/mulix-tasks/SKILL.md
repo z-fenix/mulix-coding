@@ -5,9 +5,6 @@ description: Use when the active change is in the tasks phase, after its design 
 
 # Tasks phase
 
-Run `mulix state show`. If it reports `workflow: v1`, follow
-[the v1 tasks phase](references/v1.md) instead. The rest of this skill is v2.
-
 Read the confirmed spec at `spec_path` (its Implementation and Testing
 Decisions are a bounded change's design), the approved `design_path` for an
 architectural change, `.mulix/memory/constitution.md` and `.mulix/quality.yaml`.

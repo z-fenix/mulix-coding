@@ -10,7 +10,8 @@ import (
 )
 
 // A change records its workflow version when it is registered: new changes
-// follow v2, while state written before versions existed reads as v1.
+// follow v2. State that records v1, or no version (written before versions
+// existed), follows the retired v1 flow and no longer loads.
 func TestWorkflowVersionIsPinnedAtRegistration(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
@@ -56,11 +57,20 @@ func TestWorkflowVersionIsPinnedAtRegistration(t *testing.T) {
 		t.Fatal("rejected workflow change rewrote the state file")
 	}
 
-	legacy := regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(data, nil)
-	if err := os.WriteFile(path, legacy, 0o644); err != nil {
-		t.Fatal(err)
+	for _, retired := range [][]byte{
+		regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(data, nil),
+		regexp.MustCompile(`(?m)^workflow: v2$`).ReplaceAll(data, []byte("workflow: v1")),
+		// v1-only fields must not hide the reason behind a strict decode error.
+		regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(data, []byte("clarify_skipped: true\n")),
+	} {
+		if err := os.WriteFile(path, retired, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runPresetCLI(t, "state", "show")
+		if err == nil || !strings.Contains(err.Error(), "follows workflow v1, which this mulix no longer supports") || !strings.Contains(err.Error(), "mulix new") {
+			t.Fatalf("a retired v1 change must fail to load with the reason, got err=%v out=%s", err, out)
+		}
 	}
-	expectWorkflow("v1")
 
 	unknown := regexp.MustCompile(`(?m)^workflow: v2$`).ReplaceAll(data, []byte("workflow: v9"))
 	if err := os.WriteFile(path, unknown, 0o644); err != nil {

@@ -70,7 +70,7 @@ func CurrentReviewReference(p Project) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return reviewReference(data, p.TwoAxisReview)
+	return reviewReference(data)
 }
 
 // CurrentReviewVerdict reads the approved or blocked review record in the
@@ -80,7 +80,7 @@ func CurrentReviewVerdict(p Project) (ReviewVerdict, error) {
 	if err != nil {
 		return ReviewVerdict{}, err
 	}
-	return parseReviewVerdict(data, p.TwoAxisReview)
+	return parseReviewVerdict(data)
 }
 
 // ValidateBlockedReview checks that a recorded blocked review still applies:
