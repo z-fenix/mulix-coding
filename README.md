@@ -80,14 +80,20 @@ an earlier mulix release, or register it again with `mulix new`.
 ### Layout
 
 Run `mulix state show` for the current change's workflow, layout, tracker and paths.
-After tracker setup, `mulix new` pins `runtime-issues-v1` and that tracker:
+`mulix new` pins `runtime-issues-v1` and the project's tracker:
 `.mulix/.runtime/<change>/spec.md`, `issues/NN-short-name.md` (one file per
 numbered task), and `report.md`. Markdown is local-only. GitHub/GitLab use
 these paths for drafts, then retain snapshots of the bound authoritative Issue
-bodies. Changing the project default affects future changes only. Without
-tracker setup and for existing legacy changes, the spec and single `tasks.md`
-plan and report remain in `docs/specs/<change>/` and `docs/changes/<change>/`.
-Legacy and native changes can coexist without a migration.
+bodies. Changing the project default affects future changes only.
+
+A project set up before tracker configuration has no `.mulix/tracker.json`.
+There `mulix new` refuses and asks for `setup-mulix`; choose `markdown` to stay
+local ([ADR 0008](docs/adr/0008-new-requires-tracker-config.md)). Its existing
+legacy changes keep their spec, single `tasks.md` plan and report in
+`docs/specs/<change>/` and `docs/changes/<change>/` and can coexist with native
+changes without a migration. One already past tasks finishes on that plan. One
+still in specify, design or tasks has no template for its plan: register the
+work again with `mulix new` after setup.
 
 The runtime directory also holds `state.yaml`, design docs in `specs/`,
 authored Karate sources in `tests/` and execution records in `sdd/<plan>/`
@@ -269,9 +275,9 @@ patches before replacing the embedded tree. It rewrites
 names, moves retained design/SDD output under `.mulix/.runtime/`, directs
 transient companion/diagnosis material to system scratch (the scripts resolve
 paths through `mulix context show`), and applies exact patches for the phase
-handoffs and execution ledger. The `mulix-tasks` phase skill chooses the
-native per-task template or the legacy combined plan. The executors keep their
-workspace as the change's record. Each patch must match exactly once, so
+handoffs and execution ledger. The `mulix-tasks` phase skill writes native
+per-task cards; the executors still run an existing legacy combined plan.
+They keep their workspace as the change's record. Each patch must match exactly once, so
 upstream drift fails the sync instead of shipping a half-rewritten copy.
 The mulix-owned runtime ledger tools and templates are maintained in
 `scripts/superpowers-overrides/` and copied into the embedded skills by
@@ -335,8 +341,8 @@ superpowers license/version, `.mulix/.runtime/.gitignore`, and the
 selected agent hosts, and — for Claude Code — merges `PreToolUse` and
 `SessionStart` hook entries into `.claude/settings.json`, or — for Codex — an
 `apply_patch` `PreToolUse` entry into `.codex/hooks.json`, without disturbing any
-hooks/settings you already have. New changes in a configured project use
-runtime paths, not new `docs/specs/` or `docs/changes/` directories. The
+hooks/settings you already have. New changes use runtime paths, never new
+`docs/specs/` or `docs/changes/` directories. The
 destination is selected through the skill; an explicit force choice backs up
 differing managed resources before replacing them for the selected hosts.
 The layout applies to the whole project, so setup also checks installed hosts
@@ -711,10 +717,11 @@ use the approved stable IDs, which may be nonconsecutive and out of numeric
 order. Match each ID to its `## Task N:` heading and matrix. Record steps and `- Task N: complete (receipt <id>)` in the
 owning ledger; don't change task Markdown to record progress.
 
-A legacy plan is one combined `tasks.md` with ordered `## Task N:`
-sections. Mark only verified steps `[X]`; leave skipped steps
-unchecked, including any unauthorized commit. Checkboxes and the legacy
-plain completion line are progress, not runner evidence.
+An existing legacy change's plan is one combined `tasks.md` with ordered
+`## Task N:` sections; no template writes a new one. Mark only verified steps
+`[X]`; leave skipped steps unchecked, including any unauthorized commit.
+Checkboxes and the legacy plain completion line are progress, not runner
+evidence.
 
 An architectural change requires an owned written design at approval; an
 existing change already past Design does not need a retroactive design or

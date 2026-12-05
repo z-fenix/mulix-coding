@@ -29,17 +29,22 @@ func TestCreateChangeDirAt_DateIDAndCollision(t *testing.T) {
 		if nc.Change != want {
 			t.Fatalf("allocation %d=%q want=%q", i+1, nc.Change, want)
 		}
-		if nc.SpecDir != "docs/specs/"+want || nc.ChangeDir != "docs/changes/"+want || nc.RuntimeDir != ".mulix/.runtime/"+want {
-			t.Fatalf("inconsistent directories: %+v", nc)
+		if nc.RuntimeDir != ".mulix/.runtime/"+want {
+			t.Fatalf("inconsistent runtime directory: %+v", nc)
 		}
 		runtimeEntries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(nc.RuntimeDir)))
-		if err != nil || len(runtimeEntries) != 1 || runtimeEntries[0].Name() != "tests" || !runtimeEntries[0].IsDir() {
-			t.Fatalf("runtime should start with only its tests directory: %v, %v", runtimeEntries, err)
+		if err != nil || len(runtimeEntries) != 2 || runtimeEntries[0].Name() != "issues" || runtimeEntries[1].Name() != "tests" {
+			t.Fatalf("runtime should start with only its issues and tests directories: %v, %v", runtimeEntries, err)
 		}
-		for _, rel := range []string{nc.SpecDir, nc.ChangeDir, nc.RuntimeDir + "/tests"} {
+		for _, rel := range []string{nc.RuntimeDir + "/issues", nc.RuntimeDir + "/tests"} {
 			entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(rel)))
 			if err != nil || len(entries) != 0 {
 				t.Fatalf("new directory not empty: %s, %v", rel, err)
+			}
+		}
+		for _, rel := range []string{"docs/specs", "docs/changes"} {
+			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+				t.Fatalf("legacy directory %s created: %v", rel, err)
 			}
 		}
 	}
@@ -98,8 +103,8 @@ func TestCreateChangeDirAt_ExistingFileAlsoCausesSuffix(t *testing.T) {
 	}
 }
 
-func TestCreateChangeDir_RejectsUnusableSlug(t *testing.T) {
-	if _, err := CreateChangeDir(t.TempDir(), "!!!"); err == nil {
+func TestCreateRuntimeIssueChangeDir_RejectsUnusableSlug(t *testing.T) {
+	if _, err := CreateRuntimeIssueChangeDir(t.TempDir(), "!!!"); err == nil {
 		t.Fatal("unusable slug accepted")
 	}
 }

@@ -137,6 +137,10 @@ func TestTaskTemplateAndSkill(t *testing.T) {
 			t.Errorf("mulix-tasks SKILL.md should mention %s", want)
 		}
 	}
+	// No template writes a legacy change's combined plan (ADR 0008).
+	if !regexp.MustCompile("An empty\\s+`tasks_dir`[^.]*legacy change[^.]*setup-mulix[^.]*`mulix new`").MatchString(string(body)) {
+		t.Error("mulix-tasks SKILL.md should send an unplanned legacy change to setup-mulix and mulix new")
+	}
 	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
 		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-tasks", m[1])); err != nil {
 			t.Errorf("linked reference %s is missing: %v", m[1], err)

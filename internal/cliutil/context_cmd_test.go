@@ -22,7 +22,7 @@ func sessionProject(t *testing.T) (string, *sessionctx.Store) {
 		_ = os.Unsetenv(name)
 	}
 	root := chdirTemp(t)
-	initMulixRoot(t, root)
+	initTrackedMulixRoot(t, root)
 	for _, name := range []string{"X", "Y"} {
 		saveStateForTest(t, root, flow.New(name, ""))
 	}

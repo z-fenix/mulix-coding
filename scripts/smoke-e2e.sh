@@ -73,6 +73,18 @@ expect_codex_patch() {
 }
 phase() { mulix state show | sed -n 's/^phase: *//p'; }
 
+step 'refuse registration without tracker setup'
+# A project installed before tracker configuration has no tracker.json; no
+# skill can write a legacy change's spec or plan, so new refuses (ADR 0008).
+untracked="$work/untracked"
+mkdir -p "$untracked/.mulix"
+if refused=$(cd "$untracked" && mulix new "Add greeting" 2>&1); then
+  echo "FAIL: mulix new registered a change without tracker configuration" >&2; exit 1
+fi
+grep -q 'setup-mulix' <<<"$refused"
+test ! -e "$untracked/docs"
+test ! -e "$untracked/.mulix/.runtime" || test -z "$(find "$untracked/.mulix/.runtime" -name state.yaml)"
+
 step init
 mulix _setup --host claude --tracker markdown >/dev/null
 test -f .claude/skills/tdd/SKILL.md

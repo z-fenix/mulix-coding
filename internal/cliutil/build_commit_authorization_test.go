@@ -14,7 +14,7 @@ import (
 // request: those keep their own preview and confirmation.
 func TestV2BuildRecordsCommitAuthorizationOnce(t *testing.T) {
 	root := chdirTemp(t)
-	initMulixRoot(t, root)
+	initTrackedMulixRoot(t, root)
 	if out, err := runPresetCLI(t, "new", "commit once"); err != nil {
 		t.Fatalf("new: %v %s", err, out)
 	}
@@ -93,7 +93,7 @@ func TestV2BuildRecordsCommitAuthorizationOnce(t *testing.T) {
 // not ask again. Other phases still refuse it.
 func TestV2TaskConfirmationRecordsCommitAuthorization(t *testing.T) {
 	root := chdirTemp(t)
-	initMulixRoot(t, root)
+	initTrackedMulixRoot(t, root)
 	if out, err := runPresetCLI(t, "new", "commit with tasks"); err != nil {
 		t.Fatalf("new: %v %s", err, out)
 	}
@@ -139,7 +139,7 @@ func TestV2TaskConfirmationRecordsCommitAuthorization(t *testing.T) {
 // authorization.
 func TestParallelExecutionNeedsCommitAuthorization(t *testing.T) {
 	root := chdirTemp(t)
-	initMulixRoot(t, root)
+	initTrackedMulixRoot(t, root)
 	if out, err := runPresetCLI(t, "new", "parallel"); err != nil {
 		t.Fatalf("new: %v %s", err, out)
 	}

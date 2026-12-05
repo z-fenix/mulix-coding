@@ -28,7 +28,10 @@ Keep the plan inside the approved scope; executor choice belongs to build.
 
 Fill `.mulix/templates/issue-task-template.md` as one `NN-short-name.md` per
 task in the pinned `tasks_dir`. Number the first plan `1..n`; after a
-structural amendment follow `task_order` without renumbering.
+structural amendment follow `task_order` without renumbering. An empty
+`tasks_dir` is a legacy change with no plan template: unless its `tasks_path`
+plan is already written, ask the human to run `setup-mulix` and register it
+again with `mulix new`.
 
 - Stay at module level: behavior, seam, modules and interfaces. No file paths
   or code beyond the `mulix-tests` fence; the implementer derives them with `tdd`.

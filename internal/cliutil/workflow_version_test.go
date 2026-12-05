@@ -14,7 +14,7 @@ import (
 // existed), follows the retired v1 flow and no longer loads.
 func TestWorkflowVersionIsPinnedAtRegistration(t *testing.T) {
 	root := chdirTemp(t)
-	initMulixRoot(t, root)
+	initTrackedMulixRoot(t, root)
 	if out, err := runPresetCLI(t, "new", "pinned flow"); err != nil {
 		t.Fatalf("new: %v %s", err, out)
 	}

@@ -1,5 +1,5 @@
 // Package scaffold materializes project resources and allocates date-named
-// specification, change and runtime directories without migrating old IDs.
+// runtime change directories without migrating old IDs.
 package scaffold
 
 import (
@@ -28,19 +28,9 @@ func Slugify(s string) string {
 }
 
 type NewChange struct {
-	Change       string // e.g. 2026-10-14-add-login
-	SpecDir      string // root-relative
-	SpecAbsDir   string
-	ChangeDir    string // root-relative
-	ChangeAbsDir string
-	RuntimeDir   string // root-relative
-	Slug         string
-}
-
-// CreateChangeDir captures the local date once. Artifact filenames remain
-// spec.md/tasks.md/report.md; their phase skills create them later.
-func CreateChangeDir(root, title string) (NewChange, error) {
-	return createChangeDirAt(root, title, time.Now())
+	Change     string // e.g. 2026-10-14-add-login
+	RuntimeDir string // root-relative
+	Slug       string
 }
 
 func changeCandidate(date, slug string, attempt int) string {
@@ -51,16 +41,15 @@ func changeCandidate(date, slug string, attempt int) string {
 	return fmt.Sprintf("%s-%d", base, attempt)
 }
 
-func createChangeDirAt(root, title string, now time.Time) (NewChange, error) {
-	return createChangeDirAtLayout(root, title, now, false)
-}
-
-// CreateRuntimeIssueChangeDir reserves an ID without creating legacy docs directories.
+// CreateRuntimeIssueChangeDir captures the local date once and reserves a
+// change ID with its runtime tests and issues directories. It never creates
+// the legacy docs directories (ADR 0008), but an ID an existing legacy change
+// holds there is not reused.
 func CreateRuntimeIssueChangeDir(root, title string) (NewChange, error) {
-	return createChangeDirAtLayout(root, title, time.Now(), true)
+	return createChangeDirAt(root, title, time.Now())
 }
 
-func createChangeDirAtLayout(root, title string, now time.Time, runtimeIssues bool) (NewChange, error) {
+func createChangeDirAt(root, title string, now time.Time) (NewChange, error) {
 	slug := Slugify(title)
 	if slug == "" {
 		return NewChange{}, fmt.Errorf("scaffold: %q has no usable slug characters", title)
@@ -71,7 +60,7 @@ func createChangeDirAtLayout(root, title string, now time.Time, runtimeIssues bo
 		if err != nil {
 			return NewChange{}, err
 		}
-		if !runtimeIssues || parent == layout.RuntimeDir {
+		if parent == layout.RuntimeDir {
 			if err := os.MkdirAll(filepath.Dir(probe), 0o755); err != nil {
 				return NewChange{}, fmt.Errorf("scaffold: creating %s: %w", parent, err)
 			}
@@ -79,24 +68,14 @@ func createChangeDirAtLayout(root, title string, now time.Time, runtimeIssues bo
 	}
 	for attempt := 1; ; attempt++ {
 		change := changeCandidate(date, slug, attempt)
-		nc := NewChange{Change: change, Slug: slug,
-			SpecDir:    filepath.ToSlash(filepath.Join(SpecsDir, change)),
-			ChangeDir:  filepath.ToSlash(filepath.Join(ChangesDir, change)),
-			RuntimeDir: layout.ChangeRuntimeDir(change)}
-		nc.SpecAbsDir = filepath.Join(root, filepath.FromSlash(nc.SpecDir))
-		nc.ChangeAbsDir = filepath.Join(root, filepath.FromSlash(nc.ChangeDir))
+		nc := NewChange{Change: change, Slug: slug, RuntimeDir: layout.ChangeRuntimeDir(change)}
 		runtime := filepath.Join(root, filepath.FromSlash(nc.RuntimeDir))
-		dirs := []string{runtime, nc.SpecAbsDir, nc.ChangeAbsDir, filepath.Join(runtime, layout.TestsDir)}
-		collision := false
-		for _, dir := range dirs {
-			if _, err := os.Lstat(dir); err == nil {
-				collision = true
-				break
-			} else if !os.IsNotExist(err) {
-				return NewChange{}, fmt.Errorf("scaffold: inspecting candidate %s: %w", dir, err)
-			}
+		legacy := []string{filepath.Join(root, filepath.FromSlash(SpecsDir), change), filepath.Join(root, filepath.FromSlash(ChangesDir), change)}
+		taken, err := anyExists(append([]string{runtime, filepath.Join(runtime, layout.TestsDir)}, legacy...))
+		if err != nil {
+			return NewChange{}, err
 		}
-		if collision {
+		if taken {
 			continue
 		}
 		// Mkdir reserves this ID. This is not a lock or cross-directory transaction.
@@ -106,27 +85,17 @@ func createChangeDirAtLayout(root, title string, now time.Time, runtimeIssues bo
 			}
 			return NewChange{}, fmt.Errorf("scaffold: reserving %s: %w", nc.RuntimeDir, err)
 		}
-		created := []string{runtime}
-		retry := false
-		createDirs := dirs[1:]
-		if runtimeIssues {
-			// Recheck legacy collisions after reserving the runtime name.
-			for _, dir := range dirs[1:3] {
-				if _, err := os.Lstat(dir); err == nil {
-					retry = true
-					break
-				} else if !os.IsNotExist(err) {
-					_ = os.Remove(runtime)
-					return NewChange{}, fmt.Errorf("scaffold: inspecting candidate %s: %w", dir, err)
-				}
-			}
-			createDirs = []string{filepath.Join(runtime, layout.TestsDir), filepath.Join(runtime, layout.RuntimeIssuesDir)}
-		}
-		if retry {
+		// Recheck legacy collisions after reserving the runtime name.
+		if taken, err := anyExists(legacy); err != nil || taken {
 			_ = os.Remove(runtime)
+			if err != nil {
+				return NewChange{}, err
+			}
 			continue
 		}
-		for _, dir := range createDirs {
+		created := []string{runtime}
+		retry := false
+		for _, dir := range []string{filepath.Join(runtime, layout.TestsDir), filepath.Join(runtime, layout.RuntimeIssuesDir)} {
 			if err := os.Mkdir(dir, 0o755); err != nil {
 				// Remove only this attempt's new empty directories, never recursively.
 				for i := len(created) - 1; i >= 0; i-- {
@@ -145,4 +114,16 @@ func createChangeDirAtLayout(root, title string, now time.Time, runtimeIssues bo
 		}
 		return nc, nil
 	}
+}
+
+// anyExists reports whether any of dirs exists as a file or directory.
+func anyExists(dirs []string) (bool, error) {
+	for _, dir := range dirs {
+		if _, err := os.Lstat(dir); err == nil {
+			return true, nil
+		} else if !os.IsNotExist(err) {
+			return false, fmt.Errorf("scaffold: inspecting candidate %s: %w", dir, err)
+		}
+	}
+	return false, nil
 }

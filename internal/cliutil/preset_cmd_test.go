@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
 
 // runPresetCLI executes NewRootCmd() with args against cwd (which callers
@@ -75,6 +77,16 @@ func initMulixRoot(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, ".mulix", "state"), 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
+	}
+}
+
+// initTrackedMulixRoot also records the markdown tracker, which mulix new
+// requires (ADR 0008).
+func initTrackedMulixRoot(t *testing.T, dir string) {
+	t.Helper()
+	initMulixRoot(t, dir)
+	if err := tracker.SaveConfig(dir, tracker.Target{Kind: "markdown"}); err != nil {
+		t.Fatal(err)
 	}
 }
 
