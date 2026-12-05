@@ -419,7 +419,7 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 			Intent: tracker.IssueBinding{Path: d.Path, DraftDigest: d.Digest, PublishDigest: tracker.BodyDigest(body)},
 		})
 	}
-	if scope == "tasks" && s.WorkflowVersion() == flow.WorkflowV2 {
+	if scope == "tasks" {
 		if p.Links, err = plannedLinks(ctx, c, b, p.Drafts); err != nil {
 			return p, err
 		}
@@ -540,7 +540,7 @@ func checkTrackerSync(ctx context.Context, root string, s flow.State, event flow
 	}
 	var requireTasks bool
 	switch event {
-	case flow.EventSpecComplete, flow.EventClarifyComplete, flow.EventClarifySkipped, flow.EventDesignSkipped, flow.EventDesignApproved:
+	case flow.EventSpecComplete, flow.EventDesignSkipped, flow.EventDesignApproved:
 	case flow.EventTasksComplete, flow.EventBuildComplete, flow.EventVerifyPass, flow.EventArchived:
 		requireTasks = true
 	default:

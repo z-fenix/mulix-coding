@@ -116,7 +116,7 @@ func TestUpdate_ReloadsPhaseBeforeTransition(t *testing.T) {
 		t.Fatal("reused stale phase")
 	}
 	got, _ := Load(root, "X")
-	if got.Phase != flow.PhaseClarify {
+	if got.Phase != flow.PhaseDesign {
 		t.Fatalf("phase: %s", got.Phase)
 	}
 }

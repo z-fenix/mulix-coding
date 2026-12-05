@@ -10,8 +10,8 @@ func TestApply_LegalTransitionAdvancesPhase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if next.Phase != PhaseClarify {
-		t.Fatalf("expected phase %q, got %q", PhaseClarify, next.Phase)
+	if next.Phase != PhaseDesign {
+		t.Fatalf("expected phase %q, got %q", PhaseDesign, next.Phase)
 	}
 	// Apply must not mutate the original.
 	if s.Phase != PhaseSpecify {
@@ -82,27 +82,32 @@ func TestApply_BuildCompleteResetsVerifyResultToPending(t *testing.T) {
 	}
 }
 
-func TestFind_UnknownEventFromPhase(t *testing.T) {
-	if _, ok := Find(WorkflowV1, PhaseArchive, EventSpecComplete); ok {
-		t.Fatal("expected no transition, got one")
+func TestNew_RecordsWorkflowV2(t *testing.T) {
+	if s := New("x", ""); s.Workflow != WorkflowV2 || !s.Workflow.Valid() {
+		t.Fatalf("new change workflow = %q, want %q", s.Workflow, WorkflowV2)
 	}
-}
-
-func TestNextEvents_ListsAllLegalEventsFromPhase(t *testing.T) {
-	events := NextEvents(WorkflowV1, PhaseClarify)
-	want := map[Event]bool{EventClarifyComplete: true, EventClarifySkipped: true}
-	if len(events) != len(want) {
-		t.Fatalf("expected %d events, got %v", len(want), events)
-	}
-	for _, e := range events {
-		if !want[e] {
-			t.Fatalf("unexpected event %q in NextEvents(clarify)", e)
+	for _, w := range []Workflow{"", "v1", "v3"} {
+		if w.Valid() {
+			t.Fatalf("workflow %q must not be valid", w)
 		}
 	}
 }
 
+func TestFind_UnknownEventFromPhase(t *testing.T) {
+	if _, ok := Find(PhaseArchive, EventSpecComplete); ok {
+		t.Fatal("expected no transition, got one")
+	}
+}
+
+func TestNextEvents_SpecifyLeadsToDesignOrTasks(t *testing.T) {
+	events := NextEvents(PhaseSpecify)
+	if len(events) != 2 || events[0] != EventSpecComplete || events[1] != EventDesignSkipped {
+		t.Fatalf("expected [spec-complete design-skipped] from specify, got %v", events)
+	}
+}
+
 func TestNextEvents_ArchiveSupportsRevalidationFailureRecovery(t *testing.T) {
-	events := NextEvents(WorkflowV1, PhaseArchive)
+	events := NextEvents(PhaseArchive)
 	if len(events) != 3 || events[0] != EventVerifyFail || events[1] != EventArchiveFeedback || events[2] != EventArchived {
 		t.Fatalf("expected [verify-fail archive-feedback archived], got %v", events)
 	}
@@ -128,10 +133,10 @@ func TestPhaseValid(t *testing.T) {
 	}
 }
 
-func TestTable_WalksSevenPhasesInOrder(t *testing.T) {
+func TestTable_WalksSixPhasesInOrder(t *testing.T) {
 	s := New("x", "")
-	path := []Event{EventSpecComplete, EventClarifyComplete, EventDesignApproved, EventTasksComplete, EventBuildComplete, EventVerifyPass}
-	want := []Phase{PhaseClarify, PhaseDesign, PhaseTasks, PhaseBuild, PhaseVerify, PhaseArchive}
+	path := []Event{EventSpecComplete, EventDesignApproved, EventTasksComplete, EventBuildComplete, EventVerifyPass}
+	want := []Phase{PhaseDesign, PhaseTasks, PhaseBuild, PhaseVerify, PhaseArchive}
 	for i, e := range path {
 		var err error
 		s, err = Apply(s, e)
@@ -142,23 +147,21 @@ func TestTable_WalksSevenPhasesInOrder(t *testing.T) {
 			t.Fatalf("after %s: phase %q, want %q", e, s.Phase, want[i])
 		}
 	}
-	if len(Phases) != 7 {
-		t.Fatalf("expected 7 phases, got %v", Phases)
+	if len(Phases) != 6 || Phase("clarify").Valid() {
+		t.Fatalf("expected 6 phases without clarify, got %v", Phases)
 	}
 }
 
 func TestNextEvents_DesignHasNoSkip(t *testing.T) {
-	events := NextEvents(WorkflowV1, PhaseDesign)
+	events := NextEvents(PhaseDesign)
 	if len(events) != 1 || events[0] != EventDesignApproved {
 		t.Fatalf("expected only [design-approved] from design, got %v", events)
 	}
 }
 
-func TestClarifySkippedLeadsToDesign(t *testing.T) {
-	s := New("x", "")
-	s.Phase = PhaseClarify
-	next, err := Apply(s, EventClarifySkipped)
-	if err != nil || next.Phase != PhaseDesign {
-		t.Fatalf("expected clarify-skipped to reach design, got %q (%v)", next.Phase, err)
+func TestDesignSkippedLeadsToTasks(t *testing.T) {
+	next, err := Apply(New("x", ""), EventDesignSkipped)
+	if err != nil || next.Phase != PhaseTasks {
+		t.Fatalf("expected design-skipped to reach tasks, got %q (%v)", next.Phase, err)
 	}
 }

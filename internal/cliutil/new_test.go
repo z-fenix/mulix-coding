@@ -41,7 +41,13 @@ func TestNewPinsArtifactLayoutAndTracker(t *testing.T) {
 		}
 		return m
 	}
-	old := create("legacy")
+	// A change registered before tracker setup keeps its legacy state.
+	legacy := flow.New("2026-01-02-legacy", "")
+	legacy.SpecPath = "docs/specs/2026-01-02-legacy/spec.md"
+	if err := state.Save(root, legacy); err != nil {
+		t.Fatal(err)
+	}
+	old := legacy.Change
 	oldBefore, err := os.ReadFile(state.PathFor(root, old))
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +301,7 @@ func TestNewRejectsInvalidPinnedState(t *testing.T) {
 
 func TestNew_DateChangeActiveStateAndDirectoriesAgree(t *testing.T) {
 	root := chdirTemp(t)
-	initMulixRoot(t, root)
+	initTrackedMulixRoot(t, root)
 	out, err := runPresetCLI(t, "new", "Add Login Flow")
 	if err != nil {
 		t.Fatalf("new: %v %s", err, out)
@@ -311,22 +317,19 @@ func TestNew_DateChangeActiveStateAndDirectoriesAgree(t *testing.T) {
 	if err != nil || s.Change != change || s.Phase != flow.PhaseSpecify {
 		t.Fatalf("state mismatch: %+v %v", s, err)
 	}
-	if s.SpecPath != "" || s.TasksPath != "" || s.ReportPath != "" {
-		t.Fatal("new unexpectedly pre-populated artifact paths")
+	base := ".mulix/.runtime/" + change
+	if s.SpecPath != base+"/spec.md" || s.TasksDir != base+"/issues" || s.ReportPath != base+"/report.md" || s.TasksPath != "" {
+		t.Fatalf("artifact paths not pinned to the change's runtime: %+v", s)
 	}
-	for field, path := range map[string]string{"spec_path": "docs/specs/" + change + "/spec.md", "tasks_path": "docs/changes/" + change + "/tasks.md", "report_path": "docs/changes/" + change + "/report.md"} {
-		if out, err := runPresetCLI(t, "state", "set", field, path); err != nil {
-			t.Fatalf("set %s: %v %s", field, err, out)
-		}
-	}
-	s, err = state.Load(root, change)
-	if err != nil || s.SpecPath != "docs/specs/"+change+"/spec.md" || s.TasksPath != "docs/changes/"+change+"/tasks.md" || s.ReportPath != "docs/changes/"+change+"/report.md" {
-		t.Fatalf("artifact names changed: %+v %v", s, err)
-	}
-	for _, dir := range []string{"docs/specs/" + change, "docs/changes/" + change, ".mulix/.runtime/" + change} {
+	for _, dir := range []string{base + "/issues", base + "/tests"} {
 		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir)))
 		if err != nil || !info.IsDir() {
 			t.Fatalf("missing %s: %v", dir, err)
+		}
+	}
+	for _, dir := range []string{"docs/specs", "docs/changes"} {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(dir))); !os.IsNotExist(err) {
+			t.Fatalf("legacy directory %s created: %v", dir, err)
 		}
 	}
 	out, err = runPresetCLI(t, "new", "Add Login Flow")
@@ -339,11 +342,65 @@ func TestNew_DateChangeActiveStateAndDirectoriesAgree(t *testing.T) {
 	}
 }
 
-func TestNew_LegacyNumberedChangeCanStillSelectAndTransition(t *testing.T) {
+// A project set up before tracker configuration cannot register a change: no
+// phase skill can write a legacy change's spec or plan (ADR 0008). Its
+// existing legacy changes stay readable and can still finish.
+func TestNewRefusesWithoutTrackerConfig(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
+	legacy := flow.New("001-legacy", "")
+	legacy.SpecPath = "docs/specs/001-legacy/spec.md"
+	if err := state.Save(root, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SetActive(root, legacy.Change); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(state.PathFor(root, legacy.Change))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := runPresetCLI(t, "new", "Add Login Flow")
+	if err == nil {
+		t.Fatalf("new registered a change without tracker configuration: %s", out)
+	}
+	for _, want := range []string{".mulix/tracker.json", "setup-mulix", "markdown"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not mention %s", err, want)
+		}
+	}
+	if strings.Contains(out, "created change") {
+		t.Errorf("refusal reported a created change: %s", out)
+	}
+	ids, err := state.List(root)
+	if err != nil || len(ids) != 1 || ids[0] != legacy.Change {
+		t.Fatalf("refused new allocated a change: %v %v", ids, err)
+	}
+	for _, dir := range []string{"docs/specs", "docs/changes"} {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(dir))); !os.IsNotExist(err) {
+			t.Errorf("refused new created %s: %v", dir, err)
+		}
+	}
+	if active, err := state.Active(root); err != nil || active != legacy.Change {
+		t.Fatalf("refused new changed the selection: %q %v", active, err)
+	}
+	if after, _ := os.ReadFile(state.PathFor(root, legacy.Change)); string(after) != string(before) {
+		t.Error("refused new rewrote the legacy change")
+	}
+	if out, err := runPresetCLI(t, "state", "show"); err != nil || !strings.Contains(out, "001-legacy") {
+		t.Fatalf("legacy change no longer readable: %v %s", err, out)
+	}
+	if out, err := runPresetCLI(t, "state", "set", "tasks_path", "docs/changes/001-legacy/tasks.md"); err != nil {
+		t.Fatalf("legacy change can no longer record its plan: %v %s", err, out)
+	}
+}
+
+func TestNew_LegacyNumberedChangeCanStillSelectAndTransition(t *testing.T) {
+	root := chdirTemp(t)
+	initTrackedMulixRoot(t, root)
 	old := flow.New("001-legacy", "")
 	old.SpecPath = "docs/specs/001-legacy/spec.md"
+	old.SpecApproved, old.DesignTrack = true, flow.TrackArchitectural
 	if err := state.Save(root, old); err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +419,7 @@ func TestNew_LegacyNumberedChangeCanStillSelectAndTransition(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(full, []byte("# Legacy specification\nFR-001: Preserve legacy selection.\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: The legacy change can transition to clarify.\n```\n"), 0o644); err != nil {
+	if err := os.WriteFile(full, []byte("# Legacy specification\nFR-001: Preserve legacy selection.\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: The legacy change can transition to design.\n```\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out, err = runPresetCLI(t, "state", "transition", "spec-complete")
@@ -370,7 +427,7 @@ func TestNew_LegacyNumberedChangeCanStillSelectAndTransition(t *testing.T) {
 		t.Fatalf("legacy transition: %v %s", err, out)
 	}
 	loaded, err := state.Load(root, old.Change)
-	if err != nil || loaded.Phase != flow.PhaseClarify {
+	if err != nil || loaded.Phase != flow.PhaseDesign {
 		t.Fatalf("legacy phase: %+v %v", loaded, err)
 	}
 	data, err := os.ReadFile(state.PathFor(root, old.Change))

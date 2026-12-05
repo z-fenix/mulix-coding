@@ -117,26 +117,26 @@ func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Ta
 	}
 	return green, nil
 }
-func ValidateReview(root, report string, twoAxis bool) error {
-	_, err := ReadReviewedReport(root, report, twoAxis)
+func ValidateReview(root, report string) error {
+	_, err := ReadReviewedReport(root, report)
 	return err
 }
 
 // ReadReviewedReport returns the exact bytes that contain the review record.
 // The reviewer reference is a local claim, not identity authentication.
-func ReadReviewedReport(root, report string, twoAxis bool) ([]byte, error) {
+func ReadReviewedReport(root, report string) ([]byte, error) {
 	data, err := ReadProjectFile(root, report)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateReview(data, twoAxis); err != nil {
+	if err := validateReview(data); err != nil {
 		return nil, err
 	}
 	return data, nil
 }
 
-func validateReview(data []byte, twoAxis bool) error {
-	_, err := reviewReference(data, twoAxis)
+func validateReview(data []byte) error {
+	_, err := reviewReference(data)
 	return err
 }
 
@@ -147,13 +147,13 @@ type reviewAxes struct {
 	Spec      string `yaml:"spec"`
 }
 
-// Review results. Only a two-axis review may be blocked (ADR 0006).
+// Review results. A blocked review returns the change to build (ADR 0006).
 const (
 	ReviewApproved = "approved"
 	ReviewBlocked  = "blocked"
 )
 
-// DeferredFinding is a finding a two-axis review records without letting it
+// DeferredFinding is a finding the review records without letting it
 // block approval: a judgement call, or a blocking finding the human waived.
 type DeferredFinding struct {
 	Axis    string `yaml:"axis" json:"axis"`
@@ -166,7 +166,7 @@ type DeferredFinding struct {
 type ReviewVerdict struct {
 	Reviewer string
 	Result   string
-	// BlockedAxes names the two-axis review's blocked axes, in the order
+	// BlockedAxes names the review's blocked axes, in the order
 	// standards, spec.
 	BlockedAxes []string
 	Blocking    []string
@@ -178,7 +178,9 @@ var (
 	errReviewAxes        = errors.New("review requires approved standards and spec axes")
 )
 
-func parseReviewVerdict(data []byte, twoAxis bool) (ReviewVerdict, error) {
+// parseReviewVerdict reads the two-axis review record (ADR 0003): each axis
+// approved or blocked, and an approval only with both axes approved.
+func parseReviewVerdict(data []byte) (ReviewVerdict, error) {
 	var review struct {
 		Reviewer string            `yaml:"reviewer"`
 		Result   string            `yaml:"result"`
@@ -192,20 +194,6 @@ func parseReviewVerdict(data []byte, twoAxis bool) (ReviewVerdict, error) {
 	v := ReviewVerdict{Reviewer: strings.TrimSpace(review.Reviewer), Result: review.Result, Blocking: review.Blocking, Deferred: review.Deferred}
 	if !concrete(review.Reviewer) {
 		return v, errReviewNotApproved
-	}
-	if !twoAxis {
-		// The v1 record is unchanged: approved only, axes optional but,
-		// once written, approved.
-		if review.Deferred != nil {
-			return v, fmt.Errorf("deferred findings need a two-axis review")
-		}
-		if review.Result != ReviewApproved || len(review.Blocking) != 0 {
-			return v, errReviewNotApproved
-		}
-		if review.Axes != nil && (review.Axes.Standards != ReviewApproved || review.Axes.Spec != ReviewApproved) {
-			return v, errReviewAxes
-		}
-		return v, nil
 	}
 	axis := func(s string) bool { return s == ReviewApproved || s == ReviewBlocked }
 	if review.Axes == nil || !axis(review.Axes.Standards) || !axis(review.Axes.Spec) {
@@ -242,8 +230,8 @@ func parseReviewVerdict(data []byte, twoAxis bool) (ReviewVerdict, error) {
 }
 
 // reviewReference returns the reviewer of an approved review record.
-func reviewReference(data []byte, twoAxis bool) (string, error) {
-	v, err := parseReviewVerdict(data, twoAxis)
+func reviewReference(data []byte) (string, error) {
+	v, err := parseReviewVerdict(data)
 	if err != nil {
 		return "", err
 	}
@@ -321,7 +309,7 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 	if r.ReportDigest == "" || r.ReportDigest != digest {
 		return fmt.Errorf("verification report changed after execution")
 	}
-	return validateReview(data, p.TwoAxisReview)
+	return validateReview(data)
 }
 
 // ReportDigestExcludesReview names the receipt rule that leaves mulix-review

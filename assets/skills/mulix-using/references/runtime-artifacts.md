@@ -29,9 +29,9 @@ Details behind `mulix-using`. Read the part you need.
 
 For new work the user intends to deliver, run `mulix new "<title>"`
 before drafting the delivery spec. It creates an owned runtime directory
-and state in `specify`, pinned to workflow v2, and selects it for the effective context. With
-tracker setup it pins the tracker and native paths; otherwise it creates
-the legacy docs directories.
+and state in `specify`, pins the project's tracker and native paths, and
+selects it for the effective context. A project without tracker setup is
+refused: ask the human to run `setup-mulix` first.
 
 **Promotion** is registering a delivery change after the user decides to
 ship an exploration. Bring the findings into Specify and keep prototype

@@ -20,7 +20,7 @@ func newAmendmentCmd() *cobra.Command {
 	var change, expect, reason, order string
 	var dryRun bool
 	var first int
-	cmd := &cobra.Command{Use: "amend <specify|clarify|design|tasks>", Short: "Confirm a same-goal amendment to an earlier phase", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "amend <specify|design|tasks>", Short: "Confirm a same-goal amendment to an earlier phase", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if dryRun == (expect != "") {
 			return fmt.Errorf("use --dry-run to review the amendment and --expect TOKEN to confirm it")
 		}
@@ -135,9 +135,6 @@ func amendmentPreview(ctx context.Context, root string, s flow.State, a flow.Ame
 	if !flow.IsBefore(s.Phase, flow.PhaseBuild) && len(in.Tasks) == 0 {
 		return a, "", fmt.Errorf("restore the existing task set before beginning this amendment")
 	}
-	if a.To == flow.PhaseClarify && len(in.Criteria) == 0 {
-		return a, "", fmt.Errorf("no existing acceptance criteria to preserve; return to specify")
-	}
 	a.From, a.Before = s.Phase, in
 	bound := len(in.Tasks)
 	if a.FirstAffected > 0 {
@@ -188,10 +185,10 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 	} else {
 		fmt.Println("Preserve: the existing task set and order.")
 	}
-	if s.WorkflowVersion() == flow.WorkflowV2 && a.To == flow.PhaseDesign && s.DesignTrack == flow.TrackBounded {
+	if a.To == flow.PhaseDesign && s.DesignTrack == flow.TrackBounded {
 		fmt.Println("Reclassify: bounded -> architectural (the design track only moves up)")
 	}
-	if s.WorkflowVersion() == flow.WorkflowV2 && a.To == flow.PhaseSpecify && s.DesignTrack != "" {
+	if a.To == flow.PhaseSpecify && s.DesignTrack != "" {
 		fmt.Printf("Reconfirm: the revised spec; the design track stays %s\n", s.DesignTrack)
 	}
 	if a.To == flow.PhaseSpecify || a.To == flow.PhaseDesign {

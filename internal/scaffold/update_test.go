@@ -190,8 +190,8 @@ func TestInit_RecordsBaselineForWrittenFiles(t *testing.T) {
 		t.Fatal("expected init to record baseline copies under .mulix/.installed")
 	}
 	// Spot-check one: the installed template and its baseline match.
-	src := readProjectFile(t, root, ".mulix/templates/tasks-template.md")
-	base := readProjectFile(t, root, ".mulix/.installed/.mulix/templates/tasks-template.md")
+	src := readProjectFile(t, root, ".mulix/templates/issue-task-template.md")
+	base := readProjectFile(t, root, ".mulix/.installed/.mulix/templates/issue-task-template.md")
 	if !reflect.DeepEqual(src, base) {
 		t.Fatal("baseline should mirror the installed template")
 	}
@@ -203,7 +203,7 @@ func TestInit_InstallsEverySuperpowersSkillDirectory(t *testing.T) {
 		t.Fatalf("Init: %v", err)
 	}
 	for _, rel := range []string{
-		".claude/skills/brainstorming/builder-check-prompt.md",
+		".claude/skills/subagent-driven-development/task-reviewer-prompt.md",
 		".claude/skills/subagent-driven-development/implementer-prompt.md",
 		".claude/skills/executing-plans/scripts/task-done",
 		".claude/skills/using-superpowers/references/claude-code-tools.md",
@@ -274,7 +274,7 @@ func TestUpdate_RemovesFileUpstreamNoLongerShips(t *testing.T) {
 	if _, err := Init(InitOptions{Root: root}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
-	staleRel := ".claude/skills/writing-plans/plan-document-reviewer-prompt.md"
+	staleRel := ".claude/skills/executing-plans/old-reviewer-prompt.md"
 	writeProjectFile(t, root, staleRel, "old prompt\n")
 	writeProjectFile(t, root, ".mulix/.installed/"+staleRel, "old prompt\n")
 	recordVendorForTest(t, root, staleRel, "old prompt\n")
@@ -286,7 +286,7 @@ func TestUpdate_RemovesFileUpstreamNoLongerShips(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(staleRel))); !os.IsNotExist(err) {
 		t.Fatalf("expected the upstream-deleted file to be removed, stat err = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "writing-plans", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "executing-plans", "SKILL.md")); err != nil {
 		t.Fatalf("expected the skill's shipped files to survive: %v", err)
 	}
 	for _, rel := range res.Removed {

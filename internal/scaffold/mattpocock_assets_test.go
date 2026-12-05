@@ -1,11 +1,13 @@
 package scaffold
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,13 +22,12 @@ var mattPocockLeafSkills = []string{
 	"writing-for-agents",
 }
 
-// Superpowers skills that workflow v2 replaces; v1 changes still name them.
-var v1OnlySuperpowersSkills = []string{
+// Superpowers skills that served only the retired workflow v1 (ADR 0007).
+// The Matt Pocock leaf skills replace them.
+var retiredSuperpowersSkills = []string{
 	"brainstorming", "requesting-code-review", "systematic-debugging",
 	"test-driven-development", "writing-plans",
 }
-
-const v1OnlyDescription = "description: Use only when a mulix phase skill for a workflow v1 change names this skill."
 
 func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 	// Install tests dominate this package's time on slow hosts; these two
@@ -96,30 +97,16 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 	}
 }
 
-// Superpowers skills install verbatim, so the bundled copies are what hosts
-// see; reading them avoids another full install on slow hosts.
-func TestReplacedSuperpowersSkillsAreV1Only(t *testing.T) {
-	read := func(name string) string {
-		t.Helper()
-		body, err := fs.ReadFile(assets.Superpowers, "superpowers/skills/"+name+"/SKILL.md")
-		if err != nil {
-			t.Fatal(err)
+func TestRetiredSuperpowersSkillsAreNotBundled(t *testing.T) {
+	for _, name := range retiredSuperpowersSkills {
+		if _, err := fs.Stat(assets.Superpowers, "superpowers/skills/"+name); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s should no longer be bundled: %v", name, err)
 		}
-		return string(body)
-	}
-	for _, name := range v1OnlySuperpowersSkills {
-		if !strings.Contains(read(name), "\n"+v1OnlyDescription+"\n") {
-			t.Errorf("%s should be limited to workflow v1 changes", name)
-		}
-	}
-	if strings.Contains(read("verification-before-completion"), "workflow v1") {
-		t.Error("retained superpowers skills keep their upstream trigger")
 	}
 }
 
 // A project installed before the Matt Pocock skills were bundled gains them
-// on update, keeps the replaced superpowers skills, and keeps its own edits
-// to them while their description changes.
+// on update.
 func TestUpdate_FromPreMattPocockInstallAddsLeafSkills(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -155,16 +142,6 @@ func TestUpdate_FromPreMattPocockInstallAddsLeafSkills(t *testing.T) {
 	if err := saveInstallState(root, st); err != nil {
 		t.Fatal(err)
 	}
-	const rel = ".claude/skills/brainstorming/SKILL.md"
-	current := readProjectFile(t, root, rel)
-	old := strings.Replace(current, v1OnlyDescription, `description: "You MUST use this before any creative work"`, 1)
-	if old == current {
-		t.Fatal("test cannot reconstruct the pre-update description")
-	}
-	writeProjectFile(t, root, ".mulix/.installed/"+rel, old)
-	recordVendorForTest(t, root, rel, old)
-	writeProjectFile(t, root, rel, old+"\nLocal team note.\n")
-
 	res, err := Update(UpdateOptions{Root: root})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
@@ -177,16 +154,48 @@ func TestUpdate_FromPreMattPocockInstallAddsLeafSkills(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".mulix", "mattpocock", "VERSION")); err != nil {
 		t.Errorf("update should install the Matt Pocock version stamp: %v", err)
 	}
-	for _, name := range v1OnlySuperpowersSkills {
-		if _, err := os.Stat(filepath.Join(root, ".claude", "skills", name, "SKILL.md")); err != nil {
-			t.Errorf("update must keep %s for v1 changes: %v", name, err)
-		}
-	}
 	if len(res.Removed) != 0 {
 		t.Errorf("update removed files: %v", res.Removed)
 	}
-	merged := readProjectFile(t, root, rel)
-	if !strings.Contains(merged, v1OnlyDescription) || !strings.Contains(merged, "Local team note.") {
-		t.Errorf("expected the v1-only description merged with the local note, got:\n%s", merged)
+}
+
+// A project installed while workflow v1 was supported loses the retired
+// superpowers skills on update, except the files its team edited.
+func TestUpdate_RemovesRetiredSuperpowersSkills(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	for _, name := range retiredSuperpowersSkills {
+		rel := ".claude/skills/" + name + "/SKILL.md"
+		writeProjectFile(t, root, rel, "old\n")
+		writeProjectFile(t, root, ".mulix/.installed/"+rel, "old\n")
+		recordVendorForTest(t, root, rel, "old\n")
+	}
+	const edited = ".claude/skills/systematic-debugging/SKILL.md"
+	writeProjectFile(t, root, edited, "old\nLocal team note.\n")
+
+	res, err := Update(UpdateOptions{Root: root})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	for _, name := range retiredSuperpowersSkills {
+		dir := filepath.Join(root, ".claude", "skills", name)
+		if ".claude/skills/"+name+"/SKILL.md" == edited {
+			if got := readProjectFile(t, root, edited); got != "old\nLocal team note.\n" {
+				t.Errorf("update must keep the locally edited %s, got %q", edited, got)
+			}
+			continue
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("update should remove the retired %s skill: %v", name, err)
+		}
+	}
+	if len(res.Removed) != len(retiredSuperpowersSkills)-1 {
+		t.Errorf("removed %v", res.Removed)
+	}
+	if !slices.ContainsFunc(res.Blocked, func(b string) bool { return strings.HasPrefix(b, edited+" ") }) {
+		t.Errorf("update should report the edited retired file as retained: %v", res.Blocked)
 	}
 }

@@ -36,7 +36,7 @@ func TestArchiveFeedbackInvalidatesAnInFlightFinalRun(t *testing.T) {
 	qualityCLIFile(t, sync, "release", "")
 	realTaskEvidence(t, root)
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: fixture reviewer\nresult: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: fixture reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 	qualityCommand(t, "verify")
 	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")

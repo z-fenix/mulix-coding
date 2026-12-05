@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
@@ -15,7 +14,7 @@ import (
 // request: those keep their own preview and confirmation.
 func TestV2BuildRecordsCommitAuthorizationOnce(t *testing.T) {
 	root := chdirTemp(t)
-	initMulixRoot(t, root)
+	initTrackedMulixRoot(t, root)
 	if out, err := runPresetCLI(t, "new", "commit once"); err != nil {
 		t.Fatalf("new: %v %s", err, out)
 	}
@@ -88,25 +87,13 @@ func TestV2BuildRecordsCommitAuthorizationOnce(t *testing.T) {
 	if s.Integration != nil || !s.CommitAuthorized {
 		t.Fatalf("commit authorization must persist without recording a target: %+v", s)
 	}
-
-	v1 := regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(inBuild, nil)
-	if err := os.WriteFile(statePath, v1, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err == nil {
-		t.Fatalf("v1 changes keep per-commit authorization: %s", out)
-	}
-	if strings.Contains(show(), "commit_authorized") {
-		t.Fatalf("v1 state show is unchanged:\n%s", show())
-	}
 }
 
 // The v2 task confirmation can carry the commit authorization, so build does
-// not ask again. Other phases still refuse it, and v1 changes keep
-// per-commit authorization.
+// not ask again. Other phases still refuse it.
 func TestV2TaskConfirmationRecordsCommitAuthorization(t *testing.T) {
 	root := chdirTemp(t)
-	initMulixRoot(t, root)
+	initTrackedMulixRoot(t, root)
 	if out, err := runPresetCLI(t, "new", "commit with tasks"); err != nil {
 		t.Fatalf("new: %v %s", err, out)
 	}
@@ -146,18 +133,13 @@ func TestV2TaskConfirmationRecordsCommitAuthorization(t *testing.T) {
 	if err != nil || !strings.Contains(out, "commits: authorized on this change's branch; push, PR and merge need their own approval\n") {
 		t.Fatalf("build should carry the task confirmation's authorization: %v\n%s", err, out)
 	}
-
-	write(regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(inTasks, nil))
-	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err == nil {
-		t.Fatalf("v1 changes keep per-commit authorization: %s", out)
-	}
 }
 
-// Parallel execution integrates each task as commits, so it needs a v2
-// change with commit authorization.
+// Parallel execution integrates each task as commits, so it needs commit
+// authorization.
 func TestParallelExecutionNeedsCommitAuthorization(t *testing.T) {
 	root := chdirTemp(t)
-	initMulixRoot(t, root)
+	initTrackedMulixRoot(t, root)
 	if out, err := runPresetCLI(t, "new", "parallel"); err != nil {
 		t.Fatalf("new: %v %s", err, out)
 	}
@@ -185,16 +167,5 @@ func TestParallelExecutionNeedsCommitAuthorization(t *testing.T) {
 	}
 	if out, err := runPresetCLI(t, "state", "show"); err != nil || !strings.Contains(out, "execution:     parallel") {
 		t.Fatalf("state show: %v %s", err, out)
-	}
-
-	v1 := flow.New("legacy-parallel", "")
-	v1.Phase = flow.PhaseBuild
-	v1.CommitAuthorized = true
-	saveStateForTest(t, root, v1)
-	if err := state.SetActive(root, v1.Change); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := runPresetCLI(t, "state", "set", "execution_method", "parallel"); err == nil || !strings.Contains(out+err.Error(), "workflow v2") {
-		t.Fatalf("parallel accepted for a v1 change: %v %s", err, out)
 	}
 }

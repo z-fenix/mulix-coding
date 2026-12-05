@@ -13,12 +13,12 @@ func TestInstalledVerifiableAcceptanceContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for rel, required := range map[string][]string{
-		".mulix/templates/spec-template.md":     {"mulix-acceptance", "AC-001", "requirement: FR-001"},
-		".mulix/templates/tasks-template.md":    {"mulix-tests", "kind: code", "criterion: AC-001", "suite: unit", "file:"},
-		".mulix/templates/quality-template.md":  {"mulix.quality.v1", "go-json", "timeout_seconds", ".mulix/quality.yaml", "mandatory"},
-		".claude/skills/mulix-build/SKILL.md":   {"mulix test run --task N --stage red", "mulix test run --task N --stage green", "mulix test run --task N --stage check"},
-		".claude/skills/mulix-verify/SKILL.md":  {"mulix verify", "mulix-review", "blocking: []"},
-		".claude/skills/mulix-archive/SKILL.md": {"mulix verify", "--reason", "current"},
+		".mulix/templates/spec-template.md":       {"mulix-acceptance", "AC-001", "requirement: FR-001"},
+		".mulix/templates/issue-task-template.md": {"mulix-tests", "kind: code", "criterion: AC-001", "suite: unit", "file:"},
+		".mulix/templates/quality-template.md":    {"mulix.quality.v1", "go-json", "timeout_seconds", ".mulix/quality.yaml", "mandatory"},
+		".claude/skills/mulix-build/SKILL.md":     {"mulix test run --task N --stage red", "mulix test run --task N --stage green", "mulix test run --task N --stage check"},
+		".claude/skills/mulix-verify/SKILL.md":    {"mulix verify", "mulix-review", "blocking: []"},
+		".claude/skills/mulix-archive/SKILL.md":   {"mulix verify", "--reason", "current"},
 	} {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {

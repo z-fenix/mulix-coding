@@ -31,7 +31,7 @@ func prepareQualityVerification(t *testing.T, root string) {
 	setupQualityCLI(t, root, "quality")
 	realTaskEvidence(t, root)
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: independent test reviewer\nresult: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: independent test reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 }
 func TestQualityCLICancelledAfterFinalSuiteCannotPersistPass(t *testing.T) {
 	root := chdirTemp(t)

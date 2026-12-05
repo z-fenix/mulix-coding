@@ -72,7 +72,7 @@ func TestV2BoundedSpecifyGoesStraightToTasks(t *testing.T) {
 		t.Fatalf("spec confirmation belongs to specify: %s", out)
 	}
 
-	// v1 changes keep clarify and cannot record a spec confirmation.
+	// A change registered under the retired v1 flow no longer loads.
 	if out, err := runPresetCLI(t, "new", "older words"); err != nil {
 		t.Fatalf("new: %v %s", err, out)
 	}
@@ -88,8 +88,9 @@ func TestV2BoundedSpecifyGoesStraightToTasks(t *testing.T) {
 	if err := os.WriteFile(path, regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(data, nil), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rejectDeliveryCommand(t, "workflow v2", "state", "set", "spec_approved", "true")
-	if out, err := runPresetCLI(t, "state", "show"); err != nil || !strings.Contains(out, "  - spec-complete\n") || strings.Contains(out, "design-skipped") {
-		t.Fatalf("v1 specify keeps its single exit: %v\n%s", err, out)
+	rejectDeliveryCommand(t, "follows workflow v1", "state", "show")
+	if err := os.WriteFile(path, regexp.MustCompile(`(?m)^workflow: v2$`).ReplaceAll(data, []byte("workflow: v1")), 0o644); err != nil {
+		t.Fatal(err)
 	}
+	rejectDeliveryCommand(t, "follows workflow v1", "state", "set", "spec_approved", "true")
 }

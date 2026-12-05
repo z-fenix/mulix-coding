@@ -190,7 +190,7 @@ func decideRuntime(s flow.State, rel string) Decision {
 	}
 	if s.ArtifactLayout == flow.RuntimeIssuesLayout {
 		switch s.Phase {
-		case flow.PhaseSpecify, flow.PhaseClarify:
+		case flow.PhaseSpecify:
 			if samePath(rel, path.Join(own, layout.RuntimeSpecFile)) {
 				return Decision{Allow: true}
 			}
@@ -232,11 +232,11 @@ func decideRuntime(s flow.State, rel string) Decision {
 }
 
 // domainDocWritable permits the registered glossary files and ADR
-// directories while a v2 change is in specify or design, so terms and
+// directories while a change is in specify or design, so terms and
 // decisions are recorded as the conversation settles them. A missing,
 // malformed or unsafe registration grants nothing.
 func domainDocWritable(root string, s flow.State, rel string) bool {
-	if s.WorkflowVersion() != flow.WorkflowV2 || (s.Phase != flow.PhaseSpecify && s.Phase != flow.PhaseDesign) {
+	if s.Phase != flow.PhaseSpecify && s.Phase != flow.PhaseDesign {
 		return false
 	}
 	registered, err := domain.Load(root)
@@ -264,7 +264,7 @@ func domainDocWritable(root string, s flow.State, rel string) bool {
 // The spec (docs/specs/<change>/spec.md, the requirements doc) and the
 // change's process artifacts (docs/changes/<change>/tasks.md, report.md)
 // live in two separate directories, so which one is writable depends on
-// the phase: specify and clarify edit spec.md, tasks and verify write the
+// the phase: specify edits spec.md, tasks and verify write the
 // change directory. The design phase writes only under .mulix/.runtime/
 // (see runtimeWritable) — its output is the design doc, not docs/.
 func allowedPrefixes(s flow.State) (prefixes []string, unrestricted bool) {
@@ -272,7 +272,7 @@ func allowedPrefixes(s flow.State) (prefixes []string, unrestricted bool) {
 		return nil, false
 	}
 	switch s.Phase {
-	case flow.PhaseSpecify, flow.PhaseClarify:
+	case flow.PhaseSpecify:
 		return []string{specDirFor(s)}, false
 	case flow.PhaseTasks, flow.PhaseVerify:
 		return []string{changeDirFor(s)}, false

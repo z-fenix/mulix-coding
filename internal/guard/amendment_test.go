@@ -162,35 +162,6 @@ func TestLegacyAmendmentRequiresExplicitTaskOrder(t *testing.T) {
 	}
 }
 
-func TestClarificationAmendmentKeepsAcceptanceAndRetainsLegacyDesignApproval(t *testing.T) {
-	root := t.TempDir()
-	s, _ := buildFixture(t, root, twoTasks)
-	s.DesignTrack, s.DesignApproved = flow.TrackBounded, true
-	beginGuardAmendment(t, root, &s, flow.PhaseClarify, nil, 0)
-	const answer = "\n## Clarifications\n- Q: How is the value exposed? → A: As an integer.\n"
-	writeFile(t, root, s.SpecPath, acceptanceSpec+answer)
-	if r := Run(root, s, flow.EventClarifyComplete); !r.Passed() {
-		t.Fatalf("clarification that kept the existing acceptance was rejected: %+v", r.Failures())
-	}
-	next, err := flow.Apply(s, flow.EventClarifyComplete)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := Run(root, next, flow.EventDesignApproved); !r.Passed() {
-		t.Fatalf("clarification made previously approved legacy design require retroactive writing: %+v", r.Failures())
-	}
-	changed := strings.Replace(acceptanceSpec, "returns exactly two", "returns exactly three", 1) + answer
-	writeFile(t, root, s.SpecPath, changed)
-	if f := failureNamed(Run(root, s, flow.EventClarifyComplete), "amendment-current"); f == nil || !f.BlocksRecovery || !strings.Contains(f.Next, "cannot change acceptance criteria") {
-		t.Fatalf("clarification approved new acceptance criteria: %+v", f)
-	}
-	s.SpecPath = "docs/specs/value/copied-spec.md"
-	writeFile(t, root, s.SpecPath, acceptanceSpec+answer)
-	if err := CheckAmendment(root, s); err == nil || !strings.Contains(err.Error(), "original specification path") {
-		t.Fatalf("clarification approved a different authoritative artifact: %v", err)
-	}
-}
-
 func TestArchiveFeedbackGuardRequiresAValidTargetAndPendingArchive(t *testing.T) {
 	root := t.TempDir()
 	s := flow.State{Change: "value", Phase: flow.PhaseArchive}

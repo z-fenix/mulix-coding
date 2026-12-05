@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Vendor every superpowers skill into assets/superpowers/, rewritten for
+# Vendor the superpowers skills into assets/superpowers/, rewritten for
 # mulix:
 #
+#   - the skills that served only the retired workflow v1 (ADR 0007) are
+#     dropped: brainstorming, requesting-code-review, systematic-debugging,
+#     test-driven-development and writing-plans. Matt Pocock's leaf skills
+#     replace them.
 #   - "superpowers:<skill>" references become "<skill>": mulix installs the
 #     skills as plain project skills (.claude/skills/<skill>/), not as a
 #     namespaced plugin.
@@ -28,6 +32,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 live="$repo/assets/superpowers"
 expected_version=7.0.2
 expected_commit=22f0b463e7a5e579904dd6211a520321035526f7
+v1_only_skills="brainstorming requesting-code-review systematic-debugging test-driven-development writing-plans"
 [ -e "$src/.git" ] && [ "$(git -C "$src" rev-parse HEAD)" = "$expected_commit" ] || { printf 'expected a checkout of upstream commit %s\n' "$expected_commit" >&2; exit 2; }
 version=$(git -C "$src" show "$expected_commit:.claude-plugin/plugin.json" | sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
 [ "$version" = "$expected_version" ] || { printf 'expected upstream %s, got %s\n' "$expected_version" "${version:-unknown}" >&2; exit 2; }
@@ -58,6 +63,10 @@ mkdir "$dest"
 # Read the pinned tree, not the working directory: ignored files (for
 # example a local note or editor output) must never become embedded assets.
 git -C "$src" archive "$expected_commit" -- skills LICENSE | tar -x -C "$dest"
+for skill in $v1_only_skills; do
+  [ -d "$dest/skills/$skill" ] || { printf 'upstream no longer ships %s\n' "$skill" >&2; exit 1; }
+  rm -rf -- "${dest:?}/skills/$skill"
+done
 printf '%s\n' "$version" > "$dest/VERSION"
 
 # Normalize line endings: the embedded copies are installed byte-for-byte,
@@ -87,96 +96,22 @@ patch() {
   PATCH_EXPR="$expr" perl -0777 -pi -e 'eval "\$_ =~ $ENV{PATCH_EXPR}"; die $@ if $@' "$file"
 }
 
-sp="$dest/skills"
-
-# Companion storage is transient. Literal blocks keep upstream drift visible
-# without burying shell code inside Perl replacement-string escaping.
-IFS= read -r -d '' MULIX_BRAINSTORM_OLD <<'MULIX_OLD' || true
-# Generate unique session directory
-SESSION_ID="$$-$(date +%s)"
-
-if [[ -n "$PROJECT_DIR" ]]; then
-  # Make the project dir absolute now: the script cds into its own directory
-  # before starting the server, which would re-root a relative path there.
-  # mkdir -p keeps the existing behavior of creating a missing project dir.
-  if ! PROJECT_DIR="$(mkdir -p -- "$PROJECT_DIR" && CDPATH='' cd -- "$PROJECT_DIR" && pwd)"; then
-    echo "{\"error\": \"Cannot create or enter --project-dir\"}"
+# patch_n FILE COUNT PERL_SUBSTITUTION: a global substitution that must
+# match exactly COUNT times.
+patch_n() {
+  local file=$1 want=$2 expr=$3
+  local count
+  count=$(PATCH_EXPR="$expr" perl -0777 -ne 'my $n = eval "\$_ =~ $ENV{PATCH_EXPR}"; die $@ if $@; print $n + 0' "$file")
+  if [ "$count" != "$want" ]; then
+    echo "sync-superpowers: patch matched $count times (want $want) in $file: $expr" >&2
     exit 1
   fi
-  SESSION_DIR="${PROJECT_DIR}/.mulix/.runtime/<change>/brainstorm/${SESSION_ID}"
-  # Persist the bound port and key per project so a restart reuses them and an
-  # already-open browser tab reconnects to the same URL with a valid cookie.
-  export BRAINSTORM_PORT_FILE="${PROJECT_DIR}/.mulix/.runtime/<change>/brainstorm/.last-port"
-  export BRAINSTORM_TOKEN_FILE="${PROJECT_DIR}/.mulix/.runtime/<change>/brainstorm/.last-token"
-else
-  SESSION_DIR="/tmp/brainstorm-${SESSION_ID}"
-fi
-MULIX_OLD
-IFS= read -r -d '' MULIX_BRAINSTORM_NEW <<'MULIX_NEW' || true
-# Reuse only private, non-symlink directories: umask alone cannot secure
-# an existing directory in a shared system temp root.
-private_dir() {
-  local dir=$1
-  if [[ -L "$dir" || ( -e "$dir" && ! -d "$dir" ) ]]; then
-    printf 'refusing unsafe scratch directory: %s\n' "$dir" >&2
-    return 1
-  fi
-  if [[ ! -d "$dir" ]]; then
-    mkdir -m 700 "$dir" 2>/dev/null || [[ -d "$dir" && ! -L "$dir" ]] || return 1
-  fi
-  if [[ -L "$dir" || ! -O "$dir" ]]; then
-    printf 'scratch directory is not owned by the current user: %s\n' "$dir" >&2
-    return 1
-  fi
-  chmod 700 "$dir" || return 1
+  PATCH_EXPR="$expr" perl -0777 -pi -e 'eval "\$_ =~ $ENV{PATCH_EXPR}"; die $@ if $@' "$file"
 }
 
-require_absolute_scratch() {
-  case "$1" in
-    /*|[a-zA-Z]:/*) return 0 ;;
-  esac
-  printf 'scratch directory must be absolute: %s\n' "$1" >&2
-  return 1
-}
+sp="$dest/skills"
 
-if [[ -n "$PROJECT_DIR" ]]; then
-  # One successful context snapshot; errors never become shared output.
-  SCRATCH_DIR="$(cd "$PROJECT_DIR" && mulix context show --field scratch-dir)" || exit 1
-  [[ -n "$SCRATCH_DIR" ]] || { printf 'empty scratch directory\n' >&2; exit 1; }
-  if command -v cygpath >/dev/null 2>&1; then
-    SCRATCH_DIR="$(cygpath -m "$SCRATCH_DIR")" || exit 1
-  fi
-  require_absolute_scratch "$SCRATCH_DIR" || exit 1
-  private_dir "$SCRATCH_DIR" || exit 1
-  private_dir "$SCRATCH_DIR/brainstorm" || exit 1
-  SESSION_DIR="$(mktemp -d "$SCRATCH_DIR/brainstorm/session.XXXXXX")" || exit 1
-  # Reuse the port and key only within this project/change/session context.
-  export BRAINSTORM_PORT_FILE="$SCRATCH_DIR/brainstorm/.last-port"
-  export BRAINSTORM_TOKEN_FILE="$SCRATCH_DIR/brainstorm/.last-token"
-else
-  TEMP_ROOT="${TMPDIR:-/tmp}"
-  require_absolute_scratch "$TEMP_ROOT" || exit 1
-  SESSION_DIR="$(mktemp -d "$TEMP_ROOT/mulix-brainstorm.XXXXXX")" || exit 1
-fi
-MULIX_NEW
-export MULIX_BRAINSTORM_OLD MULIX_BRAINSTORM_NEW
-patch "$sp/brainstorming/scripts/start-server.sh" 's{\Q$ENV{MULIX_BRAINSTORM_OLD}\E}{$ENV{MULIX_BRAINSTORM_NEW}}g'
-unset MULIX_BRAINSTORM_OLD MULIX_BRAINSTORM_NEW
-patch "$sp/brainstorming/scripts/start-server.sh" 's{Store session files under <path>/\.mulix/\.runtime/<change>/brainstorm/}{Resolve context from <path>; store session files in system scratch}g'
-patch "$sp/brainstorming/scripts/stop-server.sh" 's{Persistent directories \(\.mulix/\.runtime/<change>/\) are\n# kept so mockups can be reviewed later\.}{Legacy persistent directories are kept. New sessions\n# use system scratch; only /tmp sessions are deleted here.}g'
-
-find "$sp" -name '*.md' -print0 | xargs -0 perl -pi -e '
-  s{(?:/path/to/project/|<project>/)?\.mulix/\.runtime/<change>/brainstorm/}{<scratch-dir>/brainstorm/}g;
-  s{/12345-1706000000/}{/session.A1b2C3/}g;
-'
-patch "$sp/brainstorming/visual-companion.md" 's{ When using `--project-dir`, check `<scratch-dir>/brainstorm/` for the session directory\.}{ Use the saved `screen_dir` and `state_dir`; if needed, query `mulix context show --field scratch-dir` from the same project and session, then inspect its `brainstorm/` directory.}g'
-patch "$sp/brainstorming/visual-companion.md" 's{\*\*Note:\*\* Pass the project root as `--project-dir`[^\n]*}{**Note:** Pass the project root as `--project-dir` so mulix resolves the current context and stores all companion files in private system scratch. No current change is required; an invalid context stops startup. Capture the startup JSON paths: temporary files may be cleaned by the system and are not part of the archived change.}g'
-patch "$sp/brainstorming/visual-companion.md" 's{If the session used `--project-dir`, mockup files persist in `<scratch-dir>/brainstorm/` for later reference\. Only `/tmp` sessions get deleted on stop\.}{Companion files are temporary, not retained runtime artifacts. The stop script removes sessions under `/tmp`; other system-temp locations may remain until system cleanup. Historical persistent directories are left untouched.}g'
 patch "$sp/diagnosing-superpowers/SKILL.md" 's{Enumerate subagent transcripts\. Create\n   `<scratch-dir>/diagnosing-superpowers/<session-id>/`, tell your}{Enumerate subagent transcripts. First query\n   `mulix context show --field scratch-dir` from the project with the current\n   session identity; stop on an error, including an invalid binding. The query\n   works without a current change. Use its absolute path as `<scratch-dir>`,\n   create `diagnosing-superpowers/<session-id>/` there with owner-only\n   permissions (`umask 077`), tell your}g'
-
-# The server reads its version from the plugin root three levels up —
-# which, once installed as a project skill, is the user's own project.
-patch "$sp/brainstorming/scripts/server.cjs" "s{const SUPERPOWERS_VERSION = readSuperpowersVersion\\(\\);}{const SUPERPOWERS_VERSION = '$version'; // mulix: vendored copy, fixed version}g"
 
 # sdd-workspace is now a canonical Mulix overlay: it owns both the pinned
 # directory layout and the historical single-file marker rules. Apply the
@@ -246,28 +181,10 @@ for f in "$sp/subagent-driven-development/SKILL.md" "$sp/executing-plans/SKILL.m
   ' "$f"
 done
 unset MULIX_PLAN_CONTEXT
-patch "$sp/subagent-driven-development/references/final-review.md" 's{When the final whole-branch review is clean and its fixes are merged,\ndelete this plan\x27s workspace \(`rm -rf <workspace>`\) — the git history is\nthe record now\. Sibling directories belong to other plans; leave them\nalone\.}{When the final whole-branch review is clean and its fixes are merged,\nkeep this plan\x27s workspace: under mulix it is the change\x27s execution\nrecord (ledger, briefs, reports, review packages), and the build-complete\nguard reads it. Sibling directories belong to other plans; leave them\nalone.}g'
-patch "$sp/executing-plans/SKILL.md" 's{When the final review is clean and its fixes are committed, delete this\nplan\x27s workspace directory — the git history is the record now\. Sibling\ndirectories belong to other plans; leave them alone\.}{When the final review is clean and its fixes are committed, keep this\nplan\x27s workspace directory: under mulix it is the change\x27s execution\nrecord, and the build-complete guard reads it. Sibling directories belong\nto other plans; leave them alone.}g'
-patch "$sp/subagent-driven-development/references/final-review.md" 's{Before you delete anything, collect}{Before you finish, collect}g'
-patch "$sp/executing-plans/SKILL.md" 's{Before you delete anything, collect}{Before you finish, collect}g'
-
-# brainstorming: mulix's design phase invokes it. Its terminal states are
-# replaced by mulix's phase gates; say so where the skill starts, so the
-# two never read as competing instructions.
-patch "$sp/brainstorming/SKILL.md" 's{\A(---\n.*?\n---\n\n# Brainstorming\n)}{$1\n> **Under mulix** (the active change is in the `design` phase — see the\n> `mulix-design` skill): the change already has a clarified spec, so the\n> "quick, clear task" size never applies and the skip-the-questions\n> opt-out is not available. Size the work **bounded** (a short written\n> design) or **architectural** (a full written design); save either in the\n> change\x27s runtime `specs/` per `mulix-design` and record the size in mulix\n> state. Spikes are out for the same reason — this change\x27s output\n> ships. The HARD-GATE below still holds, but the approval is recorded\n> in mulix state and the phase ends there: neither size builds anything\n> or invokes writing-plans from here. The `tasks` phase invokes\n> writing-plans, and TDD implementation happens only in `build`.\n}s'
 
 patch "$sp/executing-plans/SKILL.md" 's{- You have a plan from writing-plans and your human partner\n  chose inline execution at the handoff\.}{- You have an approved plan and Mulix state records inline execution.\n  `mulix-build` sets it by default for an unchanged bounded plan; otherwise\n  the human chooses it. A recorded choice does not need to be repeated.}g'
 
-patch "$sp/executing-plans/SKILL.md" 's{Run `\.\./subagent-driven-development/scripts/review-package PLAN_FILE MERGE_BASE HEAD`\nby its absolute path, from the working tree you\x27re executing in \(MERGE_BASE = the commit the branch started from, e\.g\.\n`git merge-base main HEAD`\) and review from the file it prints\.}{Use the branch\x27s recorded starting commit for `MERGE_BASE`. Take the exact\nintended Git-relative file paths from the approved plan; do not use all dirty\npaths as the scope. From the project root, run:\n\n```bash\nbash <skills-dir>/subagent-driven-development/scripts/review-package --worktree PLAN_FILE MERGE_BASE HEAD -- FILE...\n```\n\nPass `--` with no paths only when the candidate has no file changes. On\nsuccess review the freshly printed package: it includes the actual working\nchanges, deletions and untracked additions, not an alternate staged version.\nReview the approved spec, design and mapped test inputs alongside it.\n\nIf scope is uncertain or the helper refuses the checkout, stop before\nhanding off or approving a package. Preserve the unrelated work; do not\nwiden the scope to match the checkout, reuse an old or filtered package, or\nstage, commit, stash or switch branches to make the review pass.}g'
 
-# writing-plans: mulix's tasks phase invokes it to write tasks.md. Task
-# sections use "## Task N" headings (the build-complete guard and the
-# executors' task-brief both match any "#{2,} Task N" heading), and there
-# is no Execution Handoff: the phase ends at mulix's own gate, and the
-# execution method is recorded in mulix state instead of asked here.
-patch "$sp/writing-plans/SKILL.md" 's{^### Task N: \[Component Name\]$}{## Task N: [Component Name]}m'
-patch "$sp/writing-plans/SKILL.md" 's{\n## Execution Handoff\n.*\z}{\n}s'
-patch "$sp/writing-plans/SKILL.md" 's{\*\*Save plans to:\*\* `docs/changes/<change>/YYYY-MM-DD-<feature-name>\.md`\n- \(User preferences for plan location override this default\)}{**Save plans to:** `docs/changes/<change>/tasks.md` — the mulix tasks phase\x27s artifact, which the build phase executes and the build-complete guard checks against.}g'
 
 # Executor status belongs to the ledger for directory plans, but legacy
 # tasks.md still supports its status-only edits and refreshed briefs.
@@ -355,27 +272,78 @@ for f in "$sp/subagent-driven-development/SKILL.md" "$sp/executing-plans/SKILL.m
   perl -pi -e 's{`Task (<N>|[0-9]+):}{`- Task $1:}g; s{(ledger: |Ledger: )Task ([0-9]+):}{$1- Task $2:}g' "$f"
 done
 
-# Executors load the TDD skill the change's workflow names: Matt Pocock's
-# tdd for v2, superpowers' test-driven-development for v1.
-patch "$sp/executing-plans/SKILL.md" 's{\*\*REQUIRED SUB-SKILL:\*\* load test-driven-development now,\n}{**REQUIRED SUB-SKILL:** load the TDD skill now: `tdd` for a mulix workflow v2 change and `test-driven-development` for v1 (`mulix state show` reports the workflow),\n}g'
-patch "$sp/executing-plans/SKILL.md" 's{order under test-driven-development, loaded at setup\.}{order under the TDD skill loaded at setup.}g'
-patch "$sp/subagent-driven-development/implementer-prompt.md" 's{2\. Write tests \(following TDD if task says to\)}{2. Write tests (following TDD if task says to: `tdd` for a mulix workflow v2 change and `test-driven-development` for v1)}g'
+# Executors and writing-skills use Matt Pocock's tdd and diagnosing-bugs in
+# place of the dropped test-driven-development and systematic-debugging.
+patch "$sp/executing-plans/SKILL.md" 's{\*\*REQUIRED SUB-SKILL:\*\* load test-driven-development now,\n}{**REQUIRED SUB-SKILL:** load `tdd` now,\n}g'
+patch "$sp/executing-plans/SKILL.md" 's{order under test-driven-development, loaded at setup\.}{order under `tdd`, loaded at setup.}g'
+patch "$sp/subagent-driven-development/implementer-prompt.md" 's{2\. Write tests \(following TDD if task says to\)}{2. Write tests (following TDD with `tdd` if task says to)}g'
+patch_n "$sp/executing-plans/SKILL.md" 4 's{systematic-debugging}{diagnosing-bugs}g'
+patch_n "$sp/writing-skills/SKILL.md" 2 's{test-driven-development}{tdd}g'
+patch "$sp/writing-skills/references/testing-skills-with-subagents.md" 's{You MUST understand test-driven-development}{You MUST understand tdd}g'
+patch_n "$sp/writing-skills/references/discovery.md" 3 's{test-driven-development}{tdd}g'
+patch "$sp/writing-skills/references/discovery.md" 's{systematic-debugging}{diagnosing-bugs}g'
+# using-superpowers names brainstorming and systematic-debugging as its
+# usual process skills; mulix-using routes new work, diagnosing-bugs debugs.
+patch "$sp/using-superpowers/SKILL.md" 's{if you haven.t already brainstormed, invoke the brainstorming skill first\.}{route the request through `mulix-using` first.}g'
+patch "$sp/using-superpowers/SKILL.md" 's{Brainstorming and systematic-debugging are Superpowers. most common process skills,}{`mulix-using` and `diagnosing-bugs` are the most common process skills here,}g'
+patch "$sp/using-superpowers/SKILL.md" 's{"Let.s build X" → brainstorming first,}{"Let\x27s build X" → `mulix-using` first,}g'
+patch "$sp/using-superpowers/SKILL.md" 's{"Fix this bug" → systematic-debugging first,}{"Fix this bug" → `diagnosing-bugs` first,}g'
 
-# A v2 change is reviewed once, on two axes, in mulix verify; the
-# executors' final whole-change review stays for v1 changes.
+# The change is reviewed once, on two axes, in mulix verify, and integrated
+# in archive: the executors defer their final whole-change review, report
+# their rulings and hand back to mulix-build instead of finishing the branch.
+# subagent-driven-development's references/final-review.md is a mulix
+# overlay saying the same.
+IFS= read -r -d '' MULIX_EXEC_FINISH <<'MULIX_FINISH' || true
+## Final Review
+
+Under mulix, skip the final whole-branch review: the change gets one
+two-axis review in `mulix verify`. Append
+`Final review: deferred to mulix verify` to the ledger with the last task's
+bookkeeping.
+
+## Finish
+
+Before you finish, collect every ledger line containing `Ruling:` into your
+final message under "Rulings I made", in the order you made them, each with
+what it costs if wrong. The list is exhaustive. Your final message is the
+only place the decisions you took on your human partner's behalf reach
+them.
+
+Keep this plan's workspace directory: under mulix it is the change's
+execution record, and the build-complete guard reads it. Sibling
+directories belong to other plans; leave them alone.
+
+Return to the mulix-build phase skill; integration waits for the archive
+phase.
+MULIX_FINISH
+IFS= read -r -d '' MULIX_SDD_FINAL <<'MULIX_FINAL' || true
+## Final Review
+
+When every task is complete, read
+[references/final-review.md](references/final-review.md) and follow it.
+Under mulix it defers the whole-change review to `mulix verify` and covers
+how you finish.
+MULIX_FINAL
+export MULIX_EXEC_FINISH MULIX_SDD_FINAL
+patch "$sp/executing-plans/SKILL.md" 's{\n## Final Review\n.*?(?=\n## Common Rationalizations\n)}{\n$ENV{MULIX_EXEC_FINISH}}s'
+patch "$sp/subagent-driven-development/SKILL.md" 's{\n## Final Review\n.*?(?=\n## Common Rationalizations\n)}{\n$ENV{MULIX_SDD_FINAL}}s'
+unset MULIX_EXEC_FINISH MULIX_SDD_FINAL
+patch_n "$sp/executing-plans/SKILL.md" 3 's{Final whole-branch review \(fresh reviewer if you have one\)}{Final review: deferred to mulix verify}g'
+patch_n "$sp/executing-plans/SKILL.md" 3 's{Re-grade, then: Critical/Important → ONE fix pass, each fix RED→GREEN \+ green suite; Minor → ledger}{Collect the rulings for the final message}g'
 for skill in executing-plans subagent-driven-development; do
-  patch "$sp/$skill/SKILL.md" 's{\n## Final Review\n\n}{\n## Final Review\n\n**Mulix workflow v2:** skip this final whole-change review. Append\n`Final review: deferred to mulix verify (workflow v2)` to the ledger with\nthe last task\x27s bookkeeping, keep this plan\x27s workspace, and return to the\nmulix-build phase skill: the change gets one two-axis review in verify.\nWorkflow v1 changes run the review below.\n\n}g'
-done
-
-# Workflow v2 replaces these skills with the Matt Pocock leaf skills; only
-# v1 phase skills still name them, so they must not trigger on their own.
-for skill in brainstorming requesting-code-review systematic-debugging test-driven-development writing-plans; do
-  patch "$sp/$skill/SKILL.md" 's{^description: .*$}{description: Use only when a mulix phase skill for a workflow v1 change names this skill.}mg'
+  patch_n "$sp/$skill/SKILL.md" 3 's{Final review clean: keep this plan\x27s workspace}{Keep this plan\x27s workspace}g'
+  patch_n "$sp/$skill/SKILL.md" 2 's{"Use finishing-a-development-branch"}{"Return to mulix-build"}g'
 done
 
 # Nothing may still point at the upstream locations.
 if grep -rnE '\.superpowers/|docs/superpowers/|superpowers:[a-z]' "$sp"; then
   echo "sync-superpowers: upstream paths/references survived the rewrite (see above)" >&2
+  exit 1
+fi
+# Nor link into, or require, a dropped skill.
+if grep -rnE "\.\./(\.\./)?(${v1_only_skills// /|})/|(REQUIRED[A-Z -]*:\*\*|[Uu]se|load|invoke|understand) \`?(${v1_only_skills// /|})([^a-z-]|$)" "$sp"; then
+  echo "sync-superpowers: a kept skill still depends on a dropped v1-only skill (see above)" >&2
   exit 1
 fi
 

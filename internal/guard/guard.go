@@ -62,8 +62,6 @@ type checkFunc func(root string, s flow.State) Result
 // which checks a transition needs and in what order.
 var checksByName = map[string]checkFunc{
 	"spec-artifact-present":       checkArtifactPresent("spec-artifact-present", func(s flow.State) string { return s.SpecPath }),
-	"clarify-recorded":            checkClarifyRecorded,
-	"clarify-skip-acknowledged":   checkClarifySkipAcknowledged,
 	"design-approved":             checkDesignApproved,
 	"tasks-artifact-present":      checkTasksInChangeDir,
 	"tasks-have-task-sections":    checkTasksHaveSections,
@@ -91,7 +89,7 @@ var checksByName = map[string]checkFunc{
 // unregistered references fail closed rather than silently omitting checks.
 func Run(root string, s flow.State, event flow.Event) Report {
 	report := Report{Event: event}
-	transition, ok := flow.Find(s.WorkflowVersion(), s.Phase, event)
+	transition, ok := flow.Find(s.Phase, event)
 	if !ok {
 		report.Results = append(report.Results, Result{
 			Name: "legal-transition",
@@ -205,9 +203,6 @@ func checkDesignApproved(root string, s flow.State) Result {
 	}
 	want := layout.ChangeRuntimePath(s.Change, layout.DesignDir)
 	rel := filepath.ToSlash(s.DesignPath)
-	if a := s.LatestAmendment(); rel == "" && a != nil && a.To == flow.PhaseClarify && flow.IsBefore(flow.PhaseDesign, a.From) && a.RetainedDesign && a.Before.Design.Path == "" && s.DesignApproved {
-		return Result{Name: name, Pass: true}
-	}
 	if rel == "" || !isUnder(path.Clean(rel), want) {
 		return Result{Name: name, Next: fmt.Sprintf("The %s track needs a written design under %s/, recorded with `mulix state set design_path <path>`.", s.DesignTrack, want)}
 	}
@@ -440,7 +435,7 @@ func checkSpecApproved(_ string, s flow.State) Result {
 	return Result{Name: name, Next: "Present the spec (on a remote tracker, the exact `mulix tracker publish spec --dry-run` content). Once the human confirms it, run `mulix state set spec_approved true`."}
 }
 
-// checkDesignTrack keeps each v2 specify exit to its classification:
+// checkDesignTrack keeps each specify exit to its classification:
 // bounded changes skip design, architectural changes enter it.
 func checkDesignTrack(want flow.DesignTrack) checkFunc {
 	name := "design-track-" + string(want)

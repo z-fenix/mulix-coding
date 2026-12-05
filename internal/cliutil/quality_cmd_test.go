@@ -69,7 +69,7 @@ func TestQualityCLIRealRedGreenVerifyAndStaleEvidence(t *testing.T) {
 	realTaskEvidence(t, root)
 	qualityCommand(t, "state", "transition", "build-complete")
 	report := "docs/changes/quality/report.md"
-	qualityCLIFile(t, root, report, "# Delivery review\n```mulix-review\nreviewer: independent test reviewer\nresult: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, report, "# Delivery review\n```mulix-review\nreviewer: independent test reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 	qualityCommand(t, "state", "set", "report_path", report)
 	qualityCommand(t, "state", "set", "verify_result", "pass")
 	if _, err := runPresetCLI(t, "state", "transition", "verify-pass"); err == nil {
@@ -143,7 +143,7 @@ func TestQualityCLIArchiveFailureReturnsToBuild(t *testing.T) {
 	setupQualityCLI(t, root, "quality")
 	realTaskEvidence(t, root)
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: independent test reviewer\nresult: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: independent test reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 	qualityCommand(t, "verify")
 	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
@@ -185,10 +185,11 @@ func TestQualityCLIReviewBlockerAndReceiptFields(t *testing.T) {
 	realTaskEvidence(t, root)
 	qualityCommand(t, "state", "transition", "build-complete")
 	report := "docs/changes/quality/report.md"
-	qualityCLIFile(t, root, report, "```mulix-review\nreviewer: independent reviewer\nresult: approved\nblocking: [data loss]\n```\n")
-	if _, err := runPresetCLI(t, "verify"); err == nil {
-		t.Fatal("blocking finding accepted")
-	}
+	qualityCLIFile(t, root, report, "```mulix-review\nreviewer: independent reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: [data loss]\n```\n")
+	// The final suite runs before the review (ADR 0006); the review itself
+	// refuses an approval that still lists a blocking finding.
+	qualityCommand(t, "verify")
+	rejectDeliveryCommand(t, "no blocking findings", "review", "--expect", reviewFixtureToken(t))
 	for _, field := range []string{"quality_runs", "guard_overrides"} {
 		if _, err := runPresetCLI(t, "state", "set", field, "pass"); err == nil {
 			t.Fatal("CLI allowed fabricated receipt field", field)
@@ -557,11 +558,10 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 		})
 	}
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, s.ReportPath, "```mulix-review\nreviewer: review fixture reference\nresult: approved\nblocking: [remaining defect]\n```\n")
-	if _, err := runPresetCLI(t, "verify"); err == nil || !strings.Contains(err.Error(), "no blocking findings") {
-		t.Fatalf("verification without review approval: %v", err)
-	}
-	qualityCLIFile(t, root, s.ReportPath, "```mulix-review\nreviewer: review fixture reference\nresult: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, s.ReportPath, "```mulix-review\nreviewer: review fixture reference\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: [remaining defect]\n```\n")
+	qualityCommand(t, "verify")
+	rejectDeliveryCommand(t, "no blocking findings", "review", "--expect", reviewFixtureToken(t))
+	qualityCLIFile(t, root, s.ReportPath, "```mulix-review\nreviewer: review fixture reference\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 	qualityCommand(t, "verify")
 	loaded, err := state.Load(root, s.Change)
 	if err != nil {

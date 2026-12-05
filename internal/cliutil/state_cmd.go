@@ -36,7 +36,7 @@ func newStateShowCmd() *cobra.Command {
 		printContextSummary(r)
 		fmt.Printf("change:        %s\n", s.Change)
 		fmt.Printf("phase:         %s\n", s.Phase)
-		fmt.Printf("workflow:      %s\n", s.WorkflowVersion())
+		fmt.Printf("workflow:      %s\n", s.Workflow)
 		fmt.Printf("branch:        %s\n", s.Branch)
 		fmt.Printf("runtime_dir:   %s\n", layout.ChangeRuntimeDir(s.Change))
 		fmt.Printf("artifact_layout: %s\n", s.ArtifactLayout)
@@ -49,14 +49,10 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("spec_path:     %s\n", s.SpecPath)
 		fmt.Printf("tasks_path:    %s\n", s.TasksPath)
 		fmt.Printf("design:        track=%s approved=%v path=%s\n", s.DesignTrack, s.DesignApproved, s.DesignPath)
-		if s.WorkflowVersion() == flow.WorkflowV2 {
-			fmt.Printf("spec_approved: %v\n", s.SpecApproved)
-		}
+		fmt.Printf("spec_approved: %v\n", s.SpecApproved)
 		fmt.Printf("execution:     %s\n", s.ExecutionMethod)
-		if s.WorkflowVersion() == flow.WorkflowV2 {
-			fmt.Printf("commit_authorized: %v\n", s.CommitAuthorized)
-			fmt.Printf("autonomous:    %v\n", s.Autonomous)
-		}
+		fmt.Printf("commit_authorized: %v\n", s.CommitAuthorized)
+		fmt.Printf("autonomous:    %v\n", s.Autonomous)
 		fmt.Printf("report_path:   %s\n", s.ReportPath)
 		fmt.Printf("verify_result: %s (failures: %d)\n", s.VerifyResult, s.VerifyFailures)
 		fmt.Printf("archived:      %v\n", s.Archived)
@@ -90,7 +86,7 @@ func newStateShowCmd() *cobra.Command {
 		}
 		fmt.Printf("quality_runs:  %d (latest task/stage attempts)\n", len(s.QualityRuns))
 		fmt.Printf("guard_overrides: %d (recovery bypasses, not acceptance)\n", len(s.GuardOverrides))
-		printNextEvents(s.WorkflowVersion(), s.Phase)
+		printNextEvents(s.Phase)
 		return nil
 	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (defaults to effective context)")
@@ -126,7 +122,7 @@ func newStateTransitionCmd() *cobra.Command {
 			}
 			from = s.Phase
 			event := flow.Event(args[0])
-			if _, ok := flow.Find(s.WorkflowVersion(), s.Phase, event); !ok {
+			if _, ok := flow.Find(s.Phase, event); !ok {
 				return fmt.Errorf("event %q is not legal from phase %q", event, s.Phase)
 			}
 			// Remote synchronization is an invariant, not recovery readiness.
@@ -242,7 +238,7 @@ func newStateTransitionCmd() *cobra.Command {
 		if result.Saved {
 			printContextSummary(r)
 			fmt.Printf("transitioned %q: %s -> %s\n", r.Change, from, result.State.Phase)
-			printNextEvents(result.State.WorkflowVersion(), result.State.Phase)
+			printNextEvents(result.State.Phase)
 		}
 		if err != nil && result.Saved {
 			return fmt.Errorf("state saved; post-save cleanup failed: %w", err)
@@ -285,7 +281,7 @@ func newStateSetFieldCmd() *cobra.Command {
 	var change string
 	cmd := &cobra.Command{
 		Use: "set <field> <value>", Short: "Set an allowed artifact-path or flag field without changing phase",
-		Long: "Set spec_path, tasks_path, report_path, clarify_skipped, design_track, design_path, design_approved, execution_method, spec_approved (workflow v2 specify only), commit_authorized (workflow v2 tasks or build only), verify_result or archive_confirmation. Use transition to advance phases.",
+		Long: "Set spec_path, tasks_path, report_path, design_track, design_path, design_approved, execution_method, spec_approved (specify only), commit_authorized (tasks or build only), verify_result or archive_confirmation. Use transition to advance phases.",
 		Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
@@ -323,12 +319,6 @@ func setField(s *flow.State, field, value string) error {
 		s.TasksPath = value
 	case "report_path":
 		s.ReportPath = value
-	case "clarify_skipped":
-		b, err := parseBool(value)
-		if err != nil {
-			return err
-		}
-		s.ClarifySkipped = b
 	case "design_track":
 		if !flow.DesignTrack(value).Valid() {
 			return fmt.Errorf("design_track must be one of %v, got %q", flow.DesignTracks, value)
@@ -340,9 +330,6 @@ func setField(s *flow.State, field, value string) error {
 	case "design_path":
 		s.DesignPath = value
 	case "spec_approved":
-		if s.WorkflowVersion() != flow.WorkflowV2 {
-			return fmt.Errorf("spec_approved applies only to workflow v2 changes; v1 changes approve their design")
-		}
 		if s.Phase != flow.PhaseSpecify {
 			return fmt.Errorf("record spec confirmation in specify, not %s", s.Phase)
 		}
@@ -352,9 +339,6 @@ func setField(s *flow.State, field, value string) error {
 		}
 		s.SpecApproved = b
 	case "commit_authorized":
-		if s.WorkflowVersion() != flow.WorkflowV2 {
-			return fmt.Errorf("commit_authorized applies only to workflow v2 changes; v1 changes authorize each commit")
-		}
 		// Tasks takes it with the task confirmation; build asks when that
 		// confirmation did not happen (a bounded local change has none).
 		if s.Phase != flow.PhaseTasks && s.Phase != flow.PhaseBuild {
@@ -376,8 +360,8 @@ func setField(s *flow.State, field, value string) error {
 			return fmt.Errorf("execution_method must be one of %v, got %q", flow.ExecutionMethods, value)
 		}
 		// Parallel integrates each task as commits on the change's branch.
-		if flow.ExecutionMethod(value) == flow.ExecParallel && (s.WorkflowVersion() != flow.WorkflowV2 || !s.CommitAuthorized) {
-			return fmt.Errorf("parallel execution needs a workflow v2 change with commit_authorized: true, because each task is integrated as commits")
+		if flow.ExecutionMethod(value) == flow.ExecParallel && !s.CommitAuthorized {
+			return fmt.Errorf("parallel execution needs commit_authorized: true, because each task is integrated as commits")
 		}
 		s.ExecutionMethod = flow.ExecutionMethod(value)
 	case "verify_result":

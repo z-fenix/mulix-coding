@@ -84,14 +84,14 @@ func TestAmendmentReturnsToApprovedBoundary(t *testing.T) {
 			initMulixRoot(t, root)
 			s := setupQualityCLI(t, root, "quality")
 			s.Phase = flow.PhaseTasks
-			s.DesignTrack, s.DesignApproved, s.ClarifySkipped = flow.TrackBounded, true, true
+			s.DesignTrack, s.DesignApproved = flow.TrackBounded, true
 			s.DesignPath = ".mulix/.runtime/quality/specs/approved.md"
 			const design = "# Existing design approval\nKeep this file as history.\n"
 			qualityCLIFile(t, root, s.DesignPath, design)
 			saveStateForTest(t, root, s)
 			confirmAmendment(t, string(phase), "--reason", "same delivery goal, revise its approved inputs")
 			loaded, err := state.Load(root, s.Change)
-			if err != nil || loaded.Change != s.Change || loaded.Phase != phase || loaded.DesignApproved || loaded.DesignPath != "" || loaded.SpecPath != s.SpecPath || loaded.ClarifySkipped != (phase == flow.PhaseDesign) {
+			if err != nil || loaded.Change != s.Change || loaded.Phase != phase || loaded.DesignApproved || loaded.DesignPath != "" || loaded.SpecPath != s.SpecPath {
 				t.Fatalf("wrong amendment rollback: %v %+v", err, loaded)
 			}
 			if trackerRead(t, filepath.Join(root, filepath.FromSlash(s.DesignPath))) != design {

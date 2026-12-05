@@ -83,6 +83,24 @@ func nativeFootprint(root, change string) bool {
 	return err == nil && info.Mode().IsDir()
 }
 
+// refuseRetiredWorkflow explains why a current-schema state file that
+// records workflow v1, or no workflow (state written before versions were
+// recorded), no longer loads. It reads leniently so the v1-only fields the
+// strict decoder now rejects don't hide the reason.
+func refuseRetiredWorkflow(path string, data []byte) error {
+	var head struct {
+		Schema   string `yaml:"schema"`
+		Workflow string `yaml:"workflow"`
+	}
+	if yaml.Unmarshal(data, &head) != nil || head.Schema != flow.SchemaVersion {
+		return nil
+	}
+	if head.Workflow == "" || head.Workflow == "v1" {
+		return fmt.Errorf("state: %s follows workflow v1, which this mulix no longer supports (ADR 0007); finish the change with an earlier mulix release, or start it again with `mulix new`", path)
+	}
+	return nil
+}
+
 // Load reads and strictly decodes the state file for change under root.
 func Load(root, change string) (flow.State, error) {
 	path := PathFor(root, change)
@@ -101,6 +119,12 @@ func Load(root, change string) (flow.State, error) {
 }
 
 func decodeStateFile(root, change, path string, data []byte) (flow.State, error) {
+	if err := refuseRetiredWorkflow(path, data); err != nil {
+		if nativeArtifactFields(data) {
+			return flow.State{}, fmt.Errorf("%w: %w", ErrInvalidArtifacts, err)
+		}
+		return flow.State{}, err
+	}
 	s, err := decodeState(data)
 	if err != nil {
 		if nativeArtifactFields(data) || nativeFootprint(root, change) {
@@ -122,7 +146,7 @@ func decodeStateFile(root, change, path string, data []byte) (flow.State, error)
 		}
 		return flow.State{}, err
 	}
-	if s.Workflow != "" && !s.Workflow.Valid() {
+	if !s.Workflow.Valid() {
 		err := fmt.Errorf("state: %s has unknown workflow %q; use a compatible mulix version", path, s.Workflow)
 		if nativeArtifactFields(data) {
 			return flow.State{}, fmt.Errorf("%w: %w", ErrInvalidArtifacts, err)

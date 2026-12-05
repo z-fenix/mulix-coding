@@ -1,4 +1,4 @@
-# Review verdict (workflow v2)
+# Review verdict
 
 A subagent's finding is a lead, not evidence. Open the file, rule or spec
 line each finding cites before you classify it, and drop a finding whose

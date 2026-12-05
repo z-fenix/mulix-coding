@@ -23,7 +23,7 @@ to put a current mulix first on PATH.
   file, selection or Issue. Report the findings and where any prototype lives;
   its tests are not delivery evidence.
 - **Delivery:** resume the intended change, or register one with
-  `mulix new "<title>"` (new changes follow workflow v2), then follow its
+  `mulix new "<title>"`, then follow its
   phase. A same-goal revision of approved inputs takes the
   [amendment route](references/amendment.md); an original, unbound request
   goes through [intake](references/intake.md) first.
@@ -35,9 +35,7 @@ reusing its code, and none of its receipts or approvals carry over.
 
 ## Follow the phase
 
-`mulix state show` reports the change's `workflow`; v1 changes follow the v1
-references inside each phase skill, including clarify. Invoke the current
-phase's skill before acting:
+Invoke the current phase's skill before acting:
 
 | Phase | Skill | Uses | Leaves by |
 |---|---|---|---|

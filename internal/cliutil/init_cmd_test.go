@@ -110,7 +110,7 @@ func TestSetupCaseOnlySpellingRetainsPin(t *testing.T) {
 }
 
 func TestSetupRejectsStaleLayoutResources(t *testing.T) {
-	for _, rel := range []string{".claude/skills/mulix-clarify/SKILL.md", ".claude/skills/subagent-driven-development/scripts/task-brief", ".agents/skills/executing-plans/scripts/task-start"} {
+	for _, rel := range []string{".claude/skills/mulix-specify/SKILL.md", ".claude/skills/subagent-driven-development/scripts/task-brief", ".agents/skills/executing-plans/scripts/task-start"} {
 		t.Run(rel, func(t *testing.T) {
 			root := t.TempDir()
 			args := []string{"_setup", "--dir", root, "--host", "claude,codex", "--tracker", "markdown"}
@@ -150,7 +150,7 @@ func TestSetupRejectsStaleRetainedHost(t *testing.T) {
 			if err := os.Remove(config); err != nil {
 				t.Fatal(err)
 			}
-			const rel = ".agents/skills/mulix-clarify/SKILL.md"
+			const rel = ".agents/skills/mulix-specify/SKILL.md"
 			const stale = "stale Codex phase skill\n"
 			file := filepath.Join(root, filepath.FromSlash(rel))
 			if err := os.WriteFile(file, []byte(stale), 0644); err != nil {
@@ -535,7 +535,7 @@ func TestSetupRepeatAndConflictProtection(t *testing.T) {
 	if _, err := runPresetCLI(t, args...); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, ".agents/skills/brainstorming/SKILL.md")
+	path := filepath.Join(root, ".agents/skills/verification-before-completion/SKILL.md")
 	if err := os.WriteFile(path, []byte("custom user skill\n"), 0644); err != nil {
 		t.Fatal(err)
 	}

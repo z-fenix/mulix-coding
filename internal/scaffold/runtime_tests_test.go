@@ -8,7 +8,7 @@ import (
 
 func TestNewCreatesChangeOwnedRuntimeTests(t *testing.T) {
 	root := t.TempDir()
-	change, err := CreateChangeDir(root, "Add API checks")
+	change, err := CreateRuntimeIssueChangeDir(root, "Add API checks")
 	if err != nil {
 		t.Fatal(err)
 	}

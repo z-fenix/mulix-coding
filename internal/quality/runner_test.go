@@ -233,7 +233,7 @@ func TestEvidenceVerificationBindsCurrentSourceAndReport(t *testing.T) {
 	p := fixture(t)
 	c, _ := LoadContract(p)
 	report := "docs/changes/001-x/report.md"
-	put(t, p.Root, report, "# Review\n```mulix-review\nreviewer: independent reviewer\nresult: approved\nblocking: []\n```\n")
+	put(t, p.Root, report, "# Review\n```mulix-review\nreviewer: independent reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 	record, err := Run(context.Background(), p, c, processPolicy(t, p, "pass"), 0, "verify", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -261,7 +261,7 @@ func TestEvidenceReviewRequiresNoBlockingFindings(t *testing.T) {
 	report := "docs/changes/001-x/report.md"
 	for _, text := range []string{"# all good\n", "```mulix-review\nreviewer: reviewer\nresult: approved\nblocking: [data loss]\n```\n", "```mulix-review\nreviewer: reviewer\nresult: pending\nblocking: []\n```\n"} {
 		put(t, p.Root, report, text)
-		if err := ValidateReview(p.Root, report, false); err == nil {
+		if err := ValidateReview(p.Root, report); err == nil {
 			t.Fatalf("review accepted: %s", text)
 		}
 	}

@@ -42,9 +42,6 @@ func CheckAmendment(root string, s flow.State) error {
 	if (a.To == flow.PhaseDesign || a.To == flow.PhaseTasks) && in.Spec != before.Spec {
 		return fmt.Errorf("specification changed outside this amendment; return to specify")
 	}
-	if a.To == flow.PhaseClarify && !quality.SameCriteria(before.Criteria, in.Criteria) {
-		return fmt.Errorf("clarification cannot change acceptance criteria; return to specify")
-	}
 	if a.RetainedDesign && (!s.DesignApproved || s.DesignTrack != a.DesignTrack || in.Design != before.Design) {
 		return fmt.Errorf("retained design changed outside this amendment; return to design")
 	}

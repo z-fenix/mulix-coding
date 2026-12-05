@@ -146,25 +146,3 @@ func TestV2ReviewRejectsMalformedVerdicts(t *testing.T) {
 		})
 	}
 }
-
-// v1 keeps its review-first rule and record format.
-func TestV1ReviewRecordIsUnchanged(t *testing.T) {
-	root := chdirTemp(t)
-	initMulixRoot(t, root)
-	setupQualityCLI(t, root, "quality")
-	realTaskEvidence(t, root)
-	qualityCommand(t, "state", "transition", "build-complete")
-	initDeliveryGit(t, root)
-	qualityCLIFile(t, root, blockedReportPath, "# Notes without a review record\n")
-	rejectDeliveryCommand(t, "mulix-review", "verify")
-
-	for _, verdict := range []string{
-		twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding),
-		"```mulix-review\nreviewer: independent test reviewer\nresult: approved\nblocking: []\ndeferred:\n  - axis: spec\n    finding: 'possible Middle Man'\n```\n",
-	} {
-		qualityCLIFile(t, root, blockedReportPath, verdict)
-		if _, err := runPresetCLI(t, "review", "--expect", reviewFixtureToken(t)); err == nil {
-			t.Fatalf("v1 accepted a v2-only review record:\n%s", verdict)
-		}
-	}
-}

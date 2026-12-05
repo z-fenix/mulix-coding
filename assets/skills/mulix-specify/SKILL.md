@@ -5,9 +5,7 @@ description: Use when the active change is in the specify phase, to write the fu
 
 # Specify phase
 
-Run `mulix state show`. If it reports `workflow: v1`, follow
-[the v1 specify phase](references/v1.md) instead. The rest of this skill is
-v2: ask first, then write.
+Ask first, then write.
 
 ## Ask until nothing material is open
 
@@ -47,7 +45,9 @@ request before writing anything. An empty request is not a feature: ask for one.
 
 Fill `.mulix/templates/spec-template.md` (or `mulix preset resolve
 spec-template`) at the pinned `spec_path`, keeping its section order. Don't
-interview while writing: the spec records what the questions settled.
+interview while writing: the spec records what the questions settled. An
+empty `spec_path` is a legacy change: ask the human to run `setup-mulix` and
+register it again with `mulix new`.
 
 - **Requirements:** testable FR identifiers; measurable SC items only when
   they matter.

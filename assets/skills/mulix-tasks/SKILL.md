@@ -5,9 +5,6 @@ description: Use when the active change is in the tasks phase, after its design 
 
 # Tasks phase
 
-Run `mulix state show`. If it reports `workflow: v1`, follow
-[the v1 tasks phase](references/v1.md) instead. The rest of this skill is v2.
-
 Read the confirmed spec at `spec_path` (its Implementation and Testing
 Decisions are a bounded change's design), the approved `design_path` for an
 architectural change, `.mulix/memory/constitution.md` and `.mulix/quality.yaml`.
@@ -31,7 +28,10 @@ Keep the plan inside the approved scope; executor choice belongs to build.
 
 Fill `.mulix/templates/issue-task-template.md` as one `NN-short-name.md` per
 task in the pinned `tasks_dir`. Number the first plan `1..n`; after a
-structural amendment follow `task_order` without renumbering.
+structural amendment follow `task_order` without renumbering. An empty
+`tasks_dir` is a legacy change with no plan template: unless its `tasks_path`
+plan is already written, ask the human to run `setup-mulix` and register it
+again with `mulix new`.
 
 - Stay at module level: behavior, seam, modules and interfaces. No file paths
   or code beyond the `mulix-tests` fence; the implementer derives them with `tdd`.

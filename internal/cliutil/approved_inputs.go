@@ -16,7 +16,7 @@ func recordApprovedInputs(root string, s *flow.State, event flow.Event) error {
 		approved = *s.ApprovedInputs
 	}
 	switch event {
-	case flow.EventSpecComplete, flow.EventClarifyComplete, flow.EventClarifySkipped, flow.EventDesignSkipped:
+	case flow.EventSpecComplete, flow.EventDesignSkipped:
 		p.DesignPath = ""
 		p.TasksPath, p.TasksDir = "", ""
 	case flow.EventDesignApproved:
@@ -55,10 +55,7 @@ func checkApprovedAmendmentInputs(root string, s flow.State, to flow.Phase, curr
 		if (to == flow.PhaseDesign || to == flow.PhaseTasks) && approved.Spec.Path != "" && approved.Spec != current.Spec {
 			return fmt.Errorf("specification differs from the approved version; amend from specify instead")
 		}
-		if to == flow.PhaseClarify && len(approved.Criteria) > 0 && !quality.SameCriteria(approved.Criteria, current.Criteria) {
-			return fmt.Errorf("acceptance criteria differ from the approved version; amend from specify instead")
-		}
-		if (to == flow.PhaseClarify || to == flow.PhaseTasks) && approved.Design.Path != "" && approved.Design != current.Design {
+		if to == flow.PhaseTasks && approved.Design.Path != "" && approved.Design != current.Design {
 			return fmt.Errorf("design differs from the approved version; amend from design or specify instead")
 		}
 	}

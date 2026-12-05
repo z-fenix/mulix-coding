@@ -107,13 +107,13 @@ func TestRemoteSyncBlocksForcedAdvance(t *testing.T) {
 			issues[0].ID++
 			f.setRemote(issues)
 		}},
-		{"remote drift during clarification", "github", flow.PhaseClarify, flow.EventClarifySkipped, func(f trackerFixture) {
+		{"remote drift before skipping design", "github", flow.PhaseSpecify, flow.EventDesignSkipped, func(f trackerFixture) {
 			f.publishSpec()
 			issues := f.remote()
 			issues[0].Body += "\nNew requirement.\n"
 			f.setRemote(issues)
 		}},
-		{"local drift during clarification", "github", flow.PhaseClarify, flow.EventClarifyComplete, func(f trackerFixture) {
+		{"local drift before skipping design", "github", flow.PhaseSpecify, flow.EventDesignSkipped, func(f trackerFixture) {
 			f.publishSpec()
 			qualityCLIFile(f.t, f.root, f.s.SpecPath, fakeTrackerSpec+"\n## Clarifications\nUnpublished answers.\n")
 		}},
@@ -171,13 +171,19 @@ func TestRemoteSyncBlocksForcedAdvance(t *testing.T) {
 			f := newTrackerFixtureFor(t, tc.kind)
 			tc.setup(f)
 			s := f.load()
-			if tc.phase != s.Phase || tc.phase == flow.PhaseClarify || tc.phase == flow.PhaseDesign {
-				s.Phase, s.DesignTrack, s.DesignApproved, s.ClarifySkipped = tc.phase, flow.TrackBounded, true, true
+			s.SpecApproved = true
+			if tc.phase == flow.PhaseSpecify {
+				s.DesignTrack = flow.TrackBounded
+				if tc.event == flow.EventSpecComplete {
+					s.DesignTrack = flow.TrackArchitectural
+				}
+			} else if tc.phase != s.Phase || tc.phase == flow.PhaseDesign {
+				s.Phase, s.DesignTrack, s.DesignApproved = tc.phase, flow.TrackBounded, true
 				if tc.phase == flow.PhaseDesign {
 					s.DesignPath = f.writeBoundedDesign()
 				}
-				saveStateForTest(t, f.root, s)
 			}
+			saveStateForTest(t, f.root, s)
 			if tc.phase != flow.PhaseBuild && !guard.Run(f.root, s, tc.event).Passed() {
 				t.Fatalf("fixture did not satisfy ordinary readiness: %+v", guard.Run(f.root, s, tc.event).Failures())
 			}
@@ -187,12 +193,12 @@ func TestRemoteSyncBlocksForcedAdvance(t *testing.T) {
 }
 
 func TestRemoteSyncRejectsEditorSaveDuringRead(t *testing.T) {
-	for _, args := range [][]string{{"guard", "clarify-complete"}, {"state", "transition", "clarify-complete"}, {"state", "transition", "clarify-complete", "--force", "--reason", "recovery"}} {
+	for _, args := range [][]string{{"guard", "design-skipped"}, {"state", "transition", "design-skipped"}, {"state", "transition", "design-skipped", "--force", "--reason", "recovery"}} {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
 			f := newTrackerFixture(t)
 			f.publishSpec()
 			s := f.load()
-			s.Phase = flow.PhaseClarify
+			s.SpecApproved, s.DesignTrack = true, flow.TrackBounded
 			saveStateForTest(t, f.root, s)
 			before, writes := f.stateBytes(), f.calls("posts")+f.calls("closes")
 			t.Setenv("MULIX_TRACKER_WORKFLOW_EDIT_ON_GET", filepath.Join(f.root, s.SpecPath))
@@ -299,12 +305,11 @@ func TestWorkflowProtectsOnlyBoundSnapshots(t *testing.T) {
 	decide("Edit", f.s.SpecPath, true)
 	f.publishSpec() // reconcile without replacing the draft or another POST
 	decide("Write", f.s.SpecPath, false)
+	qualityCommand(t, "state", "set", "spec_approved", "true")
+	qualityCommand(t, "state", "set", "design_track", "architectural")
 	qualityCommand(t, "state", "transition", "spec-complete")
 	decide("Edit", f.s.SpecPath, false)
 	decide("Read", f.s.SpecPath, true)
-	qualityCommand(t, "state", "set", "clarify_skipped", "true")
-	qualityCommand(t, "state", "transition", "clarify-skipped")
-	qualityCommand(t, "state", "set", "design_track", "bounded")
 	qualityCommand(t, "state", "set", "design_path", f.writeBoundedDesign())
 	qualityCommand(t, "state", "set", "design_approved", "true")
 	qualityCommand(t, "state", "transition", "design-approved")
@@ -550,6 +555,8 @@ func TestTrackerLocalLayoutsContinueWithoutProvider(t *testing.T) {
 			f.assertSyncBlocked("spec-complete")
 			continue
 		}
+		qualityCommand(t, "state", "set", "spec_approved", "true")
+		qualityCommand(t, "state", "set", "design_track", "architectural")
 		qualityCommand(t, "guard", "spec-complete")
 		qualityCommand(t, "state", "transition", "spec-complete")
 		if _, err := f.run("close", "spec", "--change", change, "--dry-run"); err == nil {

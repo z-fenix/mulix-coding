@@ -1,4 +1,4 @@
-# Task Issues on a GitHub or GitLab tracker (workflow v2)
+# Task Issues on a GitHub or GitLab tracker
 
 Local Markdown changes skip this page. Bound task Issue bodies are
 authoritative; their local files are read-only gate snapshots.
