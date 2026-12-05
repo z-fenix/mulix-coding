@@ -6,7 +6,7 @@
 
 - **拒绝，不默认。** 没有 `.mulix/tracker.json` 时，`mulix new` 在分配变更标识之前就失败，提示运行 `setup-mulix` 选择跟踪器：markdown 只在本地，不需要网络。mulix 不替项目隐式选定跟踪器。
 - **已有变更照常可读。** 单文件任务布局的状态校验、`state set` 的 `spec_path`、`tasks_path` 和 `report_path`，以及合并计划的解析器、复选框进度和守卫都保留，已过 tasks 阶段的变更按原计划走完。
-- **未过 tasks 的重新登记。** 仍在 specify、design 或 tasks 的单文件变更没有计划模板。specify 和 tasks 技能遇到空的 `spec_path` 或 `tasks_dir` 时停下，请人运行 `setup-mulix` 并用 `mulix new` 重新登记，已确认的内容照搬过去。
+- **未过 tasks 的重新登记。** 仍在 specify、design 或 tasks 的单文件变更没有计划模板。specify 技能遇到空的 `spec_path`、tasks 技能遇到空的 `tasks_dir` 时停下，请人运行 `setup-mulix` 并用 `mulix new` 重新登记，已确认的内容照搬过去。例外：`tasks_path` 指向的合并计划已经写好时，tasks 阶段照常过门禁，之后按原计划走完。
 - **新变更不碰 docs 目录。** `mulix new` 只建 `.mulix/.runtime/<change>/`，不再创建 `docs/specs/<change>/` 或 `docs/changes/<change>/`；分配标识时仍避开已有单文件变更占用的名字。
 
 ## Considered Options
