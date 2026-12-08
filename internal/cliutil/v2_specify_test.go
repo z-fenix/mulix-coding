@@ -10,7 +10,10 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
-const v2SpecFixture = "# Spec\n\n## Requirements\n\n- FR-001: Value returns two.\n\n## Acceptance\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Value returns exactly two.\n```\n"
+const v2SpecFixture = nativeSpecHead + "Value returns exactly two." + nativeSpecTail
+
+// legacySpecFixture is the pre-ADR-0009 spec that single-file layouts still read.
+const legacySpecFixture = "# Spec\nFR-001: Return the specified value.\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Value returns exactly two.\n```\n"
 
 // A v2 change asks before it writes, then leaves specify only with a
 // recorded classification and spec confirmation. A bounded change goes

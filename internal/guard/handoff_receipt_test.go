@@ -46,7 +46,7 @@ func nativeGuardFixture(t *testing.T, dependencies ...string) (root string, s fl
 	s.TasksDir = ".mulix/.runtime/value/issues"
 	s.SpecPath = ".mulix/.runtime/value/spec.md"
 	s.ReportPath = ".mulix/.runtime/value/report.md"
-	writeFile(t, root, s.SpecPath, acceptanceSpec)
+	writeFile(t, root, s.SpecPath, nativeAcceptanceSpec)
 	writeFile(t, root, quality.PolicyPath, nativeGuardPolicy)
 	writeFile(t, root, "go.mod", "module fixture\n\ngo 1.27.0\n")
 	writeFile(t, root, "value.go", "package fixture\nfunc Value() int { return 2 }\n")

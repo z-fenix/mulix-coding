@@ -111,7 +111,7 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
                 assert len(new) == 1, f'expected one Karate run, observed {len(new)}'
                 return cases(new.pop())
 
-            put(spec, '# Smoke specification\nFR-001: Preserve API behavior.\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Each endpoint returns its specified value.\n```\n')
+            put(spec, '# Spec: the API keeps its behavior\n\n## Problem Statement\n\nAPI behavior can drift.\n\n## Solution\n\nKeep each endpoint\'s value.\n\n## User Stories\n\n1. As a client, I want each endpoint unchanged, so that I keep working.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Each endpoint returns its specified value.\n\n## Implementation Decisions\n\n- None.\n\n## Testing Decisions\n\n- **HTTP seam**: Karate scenarios against the local service.\n\n## Out of Scope\n\n- New endpoints.\n\n## Further Notes\n\n- None.\n')
             # Workflow v2: a bounded change's confirmed spec is its design.
             state_set('design_track', 'bounded'); state_set('spec_approved', 'true')
             transition('design-skipped')

@@ -25,7 +25,15 @@ import (
 )
 
 const fakeTrackerRepoURL = "https://tracker.example.test/api/v3/repos/team/project"
-const fakeTrackerSpec = "# Delivery spec\n\nFR-001: Return two.\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Value returns two.\n```\n"
+
+// Native specs (ADR 0009): the H1 is the Issue title, the rest its body.
+const (
+	nativeSpecHead  = "# Spec: value returns two\n\n## Problem Statement\n\nCallers cannot get two.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) "
+	nativeSpecTail  = "\n\n## Implementation Decisions\n\n- The value module returns two.\n\n## Testing Decisions\n\n- **Value seam**: the public function.\n\n## Out of Scope\n\n- Other values.\n\n## Further Notes\n\n- None.\n"
+	fakeTrackerSpec = nativeSpecHead + "Value returns two." + nativeSpecTail
+	// fakeTrackerSpecBody is what the spec Issue's body carries after its marker.
+	fakeTrackerSpecBody = "## Problem Statement" + "\n\nCallers cannot get two.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Value returns two." + nativeSpecTail
+)
 
 type fakeHostedIssue struct {
 	ID      int      `json:"id"`
@@ -181,7 +189,7 @@ func init() {
 	for _, issue := range issues {
 		if args[1] == endpoint+"/"+strconv.Itoa(issue.Number) && len(args) == 4 {
 			if p := os.Getenv("MULIX_TRACKER_WORKFLOW_EDIT_ON_GET"); p != "" {
-				if err := os.WriteFile(p, []byte(fakeTrackerSpec+"\n## Clarifications\n\nEditor answer.\n"), 0644); err != nil {
+				if err := os.WriteFile(p, []byte(fakeTrackerSpec+"\nEditor answer.\n"), 0644); err != nil {
 					os.Exit(2)
 				}
 			}
@@ -417,6 +425,10 @@ func (f trackerFixture) posts() int {
 	return bytes.Count(data, []byte("POST\n"))
 }
 
+// specSnapshot is the local spec file for a remote spec Issue body: the Issue
+// title as its H1, then the body.
+func specSnapshot(body string) string { return "# Spec: value returns two\n\n" + body }
+
 func (f trackerFixture) remote() []fakeHostedIssue {
 	f.t.Helper()
 	var issues []fakeHostedIssue
@@ -443,7 +455,7 @@ func TestPublishRequiresExactApproval(t *testing.T) {
 	}
 	preview := f.success("publish", "--dry-run")
 	m := trackerTestToken.FindStringSubmatch(preview)
-	if m == nil || !strings.Contains(preview, "tracker.example.test") || !strings.Contains(preview, "team/project") || !strings.Contains(preview, "expected: Value returns two.") {
+	if m == nil || !strings.Contains(preview, "tracker.example.test") || !strings.Contains(preview, "team/project") || !strings.Contains(preview, "Title: Spec: value returns two") || !strings.Contains(preview, "(US 1) Value returns two.") {
 		t.Fatalf("dry run omitted target, body or token:\n%s", preview)
 	}
 	if f.posts() != 0 || trackerRead(t, state.PathFor(f.root, f.s.Change)) != before {
@@ -464,7 +476,7 @@ func TestPublishRequiresExactApproval(t *testing.T) {
 	t.Setenv("MULIX_TRACKER_WORKFLOW_PROJECT", "42")
 	qualityCLIFile(t, f.root, f.s.SpecPath, strings.ReplaceAll(fakeTrackerSpec, "\n", "\r\n"))
 	f.success("publish", "spec", "--expect", m[1])
-	if got := f.remote(); len(got) != 1 || !strings.HasSuffix(strings.ReplaceAll(got[0].Body, "\r\n", "\n"), fakeTrackerSpec) {
+	if got := f.remote(); len(got) != 1 || !strings.HasSuffix(strings.ReplaceAll(got[0].Body, "\r\n", "\n"), fakeTrackerSpecBody) {
 		t.Fatalf("approved publication did not round trip the draft: %+v", got)
 	}
 }
@@ -650,7 +662,7 @@ func TestApplyRejectsStaleApprovalAndLocalEdits(t *testing.T) {
 	}
 	f.success("apply", "spec", "--backup-local", "--expect", f.token("preview", "spec", "--backup-local"))
 	entries, err := filepath.Glob(filepath.Join(f.root, layout.ChangeRuntimeDir(f.s.Change), "tracker-backups", "*.md"))
-	if err != nil || len(entries) != 1 || trackerRead(t, entries[0]) != local || trackerRead(t, file) != remote[0].Body || f.posts() != 1 {
+	if err != nil || len(entries) != 1 || trackerRead(t, entries[0]) != local || trackerRead(t, file) != specSnapshot(remote[0].Body) || f.posts() != 1 {
 		t.Fatalf("confirmed apply failed to back up exact local bytes and install only the approved remote body: %v (%v)", entries, err)
 	}
 }
@@ -700,7 +712,7 @@ func TestApplyKeepsApprovedBytesDespiteOpenEditor(t *testing.T) {
 		t.Fatalf("open editor save lost the independent exact approved backup: %v, %v\n%s", approved, err, out)
 	}
 	editing, err := filepath.Glob(filepath.Join(base, "spec-*.md"))
-	if err != nil || len(editing) != 1 || trackerRead(t, editing[0]) != edited || trackerRead(t, path) != remote[0].Body {
+	if err != nil || len(editing) != 1 || trackerRead(t, editing[0]) != edited || trackerRead(t, path) != specSnapshot(remote[0].Body) {
 		t.Fatalf("editor's own save or the installed snapshot was lost: %v, %v\n%s", editing, err, out)
 	}
 	if !strings.Contains(out, "exact approved backup") || !strings.Contains(out, "displaced editing file") {
@@ -870,7 +882,7 @@ func TestApplyRecoversMetadataForIdenticalSnapshot(t *testing.T) {
 	old := f.token("preview", "spec")
 	// Simulate interruption after writing the snapshot, but before saving the
 	// new baseline. The matching file is enough only with a fresh approval.
-	qualityCLIFile(t, f.root, f.s.SpecPath, remote[0].Body)
+	qualityCLIFile(t, f.root, f.s.SpecPath, specSnapshot(remote[0].Body))
 	if _, err := f.run("apply", "spec", "--expect", old); err == nil {
 		t.Fatal("pre-write approval was reused for metadata recovery")
 	}

@@ -656,7 +656,11 @@ Each suite declares an argv command, project-relative cwd, timeout and `go-json`
 or generic JSON-lines adapter. Every configured suite is mandatory at final
 verification; declare nested modules and integration suites explicitly.
 
-- spec.md: one `mulix-acceptance` YAML fence, AC → FR + observable expectation.
+- spec.md: on the native layout, the spec Issue itself (ADR 0009). Its H1
+  `# Spec: <outcome>` is the Issue title; the body keeps the template's
+  sections, and each acceptance criterion reads `- **AC-NNN** (US n) <observable
+  result>` with every user story covered. Legacy single-file changes keep one
+  `mulix-acceptance` YAML fence, AC → FR + observable expectation.
 - Native task documents: one `mulix-tests` YAML fence per numbered task.
   For legacy, use one fence in the combined `tasks.md`. Map each TC to an
   AC/task, point, Given/When/Then, suite, emitted test identity and source file.
@@ -714,8 +718,9 @@ native-platform/real-host qualification still need their own controls (P1/P2).
 ## Templates
 
 Setup installs `assets/templates/*.md` in `.mulix/templates/`. The
-`spec-template.md` adds Implementation and Testing Decisions; `constitution-template.md` mirrors
-spec-kit's format. For native plans, use `issue-task-template.md` for each
+`spec-template.md` is the spec Issue: a `# Spec: <outcome>` title and Matt
+Pocock's to-spec sections, with acceptance criteria hung on the user stories;
+`constitution-template.md` mirrors spec-kit's format. For native plans, use `issue-task-template.md` for each
 `NN-short-name.md`: cards lead with the observable behavior, first
 verification, `Blocked by`, seam and module-level interfaces.
 For the first plan, number from 1 without gaps. After a structural amendment,

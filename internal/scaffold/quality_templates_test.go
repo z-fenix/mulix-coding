@@ -13,7 +13,7 @@ func TestInstalledVerifiableAcceptanceContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for rel, required := range map[string][]string{
-		".mulix/templates/spec-template.md":       {"mulix-acceptance", "AC-001", "requirement: FR-001"},
+		".mulix/templates/spec-template.md":       {"# Spec: ", "## Acceptance criteria", "- **AC-001** (US 1) "},
 		".mulix/templates/issue-task-template.md": {"mulix-tests", "kind: code", "criterion: AC-001", "suite: unit", "file:"},
 		".mulix/templates/quality-template.md":    {"mulix.quality.v1", "go-json", "timeout_seconds", ".mulix/quality.yaml", "mandatory"},
 		".claude/skills/mulix-build/SKILL.md":     {"mulix test run --task N --stage red", "mulix test run --task N --stage green", "mulix test run --task N --stage check"},

@@ -272,7 +272,7 @@ cases:
 	first := task("1", "TC-001", "Document Value", "TestValue") + "\n- [ ] **Step 1: Inspect Value**\n"
 	second := task("2", "TC-002", "Document Caller", "TestCaller") + "\n~~~~markdown\n## Task 55: Example only\n~~~\n~~~~\n"
 	for rel, data := range map[string]string{
-		s.SpecPath:                   "# Spec\nFR-001: Return two.\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Value returns two.\n```\n",
+		s.SpecPath:                   "# Spec: value returns two\n\n## Problem Statement\n\nNo value.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Value returns two.\n\n## Implementation Decisions\n\n- None.\n\n## Testing Decisions\n\n- **Value seam**: the function.\n\n## Out of Scope\n\n- None.\n\n## Further Notes\n\n- None.\n",
 		s.TasksDir + "/01-value.md":  first,
 		s.TasksDir + "/02-caller.md": second,
 		".mulix/quality.yaml":        "schema: mulix.quality.v1\nsuites:\n  - id: unit\n    format: go-json\n    cwd: .\n    command: [go, test, -json, -count=1, .]\n",

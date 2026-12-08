@@ -115,7 +115,7 @@ func TestRemoteSyncBlocksForcedAdvance(t *testing.T) {
 		}},
 		{"local drift before skipping design", "github", flow.PhaseSpecify, flow.EventDesignSkipped, func(f trackerFixture) {
 			f.publishSpec()
-			qualityCLIFile(f.t, f.root, f.s.SpecPath, fakeTrackerSpec+"\n## Clarifications\nUnpublished answers.\n")
+			qualityCLIFile(f.t, f.root, f.s.SpecPath, fakeTrackerSpec+"\nUnpublished answers.\n")
 		}},
 		{"task drafts have no bindings", "github", flow.PhaseTasks, flow.EventTasksComplete, func(f trackerFixture) {
 			f.publishSpec()

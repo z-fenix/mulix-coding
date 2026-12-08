@@ -25,7 +25,7 @@ func nativeApprovalFixture(t *testing.T) Project {
 		DesignPath: layout.ChangeRuntimePath(change, "specs/design.md"),
 		ReportPath: layout.ChangeRuntimePath(change, layout.RuntimeReportFile),
 	}
-	put(t, p.Root, p.SpecPath, specFixture)
+	put(t, p.Root, p.SpecPath, nativeSpecFixture)
 	put(t, p.Root, p.DesignPath, "# Approved design\nPreserve the requested value without changing the API.\n")
 	put(t, p.Root, p.TasksDir+"/01-value.md", planFixture)
 	put(t, p.Root, PolicyPath, policyFixture)

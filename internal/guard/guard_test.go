@@ -137,6 +137,9 @@ func writeFile(t *testing.T, root, rel, content string) {
 	}
 }
 
+// nativeAcceptanceSpec is a runtime-issues-v2 spec (ADR 0009).
+const nativeAcceptanceSpec = "# Spec: value returns two\n\n## Problem Statement\n\nCallers cannot get two.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Value returns exactly two.\n\n## Implementation Decisions\n\n- The value module returns two.\n\n## Testing Decisions\n\n- **Value seam**: the public function.\n\n## Out of Scope\n\n- Other values.\n\n## Further Notes\n\n- None.\n"
+
 const acceptanceSpec = "# Spec\nFR-001: Return the required value.\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Value returns exactly two.\n```\n"
 
 // acceptanceFixture supplies an honest mapping, not invented execution receipts.

@@ -260,7 +260,7 @@ func TestIssueTaskPolicySnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := Project{Root: t.TempDir(), Change: "001-x", SpecPath: ".mulix/.runtime/001-x/spec.md", TasksDir: ".mulix/.runtime/001-x/issues"}
-	put(t, p.Root, p.SpecPath, specFixture)
+	put(t, p.Root, p.SpecPath, nativeSpecFixture)
 	put(t, p.Root, p.TasksDir+"/01-value.md", planFixture)
 	put(t, p.Root, PolicyPath, policyFixture)
 	put(t, p.Root, "value_test.go", "package fixture\n")

@@ -50,7 +50,6 @@ func TestInstalledProjectFormalAcceptanceAssets(t *testing.T) {
 				}
 			}
 			for path, fence := range map[string]string{
-				".mulix/templates/spec-template.md":       "mulix-acceptance",
 				".mulix/templates/issue-task-template.md": "mulix-tests",
 				skills + "/mulix-verify/SKILL.md":         "mulix-review",
 			} {

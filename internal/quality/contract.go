@@ -154,15 +154,25 @@ var frPattern = regexp.MustCompile(`\bFR-[0-9]{3,}\b`)
 var acPattern = regexp.MustCompile(`^AC-[0-9]{3,}$`)
 var casePattern = regexp.MustCompile(`^TC-[0-9]{3,}$`)
 
+// ValidateSpec reads a change's acceptance criteria. A native change's spec
+// uses the Matt-shaped format (ADR 0009); a legacy single-file change keeps
+// its mulix-acceptance fence and FR requirements.
 func ValidateSpec(p Project) ([]Criterion, error) {
 	data, err := ReadProjectFile(p.Root, p.SpecPath)
 	if err != nil {
 		return nil, err
 	}
-	return validateSpec(data)
+	return validateSpecFor(p, data)
 }
 
-func validateSpec(data []byte) ([]Criterion, error) {
+func validateSpecFor(p Project, data []byte) ([]Criterion, error) {
+	if p.TasksDir != "" {
+		return validateNativeSpec(data)
+	}
+	return validateLegacySpec(data)
+}
+
+func validateLegacySpec(data []byte) ([]Criterion, error) {
 	var spec struct {
 		Criteria []Criterion `yaml:"criteria"`
 	}

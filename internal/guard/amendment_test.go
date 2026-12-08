@@ -57,7 +57,7 @@ func TestStructuralAmendmentGuardAcceptsOnlyTheConfirmedScope(t *testing.T) {
 		{
 			name: "Task amendment cannot revise the spec", wantErr: "specification changed outside",
 			change: func(t *testing.T, root string, s *flow.State) {
-				writeFile(t, root, s.SpecPath, acceptanceSpec+"Add an unconfirmed prerequisite.\n")
+				writeFile(t, root, s.SpecPath, nativeAcceptanceSpec+"Add an unconfirmed prerequisite.\n")
 			},
 		},
 		{

@@ -177,9 +177,12 @@ type publicationDraft struct {
 }
 
 type publicationItem struct {
-	Slot   int
-	Title  string
-	Body   string `json:"-"`
+	Slot  int
+	Title string
+	Body  string `json:"-"`
+	// Header is the draft's H1 block, published as the title rather than
+	// in the body. Readback prepends it to rebuild the approved draft.
+	Header string `json:"-"`
 	Intent tracker.IssueBinding
 	ID     string
 	Number string
@@ -299,6 +302,11 @@ func readPublicationDrafts(root string, s flow.State, scope string) ([]publicati
 	if err := add(0, p.SpecPath, spec); err != nil {
 		return nil, err
 	}
+	if scope == "spec" {
+		if _, err := quality.ValidateSpec(p); err != nil {
+			return nil, fmt.Errorf("spec is not ready to publish: %w", err)
+		}
+	}
 	if scope == "tasks" {
 		docs, err := quality.ReadTaskDocuments(p)
 		if err != nil {
@@ -323,9 +331,31 @@ func publicationPrefix(b tracker.ChangeBinding, slot int) string {
 	return prefix
 }
 
-func readApprovedDraft(b tracker.ChangeBinding, slot int, issue tracker.Issue) (string, error) {
+// publishedDraft splits a draft into the Issue title and the part published
+// as the body. A draft that opens with an H1 (ADR 0009) is titled by it;
+// any other keeps the generated title and is published whole.
+func publishedDraft(change string, slot int, md string) (title, header, body string) {
+	if title, header, body, ok := quality.SplitTitle(md); ok {
+		return title, header, body
+	}
+	return "Mulix " + tracker.SlotName(slot) + ": " + change, "", md
+}
+
+// localDraftHeader reads the H1 block of a slot's local draft, for
+// reconciling a pending publication without re-planning it.
+func localDraftHeader(root, path string) string {
+	md, err := quality.ReadProjectFile(root, path)
+	if err != nil {
+		return ""
+	}
+	_, header, _, _ := quality.SplitTitle(string(md))
+	return header
+}
+
+func readApprovedDraft(b tracker.ChangeBinding, slot int, issue tracker.Issue, header string) (string, error) {
 	// Strip only the exact generated prefix, accepting either line ending.
-	// Keep the raw original draft bytes for the accepted local baseline.
+	// Keep the raw original draft bytes for the accepted local baseline: the
+	// H1 block went into the title, so it is restored in front.
 	draft := issue.Body
 	for want := range strings.SplitSeq(strings.TrimSuffix(publicationPrefix(b, slot), "\n"), "\n") {
 		line, rest, ok := strings.Cut(draft, "\n")
@@ -334,6 +364,7 @@ func readApprovedDraft(b tracker.ChangeBinding, slot int, issue tracker.Issue) (
 		}
 		draft = rest
 	}
+	draft = header + draft
 	if tracker.BodyDigest(draft) != b.Issues[slot].DraftDigest {
 		return "", fmt.Errorf("%s readback does not match the original draft digest", tracker.SlotName(slot))
 	}
@@ -380,11 +411,12 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 			if err != nil {
 				return p, err
 			}
-			if _, err := readApprovedDraft(b, slot, issue); err != nil {
+			m := b.Issues[slot]
+			header := localDraftHeader(root, m.Path)
+			if _, err := readApprovedDraft(b, slot, issue, header); err != nil {
 				return p, err
 			}
-			m := b.Issues[slot]
-			p.Items = append(p.Items, publicationItem{Slot: slot, Body: issue.Body, Intent: m, ID: issue.ID, Number: issue.Number, NodeID: issue.NodeID})
+			p.Items = append(p.Items, publicationItem{Slot: slot, Body: issue.Body, Header: header, Intent: m, ID: issue.ID, Number: issue.Number, NodeID: issue.NodeID})
 		}
 		return p, nil
 	}
@@ -413,9 +445,10 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 				return p, fmt.Errorf("%s draft already contains its reserved Issue marker", tracker.SlotName(d.Slot))
 			}
 		}
-		body := publicationPrefix(b, d.Slot) + d.Markdown
+		title, header, published := publishedDraft(s.Change, d.Slot, d.Markdown)
+		body := publicationPrefix(b, d.Slot) + published
 		p.Items = append(p.Items, publicationItem{
-			Slot: d.Slot, Title: "Mulix " + tracker.SlotName(d.Slot) + ": " + s.Change, Body: body,
+			Slot: d.Slot, Title: title, Body: body, Header: header,
 			Intent: tracker.IssueBinding{Path: d.Path, DraftDigest: d.Digest, PublishDigest: tracker.BodyDigest(body)},
 		})
 	}
@@ -488,7 +521,7 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 				return fmt.Errorf("%s publication is pending; use tracker publish %s --dry-run to reconcile without another POST: %w", tracker.SlotName(item.Slot), p.Scope, err)
 			}
 		}
-		baseline, err := readApprovedDraft(*b, item.Slot, issue)
+		baseline, err := readApprovedDraft(*b, item.Slot, issue, item.Header)
 		if err != nil {
 			return err
 		}
@@ -923,10 +956,13 @@ type snapshotView struct {
 	Slot        int
 	Binding     tracker.IssueBinding
 	LocalDigest string
-	NextDigest  string
-	Backup      bool
-	local       string
-	remote      string
+	// NextDigest is the local document apply would install: the remote
+	// body behind the baseline's H1 block. RemoteDigest is the body alone.
+	NextDigest   string
+	RemoteDigest string
+	Backup       bool
+	local        string
+	remote       string
 }
 
 func requireActiveTrackerSlot(s flow.State, slot int) error {
@@ -953,10 +989,12 @@ func readSnapshotView(ctx context.Context, root string, s flow.State, slot int, 
 	if err != nil {
 		return snapshotView{}, err
 	}
+	_, header, _, _ := quality.SplitTitle(m.Baseline)
+	next := header + issue.Body
 	return snapshotView{
 		Change: s.Change, Key: s.Tracker.RemoteKey, Phase: s.Phase, Target: s.Tracker.Target,
-		Slot: slot, Binding: m, LocalDigest: tracker.BodyDigest(string(local)), NextDigest: tracker.BodyDigest(issue.Body),
-		Backup: backup, local: string(local), remote: issue.Body,
+		Slot: slot, Binding: m, LocalDigest: tracker.BodyDigest(string(local)), NextDigest: tracker.BodyDigest(next),
+		RemoteDigest: tracker.BodyDigest(issue.Body), Backup: backup, local: string(local), remote: next,
 	}, nil
 }
 
@@ -965,7 +1003,7 @@ func (v snapshotView) conflict() bool {
 }
 
 func (v snapshotView) unchanged() bool {
-	return v.LocalDigest == tracker.BodyDigest(v.Binding.Baseline) && v.NextDigest == v.Binding.BodyDigest
+	return v.LocalDigest == tracker.BodyDigest(v.Binding.Baseline) && v.RemoteDigest == v.Binding.BodyDigest
 }
 
 func (v snapshotView) preview(out io.Writer, token string) {
@@ -1004,7 +1042,7 @@ func (v snapshotView) apply(out io.Writer, root string, s flow.State, move func(
 	// bound Issue but old metadata. Only a fresh preview/readback of equality
 	// may reconcile metadata without replacing a file again.
 	m := v.Binding
-	m.Baseline, m.BodyDigest = v.remote, v.NextDigest
+	m.Baseline, m.BodyDigest = v.remote, v.RemoteDigest
 	s.Tracker.Issues[v.Slot] = m
 	if err := state.Save(root, s); err != nil {
 		return fmt.Errorf("snapshot matches the reviewed Issue body, but metadata save failed; preview again to reconcile: %w", err)
