@@ -10,6 +10,7 @@ import (
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/quality"
+	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
 
 type fakeLinks struct {
@@ -65,7 +66,7 @@ func TestV2TaskPublicationLinksSubIssuesAndBlockers(t *testing.T) {
 			saveStateForTest(t, f.root, s)
 
 			preview := f.success("publish", "tasks", "--dry-run")
-			for _, want := range []string{"Create task-1", "Create task-2", "Link task-1 under spec\n", "Link task-2 under spec\n", "Link task-2 blocked by task-1\n"} {
+			for _, want := range []string{"Create task-1", "Create task-2", "Labels: ready-for-agent\n", "Link task-1 under spec\n", "Link task-2 under spec\n", "Link task-2 blocked by task-1\n"} {
 				if !strings.Contains(preview, want) {
 					t.Fatalf("the publication plan should include %q:\n%s", want, preview)
 				}
@@ -100,6 +101,11 @@ func TestV2TaskPublicationLinksSubIssuesAndBlockers(t *testing.T) {
 			}
 
 			issues := f.remote()
+			for _, issue := range issues {
+				if !slices.Equal(issue.Labels, []string{tracker.ReadyLabel}) {
+					t.Fatalf("Issue #%d was not created ready for an agent: %v", issue.Number, issue.Labels)
+				}
+			}
 			id := func(n int) string { return fakeLinkID(kind, issues[n]) }
 			l := f.links()
 			if got := l.Children[id(0)]; !slices.Equal(got, []string{id(1), id(2)}) {

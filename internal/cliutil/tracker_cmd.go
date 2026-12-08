@@ -73,6 +73,7 @@ func newTrackerPublishCmd() *cobra.Command {
 						fmt.Fprintf(out, "%s %s at %s\n", action, tracker.SlotName(item.Slot), item.Intent.Path)
 						if !p.Recovery {
 							fmt.Fprintf(out, "Title: %s\n", item.Title)
+							fmt.Fprintf(out, "Labels: %s\n", strings.Join(item.Labels, ", "))
 						}
 						showTrackerBody(out, "Approved body", item.Body)
 					}
@@ -179,9 +180,10 @@ type publicationDraft struct {
 }
 
 type publicationItem struct {
-	Slot  int
-	Title string
-	Body  string `json:"-"`
+	Slot   int
+	Title  string
+	Labels []string
+	Body   string `json:"-"`
 	// Header is the draft's H1 block, published as the title rather than
 	// in the body. Readback prepends it to rebuild the approved draft.
 	Header string `json:"-"`
@@ -459,9 +461,20 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 		title, header, published := publishedDraft(s.Change, d.Slot, d.Markdown)
 		body := publicationPrefix(b, d.Slot) + published
 		p.Items = append(p.Items, publicationItem{
-			Slot: d.Slot, Title: title, Body: body, Header: header,
+			Slot: d.Slot, Title: title, Labels: []string{tracker.ReadyLabel}, Body: body, Header: header,
 			Intent: tracker.IssueBinding{Path: d.Path, DraftDigest: d.Digest, PublishDigest: tracker.BodyDigest(body)},
 		})
+	}
+	// Every spec and task Issue is created ready for an agent (ADR 0009);
+	// a missing label stops the plan before any intent is recorded.
+	if len(p.Items) != 0 {
+		ok, err := c.HasLabel(ctx, target, tracker.ReadyLabel)
+		if err != nil {
+			return p, err
+		}
+		if !ok {
+			return p, fmt.Errorf("the tracker project has no %q label, which mulix creates spec and task Issues with; rerun setup-mulix with the user's authorization to create it", tracker.ReadyLabel)
+		}
 	}
 	if scope == "tasks" {
 		if p.Links, err = plannedLinks(ctx, c, b, p.Drafts); err != nil {
@@ -518,7 +531,7 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 			if err := checkpoint(root, s); err != nil {
 				return fmt.Errorf("checkpointing project pin and publication intent before POST: %w", err)
 			}
-			created, err := c.Create(ctx, b.Target, item.Title, item.Body)
+			created, err := c.Create(ctx, b.Target, item.Title, item.Body, item.Labels)
 			if err == nil {
 				intent := b.Issues[item.Slot]
 				intent.Receipt = &created
@@ -538,6 +551,9 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 		}
 		m := b.Issues[item.Slot]
 		m.ID, m.Number, m.NodeID, m.Baseline, m.BodyDigest = issue.ID, issue.Number, issue.NodeID, baseline, tracker.BodyDigest(issue.Body)
+		// The accepted title is the approved draft's, not what the tracker
+		// shows now: a retitle before recovery reads as drift.
+		m.Title, _, _ = publishedDraft(s.Change, item.Slot, baseline)
 		b.Issues[item.Slot] = m
 		if err := checkpoint(root, s); err != nil {
 			return fmt.Errorf("could not durably checkpoint the verified Issue mapping; inspect the binding before proceeding: %w", err)
@@ -906,8 +922,8 @@ func newTrackerSnapshotCmd(apply bool) *cobra.Command {
 	var change, expect string
 	var backup bool
 	cmd := &cobra.Command{
-		Use: "preview <spec|task-N>", Short: "Read the baseline, local and remote body for one bound Issue without writing",
-		Long: "Preview shows the last accepted local baseline, current local Markdown, and current remote Issue body. " +
+		Use: "preview <spec|task-N>", Short: "Read the baseline, local and remote document for one bound Issue without writing",
+		Long: "Preview shows the last accepted local baseline, current local Markdown, and the current remote Issue as a document: its title as the H1, then its body. " +
 			"To replace conflicting local edits, preview with --backup-local and use its token with the same flag on apply.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -940,7 +956,7 @@ func newTrackerSnapshotCmd(apply bool) *cobra.Command {
 		},
 	}
 	if apply {
-		cmd.Use, cmd.Short = "apply <spec|task-N>", "Apply an approved remote Issue body to its one local snapshot"
+		cmd.Use, cmd.Short = "apply <spec|task-N>", "Apply an approved remote Issue title and body to its one local snapshot"
 		cmd.Long = "Recheck the exact preview under the change lock before writing. Local edits are protected by default; resolving a conflict requires the --backup-local preview token and --backup-local on apply. No remote writes."
 		cmd.Flags().StringVar(&expect, "expect", "", "required token from tracker preview")
 	}
@@ -968,9 +984,11 @@ type snapshotView struct {
 	Binding     tracker.IssueBinding
 	LocalDigest string
 	// NextDigest is the local document apply would install: the remote
-	// body behind the baseline's H1 block. RemoteDigest is the body alone.
+	// title as the baseline's H1, then the remote body. RemoteDigest is the
+	// body alone.
 	NextDigest   string
 	RemoteDigest string
+	RemoteTitle  string
 	Backup       bool
 	local        string
 	remote       string
@@ -1000,13 +1018,26 @@ func readSnapshotView(ctx context.Context, root string, s flow.State, slot int, 
 	if err != nil {
 		return snapshotView{}, err
 	}
+	if strings.TrimSpace(issue.Title) == "" || strings.ContainsAny(issue.Title, "\r\n") {
+		return snapshotView{}, fmt.Errorf("%s Issue has no single-line title to synchronize", tracker.SlotName(slot))
+	}
 	_, header, _, _ := quality.SplitTitle(m.Baseline)
-	next := header + issue.Body
+	next := retitle(header, issue.Title) + issue.Body
 	return snapshotView{
 		Change: s.Change, Key: s.Tracker.RemoteKey, Phase: s.Phase, Target: s.Tracker.Target,
 		Slot: slot, Binding: m, LocalDigest: tracker.BodyDigest(string(local)), NextDigest: tracker.BodyDigest(next),
-		RemoteDigest: tracker.BodyDigest(issue.Body), Backup: backup, local: string(local), remote: next,
+		RemoteDigest: tracker.BodyDigest(issue.Body), RemoteTitle: issue.Title, Backup: backup, local: string(local), remote: next,
 	}, nil
+}
+
+// retitle puts title in an H1 block, keeping its line ending and the blank
+// lines after it. A baseline without an H1 has no place for the title.
+func retitle(header, title string) string {
+	if header == "" {
+		return ""
+	}
+	line, _, _ := strings.Cut(header, "\n")
+	return "# " + title + header[len(strings.TrimSuffix(line, "\r")):]
 }
 
 func (v snapshotView) conflict() bool {
@@ -1014,7 +1045,7 @@ func (v snapshotView) conflict() bool {
 }
 
 func (v snapshotView) unchanged() bool {
-	return v.LocalDigest == tracker.BodyDigest(v.Binding.Baseline) && v.RemoteDigest == v.Binding.BodyDigest
+	return v.LocalDigest == tracker.BodyDigest(v.Binding.Baseline) && v.RemoteDigest == v.Binding.BodyDigest && v.RemoteTitle == v.Binding.Title
 }
 
 func (v snapshotView) preview(out io.Writer, token string) {
@@ -1023,6 +1054,9 @@ func (v snapshotView) preview(out io.Writer, token string) {
 	showTrackerBody(out, "Last accepted local baseline", v.Binding.Baseline)
 	showTrackerBody(out, "Current local body", v.local)
 	showTrackerBody(out, "Current remote body", v.remote)
+	if v.RemoteTitle != v.Binding.Title {
+		showTrackerBody(out, "Remote title changed from", v.Binding.Title)
+	}
 	switch {
 	case v.unchanged():
 		fmt.Fprintln(out, "The bound bodies are unchanged.")
@@ -1053,7 +1087,7 @@ func (v snapshotView) apply(out io.Writer, root string, s flow.State, move func(
 	// bound Issue but old metadata. Only a fresh preview/readback of equality
 	// may reconcile metadata without replacing a file again.
 	m := v.Binding
-	m.Baseline, m.BodyDigest = v.remote, v.RemoteDigest
+	m.Baseline, m.BodyDigest, m.Title = v.remote, v.RemoteDigest, v.RemoteTitle
 	s.Tracker.Issues[v.Slot] = m
 	if err := state.Save(root, s); err != nil {
 		return fmt.Errorf("snapshot matches the reviewed Issue body, but metadata save failed; preview again to reconcile: %w", err)

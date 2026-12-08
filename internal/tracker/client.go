@@ -20,11 +20,13 @@ var ErrUnreachable = errors.New("tracker probe unavailable")
 
 type Client struct{}
 
-// Issue exposes stable provider identity and authored body, not tracker status.
-// Number is repository-local on GitHub and the IID on GitLab; ID is not.
+// Issue exposes stable provider identity and authored title and body, not
+// tracker status. Number is repository-local on GitHub and the IID on GitLab;
+// ID is not.
 type Issue struct {
 	ID     string
 	Number string
+	Title  string
 	Body   string
 	NodeID string // immutable GitHub GraphQL ID, returned by REST as node_id
 }
@@ -193,6 +195,7 @@ type apiIssue struct {
 	RepositoryURL string          `json:"repository_url"`
 	PullRequest   json.RawMessage `json:"pull_request"`
 	NodeID        string          `json:"node_id"`
+	Title         json.RawMessage `json:"title"`
 	Body          json.RawMessage `json:"body"`
 	Description   json.RawMessage `json:"description"`
 }
@@ -210,6 +213,10 @@ func (r apiIssue) issue(target Target, number string) (Issue, error) {
 	// non-string value) cannot establish that an issue has no marker.
 	if len(body) == 0 || json.Unmarshal(body, &identity.Body) != nil {
 		return Issue{}, fmt.Errorf("tracker Issue response is missing a valid body field")
+	}
+	// A missing title reads as empty, which never matches an accepted one.
+	if len(r.Title) != 0 && json.Unmarshal(r.Title, &identity.Title) != nil {
+		return Issue{}, fmt.Errorf("tracker Issue response has an invalid title field")
 	}
 	return identity, nil
 }
@@ -326,13 +333,13 @@ func (c Client) Find(ctx context.Context, target Target, marker string) ([]Issue
 	}
 }
 
-const githubCreateIssue = `mutation($repository:ID!,$title:String!,$body:String!){createIssue(input:{repositoryId:$repository,title:$title,body:$body}){issue{id number}}}`
+const githubCreateIssue = `mutation($repository:ID!,$title:String!,$body:String!,$labels:[ID!]!){createIssue(input:{repositoryId:$repository,title:$title,body:$body,labelIds:$labels}){issue{id number}}}`
 const githubCloseIssue = `mutation($issue:ID!){closeIssue(input:{issueId:$issue}){issue{id number state}}}`
 
-func githubMutation(ctx context.Context, target Target, query, operation string, variables map[string]string) (CreateReceipt, string, error) {
+func githubMutation(ctx context.Context, target Target, query, operation string, variables map[string]any) (CreateReceipt, string, error) {
 	request := struct {
-		Query     string            `json:"query"`
-		Variables map[string]string `json:"variables"`
+		Query     string         `json:"query"`
+		Variables map[string]any `json:"variables"`
 	}{query, variables}
 	out, err := runAPI(ctx, target, "graphql", "POST", false, request)
 	if err != nil {
@@ -359,7 +366,9 @@ func githubMutation(ctx context.Context, target Target, query, operation string,
 	return receipt, issue.State, nil
 }
 
-func (Client) Create(ctx context.Context, target Target, title, body string) (CreateReceipt, error) {
+// Create opens an Issue carrying the named labels, which must already exist
+// on the project: mulix never creates a label as a side effect.
+func (Client) Create(ctx context.Context, target Target, title, body string, labels []string) (CreateReceipt, error) {
 	if strings.TrimSpace(title) == "" || !utf8.ValidString(title) || !utf8.ValidString(body) {
 		return CreateReceipt{}, fmt.Errorf("Issue creation requires a title and valid UTF-8 text")
 	}
@@ -367,17 +376,35 @@ func (Client) Create(ctx context.Context, target Target, title, body string) (Cr
 		return CreateReceipt{}, err
 	}
 	if target.Kind == "github" {
-		_, node, err := probeProject(ctx, target)
+		node, err := githubRepositoryNode(ctx, target)
 		if err != nil {
 			return CreateReceipt{}, err
 		}
-		if !validNodeID(node) {
-			return CreateReceipt{}, fmt.Errorf("verified GitHub repository response is missing its immutable node ID")
+		ids := []string{}
+		for _, name := range labels {
+			id, err := githubLabel(ctx, target, node, name)
+			if err != nil {
+				return CreateReceipt{}, err
+			}
+			ids = append(ids, id)
 		}
-		receipt, _, err := githubMutation(ctx, target, githubCreateIssue, "createIssue", map[string]string{"repository": node, "title": title, "body": body})
+		receipt, _, err := githubMutation(ctx, target, githubCreateIssue, "createIssue", map[string]any{"repository": node, "title": title, "body": body, "labels": ids})
 		return receipt, err
 	}
-	response, err := requestIssue(ctx, target, gitlabIssuesEndpoint(target), "POST", map[string]string{"title": title, "description": body})
+	payload := map[string]string{"title": title, "description": body}
+	var names []string
+	for _, name := range labels {
+		// GitLab would create an unknown label on first use.
+		found, err := gitlabLabel(ctx, target, name)
+		if err != nil {
+			return CreateReceipt{}, err
+		}
+		names = append(names, found)
+	}
+	if len(names) != 0 {
+		payload["labels"] = strings.Join(names, ",")
+	}
+	response, err := requestIssue(ctx, target, gitlabIssuesEndpoint(target), "POST", payload)
 	if err != nil {
 		return CreateReceipt{}, err
 	}
@@ -402,7 +429,7 @@ func (c Client) Close(ctx context.Context, target Target, expected Issue) error 
 		return fmt.Errorf("bound Issue body changed before closure; review a fresh dry run")
 	}
 	if target.Kind == "github" {
-		closed, status, err := githubMutation(ctx, target, githubCloseIssue, "closeIssue", map[string]string{"issue": expected.NodeID})
+		closed, status, err := githubMutation(ctx, target, githubCloseIssue, "closeIssue", map[string]any{"issue": expected.NodeID})
 		if err != nil {
 			return err
 		}

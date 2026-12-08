@@ -34,16 +34,24 @@ func init() {
 		if err != nil || json.Unmarshal(data, &routes) != nil {
 			os.Exit(2)
 		}
-		route, ok := routes[name+" "+args]
+		// Calls sharing a command line (GraphQL) select a route by request:
+		// the key, then the key with " #2", " #3" and so on.
+		key := name + " " + args
+		route, ok := routes[key]
+		if ok && route.Request != nil {
+			var request map[string]any
+			if json.NewDecoder(os.Stdin).Decode(&request) != nil {
+				os.Exit(2)
+			}
+			for n := 2; !reflect.DeepEqual(request, route.Request); n++ {
+				if route, ok = routes[fmt.Sprintf("%s #%d", key, n)]; !ok {
+					os.Exit(2)
+				}
+			}
+		}
 		if !ok || route.Fail {
 			fmt.Fprintln(os.Stderr, "authentication or transport failure: fake-auth-secret")
 			os.Exit(1)
-		}
-		if route.Request != nil {
-			var request map[string]any
-			if json.NewDecoder(os.Stdin).Decode(&request) != nil || !reflect.DeepEqual(request, route.Request) {
-				os.Exit(2)
-			}
 		}
 		fmt.Print(route.Response)
 		os.Exit(0)

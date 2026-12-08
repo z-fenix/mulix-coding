@@ -103,6 +103,14 @@ func init() {
 		_ = json.NewEncoder(os.Stdout).Encode(rows)
 		os.Exit(0)
 	}
+	if gitlab && args[1] == "projects/42/labels?search=ready-for-agent&include_ancestor_groups=true&per_page=100" && strings.Join(args[4:], " ") == "--paginate" {
+		if os.Getenv("MULIX_TRACKER_WORKFLOW_NO_LABEL") != "" {
+			fmt.Println("[]")
+		} else {
+			fmt.Println(`[{"id":8,"name":"ready-for-agent-later"},{"id":7,"name":"ready-for-agent"}]`)
+		}
+		os.Exit(0)
+	}
 	callOptions := strings.Join(args[4:], " ")
 	if gitlab && args[1] == "graphql" && len(args) >= 8 && args[4] == "-f" && args[6] == "-f" {
 		query, id := strings.TrimPrefix(args[5], "query="), strings.TrimPrefix(args[7], "id=")
@@ -118,33 +126,56 @@ func init() {
 	}
 	if (args[1] == "graphql" && !gitlab || args[1] == endpoint && gitlab) && callOptions == "--method POST --input - --header Content-Type: application/json" {
 		var request struct {
-			Query       string            `json:"query"`
-			Variables   map[string]string `json:"variables"`
-			Title       string            `json:"title"`
-			Description string            `json:"description"`
+			Query       string         `json:"query"`
+			Variables   map[string]any `json:"variables"`
+			Title       string         `json:"title"`
+			Description string         `json:"description"`
+			Labels      string         `json:"labels"`
 		}
 		if json.NewDecoder(os.Stdin).Decode(&request) != nil {
 			os.Exit(2)
 		}
+		variable := func(name string) string {
+			v, _ := request.Variables[name].(string)
+			return v
+		}
+		if !gitlab && strings.Contains(request.Query, "label(name:$name)") {
+			label := `{"id":"LA_ready","name":"ready-for-agent"}`
+			if os.Getenv("MULIX_TRACKER_WORKFLOW_NO_LABEL") != "" || variable("repository") != "R_fake_project" || variable("name") != tracker.ReadyLabel {
+				label = "null"
+			}
+			fmt.Printf(`{"data":{"node":{"label":%s}}}`, label)
+			os.Exit(0)
+		}
 		if !gitlab && strings.Contains(request.Query, "subIssues(first:100)") {
-			fakeReadLinks(dir, request.Variables["issue"], false)
+			fakeReadLinks(dir, variable("issue"), false)
 		}
 		if !gitlab && strings.Contains(request.Query, "addSubIssue(") {
-			fakeAddLink(dir, request.Variables["issue"], request.Variables["child"], "RELATED", "addSubIssue", false)
+			fakeAddLink(dir, variable("issue"), variable("child"), "RELATED", "addSubIssue", false)
 		}
 		if !gitlab && strings.Contains(request.Query, "addBlockedBy(") {
-			fakeAddLink(dir, request.Variables["issue"], request.Variables["blocker"], "BLOCKED_BY", "addBlockedBy", false)
+			fakeAddLink(dir, variable("issue"), variable("blocker"), "BLOCKED_BY", "addBlockedBy", false)
 		}
 		if !gitlab && strings.Contains(request.Query, "closeIssue(input:{issueId:$issue})") {
-			fakeCloseIssue(dir, file, issues, request.Variables["issue"], gitlab)
+			fakeCloseIssue(dir, file, issues, variable("issue"), gitlab)
 		}
 		logFakeTrackerCall(dir, "posts", "POST")
 		issue := fakeHostedIssue{Title: request.Title, Body: request.Description}
+		if request.Labels != "" {
+			issue.Labels = strings.Split(request.Labels, ",")
+		}
 		if !gitlab {
-			if !strings.Contains(request.Query, "createIssue(") || request.Variables["repository"] != "R_fake_project" {
+			if !strings.Contains(request.Query, "createIssue(") || variable("repository") != "R_fake_project" {
 				os.Exit(2)
 			}
-			issue.Title, issue.Body = request.Variables["title"], request.Variables["body"]
+			issue.Title, issue.Body = variable("title"), variable("body")
+			labels, _ := request.Variables["labels"].([]any)
+			for _, id := range labels {
+				if id != "LA_ready" {
+					os.Exit(2)
+				}
+				issue.Labels = append(issue.Labels, tracker.ReadyLabel)
+			}
 		}
 		if issue.Title == "" || issue.Body == "" {
 			os.Exit(2)
@@ -455,7 +486,8 @@ func TestPublishRequiresExactApproval(t *testing.T) {
 	}
 	preview := f.success("publish", "--dry-run")
 	m := trackerTestToken.FindStringSubmatch(preview)
-	if m == nil || !strings.Contains(preview, "tracker.example.test") || !strings.Contains(preview, "team/project") || !strings.Contains(preview, "Title: Spec: value returns two") || !strings.Contains(preview, "(US 1) Value returns exactly two.") {
+	if m == nil || !strings.Contains(preview, "tracker.example.test") || !strings.Contains(preview, "team/project") || !strings.Contains(preview, "Title: Spec: value returns two") ||
+		!strings.Contains(preview, "Labels: ready-for-agent\n") || !strings.Contains(preview, "(US 1) Value returns exactly two.") {
 		t.Fatalf("dry run omitted target, body or token:\n%s", preview)
 	}
 	if f.posts() != 0 || trackerRead(t, state.PathFor(f.root, f.s.Change)) != before {
@@ -476,8 +508,36 @@ func TestPublishRequiresExactApproval(t *testing.T) {
 	t.Setenv("MULIX_TRACKER_WORKFLOW_PROJECT", "42")
 	qualityCLIFile(t, f.root, f.s.SpecPath, strings.ReplaceAll(fakeTrackerSpec, "\n", "\r\n"))
 	f.success("publish", "spec", "--expect", m[1])
-	if got := f.remote(); len(got) != 1 || !strings.HasSuffix(strings.ReplaceAll(got[0].Body, "\r\n", "\n"), fakeTrackerSpecBody) {
+	if got := f.remote(); len(got) != 1 || !strings.HasSuffix(strings.ReplaceAll(got[0].Body, "\r\n", "\n"), fakeTrackerSpecBody) ||
+		got[0].Title != "Spec: value returns two" || strings.Join(got[0].Labels, ",") != tracker.ReadyLabel {
 		t.Fatalf("approved publication did not round trip the draft: %+v", got)
+	}
+	if s := f.load(); s.Tracker.Issues[0].Title != "Spec: value returns two" {
+		t.Fatalf("publication did not accept the approved title: %+v", s.Tracker.Issues[0])
+	}
+}
+
+// ADR 0009: Issues are created ready for an agent, and mulix never creates
+// the label implicitly. GitLab would make it on first use, so both stop at
+// the dry run, before any intent is recorded.
+func TestPublishRequiresTheReadyLabel(t *testing.T) {
+	for _, kind := range []string{"github", "gitlab"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newTrackerFixtureFor(t, kind)
+			before := trackerRead(t, state.PathFor(f.root, f.s.Change))
+			t.Setenv("MULIX_TRACKER_WORKFLOW_NO_LABEL", "1")
+			if out, err := f.run("publish", "spec", "--dry-run"); err == nil || !strings.Contains(err.Error(), `no "ready-for-agent" label`) || !strings.Contains(err.Error(), "setup-mulix") {
+				t.Fatalf("a project without the label was offered a plan: %v\n%s", err, out)
+			}
+			if f.posts() != 0 || trackerRead(t, state.PathFor(f.root, f.s.Change)) != before {
+				t.Fatal("a refused plan wrote something")
+			}
+			t.Setenv("MULIX_TRACKER_WORKFLOW_NO_LABEL", "")
+			f.publishSpec()
+			if got := f.remote(); len(got) != 1 || strings.Join(got[0].Labels, ",") != tracker.ReadyLabel {
+				t.Fatalf("the spec Issue was not created ready for an agent: %+v", got)
+			}
+		})
 	}
 }
 
@@ -525,6 +585,8 @@ func TestPublishRecoversCreatedIssueWithoutDuplicate(t *testing.T) {
 			}
 		})
 	}
+	// A retitle before recovery is not adopted as the approved title.
+	got[0].Title = "Retitled before recovery"
 	f.setRemote(got)
 	edited := fakeTrackerSpec + "Local edit made after the first POST.\n"
 	qualityCLIFile(t, f.root, f.s.SpecPath, edited)
@@ -532,9 +594,12 @@ func TestPublishRecoversCreatedIssueWithoutDuplicate(t *testing.T) {
 	if f.posts() != 1 || trackerRead(t, filepath.Join(f.root, f.s.SpecPath)) != edited {
 		t.Fatal("recovery attempted a second POST or replaced the draft")
 	}
+	if title := f.load().Tracker.Issues[0].Title; title != "Spec: value returns two" {
+		t.Fatalf("recovery accepted the remote title %q instead of the approved one", title)
+	}
 	out := f.success("preview", "spec")
-	if !strings.Contains(out, "#10") || !strings.Contains(out, "Local edit made after the first POST.") {
-		t.Fatalf("recovered Issue or edited draft missing from preview:\n%s", out)
+	if !strings.Contains(out, "#10") || !strings.Contains(out, "Local edit made after the first POST.") || !strings.Contains(out, "Remote title changed from") {
+		t.Fatalf("recovered Issue, edited draft or retitle missing from preview:\n%s", out)
 	}
 }
 
@@ -779,19 +844,48 @@ func TestApplyPreservesConcurrentEditorSave(t *testing.T) {
 	}
 }
 
-func TestIssueBodyIgnoresTrackerMetadata(t *testing.T) {
+// ADR 0009: the snapshot is the Issue's title and body. Its state, labels
+// and comments are tracker metadata; a retitle is drift like a body edit.
+func TestIssueSnapshotIsTitleAndBodyNotMetadata(t *testing.T) {
 	f := newTrackerFixture(t)
 	f.publishSpec()
 	token := f.token("preview", "spec")
 	before := trackerRead(t, state.PathFor(f.root, f.s.Change))
 	remote := f.remote()
-	remote[0].Status, remote[0].Title, remote[0].Labels, remote[0].Replies = "closed", "Retitled issue", []string{"ready"}, 8
+	remote[0].Status, remote[0].Labels, remote[0].Replies = "closed", []string{"ready"}, 8
 	remote[0].Body = strings.ReplaceAll(remote[0].Body, "\n", "\r\n")
 	f.setRemote(remote)
 	f.success("apply", "spec", "--expect", token)
 	if trackerRead(t, state.PathFor(f.root, f.s.Change)) != before || trackerRead(t, filepath.Join(f.root, f.s.SpecPath)) != fakeTrackerSpec {
 		t.Fatal("metadata-only change rewrote the binding or snapshot")
 	}
+	if _, err := checkTrackerSync(t.Context(), f.root, f.load(), flow.EventSpecComplete); err != nil {
+		t.Fatalf("metadata-only change was reported as drift: %v", err)
+	}
+
+	remote[0].Title = "Spec: value returns three"
+	f.setRemote(remote)
+	if _, err := checkTrackerSync(t.Context(), f.root, f.load(), flow.EventSpecComplete); err == nil || !strings.Contains(err.Error(), "title or body has drifted") {
+		t.Fatalf("a remote retitle must block the next transition: %v", err)
+	}
+	if _, err := f.run("apply", "spec", "--expect", token); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("an approval from before the retitle applied it: %v", err)
+	}
+	preview := f.success("preview", "spec")
+	if !strings.Contains(preview, "Remote title changed from") || !strings.Contains(preview, "  Spec: value returns two\n") || !strings.Contains(preview, "  # Spec: value returns three\n") {
+		t.Fatalf("preview should show the remote title as the H1 it will write:\n%s", preview)
+	}
+	f.success("apply", "spec", "--expect", trackerTestToken.FindStringSubmatch(preview)[1])
+	if got := trackerRead(t, filepath.Join(f.root, f.s.SpecPath)); got != "# Spec: value returns three\n\n"+remote[0].Body {
+		t.Fatalf("apply did not write the remote title to the local H1:\n%q", got)
+	}
+	if s := f.load(); s.Tracker.Issues[0].Title != "Spec: value returns three" {
+		t.Fatalf("apply did not accept the remote title: %+v", s.Tracker.Issues[0])
+	}
+	if _, err := checkTrackerSync(t.Context(), f.root, f.load(), flow.EventSpecComplete); err != nil {
+		t.Fatalf("a synchronized retitle still reads as drift: %v", err)
+	}
+	remote = f.remote()
 	remote[0].ID++ // same number, marker and contents, but a different Issue
 	f.setRemote(remote)
 	if _, err := f.run("preview", "spec"); err == nil {

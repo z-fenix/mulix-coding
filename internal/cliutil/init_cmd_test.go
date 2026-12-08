@@ -1,6 +1,7 @@
 package cliutil
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -21,7 +22,32 @@ func init() {
 	if os.Getenv("MULIX_SETUP_TEST_FAIL") == "1" {
 		os.Exit(1)
 	}
-	fmt.Printf(`{"id":%s,"full_name":"Team/Repo"}`, os.Getenv("MULIX_SETUP_TEST_ID"))
+	if len(os.Args) > 2 && os.Args[2] == "graphql" {
+		var request struct{ Query string }
+		if json.NewDecoder(os.Stdin).Decode(&request) != nil {
+			os.Exit(2)
+		}
+		if log := os.Getenv("MULIX_SETUP_TEST_LOG"); log != "" {
+			f, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+			if err != nil {
+				os.Exit(2)
+			}
+			fmt.Fprintln(f, request.Query)
+			f.Close()
+		}
+		switch {
+		case strings.Contains(request.Query, "createLabel("):
+			fmt.Print(`{"data":{"createLabel":{"label":{"id":"LA_ready","name":"ready-for-agent"}}}}`)
+		case strings.Contains(request.Query, "label(name:") && os.Getenv("MULIX_SETUP_TEST_LABEL") == "1":
+			fmt.Print(`{"data":{"node":{"label":{"id":"LA_ready","name":"ready-for-agent"}}}}`)
+		case strings.Contains(request.Query, "label(name:"):
+			fmt.Print(`{"data":{"node":{"label":null}}}`)
+		default:
+			os.Exit(2)
+		}
+		os.Exit(0)
+	}
+	fmt.Printf(`{"id":%s,"node_id":"R_setup","full_name":"Team/Repo"}`, os.Getenv("MULIX_SETUP_TEST_ID"))
 	os.Exit(0)
 }
 
@@ -79,6 +105,38 @@ func TestSetupRetainsVerifiedIdentityOfflineAndRejectsReplacement(t *testing.T) 
 	t.Setenv("MULIX_SETUP_TEST_ID", "77")
 	if _, err := runPresetCLI(t, args...); err == nil {
 		t.Fatal("replacement accepted after offline recheck")
+	}
+}
+
+func TestSetupCreatesTheReadyLabelOnlyWhenAuthorized(t *testing.T) {
+	root := t.TempDir()
+	setupFakeGH(t)
+	log := filepath.Join(t.TempDir(), "graphql")
+	t.Setenv("MULIX_SETUP_TEST_LOG", log)
+	args := []string{"_setup", "--dir", root, "--host", "claude", "--tracker", "github", "--hostname", "github.example.test", "--project", "Team/Repo"}
+	out, err := runPresetCLI(t, args...)
+	if err != nil || !strings.Contains(out, `Label "ready-for-agent": missing`) || !strings.Contains(out, "--create-label") {
+		t.Fatalf("setup did not report the missing label: %v\n%s", err, out)
+	}
+	if calls := trackerRead(t, log); strings.Contains(calls, "createLabel(") {
+		t.Fatalf("setup created a label without --create-label:\n%s", calls)
+	}
+	out, err = runPresetCLI(t, append(args, "--create-label")...)
+	if err != nil || !strings.Contains(out, `Label "ready-for-agent": created`) || strings.Count(trackerRead(t, log), "createLabel(") != 1 {
+		t.Fatalf("authorized setup did not create the label: %v\n%s", err, out)
+	}
+	t.Setenv("MULIX_SETUP_TEST_LABEL", "1")
+	out, err = runPresetCLI(t, append(args, "--create-label")...)
+	if err != nil || !strings.Contains(out, `Label "ready-for-agent": present`) || strings.Count(trackerRead(t, log), "createLabel(") != 1 {
+		t.Fatalf("setup recreated an existing label: %v\n%s", err, out)
+	}
+	t.Setenv("MULIX_SETUP_TEST_FAIL", "1")
+	out, err = runPresetCLI(t, append(args, "--create-label", "--allow-pending")...)
+	if err != nil || strings.Contains(out, "Label ") || strings.Count(trackerRead(t, log), "createLabel(") != 1 {
+		t.Fatalf("an offline setup touched labels: %v\n%s", err, out)
+	}
+	if _, err := runPresetCLI(t, "_setup", "--dir", t.TempDir(), "--host", "claude", "--tracker", "markdown", "--create-label"); err == nil {
+		t.Fatal("--create-label was accepted for a Markdown tracker")
 	}
 }
 

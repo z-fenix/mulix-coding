@@ -806,13 +806,14 @@ change's pinned host, project and Issue identities through the caller's
 project. Markdown and legacy need no tracker options or network access.
 
 1. **Specify:** write the local spec draft. Run `mulix tracker publish spec
-   --dry-run`, review the exact target and body, then after explicit approval
-   run `mulix tracker publish spec --expect TOKEN`. The spec confirmation is
-   that approval.
+   --dry-run`, review the exact target, title and body, then after explicit
+   approval run `mulix tracker publish spec --expect TOKEN`. The spec
+   confirmation is that approval.
 2. **Revise:** for a bound spec, make any authorized edit on its authoritative
    Issue, preserving the binding marker. Review `mulix tracker preview spec`
    and get confirmation before `mulix tracker apply spec --expect TOKEN`.
-   Apply writes only the local snapshot. Use the same `preview`/`apply` pattern
+   Apply writes only the local snapshot: the remote title as its H1, then
+   the remote body. Use the same `preview`/`apply` pattern
    for `task-N` as appropriate. If local changes conflict, review a new preview
    with `--backup-local` and pass that flag and token to apply. An old token
    cannot approve new content or another Issue.
@@ -825,12 +826,19 @@ project. Markdown and legacy need no tracker options or network access.
    publication or links use a fresh dry run for reconciliation; it never
    blindly retries creation.
 
+The spec and every task Issue are created with the `ready-for-agent` label.
+A dry run stops if the project lacks it; `setup-mulix` checks for it and,
+with `--create-label` after the user authorizes it, creates it. mulix never
+creates a label implicitly or re-adds one a human removed.
+
 Publication is not automatic: it follows a content confirmation, and needs a
 separate authorization only in a change that is not autonomous. Specify and
 design exits (including `design-skipped`) recheck the
 verified spec; from `tasks-complete` through `archived`, the forward gates
 also check the exact set of bound task documents. Missing, inaccessible,
 replaced or drifted bindings block the transition before any force override.
+A binding drifts when the local document or the Issue's title or body
+changes; labels, state and comments are not part of the snapshot.
 `verify-fail` returns to Build locally without checking the remote.
 
 ### Optional Issue close

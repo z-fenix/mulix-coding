@@ -21,8 +21,10 @@ the breakdown or the revised task is enough.
    never create another Issue by hand. If only links failed, the next dry run
    lists just the missing links and creates nothing.
 
-Tasks are not triaged: they are agent-ready by construction and carry no
-triage labels.
+Every task Issue, like the spec Issue, is created with the `ready-for-agent`
+label and no other; if the project lacks it the dry run stops, and
+`setup-mulix` creates it with the user's authorization. mulix never re-adds a
+label a human later removes.
 
 ## Revise bound tasks
 
@@ -36,4 +38,6 @@ retired documents stay as history.
   `mulix tracker preview task-N` and, after confirmation,
   `mulix tracker apply task-N --expect TOKEN`. Do not republish a bound task.
 - New tasks from the amendment go through the publication steps above.
+- A changed remote title is drift like a changed body; `tracker apply`
+  writes the remote title to the local H1.
 - Stop on drift or a missing mapping; do not force `tasks-complete`.
