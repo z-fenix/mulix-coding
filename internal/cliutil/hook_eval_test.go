@@ -92,7 +92,7 @@ func TestHookCLILegacyModeRejectsInvalidNativeArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte(strings.Replace(string(data), "runtime-issues-v1", "unknown-layout", 1)), 0644); err != nil {
+	if err := os.WriteFile(p, []byte(strings.Replace(string(data), "runtime-issues-v2", "unknown-layout", 1)), 0644); err != nil {
 		t.Fatal(err)
 	}
 	code, out = invoke()
@@ -102,7 +102,7 @@ func TestHookCLILegacyModeRejectsInvalidNativeArtifacts(t *testing.T) {
 	if out := evaluatePreToolUse(context.Background(), root, hookPayload(t, root, "", "Write", "src/example.go")); !errors.Is(out.Cause, state.ErrInvalidArtifacts) {
 		t.Errorf("native artifact sentinel lost through context: %v", out.Cause)
 	}
-	malformed := strings.Replace(string(data), "artifact_layout: runtime-issues-v1", "artifact_layout: [runtime-issues-v1]", 1)
+	malformed := strings.Replace(string(data), "artifact_layout: runtime-issues-v2", "artifact_layout: [runtime-issues-v2]", 1)
 	if err := os.WriteFile(p, []byte(malformed), 0644); err != nil {
 		t.Fatal(err)
 	}

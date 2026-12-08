@@ -204,7 +204,8 @@ func (s *State) invalidateVerification() {
 }
 
 // RuntimeIssuesLayout identifies configured changes with per-issue artifacts.
-const RuntimeIssuesLayout = "runtime-issues-v1"
+// runtime-issues-v1 is retired (ADR 0009): state.Load refuses changes pinned to it.
+const RuntimeIssuesLayout = "runtime-issues-v2"
 
 // PlanPath returns the issue directory for configured changes and the legacy plan file otherwise.
 func (s State) PlanPath() string {

@@ -101,6 +101,28 @@ func refuseRetiredWorkflow(path string, data []byte) error {
 	return nil
 }
 
+// retiredRuntimeIssuesLayout is the per-issue layout pinned before ADR 0009.
+const retiredRuntimeIssuesLayout = "runtime-issues-v1"
+
+// refuseRetiredLayout explains why a current-schema state file pinned to the
+// retired runtime-issues-v1 layout no longer loads (ADR 0009). Like
+// refuseRetiredWorkflow it reads leniently, so fields the strict decoder
+// rejects don't hide the reason.
+func refuseRetiredLayout(path string, data []byte) error {
+	var head struct {
+		Schema         string `yaml:"schema"`
+		ArtifactLayout string `yaml:"artifact_layout"`
+		Archived       bool   `yaml:"archived"`
+	}
+	if yaml.Unmarshal(data, &head) != nil || head.Schema != flow.SchemaVersion || head.ArtifactLayout != retiredRuntimeIssuesLayout {
+		return nil
+	}
+	if head.Archived {
+		return fmt.Errorf("%w: state: %s is an archived change on artifact layout %s, which this mulix no longer supports (ADR 0009); read it with an earlier mulix release", ErrInvalidArtifacts, path, retiredRuntimeIssuesLayout)
+	}
+	return fmt.Errorf("%w: state: %s is pinned to artifact layout %s, which this mulix no longer supports (ADR 0009); finish the change with an earlier mulix release, or start it again with `mulix new`", ErrInvalidArtifacts, path, retiredRuntimeIssuesLayout)
+}
+
 // Load reads and strictly decodes the state file for change under root.
 func Load(root, change string) (flow.State, error) {
 	path := PathFor(root, change)
@@ -123,6 +145,9 @@ func decodeStateFile(root, change, path string, data []byte) (flow.State, error)
 		if nativeArtifactFields(data) {
 			return flow.State{}, fmt.Errorf("%w: %w", ErrInvalidArtifacts, err)
 		}
+		return flow.State{}, err
+	}
+	if err := refuseRetiredLayout(path, data); err != nil {
 		return flow.State{}, err
 	}
 	s, err := decodeState(data)
@@ -185,7 +210,7 @@ func validateArtifacts(root string, s flow.State) error {
 		return fmt.Errorf("state: invalid pinned change id %q", s.Change)
 	}
 	if s.Tracker == nil {
-		return fmt.Errorf("state: runtime-issues-v1 requires a pinned tracker")
+		return fmt.Errorf("state: %s requires a pinned tracker", flow.RuntimeIssuesLayout)
 	}
 	if err := s.Tracker.Validate(); err != nil {
 		return fmt.Errorf("state: invalid pinned tracker: %w", err)
@@ -193,7 +218,7 @@ func validateArtifacts(root string, s flow.State) error {
 	if s.SpecPath != layout.ChangeRuntimePath(s.Change, layout.RuntimeSpecFile) ||
 		s.TasksDir != layout.ChangeRuntimePath(s.Change, layout.RuntimeIssuesDir) ||
 		s.ReportPath != layout.ChangeRuntimePath(s.Change, layout.RuntimeReportFile) || s.TasksPath != "" {
-		return fmt.Errorf("state: runtime-issues-v1 paths must match the owning change's standard runtime paths")
+		return fmt.Errorf("state: %s paths must match the owning change's standard runtime paths", flow.RuntimeIssuesLayout)
 	}
 	for slot, m := range s.Tracker.Issues {
 		if slot == 0 && m.Path == s.SpecPath {

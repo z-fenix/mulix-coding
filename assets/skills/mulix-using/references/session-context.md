@@ -47,8 +47,8 @@ default tracker:
 
 | `artifact_layout` and `tracker` | Artifact and publication rules |
 | --- | --- |
-| `runtime-issues-v1`, `markdown` | Use the pinned `spec_path`, `tasks_dir` and `report_path`. All artifacts are local. |
-| `runtime-issues-v1`, `github` or `gitlab` | Same pinned paths. Publish only through the phase's `mulix tracker publish` dry run and authorized `--expect` command. Once bound, the Issue body is authoritative and its local snapshot is read-only to ordinary writers. |
+| `runtime-issues-v2`, `markdown` | Use the pinned `spec_path`, `tasks_dir` and `report_path`. All artifacts are local. |
+| `runtime-issues-v2`, `github` or `gitlab` | Same pinned paths. Publish only through the phase's `mulix tracker publish` dry run and authorized `--expect` command. Once bound, the Issue body is authoritative and its local snapshot is read-only to ordinary writers. |
 | Legacy (empty layout) | Registered before tracker setup. Past tasks, finish on the existing spec, single `tasks_path` plan and report in `docs/`, without tracker commands. Still in specify, design or tasks, no skill writes its spec or plan: ask the human to run `setup-mulix` and register the work again with `mulix new`, carrying the confirmed content over. |
 
 For a remote change, the forward guards require the verified project and

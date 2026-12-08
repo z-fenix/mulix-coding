@@ -42,7 +42,7 @@ func TestLoad_RefusesRetiredAndUnknownWorkflows(t *testing.T) {
 				t.Fatalf("test cannot edit the saved state:\n%s", data)
 			}
 			if tc.native {
-				edited = append(edited, []byte("artifact_layout: runtime-issues-v1\n")...)
+				edited = append(edited, []byte("artifact_layout: "+flow.RuntimeIssuesLayout+"\n")...)
 			}
 			if err := os.WriteFile(path, edited, 0o644); err != nil {
 				t.Fatal(err)

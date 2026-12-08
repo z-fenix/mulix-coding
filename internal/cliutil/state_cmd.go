@@ -310,7 +310,7 @@ func newStateSetFieldCmd() *cobra.Command {
 
 func setField(s *flow.State, field, value string) error {
 	if s.ArtifactLayout == flow.RuntimeIssuesLayout && (field == "spec_path" || field == "tasks_path" || field == "report_path") {
-		return fmt.Errorf("%s is pinned for runtime-issues-v1 changes", field)
+		return fmt.Errorf("%s is pinned for %s changes", field, flow.RuntimeIssuesLayout)
 	}
 	switch field {
 	case "spec_path":
