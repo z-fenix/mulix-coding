@@ -49,7 +49,6 @@ feedback. After explicit approval of that file:
 ```sh
 mulix state set design_path .mulix/.runtime/<change>/specs/<file>.md
 mulix state set design_approved true
-mulix guard design-approved
 mulix state transition design-approved
 ```
 

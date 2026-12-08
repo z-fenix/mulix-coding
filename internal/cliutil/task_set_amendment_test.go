@@ -17,8 +17,8 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	issueTaskEvidence(t, root)
 	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-	one := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
-	retired := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "2", "--id-only"))
+	one := mustTaskReceipt(t, 1)
+	retired := mustTaskReceipt(t, 2)
 	oldDoc := filepath.Join(root, filepath.FromSlash(s.TasksDir+"/02-existing.md"))
 	oldBody := trackerRead(t, oldDoc)
 	args := []string{"tasks", "--task-order", "1,new,new", "--reason", "split the old check into two checks of the same behavior"}
@@ -36,11 +36,11 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 	qualityCLIFile(t, root, s.TasksDir+"/03-new.md", issueTaskText(3, "Check client", "verification", "TestExisting"))
 	qualityCLIFile(t, root, s.TasksDir+"/04-new.md", issueTaskText(4, "Check composed behavior", "verification", "TestFinal"))
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	if id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only")); id != one {
+	if id := mustTaskReceipt(t, 1); id != one {
 		t.Fatalf("unchanged Task 1 lost its actual receipt: %q", id)
 	}
-	rejectDeliveryCommand(t, "task 2", "test", "receipt", "--task", "2")
-	rejectDeliveryCommand(t, "evidence", "test", "receipt", "--task", "3")
+	rejectTaskReceipt(t, 2, "task 2")
+	rejectTaskReceipt(t, 3, "evidence")
 	if trackerRead(t, oldDoc) != oldBody {
 		t.Fatal("old task document was overwritten")
 	}
@@ -50,8 +50,8 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 	}
 	qualityCommand(t, issueRunArgs(3, "check", "TestExisting")...)
 	qualityCommand(t, issueRunArgs(4, "check", "TestFinal")...)
-	three := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "3", "--id-only"))
-	four := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "4", "--id-only"))
+	three := mustTaskReceipt(t, 3)
+	four := mustTaskReceipt(t, 4)
 	if three == retired || four == retired {
 		t.Fatal("new task adopted the retired receipt")
 	}
@@ -69,14 +69,14 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 	if view := qualityCommand(t, "state", "show"); !strings.Contains(view, "task_order:    4,1,3") {
 		t.Fatalf("execution order was sorted by ID:\n%s", view)
 	}
-	rejectDeliveryCommand(t, "evidence", "test", "receipt", "--task", "4")
+	rejectTaskReceipt(t, 4, "evidence")
 	qualityCommand(t, issueRunArgs(4, "check", "TestFinal")...)
-	prefixReceipt := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "4", "--id-only"))
+	prefixReceipt := mustTaskReceipt(t, 4)
 	confirmAmendment(t, "tasks", "--from-task", "1", "--reason", "revise the second task without touching its predecessor")
 	first := s.TasksDir + "/01-value.md"
 	qualityCLIFile(t, root, first, issueTaskText(1, "Revised implementation notes", "code", "TestValue"))
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	if id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "4", "--id-only")); id != prefixReceipt {
+	if id := mustTaskReceipt(t, 4); id != prefixReceipt {
 		t.Fatal("a subsequent 2A amendment retained by numeric comparison instead of by position")
 	}
 }

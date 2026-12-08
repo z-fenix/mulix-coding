@@ -1056,3 +1056,35 @@ func TestApplyRecoversMetadataForIdenticalSnapshot(t *testing.T) {
 		t.Fatal("metadata was not recovered without another remote write")
 	}
 }
+
+// One new task publishes in one command; a batch of more keeps its reviewed
+// preview and token (ADR 0010).
+func TestPublishTasksNeedsATokenOnlyForABatch(t *testing.T) {
+	f := newTrackerFixture(t)
+	f.publishSpec()
+	s, err := state.Load(f.root, f.s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Phase = flow.PhaseTasks
+	saveStateForTest(t, f.root, s)
+	qualityCLIFile(t, f.root, quality.PolicyPath, issueTaskPolicy)
+	second := fmt.Sprintf("%s/02-definition.md", s.TasksDir)
+	for n := 1; n <= 2; n++ {
+		qualityCLIFile(t, f.root, fmt.Sprintf("%s/%02d-definition.md", s.TasksDir, n), issueTaskText(n, fmt.Sprintf("definition %d", n), "code", fmt.Sprintf("TestTask%d", n)))
+	}
+	posts := f.posts()
+	if out, err := f.run("publish", "tasks"); err == nil || !strings.Contains(err.Error(), "needs review") || f.posts() != posts {
+		t.Fatalf("a two-task batch published without its reviewed preview: %v\n%s", err, out)
+	}
+	if out, err := f.run("publish", "tasks", "--dry-run", "--expect", strings.Repeat("a", 64)); err == nil || f.posts() != posts {
+		t.Fatalf("a dry run accepted a token: %v\n%s", err, out)
+	}
+	if err := os.Remove(filepath.Join(f.root, second)); err != nil {
+		t.Fatal(err)
+	}
+	f.success("publish", "tasks")
+	if f.posts() != posts+1 || len(f.remote()) != 2 {
+		t.Fatalf("the single task was not published once: POSTs %d, remote %d", f.posts()-posts, len(f.remote()))
+	}
+}

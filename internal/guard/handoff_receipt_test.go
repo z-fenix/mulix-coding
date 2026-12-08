@@ -127,6 +127,15 @@ func TestHandoffAndTaskClosureRequireTheOwningLedger(t *testing.T) {
 			statuses: []string{"record", "blocked", "blocked", "blocked"}, closureErr: "current receipt",
 		},
 		{
+			name: "plain completion line takes the receipt from state", marker: s.TasksDir + "\n", ledger: header + "- Task 1: complete\n",
+			statuses: []string{"complete", "ready", "blocked", "blocked"},
+		},
+		{
+			name: "a completion line for another task does not close this one", marker: s.TasksDir + "\n", ledger: header + "- Task 2: complete\n- Task 1: completed\n",
+			statuses: []string{"record", "blocked", "blocked", "blocked"}, closureErr: "current receipt",
+		},
+		// Last: the checks after the loop start from this ledger.
+		{
 			name: "current receipt in matching CRLF ledger", marker: s.TasksDir + "\n", ledger: header + closeLine,
 			statuses: []string{"complete", "ready", "blocked", "blocked"},
 		},
@@ -216,5 +225,14 @@ func TestValue2(t *testing.T) { if Value() < 1 { t.Fatal("consumer requires posi
 	}
 	if rows[0].Path != s.TasksPath || rows[0].Status != "ready" || rows[0].Receipt != "" || !strings.Contains(rows[0].Note, "Recorded RED "+receipt.ID) || rows[1].Status != "blocked" {
 		t.Fatalf("legacy handoff lost RED context or declared task closed without GREEN: %+v", rows)
+	}
+}
+
+func TestPlanTasksCompleteNamesTheNativeCompletionLine(t *testing.T) {
+	root, s := nativeGuardFixture(t, "none")
+	writeFile(t, root, ".mulix/.runtime/value/sdd/issues/plan-path", s.TasksDir+"\n")
+	writeFile(t, root, ".mulix/.runtime/value/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n")
+	if got := checkPlanTasksComplete(root, s); got.Pass || !strings.Contains(got.Next, "then a ledger line: - Task N: complete.") {
+		t.Fatalf("missing native closure: %+v", got)
 	}
 }

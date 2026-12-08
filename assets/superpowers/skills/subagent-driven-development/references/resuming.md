@@ -5,8 +5,8 @@ already has a ledger at `<workspace>/progress.md`.
 
 If the first line names the approved plan path, resume at the first task
 without current closure. For native plans the identity is the Mulix-root-relative
-`issues/` directory; a `- Task N: complete (receipt <id>)` line must name the
-latest valid task receipt. Later tasks can advance the source without undoing
+`issues/` directory; a `- Task N: complete` line counts only while state
+holds the task's latest valid receipt. Later tasks can advance the source without undoing
 that closure. A superseded receipt or changed task definitions make previous
 entries historical. Legacy plans still accept their original completion lines.
 

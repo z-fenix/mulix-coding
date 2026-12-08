@@ -43,11 +43,11 @@ result differs from the tested revision. Older pending work may use
 
 ## Archive
 
-Once the human confirms archival:
+On a PR or MR route the human's merge is the archive choice: once the forge
+reports it merged, archive. A local merge needs the human's explicit choice
+first, recorded with `mulix state set archive_confirmation confirmed`.
 
 ```sh
-mulix state set archive_confirmation confirmed
-mulix guard archived
 mulix state transition archived
 ```
 
@@ -57,7 +57,7 @@ there is no `--force` archive. Afterwards, suggest the human run `/retro`.
 ## Feedback before integration
 
 An implementation correction while the request is pending must fit the current
-spec and acceptance: run `mulix guard archive-feedback` and
+spec and acceptance: run
 `mulix state transition archive-feedback --reason "<feedback>"`, then review
 the changed content and take fresh verification and preparation. A same-goal
 change to approved inputs uses the amendment route in `mulix-using`; a merged

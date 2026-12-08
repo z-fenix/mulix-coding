@@ -243,6 +243,11 @@ func TestTaskDone_FailureDoesNotCreateLedger(t *testing.T) {
 }
 
 func TestIssueLayoutLedger(t *testing.T) {
+	// Native briefs live in the context's scratch under the system temp root.
+	temp := t.TempDir()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, temp)
+	}
 	repo, skills := ledgerFixture(t, HostClaude)
 	root := filepath.Join(repo, "nested project")
 	s := flow.New("native", "")
@@ -292,8 +297,24 @@ func TestIssueLayoutLedger(t *testing.T) {
 		t.Fatalf("wrong workspace marker: %q", marker)
 	}
 	ledgerCommand(t, cwd, "bash", inline+"/task-start", plan, "2")
-	if brief := readProjectFile(t, root, ws+"/task-2-brief.md"); brief != second {
+	scratch := ledgerCommand(t, cwd, sessionTestBin, "context", "show", "--field", "scratch-dir")
+	sws := ledgerCommand(t, cwd, "bash", sdd+"/sdd-workspace", "--scratch", plan)
+	if filepath.ToSlash(sws) != filepath.ToSlash(scratch)+"/sdd/issues" {
+		t.Fatalf("scratch workspace = %s, want under %s", sws, scratch)
+	}
+	scratchBrief := func(n string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(sws, "task-"+n+"-brief.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if brief := scratchBrief("2"); brief != second {
 		t.Fatalf("brief is not exactly task 2:\n%s", brief)
+	}
+	if _, err := os.Stat(filepath.Join(root, ws, "task-2-brief.md")); !os.IsNotExist(err) {
+		t.Fatalf("a native brief was written to the runtime workspace: %v", err)
 	}
 	fail := func(args ...string) string {
 		t.Helper()
@@ -311,67 +332,33 @@ func TestIssueLayoutLedger(t *testing.T) {
 	if out := fail("bash", sdd+"/review-package", plan, base, base); !strings.Contains(out, "empty commit range") {
 		t.Fatalf("native plan did not reach review range checks: %s", out)
 	}
-	done := []string{"bash", inline + "/task-done", plan, "1", base, "--"}
-	receipt := []string{"mulix", "test", "receipt", "--task", "1"}
-	fail(append(done, "true")...)
-	if out := fail(append(done, receipt...)...); !strings.Contains(out, "lacks runner-generated green or check") {
-		t.Fatalf("missing evidence did not block completion: %s", out)
+	// A native task takes no test command: its receipt lives in state and the
+	// transition guards check it (ADR 0010).
+	done := []string{"bash", inline + "/task-done", plan, "1", base}
+	if out := fail(append(done, "--", "true")...); !strings.Contains(out, "usage: task-done NATIVE_TASK_DIR") {
+		t.Fatalf("a native task accepted a test command: %s", out)
+	}
+	if out := fail("bash", inline+"/task-done", plan, "9", base); !strings.Contains(out, "9") {
+		t.Fatalf("a task the plan does not have was closed: %s", out)
 	}
 	if _, err := os.Stat(filepath.Join(root, ws, "progress.md")); !os.IsNotExist(err) {
-		t.Fatalf("failed receipt check created ledger completion: %v", err)
+		t.Fatalf("a refused closure created the ledger: %v", err)
 	}
 	ledgerCommand(t, cwd, checkRun[0], checkRun[1:]...)
-	if report := readProjectFile(t, root, ws+"/task-1-report.md"); !strings.Contains(report, "Stage: check") {
-		t.Fatal("runner did not use executor's plan workspace")
+	if _, err := os.Stat(filepath.Join(root, ws, "task-1-report.md")); !os.IsNotExist(err) {
+		t.Fatalf("the runner wrote a runtime task report: %v", err)
 	}
-	writeProjectFile(t, root, "value.go", "package fixture\n// changed after check\nfunc Value() int { return 2 }\n")
-	if out := fail(append(done, receipt...)...); !strings.Contains(out, "receipt is stale") {
-		t.Fatalf("stale receipt did not block completion: %s", out)
-	}
-	if _, err := os.Stat(filepath.Join(root, ws, "progress.md")); !os.IsNotExist(err) {
-		t.Fatalf("stale receipt created a ledger: %v", err)
-	}
-	ledgerCommand(t, cwd, checkRun[0], checkRun[1:]...)
-
-	// Force an otherwise valid definition edit during brief refresh. Closure
-	// must use the receipt after that refresh, rather than an earlier check.
-	drift := `binary=$1
-input=$2
-shift 2
-export binary input
-mulix() {
-  if [ "$1" = _task-input ]; then
-    body=$(cat "$input"; printf x); body=${body%x}
-    printf '%s' "${body/'## Acceptance criteria'/$'Changed during brief refresh.\n\n## Acceptance criteria'}" > "$input"
-  fi
-  "$binary" "$@"
-}
-export -f mulix
-exec bash "$@"`
-	firstPath := filepath.ToSlash(filepath.Join(root, s.TasksDir, "01-value.md"))
-	args := append([]string{"-c", drift, "receipt-fixture", filepath.ToSlash(sessionTestBin), firstPath}, done[1:]...)
-	cmd := exec.Command("bash", append(args, receipt...)...)
-	cmd.Dir, cmd.Env = cwd, scriptEnv("")
-	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "contract inputs") {
-		t.Fatalf("accepted a receipt from before the brief changed: %v\n%s", err, out)
-	}
-	if _, err := os.Stat(filepath.Join(root, ws, "progress.md")); !os.IsNotExist(err) {
-		t.Fatalf("drift during brief refresh created a ledger: %v", err)
-	}
-	writeProjectFile(t, root, s.TasksDir+"/01-value.md", first)
 	before := readProjectFile(t, root, runtime+"/state.yaml")
-	ledgerCommand(t, cwd, done[0], append(done[1:], receipt...)...)
+	ledgerCommand(t, cwd, done[0], done[1:]...)
 	if after := readProjectFile(t, root, runtime+"/state.yaml"); after != before {
 		t.Fatal("task closure reran suites or mutated receipts")
 	}
 	ledger := readProjectFile(t, root, ws+"/progress.md")
-	saved, err := state.Load(root, s.Change)
-	if err != nil {
-		t.Fatal(err)
+	if !strings.Contains(ledger, "\n- Task 1: complete\n") || strings.Contains(ledger, "(receipt") || !strings.Contains(ledger, "  - Evidence: latest GREEN/CHECK receipt in state") {
+		t.Fatalf("native executor did not write the plain completion line:\n%s", ledger)
 	}
-	check, ok := quality.Latest(saved.QualityRuns, 1, "check")
-	if !ok || !strings.Contains(ledger, "\n- Task 1: complete (receipt "+check.ID+")\n") {
-		t.Fatalf("native executor did not write current CHECK ID %s:\n%s", check.ID, ledger)
+	if _, err := os.Stat(filepath.Join(root, ws, "task-1-tests.log")); !os.IsNotExist(err) {
+		t.Fatalf("native closure wrote a test log: %v", err)
 	}
 	if !strings.HasPrefix(ledger, "# SDD progress — plan: "+s.TasksDir+"\n") || !guard.CompletedTasks(ledger)[1] || guard.CompletedTasks(ledger)[2] {
 		t.Fatalf("wrong plan or task closed:\n%s", ledger)
@@ -379,7 +366,7 @@ exec bash "$@"`
 	if readProjectFile(t, root, s.TasksDir+"/01-value.md") != first || readProjectFile(t, root, s.TasksDir+"/02-caller.md") != second {
 		t.Fatal("closing a task rewrote approved prose")
 	}
-	if got := readProjectFile(t, root, ws+"/task-1-brief.md"); got != first {
+	if got := scratchBrief("1"); got != first {
 		t.Fatalf("task completion did not refresh the correct brief: %q", got)
 	}
 
@@ -413,6 +400,12 @@ exec bash "$@"`
 
 func issueExecutorFixture(t *testing.T) (string, string, flow.State) {
 	t.Helper()
+	// Native briefs and review packages live in the context's scratch under
+	// the system temp root (ADR 0010); keep it inside the test.
+	temp := t.TempDir()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, temp)
+	}
 	root, skills := ledgerFixture(t, HostClaude)
 	s := flow.New("native", "")
 	s.Phase = flow.PhaseBuild
@@ -492,7 +485,7 @@ func TestIssueLayoutReviewRefusesLinkedOutput(t *testing.T) {
 	base := ledgerCommand(t, root, "git", "rev-parse", "--short", "HEAD")
 	ledgerCommand(t, root, "git", "-c", "user.name=ledger", "-c", "user.email=ledger@example.com", "commit", "-q", "--allow-empty", "-m", "review fixture candidate")
 	head := ledgerCommand(t, root, "git", "rev-parse", "--short", "HEAD")
-	ws := ledgerCommand(t, root, "bash", scripts+"/sdd-workspace", s.TasksDir)
+	ws := ledgerCommand(t, root, "bash", scripts+"/sdd-workspace", "--scratch", s.TasksDir)
 	out := filepath.Join(ws, "review-"+base+".."+head+".diff")
 	const reviewed = "# Approved spec bytes\n"
 	writeProjectFile(t, root, s.SpecPath, reviewed)

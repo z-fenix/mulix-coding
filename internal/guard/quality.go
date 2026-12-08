@@ -2,6 +2,7 @@ package guard
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/quality"
@@ -13,9 +14,20 @@ func qualityResult(name string, err error) Result {
 	}
 	return Result{Name: name, Pass: true}
 }
+
+// checkAcceptanceCriteria reads and parses the spec, so a missing or empty
+// spec fails here too.
 func checkAcceptanceCriteria(root string, s flow.State) Result {
-	_, err := quality.ValidateSpec(s.QualityProject(root))
-	return qualityResult("acceptance-criteria-present", err)
+	const name = "acceptance-criteria-present"
+	if s.SpecPath == "" {
+		return Result{Name: name, Next: "No spec path recorded in state yet."}
+	}
+	data, err := quality.ReadProjectFile(root, s.SpecPath)
+	if err != nil || strings.TrimSpace(string(data)) == "" {
+		return Result{Name: name, Next: fmt.Sprintf("Write the spec at %s first.", s.SpecPath)}
+	}
+	_, err = quality.ValidateSpec(s.QualityProject(root))
+	return qualityResult(name, err)
 }
 func checkAcceptanceMatrix(root string, s flow.State) Result {
 	c, err := quality.LoadContract(s.QualityProject(root))
@@ -63,7 +75,7 @@ func ValidateTaskClosure(root string, s flow.State, n int) (quality.RunRecord, e
 	}
 	task, _ := c.Task(n) // ValidateTaskReceipt checked membership.
 	if !completedReceiptTasks(ledger, []quality.Task{task}, []quality.RunRecord{r})[n] {
-		return quality.RunRecord{}, fmt.Errorf("task %d needs a completion line with its current receipt: - Task %d: complete (receipt %s)", n, n, r.ID)
+		return quality.RunRecord{}, fmt.Errorf("task %d needs a completion line for its current receipt %s: - Task %d: complete", n, r.ID, n)
 	}
 	return r, nil
 }

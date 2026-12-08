@@ -103,8 +103,9 @@ work again with `mulix new` after setup.
 
 The runtime directory also holds `state.yaml`, design docs in `specs/`,
 authored Karate sources in `tests/` and execution records in `sdd/<plan>/`
-(`sdd/issues/` for native). The latter retains the plan marker, progress ledger,
-briefs/reports, task logs and review packages. New changes start with an empty
+(`sdd/issues/` for native). For native plans the latter retains only the plan
+marker and progress ledger; their briefs, task reports and review packages go
+to the context's scratch `sdd/` directory. New changes start with an empty
 `tests/`; it holds only authored Karate `.feature` entries and helpers.
 Visual companions, diagnostics, ad-hoc RED/rerun logs, verification tooling,
 migration manifests and build binaries go in private context-scoped system
@@ -114,8 +115,8 @@ Historical runtime directories and older session-key ignore rules are preserved.
 Projects that opt into Karate use the `karate-jsonl` suite described in the
 [quality policy template](assets/templates/quality-template.md). Task runs
 select only their owned feature entries; `mulix verify` runs every task and
-final-only entry plus the other mandatory suites. `mulix test receipt` checks
-an existing task result without launching another test run. Supply the pinned
+final-only entry plus the other mandatory suites. A task's receipt lives in
+state; its ledger line is `- Task N: complete`. Supply the pinned
 RC1 JAR separately; `init` and `update` do not install Java or a JAR.
 
 New changes use a local-calendar-date ID, for example
@@ -125,10 +126,10 @@ changes keep their IDs and remain selectable with `mulix state select`.
 Two mechanisms provide workflow control from that state:
 
 1. **Guards** check the defined artifacts, local approval flags, the owning
-   ledger and actual execution receipts. A separate remote-sync check runs
-   first on both read-only `mulix guard` and the locked `state transition`;
-   recovery `--force` cannot override it. Final verification runs every
-   mandatory suite and binds the reviewed report.
+   ledger and actual execution receipts. `state transition` runs them, after
+   a separate remote-sync check that recovery `--force` cannot override; the
+   remote tracker is read only there. `mulix guard` is a read-only diagnosis.
+   Final verification runs every mandatory suite and binds the reviewed report.
 2. **The PreToolUse hook** (`mulix hook`) checks Claude Code's
    `Write`/`Edit`, and every path in Codex's `apply_patch`, against the phase
    whitelist. It protects exact published
@@ -138,7 +139,7 @@ Two mechanisms provide workflow control from that state:
    `docs/agents/domain.md`; without a valid registration it permits nothing extra. The check does not apply to
    other writers; use the confirmed `tracker apply` path, not another writer.
    Transient output is scoped to the resolved scratch directory:
-   `brainstorm/` in design, `verification/` or `migrations/` in build/verify,
+   `brainstorm/` in design, `verification/`, `migrations/` or `sdd/` in build/verify,
    and `diagnosing-superpowers/` for diagnostics. `state.yaml` is CLI-owned.
 
 ### Enforcement boundary — not a security sandbox
@@ -479,7 +480,7 @@ asks you to run `setup-mulix` with `codex` or `claude` first.
 ## Everyday commands
 
 ```
-mulix new "<title>"              # create a change, starts in the specify phase
+mulix new "<title>"              # create a change and its branch, starts in specify
 mulix state show [--change ID]   # see the current phase and what can happen next
 mulix state set <field> <value>  # record an artifact path or flag (does not change phase)
 mulix state transition <event>   # run guards, then advance the phase if they pass
@@ -491,8 +492,10 @@ mulix handoff                    # summarize local evidence and the next action 
 
 `--change ID` is accepted by `state show`, `state set`, `state
 transition`, and `guard`; each defaults to the active change, which
-`state select` sets. `mulix new --branch <name>` records a git branch
-name in the change's state — mulix does not create the branch itself.
+`state select` sets. In a Git worktree, `mulix new` creates the branch
+`feat/<change-id>` at the current HEAD and switches to it, carrying uncommitted
+changes; `--branch <name>` names it instead, and an existing branch is refused.
+Outside Git it creates no branch.
 
 `mulix state transition --force --reason "recovery explanation"` can bypass
 ordinary readiness for a legal transition, recording failed checks, the
@@ -502,9 +505,11 @@ blocker, and is not available for `archive-feedback` or `archived`.
 Receipts, integration records, and override records are not settable through
 `state set`.
 
-Settable fields: `design_track` (`bounded|architectural`, only upward),
-`design_path`, `design_approved`, `execution_method` (`subagent-driven|inline`),
-`verify_result`, `archive_confirmation`, `spec_approved` (in specify) and
+Settable fields: `design_track` (`bounded|architectural`, only upward; the
+`spec-complete` and `design-skipped` transitions record it), `design_path`,
+`design_approved`, `execution_method` (`subagent-driven|inline|parallel`; by
+default the track picks inline or subagent-driven), `archive_confirmation`
+(a local merge's archive choice), `spec_approved` (in specify) and
 `commit_authorized` (in tasks or build). Legacy can also set `spec_path`,
 `tasks_path` and `report_path`; native paths are pinned.
 
@@ -644,8 +649,9 @@ in-flight change may use `prepare --adopt` (local verified candidate) or
 `link --adopt` (exact already merged PR/MR); neither command invents evidence
 or touches Git refs or the forge.
 
-With explicit archival confirmation, run `mulix state set archive_confirmation
-confirmed`, then `mulix guard archived` and `mulix state transition archived`.
+A PR or MR the forge reports merged is the archive choice: run
+`mulix state transition archived`. A local merge needs the human's explicit
+choice first: `mulix state set archive_confirmation confirmed`.
 Failures leave the change unarchived. Keeping work or opening a PR is not a
 release or a deploy. Implementation-only feedback while waiting uses
 `mulix state transition archive-feedback --reason "..."` to return the same
@@ -683,9 +689,9 @@ verification; declare nested modules and integration suites explicitly.
   `mulix verify` judges each criterion by its mapped tests and fails, listing
   them, when one has no passing mapped test.
 - `report.md`: one `mulix-review` YAML fence, reviewer reference, `result: approved`
-  and `blocking: []`. Preview the subject with `mulix review --dry-run`, review
-  the actual intended delivery (including uncommitted files) and acceptance,
-  then use `mulix review --expect TOKEN` to record the verdict. A report alone
+  and `blocking: []`. Review the actual intended delivery (including
+  uncommitted files) and acceptance, then run `mulix review` to bind the
+  report's verdict to that content; state keeps only the binding. A report alone
   cannot qualify an existing unarchived change. Historical archives stay readable.
 - Review is bound to contents and acceptance, not to a Git SHA. A commit-only
   change permits review reuse but still requires current execution evidence.
@@ -697,13 +703,12 @@ verification; declare nested modules and integration suites explicitly.
 mulix test run --task 1 --stage red --test unit:value_test.go:example.com/m#TestValue
 # Implement without changing the test or approved contract, then:
 mulix test run --task 1 --stage green --test unit:value_test.go:example.com/m#TestValue
-# Record each verified task in the owning ledger with its current receipt.
+# Close each verified task in the owning ledger: - Task 1: complete
 # A reasoned documentation/verification task uses --stage check.
 mulix state transition build-complete
-# Preview this review subject, obtain an actual whole-change review and
-# record its approved verdict in report_path before confirming the token.
-mulix review --dry-run
-mulix review --expect TOKEN
+# Obtain an actual whole-change review, write its verdict in report_path,
+# then bind it to the reviewed content.
+mulix review
 mulix verify
 mulix state transition verify-pass
 # Get the human's finishing decision before archive confirmation.
@@ -724,8 +729,7 @@ contract or report changes stale normal verify/archive acceptance; only the
 legacy parser normalizes verified checkbox-only progress. `mulix verify` can refresh evidence in not-yet-archived
 archive phase after authorized finishing changes. If it fails there,
 `mulix state transition verify-fail` returns to build; already archived changes
-cannot reopen through that event. Directly setting `verify_result=pass` creates
-no evidence. Existing v2 state remains readable, but continuing old work requires
+cannot reopen through that event. Existing v2 state remains readable, but continuing old work requires
 the new contracts/receipts; historical archived examples are not rewritten.
 
 This is not the product-quality ceiling: only declared suites and mapped cases
@@ -743,7 +747,7 @@ title and Matt Pocock's to-tickets sections; `mulix-tasks` says how to fill
 them. The filename's number is the task's identity. For the first plan,
 number from 1 without gaps. After a structural amendment, use the approved
 stable IDs, which may be nonconsecutive and out of numeric order. Record
-steps and `- Task N: complete (receipt <id>)` in the owning ledger; don't
+steps and `- Task N: complete` in the owning ledger; don't
 change task Markdown to record progress.
 
 An existing legacy change's plan is one combined `tasks.md` with ordered

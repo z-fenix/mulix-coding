@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
@@ -40,21 +41,21 @@ func TestV2BoundedSpecifyGoesStraightToTasks(t *testing.T) {
 	if err != nil || !strings.Contains(out, "  - spec-complete\n  - design-skipped\n") || strings.Contains(out, "clarify") {
 		t.Fatalf("v2 specify offers spec-complete and design-skipped only: %v\n%s", err, out)
 	}
-	rejectDeliveryCommand(t, "mulix state set design_track bounded", "state", "transition", "design-skipped")
 	rejectDeliveryCommand(t, "mulix state set spec_approved true", "state", "transition", "design-skipped")
 	rejectDeliveryCommand(t, "is not legal", "state", "transition", "clarify-complete")
 	rejectDeliveryCommand(t, "is not legal", "state", "transition", "clarify-skipped")
 
-	// Each exit matches one classification; the track can still change
-	// while the spec is unconfirmed.
+	// The exit records the track (ADR 0010). A track recorded as
+	// architectural only moves up once the spec is confirmed.
 	if out, err := runPresetCLI(t, "state", "set", "design_track", "architectural"); err != nil {
 		t.Fatalf("classify: %v %s", err, out)
 	}
-	rejectDeliveryCommand(t, "design_track bounded", "guard", "design-skipped")
+	qualityCommand(t, "state", "set", "spec_approved", "true")
+	rejectDeliveryCommand(t, "only moves up", "guard", "design-skipped")
+	qualityCommand(t, "state", "set", "spec_approved", "false")
 	if out, err := runPresetCLI(t, "state", "set", "design_track", "bounded"); err != nil {
 		t.Fatalf("reclassify before confirmation: %v %s", err, out)
 	}
-	rejectDeliveryCommand(t, "design_track architectural", "guard", "spec-complete")
 	rejectDeliveryCommand(t, "mulix state set spec_approved true", "guard", "design-skipped")
 	if out, err := runPresetCLI(t, "state", "set", "spec_approved", "maybe"); err == nil {
 		t.Fatalf("spec approval needs an explicit boolean: %s", out)
@@ -68,7 +69,7 @@ func TestV2BoundedSpecifyGoesStraightToTasks(t *testing.T) {
 	if out, err := runPresetCLI(t, "state", "transition", "design-skipped"); err != nil {
 		t.Fatalf("bounded exit: %v %s", err, out)
 	}
-	if s, err = state.Load(root, id); err != nil || s.Phase != "tasks" || !s.SpecApproved {
+	if s, err = state.Load(root, id); err != nil || s.Phase != "tasks" || !s.SpecApproved || s.DesignTrack != flow.TrackBounded {
 		t.Fatalf("bounded v2 change should reach tasks with its spec confirmation: %+v %v", s, err)
 	}
 	if out, err := runPresetCLI(t, "state", "set", "spec_approved", "false"); err == nil {

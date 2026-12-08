@@ -1,7 +1,8 @@
 # Parallel execution over the ready frontier
 
-Use this when state records `execution_method: parallel`. Choosing it is the
-human's permission for the worktrees below; it needs
+Use this when state records `execution_method: parallel`. Only the human
+chooses it; record that choice with `mulix state set execution_method
+parallel`. It is the human's permission for the worktrees below and needs
 `commit_authorized: true`, because each task arrives as commits. Follow
 `subagent-driven-development` for briefs, report statuses and task reviews,
 except as this page says: its rule against parallel implementers gives way to

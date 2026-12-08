@@ -49,5 +49,5 @@ func TestV2AmendmentsRatchetBoundedToArchitectural(t *testing.T) {
 		t.Fatalf("returning to specify withdraws the confirmation but keeps the track: %+v %v", s, err)
 	}
 	rejectDeliveryCommand(t, "only moves up", "state", "set", "design_track", "bounded")
-	rejectDeliveryCommand(t, "design_track bounded", "state", "transition", "design-skipped")
+	rejectDeliveryCommand(t, "only moves up", "state", "transition", "design-skipped")
 }

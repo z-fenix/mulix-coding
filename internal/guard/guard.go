@@ -61,17 +61,13 @@ type checkFunc func(root string, s flow.State) Result
 // checksByName supplies the implementations; flow.Table alone decides
 // which checks a transition needs and in what order.
 var checksByName = map[string]checkFunc{
-	"spec-artifact-present":       checkArtifactPresent("spec-artifact-present", func(s flow.State) string { return s.SpecPath }),
-	"design-approved":             checkDesignApproved,
-	"tasks-artifact-present":      checkTasksInChangeDir,
-	"tasks-have-task-sections":    checkTasksHaveSections,
-	"execution-method-chosen":     checkExecutionMethodChosen,
-	"plan-tasks-complete":         checkPlanTasksComplete,
-	"tdd-evidence-present":        checkTddEvidencePresent,
-	"verification-report-present": checkArtifactPresent("verification-report-present", func(s flow.State) string { return s.ReportPath }),
-	"verify-result-pass":          checkVerifyResultPass,
-	"verification-failed":         checkVerifyResultFail,
-	"archive-confirmed":           checkArchiveConfirmed,
+	"design-approved":          checkDesignApproved,
+	"tasks-have-task-sections": checkTasksHaveSections,
+	"execution-method-chosen":  checkExecutionMethodChosen,
+	"plan-tasks-complete":      checkPlanTasksComplete,
+	"tdd-evidence-present":     checkTddEvidencePresent,
+	"verification-failed":      checkVerifyResultFail,
+	"archive-confirmed":        checkArchiveConfirmed,
 	"feedback-target-confirmed": func(_ string, s flow.State) Result {
 		return qualityResult("feedback-target-confirmed", checkFeedbackTarget(s))
 	},
@@ -81,8 +77,7 @@ var checksByName = map[string]checkFunc{
 	"review-approval-current":       checkReviewApproval,
 	"amendment-current":             checkAmendmentReadiness,
 	"spec-approved":                 checkSpecApproved,
-	"design-track-bounded":          checkDesignTrack(flow.TrackBounded),
-	"design-track-architectural":    checkDesignTrack(flow.TrackArchitectural),
+	"design-track-bounded":          checkBoundedTrack,
 }
 
 // Run executes the legal transition's declared checks. Illegal events and
@@ -140,11 +135,16 @@ func checkArtifactPresent(name string, getPath func(flow.State) string) checkFun
 	}
 }
 
-// checkTasksHaveSections verifies the plan has at least one task, with no
-// gaps or duplicate headings. For native plans the validated reader also
-// checks the headings and matrix ownership of each individual document.
+// checkTasksHaveSections locates the plan in the change's own paths, then
+// verifies it has at least one task, with no gaps or duplicate headings. For
+// native plans the validated reader also checks the headings and matrix
+// ownership of each individual document.
 func checkTasksHaveSections(root string, s flow.State) Result {
 	const name = "tasks-have-task-sections"
+	if res := checkTasksInChangeDir(root, s); !res.Pass {
+		res.Name = name
+		return res
+	}
 	if s.ArtifactLayout == flow.RuntimeIssuesLayout {
 		_, err := quality.ReadTaskDocuments(s.QualityProject(root))
 		return qualityResult(name, err)
@@ -173,7 +173,7 @@ func checkTasksHaveSections(root string, s flow.State) Result {
 
 // checkTasksInChangeDir locates the task artifact in the change's own paths.
 func checkTasksInChangeDir(root string, s flow.State) Result {
-	const name = "tasks-artifact-present"
+	const name = "tasks-have-task-sections"
 	if s.ArtifactLayout == flow.RuntimeIssuesLayout {
 		want := layout.ChangeRuntimePath(s.Change, layout.RuntimeIssuesDir)
 		if s.PlanPath() != want {
@@ -199,7 +199,7 @@ func checkTasksInChangeDir(root string, s flow.State) Result {
 func checkDesignApproved(root string, s flow.State) Result {
 	const name = "design-approved"
 	if !s.DesignTrack.Valid() {
-		return Result{Name: name, Next: fmt.Sprintf("design_track is %q. Classify the change (bounded|architectural), then record it with `mulix state set design_track <track>`.", s.DesignTrack)}
+		return Result{Name: name, Next: fmt.Sprintf("design_track is %q; spec-complete records the architectural track that leads to design.", s.DesignTrack)}
 	}
 	want := layout.ChangeRuntimePath(s.Change, layout.DesignDir)
 	rel := filepath.ToSlash(s.DesignPath)
@@ -218,8 +218,8 @@ func checkDesignApproved(root string, s flow.State) Result {
 
 func checkExecutionMethodChosen(_ string, s flow.State) Result {
 	const name = "execution-method-chosen"
-	if !s.ExecutionMethod.Valid() {
-		return Result{Name: name, Pass: false, Next: fmt.Sprintf("execution_method is %q. At the start of build, recommend inline, subagent-driven or parallel, get the human's choice, then `mulix state set execution_method <method>`.", s.ExecutionMethod)}
+	if !s.Execution().Valid() {
+		return Result{Name: name, Pass: false, Next: fmt.Sprintf("execution_method is %q and design_track %q gives no default; record one with `mulix state set execution_method <method>`.", s.ExecutionMethod, s.DesignTrack)}
 	}
 	return Result{Name: name, Pass: true}
 }
@@ -250,7 +250,7 @@ func checkPlanTasksComplete(root string, s flow.State) Result {
 	}
 	if len(missing) > 0 {
 		if s.ArtifactLayout == flow.RuntimeIssuesLayout {
-			return Result{Name: name, Pass: false, Next: fmt.Sprintf("Tasks %v need completion lines with their latest GREEN/CHECK receipt IDs: - Task N: complete (receipt <id>).", missing)}
+			return Result{Name: name, Pass: false, Next: fmt.Sprintf("Tasks %v each need a successful GREEN/CHECK receipt from mulix test run, then a ledger line: - Task N: complete.", missing)}
 		}
 		return Result{Name: name, Pass: false, Next: fmt.Sprintf("%d of %d task(s) have no \"Task N: complete\" ledger line yet: %v.", len(missing), len(tasks), missing)}
 	}
@@ -368,17 +368,6 @@ func FindWorkspace(root string, s flow.State) (string, bool) {
 	return "", false
 }
 
-func checkVerifyResultPass(_ string, s flow.State) Result {
-	if s.VerifyResult != flow.VerifyPass {
-		return Result{
-			Name: "verify-result-pass",
-			Pass: false,
-			Next: fmt.Sprintf("verify_result is %q, expected %q. Run the project's build/test command and record the outcome before advancing.", s.VerifyResult, flow.VerifyPass),
-		}
-	}
-	return Result{Name: "verify-result-pass", Pass: true}
-}
-
 // checkVerifyResultFail accepts a failed final run or, for a two-axis review
 // (ADR 0006), a recorded blocked review of the current delivery content.
 func checkVerifyResultFail(root string, s flow.State) Result {
@@ -400,15 +389,22 @@ func checkVerifyResultFail(root string, s flow.State) Result {
 	return Result{Name: "verification-failed", Pass: false, Next: next}
 }
 
+// checkArchiveConfirmed asks for the human's archive choice only where no
+// forge records one: a linked PR or MR that the forge reports merged is that
+// choice (ADR 0010), and the transition's archive evidence requires the merge.
+// A local merge still needs the explicit confirmation.
 func checkArchiveConfirmed(_ string, s flow.State) Result {
-	if s.ArchiveConfirmation != flow.ArchiveConfirmed {
-		return Result{
-			Name: "archive-confirmed",
-			Pass: false,
-			Next: "archive_confirmation is not 'confirmed'. Present the merge/PR/keep menu and get an explicit human choice before archiving.",
-		}
+	if s.ArchiveConfirmation == flow.ArchiveConfirmed {
+		return Result{Name: "archive-confirmed", Pass: true}
 	}
-	return Result{Name: "archive-confirmed", Pass: true}
+	if in := s.Integration; in != nil && in.Target.Kind != "local" && in.Request != nil {
+		return Result{Name: "archive-confirmed", Pass: true}
+	}
+	return Result{
+		Name: "archive-confirmed",
+		Pass: false,
+		Next: "A local merge needs the human's explicit archive choice: present the merge/PR/keep menu, then run mulix state set archive_confirmation confirmed. A forge route needs its linked PR or MR instead.",
+	}
 }
 
 // isUnder reports whether rel is exactly prefix or nested under it,
@@ -435,18 +431,13 @@ func checkSpecApproved(_ string, s flow.State) Result {
 	return Result{Name: name, Next: "Present the spec (on a remote tracker, the exact `mulix tracker publish spec --dry-run` content). Once the human confirms it, run `mulix state set spec_approved true`."}
 }
 
-// checkDesignTrack keeps each specify exit to its classification:
-// bounded changes skip design, architectural changes enter it.
-func checkDesignTrack(want flow.DesignTrack) checkFunc {
-	name := "design-track-" + string(want)
-	return func(_ string, s flow.State) Result {
-		if s.DesignTrack == want {
-			return Result{Name: name, Pass: true}
-		}
-		next := "This exit is for bounded changes, whose confirmed spec is the short design. Classify with `mulix state set design_track bounded`, or take spec-complete to design for an architectural change."
-		if want == flow.TrackArchitectural {
-			next = "spec-complete leads architectural changes to design. Classify with `mulix state set design_track architectural`, or take design-skipped for a bounded change."
-		}
-		return Result{Name: name, Next: next}
+// checkBoundedTrack keeps design-skipped, which records the bounded track,
+// from moving a change down: a confirmed or amended architectural change
+// stays architectural and goes through design.
+func checkBoundedTrack(_ string, s flow.State) Result {
+	const name = "design-track-bounded"
+	if s.CanDowngradeTrack() {
+		return Result{Name: name, Pass: true}
 	}
+	return Result{Name: name, Next: "This change is architectural and the design track only moves up; take spec-complete to design."}
 }

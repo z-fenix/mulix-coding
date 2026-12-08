@@ -40,10 +40,11 @@ func newTrackerPublishCmd() *cobra.Command {
 		Use: "publish [spec|tasks]", Short: "Preview or confirm creation of the spec Issue or the unpublished task batch",
 		Long: "New spec publication requires specify; new task publication requires tasks and a verified spec snapshot. " +
 			"Without a selector, use the current phase. Pending publications are reconciled separately and never POSTed again. " +
-			"Run --dry-run, review the complete plan, then pass its token to --expect after obtaining authorization. A token pins content, not human identity or permission.",
+			"Run --dry-run, review the complete plan, then pass its token to --expect after obtaining authorization. A token pins content, not human identity or permission. " +
+			"A task batch that creates at most one Issue needs no token: run publish tasks alone once the task is confirmed.",
 		Args: cobra.MaximumNArgs(1), ValidArgs: []string{"spec", "tasks"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if dryRun == (expect != "") {
+			if dryRun && expect != "" {
 				return fmt.Errorf("use either --dry-run or --expect TOKEN from a reviewed dry run")
 			}
 			scope := ""
@@ -86,7 +87,12 @@ func newTrackerPublishCmd() *cobra.Command {
 					fmt.Fprintf(out, "Token: %s\n", token)
 					return nil
 				}
-				if token != expect {
+				// A single task needs no preview to compare (ADR 0010); the spec
+				// and a batch of several are confirmed through their token.
+				if expect == "" && (p.Scope != "tasks" || len(p.Items) > 1) {
+					return fmt.Errorf("this %s plan needs review: run tracker publish %s --dry-run, then pass its token to --expect", p.Scope, p.Scope)
+				}
+				if expect != "" && token != expect {
 					return fmt.Errorf("publication approval is stale; run tracker publish %s --dry-run again", p.Scope)
 				}
 				return executePublication(cmd.Context(), out, root, s, p, state.SaveTrackerCheckpoint)

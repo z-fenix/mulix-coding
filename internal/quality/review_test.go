@@ -115,3 +115,52 @@ func TestContentReviewRequiresCurrentRecordedVerdictAndReviewer(t *testing.T) {
 	}
 	requireQualityError(t, ValidateContentReview(p, c, &approval), "read review verdict")
 }
+
+// State binds the report's verdict by digest (ADR 0010); approvals recorded
+// before that keep their reviewer comparison.
+func TestReviewBindingsFollowTheReportVerdict(t *testing.T) {
+	p := nativeApprovalFixture(t)
+	put(t, p.Root, p.ReportPath, approvedReviewFixture)
+	c := mustLoadQualityContract(t, p)
+	legacy := reviewApprovalFixture(t, p, c)
+	v, err := CurrentReviewVerdict(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := ReviewApproval{Subject: legacy.Subject, Verdict: v.Digest(), At: legacy.At}
+	if err := ValidateContentReview(p, c, &bound); err != nil {
+		t.Fatalf("bound approval: %v", err)
+	}
+	if err := ValidateContentReview(p, c, &legacy); err != nil {
+		t.Fatalf("legacy approval: %v", err)
+	}
+	deferred := strings.Replace(approvedReviewFixture, "blocking: []", "blocking: []\ndeferred:\n  - axis: standards\n    finding: 'rename later'", 1)
+	put(t, p.Root, p.ReportPath, deferred)
+	requireQualityError(t, ValidateContentReview(p, c, &bound), "verdict changed since it was recorded")
+	if err := ValidateContentReview(p, c, &legacy); err != nil {
+		t.Fatalf("a legacy approval compares only its reviewer: %v", err)
+	}
+
+	blocked := strings.NewReplacer("result: approved", "result: blocked", "spec: approved", "spec: blocked", "blocking: []", "blocking:\n  - 'spec: AC-001 misses a case'").Replace(approvedReviewFixture)
+	put(t, p.Root, p.ReportPath, blocked)
+	requireQualityError(t, ValidateContentReview(p, c, &bound), "verdict changed since it was recorded")
+	bv, err := CurrentReviewVerdict(p)
+	if err != nil || bv.Result != ReviewBlocked {
+		t.Fatalf("blocked fixture: %+v %v", bv, err)
+	}
+	block := ReviewBlock{Subject: legacy.Subject, Verdict: bv.Digest(), At: legacy.At}
+	oldBlock := ReviewBlock{Subject: legacy.Subject, Reviewer: bv.Reviewer, Blocking: bv.Blocking, At: legacy.At}
+	for name, b := range map[string]*ReviewBlock{"bound": &block, "legacy": &oldBlock} {
+		if err := ValidateBlockedReview(p, c, b); err != nil {
+			t.Errorf("%s block: %v", name, err)
+		}
+	}
+	if got, err := BlockedVerdict(p, &block); err != nil || got.Reviewer != "independent reviewer" || len(got.Blocking) != 1 {
+		t.Fatalf("the findings come from the report: %+v %v", got, err)
+	}
+	put(t, p.Root, p.ReportPath, strings.Replace(blocked, "misses a case", "misses two cases", 1))
+	for _, b := range []*ReviewBlock{&block, &oldBlock} {
+		requireQualityError(t, ValidateBlockedReview(p, c, b), "different verdict")
+	}
+	requireQualityError(t, ValidateBlockedReview(p, c, nil), "no blocked review recorded")
+}

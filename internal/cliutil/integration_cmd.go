@@ -111,10 +111,8 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 			if adopt && s.Integration.Target.Kind != "local" {
 				return fmt.Errorf("use integration link --adopt for a previously merged forge request")
 			}
-			verified, err := checkTrackerSync(ctx, root, *s, flow.EventArchived)
-			if err != nil {
-				return fmt.Errorf("tracker sync for integration: %w", err)
-			}
+			// The remote tracker is checked at the archived transition, not
+			// here (ADR 0010).
 			result, err := verifiedCommit(ctx, root, *s)
 			if err != nil {
 				return err
@@ -144,9 +142,6 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 					}
 					c.BeforeOID = before
 				}
-			}
-			if err := recheckTrackerInputs(root, *s, verified); err != nil {
-				return fmt.Errorf("tracker sync for integration: %w", err)
 			}
 			s.RememberIntegrationPreparation()
 			s.Integration.Candidate = &c

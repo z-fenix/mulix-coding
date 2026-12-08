@@ -242,7 +242,8 @@ func TestInlineReviewIncludesUncommittedDeliveryWithoutChangingGit(t *testing.T)
 	index := readProjectFile(t, root, ".git/index")
 	// Git changes the case of its status byte for assume-unchanged entries.
 	ledgerCommand(t, root, "bash", "-O", "nocasematch", scripts+"/review-package", "--worktree", s.TasksDir, base, "HEAD", "--", "updated.txt", "removed.txt", "removed.txt/replacement.txt", "staged-new.txt", "new [notes].txt")
-	diffs, err := filepath.Glob(filepath.Join(root, ".mulix/.runtime/native/sdd/issues/review-*.worktree.diff"))
+	scratch := ledgerCommand(t, root, "bash", scripts+"/sdd-workspace", "--scratch", s.TasksDir)
+	diffs, err := filepath.Glob(filepath.Join(scratch, "review-*.worktree.diff"))
 	if err != nil || len(diffs) != 1 {
 		t.Fatalf("worktree review package missing: %v %v", diffs, err)
 	}
@@ -276,7 +277,10 @@ func TestInlineReviewPreservesEarlierPackage(t *testing.T) {
 	writeProjectFile(t, root, "note.txt", first+"\n")
 	args := []string{scripts + "/review-package", "--worktree", s.TasksDir, base, "HEAD", "--", "note.txt"}
 	ledgerCommand(t, root, "bash", args...)
-	pattern := filepath.Join(root, ".mulix/.runtime/native/sdd/issues/review-*.worktree.diff")
+	pattern := filepath.Join(ledgerCommand(t, root, "bash", scripts+"/sdd-workspace", "--scratch", s.TasksDir), "review-*.worktree.diff")
+	if runtime, _ := filepath.Glob(filepath.Join(root, ".mulix/.runtime/native/sdd/issues/review-*")); len(runtime) != 0 {
+		t.Fatalf("a native review package was written to the runtime workspace: %v", runtime)
+	}
 	old, err := filepath.Glob(pattern)
 	if err != nil || len(old) != 1 {
 		t.Fatalf("expected one owner package: %v %v", old, err)

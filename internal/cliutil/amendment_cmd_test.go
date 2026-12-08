@@ -40,8 +40,8 @@ func TestTaskAmendmentKeepsUnaffectedReceiptAndRejectsTaskSetEdits(t *testing.T)
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	issueTaskEvidence(t, root)
 	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-	first := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
-	oldSecond := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "2", "--id-only"))
+	first := mustTaskReceipt(t, 1)
+	oldSecond := mustTaskReceipt(t, 2)
 	ledger := ".mulix/.runtime/issue/sdd/issues/progress.md"
 	entries := fmt.Sprintf("# SDD progress — plan: %s\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n", s.TasksDir, first, oldSecond)
 	qualityCLIFile(t, root, ledger, entries)
@@ -78,13 +78,13 @@ func TestTaskAmendmentKeepsUnaffectedReceiptAndRejectsTaskSetEdits(t *testing.T)
 	}
 	qualityCLIFile(t, root, second, addTaskNote(body, "Check after the approved Task 1 result."))
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	if id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only")); id != first {
+	if id := mustTaskReceipt(t, 1); id != first {
 		t.Fatalf("the unchanged receipt was rewritten: %q != %q", id, first)
 	}
-	rejectDeliveryCommand(t, "runner-generated green or check evidence", "test", "receipt", "--task", "2")
+	rejectTaskReceipt(t, 2, "runner-generated green or check evidence")
 	rejectDeliveryCommand(t, "tdd-evidence-present", "guard", "build-complete")
 	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-	newSecond := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "2", "--id-only"))
+	newSecond := mustTaskReceipt(t, 2)
 	if newSecond == oldSecond {
 		t.Fatal("a rerun reused the retired receipt")
 	}

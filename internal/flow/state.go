@@ -63,6 +63,22 @@ const (
 	ExecParallel ExecutionMethod = "parallel"
 )
 
+// Execution is the method build uses: the recorded choice, or the track's
+// default (ADR 0010): inline for a bounded change, a fresh subagent per task
+// for an architectural one. Parallel is only ever chosen explicitly.
+func (s State) Execution() ExecutionMethod {
+	if s.ExecutionMethod != "" {
+		return s.ExecutionMethod
+	}
+	switch s.DesignTrack {
+	case TrackBounded:
+		return ExecInline
+	case TrackArchitectural:
+		return ExecSubagentDriven
+	}
+	return ""
+}
+
 // ExecutionMethods lists every valid execution method.
 var ExecutionMethods = []ExecutionMethod{ExecSubagentDriven, ExecInline, ExecParallel}
 

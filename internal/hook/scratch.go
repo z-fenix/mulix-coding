@@ -27,7 +27,7 @@ func decideScratch(root string, resolved sessionctx.Resolved, filePath string) (
 	}
 	deny := Decision{
 		Reason: "Scratch output must belong to the current project, change and session, and match its phase.",
-		Next:   "Query mulix context show --field scratch-dir; use brainstorm/ in design, verification/ or migrations/ in build/verify, or diagnosing-superpowers/ for diagnostics.",
+		Next:   "Query mulix context show --field scratch-dir; use brainstorm/ in design, verification/, migrations/ or sdd/ in build/verify, or diagnosing-superpowers/ for diagnostics.",
 	}
 	if resolved.ScratchDir == "" || !isUnder(filepath.ToSlash(target), filepath.ToSlash(canonicalPath(resolved.ScratchDir))) {
 		return deny, true
@@ -50,7 +50,7 @@ func decideScratch(root string, resolved sessionctx.Resolved, filePath string) (
 	case flow.PhaseDesign:
 		allowed = append(allowed, layout.BrainstormDir)
 	case flow.PhaseBuild, flow.PhaseVerify:
-		allowed = append(allowed, layout.VerificationDir, layout.MigrationsDir)
+		allowed = append(allowed, layout.VerificationDir, layout.MigrationsDir, layout.SddDir)
 	}
 	for _, dir := range allowed {
 		if isUnder(rel, dir) {

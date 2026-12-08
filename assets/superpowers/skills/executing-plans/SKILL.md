@@ -78,7 +78,7 @@ digraph process {
         "Plan wrong? Rule and ledger. Code wrong? diagnosing-bugs" [shape=box];
         "Commit as the plan's commit steps say" [shape=box];
         "Completion contract met?" [shape=diamond];
-        "task-done: check existing receipt; mark todo complete" [shape=box];
+        "task-done: ledger the completion; mark todo complete" [shape=box];
     }
 
     "Setup: worktree, workspace + ledger, read plan + spec, pre-flight scan" [shape=box];
@@ -96,8 +96,8 @@ digraph process {
     "Step output matches plan's Expected?" -> "Commit as the plan's commit steps say" [label="yes, last step"];
     "Commit as the plan's commit steps say" -> "Completion contract met?";
     "Completion contract met?" -> "Work the steps in order: TDD, run every verification, read every output" [label="no - finish the task"];
-    "Completion contract met?" -> "task-done: check existing receipt; mark todo complete" [label="yes"];
-    "task-done: check existing receipt; mark todo complete" -> "More tasks remain?";
+    "Completion contract met?" -> "task-done: ledger the completion; mark todo complete" [label="yes"];
+    "task-done: ledger the completion; mark todo complete" -> "More tasks remain?";
     "More tasks remain?" -> "task-start: brief + BASE; read the brief" [label="yes"];
     "More tasks remain?" -> "Final review: deferred to mulix verify" [label="no"];
     "Final review: deferred to mulix verify" -> "Collect the rulings for the final message";
@@ -139,7 +139,7 @@ and the new one resumes from the same ledger.
   directory is never yours to read or write.
 - Check for this plan's ledger at `<workspace>/progress.md`. If its first
   line names your plan path, resume at the first task without current closure.
-  Native closure names the latest GREEN/CHECK receipt. A retry or changed
+  Native closure needs the latest GREEN/CHECK receipt in state. A retry or changed
   task definitions can make old entries historical. Legacy `- Task <N>: complete`
   records still count in legacy plans. After compaction, use the ledger and
   `git log` rather than recollection.
@@ -147,8 +147,8 @@ and the new one resumes from the same ledger.
 - Initialize the ledger with `bash ../subagent-driven-development/scripts/progress-init PLAN_FILE`
   (path relative to this skill directory), then follow
   [the shared ledger format](../subagent-driven-development/progress-format.md).
-  It preserves the first-line identity and all existing history. Native
-  closure requires a receipt ID; plain completion lines count only for legacy plans.
+  It preserves the first-line identity and all existing history. A native
+  completion line counts only with the task's latest receipt in state.
 - `git clean -fdx` will destroy the workspace (it's git-ignored scratch);
   if that happens, recover from `git log`.
 
@@ -179,9 +179,8 @@ Everything you print, and every tool result, stays resident in your
 context for the rest of the session. Under mulix, query
 `mulix context show --field scratch-dir` with the current identity and put
 ad-hoc RED, rerun, debug and build output in its `verification/` directory.
-Keep command/result summaries and relevant RED/GREEN evidence in the existing
-task report and ledger. Only task-done maintains `task-N-tests.log` in the
-retained workspace. Read a brief, not the whole plan.
+Keep command/result summaries in the ledger; the runner keeps RED/GREEN
+evidence in state. Read a brief, not the whole plan.
 
 ### 1. Take the task
 
@@ -228,8 +227,8 @@ in this session — not inferred from the diff looking right:
 
 - Every test the brief names exists and ran in this task, and you read
   the output.
-- The task's `mulix test run` GREEN/CHECK passed. At closure, `task-done`
-  verifies its existing receipt and records the check; do not rerun the suite.
+- The task's `mulix test run` GREEN/CHECK passed. Its receipt stays in
+  state, where the transition guards check it; do not rerun the suite.
 - Every `Expected:` line in the brief was compared against real output.
 - Every deviation from the brief has a `Ruling:` line in the ledger.
 
@@ -238,21 +237,21 @@ the claim. If any item is missing, the task is not complete: finish it.
 
 ### 4. Complete the task
 
-Run `bash <skills-dir>/executing-plans/scripts/task-done PLAN_FILE N BASE -- mulix test receipt --task N`
-from the project root after the planned GREEN/CHECK has executed. The helper
-keeps the receipt-check output in the workspace. Both the `task-brief`
-refresh and the receipt check must succeed before it appends the completion
-list item to the ledger:
+Run `bash <skills-dir>/executing-plans/scripts/task-done PLAN_FILE N BASE`
+from the project root after the planned GREEN/CHECK has executed. The
+`task-brief` refresh must succeed before it appends the completion list item
+to the ledger:
 
-Native completion is `- Task N: complete (receipt <id>)`, with the exact
-validated receipt ID. Legacy completion keeps `- Task N: complete`.
-The command, result, and commit range follow as separate ledger items.
+Completion is `- Task N: complete`; the guards take the task's latest
+GREEN/CHECK receipt from state. The commit range follows as a separate
+ledger item. A legacy `tasks.md` still passes `-- <test command>` and records
+its command and result.
 
 For a native task directory, record verified steps in that task's ledger
 section, without editing task Markdown. For a legacy `tasks.md`, mark only
 verified steps in that file; skipped steps and fenced examples keep their
-original markers. A failed receipt check or brief refresh records no
-completion; resolve it before continuing.
+original markers. A failed brief refresh records no completion; resolve
+it before continuing.
 
 A failing run records nothing; the task is not complete. When it records,
 mark the todo complete and take the next task.

@@ -112,7 +112,7 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 		if note != "" {
 			v.Blockers = append(v.Blockers, note)
 		}
-		if !s.ExecutionMethod.Valid() {
+		if !s.Execution().Valid() {
 			v.Blockers = append(v.Blockers, "No recorded executor; use the Build skill's selection rules.")
 			v.Next = "Use the normal Build setup to select an executor before resuming tasks."
 			return v
@@ -161,6 +161,13 @@ func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
 	}
 	view := &handoffBlockedReview{Reviewer: b.Reviewer, Revision: b.Revision, Axes: b.Axes, Blocking: b.Blocking, Status: "unfixed"}
 	p := s.QualityProject(root)
+	// The findings live in the report; state binds them by digest.
+	if v, err := quality.BlockedVerdict(p, b); err == nil {
+		view.Reviewer, view.Axes, view.Blocking = v.Reviewer, v.BlockedAxes, v.Blocking
+	} else if b.Verdict != "" {
+		view.Status, view.Note = "unknown", err.Error()
+		return view
+	}
 	c, err := quality.LoadContract(p)
 	var subject quality.ReviewSubject
 	if err == nil {

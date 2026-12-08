@@ -3,6 +3,7 @@ package cliutil
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -497,5 +498,101 @@ func TestNewPinsAutonomyFromProjectSetting(t *testing.T) {
 	}())
 	if err != nil || !first.Autonomous {
 		t.Fatalf("registered change lost its autonomy: %+v %v", first.Autonomous, err)
+	}
+}
+
+func TestNewCreatesAndSwitchesToTheChangeBranch(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	if err := tracker.SaveConfig(root, tracker.Target{Kind: "markdown"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git is required for branch creation")
+	}
+	deliveryGit(t, root, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("draft\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deliveryGit(t, root, "add", "notes.txt")
+	deliveryGit(t, root, "commit", "-qm", "baseline")
+	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("draft, uncommitted\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runPresetCLI(t, "new", "add login")
+	if err != nil {
+		t.Fatalf("new: %v %s", err, out)
+	}
+	id, err := state.Active(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := state.Load(root, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "feat/" + id
+	if got := deliveryGit(t, root, "branch", "--show-current"); got != want || s.Branch != want || !strings.Contains(out, "switched to the new branch "+want) {
+		t.Fatalf("branch = %q, state branch = %q, want %q:\n%s", got, s.Branch, want, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(root, "notes.txt")); err != nil || string(b) != "draft, uncommitted\n" {
+		t.Fatalf("uncommitted change did not come along: %q %v", b, err)
+	}
+
+	out, err = runPresetCLI(t, "new", "named branch", "--branch", "topic/named")
+	if err != nil || deliveryGit(t, root, "branch", "--show-current") != "topic/named" {
+		t.Fatalf("--branch did not name the new branch: %v %s", err, out)
+	}
+	named, err := state.Active(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runtimeDirs := func() int {
+		entries, err := os.ReadDir(filepath.Join(root, ".mulix", ".runtime"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(entries)
+	}
+	before := runtimeDirs()
+	for _, args := range [][]string{
+		{"new", "again", "--branch", "main"},
+		{"new", "again", "--branch", "bad..name"},
+	} {
+		if out, err := runPresetCLI(t, args...); err == nil {
+			t.Fatalf("%v: expected a refusal:\n%s", args, out)
+		}
+	}
+	// A default name that already exists gives the reserved change ID back.
+	deliveryGit(t, root, "branch", "feat/"+time.Now().Format("2006-01-02")+"-taken")
+	if out, err := runPresetCLI(t, "new", "taken"); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("existing default branch was not refused: %v %s", err, out)
+	}
+	if got := runtimeDirs(); got != before {
+		t.Fatalf("a refused branch left %d runtime entries, want %d", got, before)
+	}
+	if active, err := state.Active(root); err != nil || active != named || deliveryGit(t, root, "branch", "--show-current") != "topic/named" {
+		t.Fatalf("a refused new changed the selection or branch: %q %v", active, err)
+	}
+}
+
+func TestNewOutsideAGitWorktreeCreatesNoBranch(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	if err := tracker.SaveConfig(root, tracker.Target{Kind: "markdown"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runPresetCLI(t, "new", "no git", "--branch", "topic/x")
+	if err != nil || !strings.Contains(out, "not a Git worktree: no branch created") {
+		t.Fatalf("new outside Git: %v %s", err, out)
+	}
+	id, err := state.Active(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := state.Load(root, id); err != nil || s.Branch != "topic/x" {
+		t.Fatalf("the named branch was not recorded: %+v %v", s, err)
 	}
 }

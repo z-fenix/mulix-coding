@@ -51,10 +51,12 @@ const (
 	// BrainstormDir holds transient visual-companion sessions in scratch.
 	// The name also remains in legacy runtime ignore rules for token safety.
 	BrainstormDir = "brainstorm"
-	// SddDir holds per-plan execution workspaces — ledger, task briefs,
-	// task reports, test logs, review packages — written by the build
+	// SddDir holds per-plan execution workspaces written by the build
 	// phase's plan executor. tasks.md is the plan, so its workspace is
 	// SddDir/tasks/ (disambiguated by a plan-path marker on collision).
+	// A native plan's runtime workspace keeps only what guards read (its
+	// plan-path marker and ledger); its briefs, task reports and review
+	// packages go under SddDir in scratch (ADR 0010).
 	SddDir = "sdd"
 	// VerificationDir holds transient tooling and per-run evidence in scratch.
 	VerificationDir = "verification"

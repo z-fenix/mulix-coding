@@ -35,7 +35,7 @@ func readHandoffBlocked(t *testing.T) handoffBlockedView {
 
 func closeFixtureTask(t *testing.T, root string) {
 	t.Helper()
-	id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
+	id := mustTaskReceipt(t, 1)
 	qualityCLIFile(t, root, ".mulix/.runtime/quality/sdd/tasks/progress.md",
 		fmt.Sprintf("# SDD progress — plan: docs/changes/quality/tasks.md\n- Task 1: complete (receipt %s)\n", id))
 }
@@ -93,6 +93,12 @@ func TestHandoffListsBlockedReviewUntilApproved(t *testing.T) {
 	report, err := os.ReadFile(filepath.Join(root, blockedReportPath))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// State binds the verdict by digest; a report that now says something else
+	// leaves the recorded findings unknown rather than inventing them.
+	qualityCLIFile(t, root, blockedReportPath, strings.Replace(string(report), "Value ignores the requested input", "Value ignores another input", 1))
+	if v = readHandoffBlocked(t); v.ReviewBlocked == nil || v.ReviewBlocked.Status != "unknown" || len(v.ReviewBlocked.Blocking) != 0 {
+		t.Fatalf("handoff trusted a changed report verdict: %+v", v.ReviewBlocked)
 	}
 	qualityCLIFile(t, root, blockedReportPath, strings.Replace(string(report), blocked, twoAxisVerdict("approved", bothAxesApproved, "blocking: []\n"), 1))
 	recordFixtureReview(t)

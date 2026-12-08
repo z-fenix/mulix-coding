@@ -409,14 +409,11 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			issueTaskEvidence(t, f.root)
 			workspace := ".mulix/.runtime/" + f.s.Change + "/sdd/issues/"
 			ledger := "# SDD progress — plan: " + f.s.TasksDir + "\n"
-			receipt := func(n string) string {
-				return strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", n, "--id-only"))
-			}
 			line := func(n int, id string) string { return fmt.Sprintf("- Task %d: complete (receipt %s)\n", n, id) }
-			one := receipt("1")
-			qualityCLIFile(t, f.root, workspace+"progress.md", ledger+"- Task 1: complete\n"+line(2, one))
-			deny("task-1", "--dry-run") // legacy completion or wrong task number is not enough
-			ledger += line(1, one)
+			one := mustTaskReceipt(t, 1)
+			qualityCLIFile(t, f.root, workspace+"progress.md", ledger+line(1, strings.Repeat("a", 32))+line(2, one))
+			deny("task-1", "--dry-run") // an old receipt or the wrong task number is not enough
+			ledger += "- Task 1: complete\n"
 			qualityCLIFile(t, f.root, workspace+"progress.md", ledger)
 			qualityCLIFile(t, f.root, workspace+"plan-path", "somewhere-else/issues\n")
 			deny("task-1", "--dry-run")
@@ -448,11 +445,9 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			if t.Failed() {
 				return
 			}
-			// A subsequent passing attempt still requires its own marker and approval.
+			// A subsequent passing attempt needs a new close approval; the plain
+			// ledger line already stands for the latest receipt.
 			qualityCommand(t, issueRunArgs(1, "green", "TestValue")...)
-			deny("task-1", "--expect", m[1])
-			ledger = strings.Replace(ledger, line(1, one), line(1, receipt("1")), 1)
-			qualityCLIFile(t, f.root, workspace+"progress.md", ledger)
 			deny("task-1", "--expect", m[1])
 			// Neither task 2's receipt nor closure is required to close task 1.
 			f.success("close", "task-1", "--expect", f.token("close", "task-1", "--dry-run"))
@@ -460,7 +455,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 				t.Fatalf("task close affected the wrong Issue: %+v", issues)
 			}
 			qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-			qualityCLIFile(t, f.root, workspace+"progress.md", ledger+line(2, receipt("2")))
+			qualityCLIFile(t, f.root, workspace+"progress.md", ledger+"- Task 2: complete\n")
 			deny("task-2", "--expect", m[1])
 			closeAttempts := 1
 			if kind == "github" {

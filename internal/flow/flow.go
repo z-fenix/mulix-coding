@@ -99,13 +99,21 @@ var Table = []Transition{
 		Event:     EventSpecComplete,
 		From:      PhaseSpecify,
 		To:        PhaseDesign,
-		GuardRefs: []string{"spec-artifact-present", "acceptance-criteria-present", "spec-approved", "design-track-architectural", "amendment-current"},
+		GuardRefs: []string{"acceptance-criteria-present", "spec-approved", "amendment-current"},
+		// The exit records the classification (ADR 0010); the track only
+		// moves up, so this exit is always open.
+		Effect: func(s *State) {
+			s.DesignTrack = TrackArchitectural
+		},
 	},
 	{
 		Event:     EventDesignSkipped,
 		From:      PhaseSpecify,
 		To:        PhaseTasks,
-		GuardRefs: []string{"spec-artifact-present", "acceptance-criteria-present", "spec-approved", "design-track-bounded", "amendment-current"},
+		GuardRefs: []string{"acceptance-criteria-present", "spec-approved", "design-track-bounded", "amendment-current"},
+		Effect: func(s *State) {
+			s.DesignTrack = TrackBounded
+		},
 	},
 	{
 		// Design has no skip event: it ends in an explicit approval.
@@ -118,7 +126,7 @@ var Table = []Transition{
 		Event:     EventTasksComplete,
 		From:      PhaseTasks,
 		To:        PhaseBuild,
-		GuardRefs: []string{"tasks-artifact-present", "tasks-have-task-sections", "acceptance-matrix-complete", "amendment-current"},
+		GuardRefs: []string{"tasks-have-task-sections", "acceptance-matrix-complete", "amendment-current"},
 	},
 	{
 		Event:     EventBuildComplete,
@@ -133,7 +141,7 @@ var Table = []Transition{
 		Event:     EventVerifyPass,
 		From:      PhaseVerify,
 		To:        PhaseArchive,
-		GuardRefs: []string{"verification-report-present", "verify-result-pass", "verification-evidence-current", "review-approval-current", "amendment-current"},
+		GuardRefs: []string{"verification-evidence-current", "review-approval-current", "amendment-current"},
 		Effect: func(s *State) {
 			s.ArchiveConfirmation = ArchivePending
 		},

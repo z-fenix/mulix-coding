@@ -42,7 +42,8 @@ if [ $# -eq 3 ]; then
   fi
 elif [ -d "$plan" ]; then
   case "$n" in ''|0*|*[!0-9]*) printf 'task-brief: expected a positive task number\n' >&2; exit 2 ;; esac
-  dir=$("${BASH:-bash}" "$here/sdd-workspace" "$plan")
+  # A native brief goes to the context's scratch: no guard reads it.
+  dir=$("${BASH:-bash}" "$here/sdd-workspace" --scratch "$plan")
   out="$dir/task-${n}-brief.md"
   if [ -L "$out" ] || { [ -e "$out" ] && [ ! -f "$out" ]; }; then
     printf 'task-brief: refusing unsafe brief path %s\n' "$out" >&2

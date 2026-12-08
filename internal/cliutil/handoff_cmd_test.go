@@ -42,7 +42,7 @@ func TestHandoffSkipsClosedHistoricalTaskAndIsReadOnly(t *testing.T) {
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
 	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting", "Implement Value"))
 	issueTaskEvidence(t, root)
-	id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
+	id := mustTaskReceipt(t, 1)
 	ledger := ".mulix/.runtime/issue/sdd/issues/progress.md"
 	body := fmt.Sprintf("# SDD progress — plan: %s\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n", s.TasksDir, id, strings.Repeat("a", 32))
 	qualityCLIFile(t, root, ledger, body)
@@ -149,7 +149,7 @@ func TestHandoffUsesCurrentReceiptWithoutRecordingOrRerunning(t *testing.T) {
 	s := setupSingleIssueCheck(t, root)
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue"))
 	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
-	id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
+	id := mustTaskReceipt(t, 1)
 	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n")
 	before := trackerRead(t, state.PathFor(root, s.Change))
 	v := readHandoffFixture(t)

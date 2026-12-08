@@ -136,7 +136,8 @@ if [ $# -eq 3 ]; then
   fi
 elif [ -d "$plan" ]; then
   case "$n" in ''|0*|*[!0-9]*) printf 'task-brief: expected a positive task number\n' >&2; exit 2 ;; esac
-  dir=$("${BASH:-bash}" "$here/sdd-workspace" "$plan")
+  # A native brief goes to the context's scratch: no guard reads it.
+  dir=$("${BASH:-bash}" "$here/sdd-workspace" --scratch "$plan")
   out="$dir/task-${n}-brief.md"
   if [ -L "$out" ] || { [ -e "$out" ] && [ ! -f "$out" ]; }; then
     printf 'task-brief: refusing unsafe brief path %s\n' "$out" >&2
@@ -198,14 +199,12 @@ in its section of `progress.md`. Leave task documents unchanged. For a legacy
 skipped steps and fenced examples. If extraction fails, resolve it before
 recording completion.
 
-For a native directory, run
-`mulix test receipt --task N --plan-path "$PLAN_FILE" --id-only`.
-Only on success, use the exact returned ID in `- Task N: complete (receipt <id>)`.
-Record review status and other details under that line. A new runner receipt
-needs its own closure; keep previous entries as history.
+For a native directory, append `- Task N: complete` once the task's
+`mulix test run` GREEN/CHECK has passed; the guards take its latest receipt
+from state. Record review status and other details under that line. A new
+runner receipt needs its own closure; keep previous entries as history.
 
-For a legacy `tasks.md`, run `mulix test receipt --task N` and append one of
-these items only on success:
+For a legacy `tasks.md`, append one of these items once that run passed:
 MULIX_STATUS
 IFS= read -r -d '' MULIX_IMPLEMENTER_STATUS <<'MULIX_STATUS' || true
     Approved plan: [PLAN_FILE]; task number: [N].
@@ -223,21 +222,21 @@ export MULIX_SDD_COMPLETE MULIX_IMPLEMENTER_STATUS
 patch "$sp/subagent-driven-development/SKILL.md" 's{ruling at the cap — append the completion line to the ledger in the same\nmessage as your other bookkeeping:\n}{$ENV{MULIX_SDD_COMPLETE}}g'
 patch "$sp/subagent-driven-development/implementer-prompt.md" 's{(    It contains the full task text from the plan\.\n)}{${1}$ENV{MULIX_IMPLEMENTER_STATUS}}g'
 unset MULIX_SDD_COMPLETE MULIX_IMPLEMENTER_STATUS
-patch "$sp/executing-plans/SKILL.md" 's{tests, keeps the full output in the workspace, prints the tail, and — only\nif they pass — appends the completion line to the ledger:\n\n`Task <N>: complete \(commits <base7>\.\.<head7>, tests: <command> → <result>\)`\n}{tests, keeps the full output in the workspace, and prints the tail. Only\nif they pass, it refreshes this task\x27s brief from the approved plan via\n`task-brief`, then appends the completion list item to the ledger:\n\nNative completion is `- Task N: complete (receipt <id>)`, with the exact\nvalidated receipt ID. Legacy completion keeps `- Task N: complete`.\nThe command, result, and commit range follow as separate ledger items.\n\nFor a native task directory, record verified steps in that task\x27s ledger\nsection, without editing task Markdown. For a legacy `tasks.md`, mark only\nverified steps in that file; skipped steps and fenced examples keep their\noriginal markers. A failed receipt check or brief refresh records no\ncompletion; resolve it before continuing.\n}g'
+patch "$sp/executing-plans/SKILL.md" 's{tests, keeps the full output in the workspace, prints the tail, and — only\nif they pass — appends the completion line to the ledger:\n\n`Task <N>: complete \(commits <base7>\.\.<head7>, tests: <command> → <result>\)`\n}{tests, keeps the full output in the workspace, and prints the tail. Only\nif they pass, it refreshes this task\x27s brief from the approved plan via\n`task-brief`, then appends the completion list item to the ledger:\n\nCompletion is `- Task N: complete`; the guards take the task\x27s latest\nGREEN/CHECK receipt from state. The commit range follows as a separate\nledger item. A legacy `tasks.md` still passes `-- <test command>` and records\nits command and result.\n\nFor a native task directory, record verified steps in that task\x27s ledger\nsection, without editing task Markdown. For a legacy `tasks.md`, mark only\nverified steps in that file; skipped steps and fenced examples keep their\noriginal markers. A failed brief refresh records no completion; resolve\nit before continuing.\n}g'
 
 # Inline uses the already recorded native GREEN/CHECK for closure. Keep
 # the helper's generic argv contract, but hand it the read-only check.
-patch "$sp/executing-plans/SKILL.md" 's{- The final test run for the task passed — `task-done` is that run, and\n  it writes the command and result into the ledger line\.}{- The task\x27s `mulix test run` GREEN/CHECK passed. At closure, `task-done`\n  verifies its existing receipt and records the check; do not rerun the suite.}g'
-patch "$sp/executing-plans/SKILL.md" 's{Run this skill\x27s `scripts/task-done PLAN_FILE N BASE -- <test command>`\nby its absolute path, from the working tree you\x27re executing in, with the test command the brief names for the whole task\. It runs the\ntests, keeps the full output in the workspace, and prints the tail\. Only\nif they pass, it refreshes this task\x27s brief from the approved plan via\n`task-brief`, then appends the completion list item to the ledger:}{Run `bash <skills-dir>/executing-plans/scripts/task-done PLAN_FILE N BASE -- mulix test receipt --task N`\nfrom the project root after the planned GREEN/CHECK has executed. The helper\nkeeps the receipt-check output in the workspace. Both the `task-brief`\nrefresh and the receipt check must succeed before it appends the completion\nlist item to the ledger:}g'
-perl -pi -e 's{task-done: run tests, ledger the result; mark todo complete}{task-done: check existing receipt; mark todo complete}g' "$sp/executing-plans/SKILL.md"
+patch "$sp/executing-plans/SKILL.md" 's{- The final test run for the task passed — `task-done` is that run, and\n  it writes the command and result into the ledger line\.}{- The task\x27s `mulix test run` GREEN/CHECK passed. Its receipt stays in\n  state, where the transition guards check it; do not rerun the suite.}g'
+patch "$sp/executing-plans/SKILL.md" 's{Run this skill\x27s `scripts/task-done PLAN_FILE N BASE -- <test command>`\nby its absolute path, from the working tree you\x27re executing in, with the test command the brief names for the whole task\. It runs the\ntests, keeps the full output in the workspace, and prints the tail\. Only\nif they pass, it refreshes this task\x27s brief from the approved plan via\n`task-brief`, then appends the completion list item to the ledger:}{Run `bash <skills-dir>/executing-plans/scripts/task-done PLAN_FILE N BASE`\nfrom the project root after the planned GREEN/CHECK has executed. The\n`task-brief` refresh must succeed before it appends the completion list item\nto the ledger:}g'
+perl -pi -e 's{task-done: run tests, ledger the result; mark todo complete}{task-done: ledger the completion; mark todo complete}g' "$sp/executing-plans/SKILL.md"
 # Only the standard task-done log is retained; ad-hoc output is temporary.
-patch "$sp/executing-plans/SKILL.md" 's{context for the rest of the session\. Redirect long test output to a file\nin the workspace and read its tail; read a brief, not the whole plan\.}{context for the rest of the session. Under mulix, query\n`mulix context show --field scratch-dir` with the current identity and put\nad-hoc RED, rerun, debug and build output in its `verification/` directory.\nKeep command/result summaries and relevant RED/GREEN evidence in the existing\ntask report and ledger. Only task-done maintains `task-N-tests.log` in the\nretained workspace. Read a brief, not the whole plan.}g'
+patch "$sp/executing-plans/SKILL.md" 's{context for the rest of the session\. Redirect long test output to a file\nin the workspace and read its tail; read a brief, not the whole plan\.}{context for the rest of the session. Under mulix, query\n`mulix context show --field scratch-dir` with the current identity and put\nad-hoc RED, rerun, debug and build output in its `verification/` directory.\nKeep command/result summaries in the ledger; the runner keeps RED/GREEN\nevidence in state. Read a brief, not the whole plan.}g'
 
 # Bind resumed progress to the plan path, not a basename for native plans.
 IFS= read -r -d '' MULIX_INLINE_RESUME <<'MULIX_RESUME' || true
 - Check for this plan's ledger at `<workspace>/progress.md`. If its first
   line names your plan path, resume at the first task without current closure.
-  Native closure names the latest GREEN/CHECK receipt. A retry or changed
+  Native closure needs the latest GREEN/CHECK receipt in state. A retry or changed
   task definitions can make old entries historical. Legacy `- Task <N>: complete`
   records still count in legacy plans. After compaction, use the ledger and
   `git log` rather than recollection.
@@ -246,8 +245,8 @@ MULIX_RESUME
 IFS= read -r -d '' MULIX_SDD_RESUME <<'MULIX_RESUME' || true
 If the first line names the approved plan path, resume at the first task
 without current closure. For native plans the identity is the Mulix-root-relative
-`issues/` directory; a `- Task N: complete (receipt <id>)` line must name the
-latest valid task receipt. Later tasks can advance the source without undoing
+`issues/` directory; a `- Task N: complete` line counts only while state
+holds the task's latest valid receipt. Later tasks can advance the source without undoing
 that closure. A superseded receipt or changed task definitions make previous
 entries historical. Legacy plans still accept their original completion lines.
 
@@ -263,7 +262,7 @@ unset MULIX_INLINE_RESUME MULIX_SDD_RESUME
 # Runtime ledger tools and templates are mulix-owned. Apply their canonical
 # overlay after upstream rewrites so future syncs keep the sectioned format.
 for skill in executing-plans subagent-driven-development; do
-  patch "$sp/$skill/SKILL.md" 's{- Create the ledger with its identity as the first line:\n  `# SDD ledger — plan: <plan file path>`\.}{- Initialize the ledger with `bash ../subagent-driven-development/scripts/progress-init PLAN_FILE`\n  (path relative to this skill directory), then follow\n  [the shared ledger format](../subagent-driven-development/progress-format.md).\n  It preserves the first-line identity and all existing history. Native\n  closure requires a receipt ID; plain completion lines count only for legacy plans.}g'
+  patch "$sp/$skill/SKILL.md" 's{- Create the ledger with its identity as the first line:\n  `# SDD ledger — plan: <plan file path>`\.}{- Initialize the ledger with `bash ../subagent-driven-development/scripts/progress-init PLAN_FILE`\n  (path relative to this skill directory), then follow\n  [the shared ledger format](../subagent-driven-development/progress-format.md).\n  It preserves the first-line identity and all existing history. A native\n  completion line counts only with the task\x27s latest receipt in state.}g'
 done
 cp -R "$repo/scripts/superpowers-overrides/." "$sp/"
 

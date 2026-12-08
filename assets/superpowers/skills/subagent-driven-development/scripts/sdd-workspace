@@ -28,12 +28,17 @@
 # Single source of truth for the workspace location, so task-brief and
 # review-package cannot drift to different directories.
 #
+# mulix: a native plan's runtime workspace keeps only what guards read (the
+# plan-path marker and progress.md). --scratch prints the plan's directory in
+# the context's scratch instead, home to its briefs, implementer reports and
+# review packages; a legacy plan keeps them in its workspace.
+#
 # The repository is the current directory's (see sdd-repo). -C DIR runs as
 # if started in DIR, the way git -C does: a caller working on another
 # checkout or worktree needs no `cd DIR ;` prefix, a compound that harnesses
 # cannot allowlist because DIR differs on every run (#1799).
 #
-# Usage: sdd-workspace [-C DIR] PLAN_PATH
+# Usage: sdd-workspace [-C DIR] [--scratch] PLAN_PATH
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -42,9 +47,14 @@ if [ "${1:-}" = "-C" ]; then
   cd "$2"
   shift 2
 fi
+scratch=false
+if [ "${1:-}" = --scratch ]; then
+  scratch=true
+  shift
+fi
 
 if [ $# -ne 1 ]; then
-  echo "usage: sdd-workspace [-C DIR] PLAN_PATH" >&2
+  echo "usage: sdd-workspace [-C DIR] [--scratch] PLAN_PATH" >&2
   exit 2
 fi
 
@@ -107,6 +117,24 @@ if [ "$artifact_mode" = native ]; then
     ! printf '%s\n' "$plan_id" | cmp -s "$dir/plan-path" -; then
     printf 'sdd-workspace: existing workspace is not bound to %s\n' "$plan_id" >&2
     exit 2
+  fi
+  if [ "$scratch" = true ]; then
+    scratch_root=$(cd "$mulix_root" && mulix context show --field scratch-dir) || exit 1
+    if command -v cygpath >/dev/null 2>&1; then
+      scratch_root=$(cygpath -m "$scratch_root") || exit 1
+    fi
+    case "$scratch_root" in
+      /*|[A-Za-z]:/*) ;;
+      *) printf 'sdd-workspace: no scratch directory for this context\n' >&2; exit 2 ;;
+    esac
+    out="$scratch_root/sdd/${approved##*/}"
+    (umask 077; mkdir -p -- "$out")
+    if [ -L "$scratch_root" ] || [ -L "$scratch_root/sdd" ] || [ -L "$out" ]; then
+      printf 'sdd-workspace: refusing linked scratch workspace %s\n' "$out" >&2
+      exit 2
+    fi
+    printf '%s\n' "$out"
+    exit 0
   fi
 else
   [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }

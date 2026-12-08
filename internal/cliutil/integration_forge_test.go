@@ -20,8 +20,10 @@ func TestIntegrationForgeSquashRequiresCurrentMatchedRequest(t *testing.T) {
 		qualityCLIFile(t, f.fake, "pull.json", fmt.Sprintf(`{"id":%d,"number":5,"state":%q,"merged":%t,"merged_at":%s,"merge_commit_sha":%q,"head":{"sha":%q},"base":{"ref":%q,"repo":{"id":42,"full_name":"team/project"}}}`, id, status, merged, mergedAt, result, source, base))
 	}
 	request("open", false, "null", "main", head, 700)
+	// The forge's merge of the linked request is the human's archive choice
+	// (ADR 0010): no archive_confirmation is set on this route.
+	rejectDeliveryCommand(t, "archive_confirmation confirmed", "guard", "archived")
 	qualityCommand(t, "integration", "link", "5")
-	qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
 	original := trackerRead(t, state.PathFor(root, "quality"))
 	rejectDeliveryCommand(t, "not verifiably merged", "guard", "archived")
 	request("closed", false, "null", "main", head, 700)
