@@ -122,12 +122,14 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
                 return f'{suite}:{file}:{test}'
             def karate(file, scenario):
                 return ref('karate', f'{runtime}/tests/{file}', f'{runtime}/tests/{file}#{scenario}')
-            def task_doc(n, filename, heading, proof):
-                put(f'{plan}/{n:02d}-{filename}.md', f'## Task {n}: {heading}\n\n{proof}\n')
+            def task_doc(n, filename, title, what, blocked='None (can start immediately)'):
+                put(f'{plan}/{n:02d}-{filename}.md', f'# {title}\n\n## What to build\n\n{what}\n\n## Acceptance criteria\n\n'
+                    '- [ ] AC-001 Each endpoint returns its specified value.\n\n## Blocked by\n\n' + blocked + '\n')
 
-            task_doc(1, 'first-endpoint', 'Implement first endpoint', 'The first endpoint returns 2.')
-            task_doc(2, 'second-endpoint', 'Implement second endpoint', 'The second endpoint returns 3.')
-            task_doc(3, 'check-docs', 'Check docs', 'The API notes spell the documented route correctly.')
+            task_doc(1, 'first-endpoint', 'api: the first endpoint returns its value', 'The first endpoint returns 2.')
+            task_doc(2, 'second-endpoint', 'api: the second endpoint returns its value', 'The second endpoint returns 3.',
+                     '- api: the first endpoint returns its value')
+            task_doc(3, 'check-docs', 'docs: the API notes name the first route', 'The API notes spell the documented route correctly.')
             put('.mulix/quality.yaml', json.dumps(dict(schema='mulix.quality.v1', suites=[
                 dict(id='karate', format='karate-jsonl', karate=dict(version='2.1.5.RC1', sha256=jar_sha, environment='smoke', env=['SMOKE_URL'])),
                 dict(id='docs', format='json', cwd='.', command=[sys.executable, '-I', '-B', 'check-docs.py']),

@@ -27,7 +27,7 @@ func nativeApprovalFixture(t *testing.T) Project {
 	}
 	put(t, p.Root, p.SpecPath, nativeSpecFixture)
 	put(t, p.Root, p.DesignPath, "# Approved design\nPreserve the requested value without changing the API.\n")
-	put(t, p.Root, p.TasksDir+"/01-value.md", planFixture)
+	put(t, p.Root, p.TasksDir+"/01-value.md", nativeTaskCard("value: the requested value comes back unchanged"))
 	put(t, p.Root, PolicyPath, policyFixture)
 	put(t, p.Root, "go.mod", "module fixture\n\ngo 1.27.0\n")
 	put(t, p.Root, "value.go", exactValueImplementation)
@@ -59,25 +59,24 @@ func TestNegative(t *testing.T) {
 func putNativeValueCheck(t *testing.T, p Project, id int, slug, test string) string {
 	t.Helper()
 	rel := fmt.Sprintf("%s/%02d-%s.md", p.TasksDir, id, slug)
-	const matrix = `tasks:
-  - number: %[1]d
-    kind: verification
-    reason: verify an existing value path without implementing it
-cases:
-  - id: TC-%03[1]d
-    criterion: AC-001
-    task: %[1]d
-    point: %[2]s
-    given: a signed integer input
-    when: the caller requests the value
-    then: the original value is preserved
-    suite: unit
-    test: fixture#%[3]s
-    file: value_test.go
-`
 	behavior := strings.ReplaceAll(slug, "-", " ")
-	put(t, p.Root, rel, fmt.Sprintf("## Task %d: Verify %s\n\n", id, behavior)+"```mulix-tests\n"+fmt.Sprintf(matrix, id, behavior, test)+"```\n")
+	put(t, p.Root, rel, nativeTaskCard(fmt.Sprintf("value: %s is verified by %s", behavior, test)))
 	return rel
+}
+
+// nativeTaskCard is a Matt-shaped native task document that delivers the
+// fixture spec's AC-001; blockers are the titles of the tasks blocking it.
+func nativeTaskCard(title string, blockers ...string) string {
+	return taskCardFixture(title, "- [ ] AC-001 The requested value is returned unchanged.\n", blockers...)
+}
+
+func taskCardFixture(title, criteria string, blockers ...string) string {
+	blocked := NoBlockers + "\n"
+	if len(blockers) > 0 {
+		blocked = "- " + strings.Join(blockers, "\n- ") + "\n"
+	}
+	return "# " + title + "\n\n## What to build\n\nThe value path returns the caller's value.\n\n" +
+		"## Acceptance criteria\n\n" + criteria + "\n## Blocked by\n\n" + blocked
 }
 
 func mustLoadQualityContract(t *testing.T, p Project) Contract {
@@ -246,7 +245,12 @@ func TestAmendmentRetainsReceiptsOnlyForUnchangedDependencyPrefix(t *testing.T) 
 		{"test input changed", "value_test.go", "\nfunc TestAnotherValue(t *testing.T) { if Value(17) != 17 { t.Fail() } }\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			editQualityInput(t, p, tc.path, func(text string) string { return text + tc.added })
+			editQualityInput(t, p, tc.path, func(text string) string {
+				if tc.path == predecessor {
+					return strings.Replace(text, "## Acceptance criteria", strings.TrimPrefix(tc.added, "\n")+"\n## Acceptance criteria", 1)
+				}
+				return text + tc.added
+			})
 			live := mustLoadQualityContract(t, p)
 			changed := p
 			changed.AmendedContract = mustContractVersion(t, p, live)

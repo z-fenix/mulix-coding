@@ -162,8 +162,8 @@ func TestIssueTaskDocumentsAndKarateScopes(t *testing.T) {
 		put(t, p.Root, rel, "fixture\n")
 	}
 	file1, file2 := p.TasksDir+"/01-value.md", p.TasksDir+"/002-read.md"
-	body1 := "## Task 1: A real check\n\nSave the value.\n"
-	body2 := "## Task 2: A second check\n\nRead it back.\n"
+	body1 := taskCardFixture("value: a saved value is kept", "- [ ] AC-001 The requested value is returned unchanged.\n")
+	body2 := taskCardFixture("value: a saved value reads back", "- [ ] AC-002 The persisted value can still be retrieved.\n", "value: a saved value is kept")
 	put(t, p.Root, file1, body1)
 	put(t, p.Root, file2, body2)
 

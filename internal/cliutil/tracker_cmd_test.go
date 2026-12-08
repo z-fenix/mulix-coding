@@ -30,9 +30,9 @@ const fakeTrackerRepoURL = "https://tracker.example.test/api/v3/repos/team/proje
 const (
 	nativeSpecHead  = "# Spec: value returns two\n\n## Problem Statement\n\nCallers cannot get two.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) "
 	nativeSpecTail  = "\n\n## Implementation Decisions\n\n- The value module returns two.\n\n## Testing Decisions\n\n- **Value seam**: the public function.\n\n## Out of Scope\n\n- Other values.\n\n## Further Notes\n\n- None.\n"
-	fakeTrackerSpec = nativeSpecHead + "Value returns two." + nativeSpecTail
+	fakeTrackerSpec = nativeSpecHead + "Value returns exactly two." + nativeSpecTail
 	// fakeTrackerSpecBody is what the spec Issue's body carries after its marker.
-	fakeTrackerSpecBody = "## Problem Statement" + "\n\nCallers cannot get two.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Value returns two." + nativeSpecTail
+	fakeTrackerSpecBody = "## Problem Statement" + "\n\nCallers cannot get two.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Value returns exactly two." + nativeSpecTail
 )
 
 type fakeHostedIssue struct {
@@ -455,7 +455,7 @@ func TestPublishRequiresExactApproval(t *testing.T) {
 	}
 	preview := f.success("publish", "--dry-run")
 	m := trackerTestToken.FindStringSubmatch(preview)
-	if m == nil || !strings.Contains(preview, "tracker.example.test") || !strings.Contains(preview, "team/project") || !strings.Contains(preview, "Title: Spec: value returns two") || !strings.Contains(preview, "(US 1) Value returns two.") {
+	if m == nil || !strings.Contains(preview, "tracker.example.test") || !strings.Contains(preview, "team/project") || !strings.Contains(preview, "Title: Spec: value returns two") || !strings.Contains(preview, "(US 1) Value returns exactly two.") {
 		t.Fatalf("dry run omitted target, body or token:\n%s", preview)
 	}
 	if f.posts() != 0 || trackerRead(t, state.PathFor(f.root, f.s.Change)) != before {
@@ -813,8 +813,9 @@ func TestPublishTasksResumesPartialBatch(t *testing.T) {
 	saveStateForTest(t, f.root, s)
 	qualityCLIFile(t, f.root, quality.PolicyPath, issueTaskPolicy)
 	for n := 1; n <= 3; n++ {
-		body := issueTaskText(n, fmt.Sprintf("Task %d definition", n), "code", fmt.Sprintf("TestTask%d", n))
-		qualityCLIFile(t, f.root, fmt.Sprintf("%s/%02d-definition.md", s.TasksDir, n), body+"Dependencies: follow the previous task.\n")
+		body := issueTaskText(n, fmt.Sprintf("definition %d", n), "code", fmt.Sprintf("TestTask%d", n))
+		body = strings.Replace(body, "## Acceptance criteria", "Dependencies: follow the previous task.\n\n## Acceptance criteria", 1)
+		qualityCLIFile(t, f.root, fmt.Sprintf("%s/%02d-definition.md", s.TasksDir, n), body)
 	}
 	if _, err := f.run("publish", "spec", "--dry-run"); err == nil {
 		t.Fatal("spec draft publication was allowed outside specify")
@@ -843,16 +844,16 @@ func TestPublishTasksResumesPartialBatch(t *testing.T) {
 	f.success("preview", "task-2")
 	f.success("publish", "tasks", "--expect", f.token("publish", "tasks", "--dry-run"))
 	remote := f.remote()
-	if f.posts() != 4 || len(remote) != 4 || !strings.Contains(remote[3].Body, "Parent spec: #10\n") || !strings.Contains(remote[3].Body, "Dependencies: follow the previous task.") || !strings.Contains(remote[3].Body, "## Task 3:") {
+	if f.posts() != 4 || len(remote) != 4 || !strings.Contains(remote[3].Body, "\n\n## Parent\n\nSpec: value returns two #10\n\n## What to build\n") || !strings.Contains(remote[3].Body, "Dependencies: follow the previous task.") || remote[3].Title != "value: definition 3" || strings.Contains(remote[3].Body, "# value:") {
 		t.Fatalf("task did not preserve the full definition and verified parent spec link: %+v", remote)
 	}
 
 	// Applying a task snapshot changes exactly that task, not its spec.
 	task := filepath.Join(f.root, s.TasksDir, "03-definition.md")
-	remote[3].Body += "Approved task amendment.\n"
+	remote[3].Body = addTaskNote(remote[3].Body, "Approved task amendment.")
 	f.setRemote(remote)
 	f.success("apply", "task-3", "--expect", f.token("preview", "task-3"))
-	if trackerRead(t, task) != remote[3].Body || trackerRead(t, filepath.Join(f.root, s.SpecPath)) != fakeTrackerSpec || f.posts() != 4 {
+	if trackerRead(t, task) != "# value: definition 3\n\n"+remote[3].Body || trackerRead(t, filepath.Join(f.root, s.SpecPath)) != fakeTrackerSpec || f.posts() != 4 {
 		t.Fatal("task apply wrote outside the bound snapshot")
 	}
 

@@ -18,30 +18,31 @@ Keep the plan inside the approved scope; executor choice belongs to build.
 - Size each task to fit in a single fresh context window.
 - Put prefactoring first: make the change easy, then make the easy change. A
   wide mechanical refactor runs expand, migrate in batches, then contract.
-- An enabling-only task names the behavior and the task it unlocks, plus its
-  own executable check.
-- Give every task one `**Blocked by:**` line: `none`, or active IDs such as
-  `Task 2, Task 4`. Order blockers before dependents. Name shared files, ports,
-  data and fixtures; a missing blocker is not proof tasks can run in parallel.
+- An enabling-only task names the behavior and the task it unlocks.
+- Order blockers before dependents. Name shared files, ports, data and
+  fixtures; a missing blocker is not proof tasks can run in parallel.
 
 ## Write each task card
 
-Fill `.mulix/templates/issue-task-template.md` as one `NN-short-name.md` per
-task in the pinned `tasks_dir`. Number the first plan `1..n`; after a
+Copy `.mulix/templates/issue-task-template.md` to one `NN-short-name.md` per
+task in the pinned `tasks_dir`; the file is the task Issue. The filename's
+number is the task's identity: number the first plan `1..n`; after a
 structural amendment follow `task_order` without renumbering. An empty
 `tasks_dir` is a legacy change with no plan template: unless its `tasks_path`
 plan is already written, ask the human to run `setup-mulix` and register it
 again with `mulix new`.
 
-- Stay at module level: behavior, seam, modules and interfaces. No file paths,
-  code or test cases; the implementer derives them with `tdd`.
-- Tests drive the seams the spec's Testing Decisions confirmed. A task that
-  needs a new seam proposes it in the breakdown for the human to confirm and
-  records it on the card; a change to acceptance goes back to specify.
-- Together the cards deliver every AC. Tests are named when they run, and
-  verify maps each AC to them.
-- Code tasks run `--stage red` then `--stage green`; a task with no behavior
-  to drive red runs a reasoned `--stage check`.
+- **Title:** the H1 `# <area>: <behavior>`, a statement of what holds once the
+  task lands, unique in the plan. No task number or change ID.
+- **What to build:** the end-to-end behavior from the user's view; add the seam
+  the tests drive, module-level interfaces and shared resources when needed.
+  No file paths, code, test cases or layered steps: the implementer derives
+  them with `tdd`. A new seam is proposed in the breakdown for the human to
+  confirm; a change to acceptance goes back to specify.
+- **Acceptance criteria:** `- [ ] AC-NNN <text>` lines quoting the spec's
+  criteria exactly; together the tasks deliver every AC.
+- **Blocked by:** one `- <title>` line per blocking task, its exact H1, or
+  `None (can start immediately)`. Mulix adds `## Parent` when publishing.
 
 ## Confirm once and advance
 
@@ -69,6 +70,7 @@ mulix guard tasks-complete
 mulix state transition tasks-complete
 ```
 
-The guard checks every task section and the AC → TC matrix; on a remote
-tracker every task must also be bound and current. Revising an existing plan
+The guard checks every card's title and sections, the quoted criteria and
+their coverage, and the blocker titles; on a remote tracker every task must
+also be bound and current. Revising an existing plan
 uses the amendment route in `mulix-using`.

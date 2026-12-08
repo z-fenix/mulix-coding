@@ -25,20 +25,8 @@ type dependencyHint struct {
 	ids   []int
 }
 
-// TaskBlockers returns the task IDs that task id's card lists under
-// **Blocked by:**. A card without the line has no blockers; an unreadable
-// line is an error rather than a guess.
-func TaskBlockers(md string, id int) ([]int, error) {
-	hint, present := taskDependencies(md)[id]
-	if !present {
-		return nil, nil
-	}
-	if !hint.known {
-		return nil, fmt.Errorf("Task %d has an unreadable **Blocked by:** line; list `none` or active Task IDs such as `Task 2, Task 4`", id)
-	}
-	return hint.ids, nil
-}
-
+// taskDependencies reads a legacy plan's **Blocked by:** lines. Native task
+// documents name their blockers by title, resolved by quality's reader.
 func taskDependencies(md string) map[int]dependencyHint {
 	hints := map[int]dependencyHint{}
 	id := 0
@@ -90,13 +78,13 @@ func HandoffTasks(root string, s flow.State) ([]HandoffTask, string, string, err
 	hints := map[int]dependencyHint{}
 	paths := map[int]string{}
 	if p.TasksDir != "" {
-		docs, err := quality.ReadTaskSnapshotInputs(p)
+		docs, err := quality.ReadTaskDocuments(p)
 		if err != nil {
 			return nil, "", "", err
 		}
 		for _, doc := range docs {
 			paths[doc.Number] = doc.Path
-			hints[doc.Number] = taskDependencies(string(doc.Markdown))[doc.Number]
+			hints[doc.Number] = dependencyHint{known: true, ids: doc.Blockers}
 		}
 	} else {
 		data, err := quality.ReadProjectFile(root, p.TasksPath)

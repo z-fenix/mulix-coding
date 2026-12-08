@@ -11,8 +11,9 @@ the breakdown or the revised task is enough.
 
 1. Run `mulix tracker publish tasks --dry-run`. It shows every Issue to
    create and every link to record: each task under the spec Issue, and each
-   task blocked by the tasks on its **Blocked by:** line. Present this exact
-   plan as the breakdown to confirm.
+   task blocked by the tasks its Blocked by section names. Each task Issue is
+   titled by its H1, and its body opens with a generated `## Parent` naming
+   the spec Issue. Present this exact plan as the breakdown to confirm.
 2. On the human's clear yes to that plan, run
    `mulix tracker publish tasks --expect TOKEN`. If the token no longer
    matches, show the fresh preview and ask again; never route around it.

@@ -252,12 +252,13 @@ func TestIssueLayoutLedger(t *testing.T) {
 	const runtime = ".mulix/.runtime/native"
 	s.SpecPath, s.TasksDir, s.ReportPath = runtime+"/spec.md", runtime+"/issues", runtime+"/report.md"
 	// Native task documents declare no tests (ADR 0009); runs name them.
-	task := func(n, tc, title, name string) string {
-		return "## Task " + n + ": " + title + "\n\nConfirm the documented behavior (" + tc + ", fixture#" + name + ").\n"
+	task := func(title, name, extra string) string {
+		return "# value: " + title + "\n\n## What to build\n\nConfirm the documented behavior (fixture#" + name + ").\n" + extra +
+			"\n## Acceptance criteria\n\n- [ ] AC-001 Value returns two.\n\n## Blocked by\n\n" + quality.NoBlockers + "\n"
 	}
 	checkRun := []string{sessionTestBin, "test", "run", "--task", "1", "--stage", "check", "--test", "unit:value_test.go:fixture#TestValue", "--reason", "Confirm the documented behavior already works."}
-	first := task("1", "TC-001", "Document Value", "TestValue") + "\n- [ ] **Step 1: Inspect Value**\n"
-	second := task("2", "TC-002", "Document Caller", "TestCaller") + "\n~~~~markdown\n## Task 55: Example only\n~~~\n~~~~\n"
+	first := task("Value is documented", "TestValue", "\n- [ ] **Step 1: Inspect Value**\n")
+	second := task("its caller is documented", "TestCaller", "\n~~~~markdown\n## Task 55: Example only\n~~~\n~~~~\n")
 	for rel, data := range map[string]string{
 		s.SpecPath:                   "# Spec: value returns two\n\n## Problem Statement\n\nNo value.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Value returns two.\n\n## Implementation Decisions\n\n- None.\n\n## Testing Decisions\n\n- **Value seam**: the function.\n\n## Out of Scope\n\n- None.\n\n## Further Notes\n\n- None.\n",
 		s.TasksDir + "/01-value.md":  first,
@@ -339,7 +340,10 @@ input=$2
 shift 2
 export binary input
 mulix() {
-  if [ "$1" = _task-input ]; then printf '\nChanged during brief refresh.\n' >> "$input"; fi
+  if [ "$1" = _task-input ]; then
+    body=$(cat "$input"; printf x); body=${body%x}
+    printf '%s' "${body/'## Acceptance criteria'/$'Changed during brief refresh.\n\n## Acceptance criteria'}" > "$input"
+  fi
   "$binary" "$@"
 }
 export -f mulix

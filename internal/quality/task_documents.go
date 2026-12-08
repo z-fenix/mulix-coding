@@ -16,17 +16,19 @@ import (
 
 // TaskDocument is one native task's approved input. Path is slash-separated
 // and relative to the Mulix root; Markdown is the complete, unchanged file.
+// Title and Blockers are filled only by the validated readers: the task's H1
+// and the IDs of the active tasks its Blocked by section names.
 type TaskDocument struct {
 	Number   int
 	Path     string
 	Markdown []byte
+	Title    string
+	Blockers []int
 }
 
 var errNoTaskDocuments = errors.New("no task documents")
 
 var issueFilename = regexp.MustCompile(`^([0-9]{2,})-[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*\.md$`)
-var taskHeading = regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+Task(?:[ \t]+|$)`)
-var issueTaskHeading = regexp.MustCompile(`^ {0,3}##[ \t]+Task[ \t]+([1-9][0-9]*):[ \t]+\S.*$`)
 
 // ReadTaskDocuments returns the whole validated native plan in execution order.
 // It checks the same acceptance contract and suite mapping the runner uses;
@@ -130,19 +132,31 @@ func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
 	if p.SpecPath != layout.ChangeRuntimePath(p.Change, layout.RuntimeSpecFile) {
 		return nil, c, fmt.Errorf("acceptance spec must use the standard path for change %q", p.Change)
 	}
-	numbers := make([]int, 0, len(docs))
-	for _, d := range docs {
-		if err := mergeTaskDocument(&c, d); err != nil {
-			return nil, c, fmt.Errorf("%s: %w", d.Path, err)
-		}
-		numbers = append(numbers, d.Number)
-	}
 	spec, err := ReadProjectFile(p.Root, p.SpecPath)
 	if err != nil {
 		return nil, c, err
 	}
 	c.Criteria, err = validateNativeSpec(spec)
 	if err != nil {
+		return nil, c, err
+	}
+	texts := make(map[string]string, len(c.Criteria))
+	for _, a := range c.Criteria {
+		texts[a.ID] = a.Expected
+	}
+	numbers := make([]int, 0, len(docs))
+	cards := make([]taskCard, 0, len(docs))
+	for _, d := range docs {
+		card, err := parseTaskCard(d.Markdown, texts)
+		if err != nil {
+			return nil, c, fmt.Errorf("%s: %w", d.Path, err)
+		}
+		cards = append(cards, card)
+		// Tasks declare no tests (ADR 0009): their runs register them.
+		c.Tasks = append(c.Tasks, Task{Number: d.Number})
+		numbers = append(numbers, d.Number)
+	}
+	if err := linkTaskCards(docs, cards, c.Criteria); err != nil {
 		return nil, c, err
 	}
 	c, err = validateContract(p, c, numbers)
@@ -162,24 +176,4 @@ func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
 	}
 	c.native = versionNativeContract(p, spec, docs, policyData, policy)
 	return docs, c, nil
-}
-
-func mergeTaskDocument(c *Contract, d TaskDocument) error {
-	count := 0
-	matching := false
-	for line := range strings.SplitSeq(proseOnly(string(d.Markdown)), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if taskHeading.MatchString(line) {
-			count++
-			m := issueTaskHeading.FindStringSubmatch(line)
-			matching = m != nil && m[1] == strconv.Itoa(d.Number)
-		}
-	}
-	if count != 1 || !matching {
-		return fmt.Errorf("expected exactly one Task %d heading (## Task %d: <title>) outside fences", d.Number, d.Number)
-	}
-	// Tasks declare no tests (ADR 0009): its runs register them, and a
-	// leftover mulix-tests block is not read.
-	c.Tasks = append(c.Tasks, Task{Number: d.Number})
-	return nil
 }

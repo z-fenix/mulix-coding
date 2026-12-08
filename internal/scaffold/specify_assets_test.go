@@ -106,28 +106,34 @@ func TestDesignSkillKeepsV2MainPathShort(t *testing.T) {
 	}
 }
 
-// Task cards lead with behavior, first verification and blockers, stay at
-// module level, and keep the native test mapping.
+// Task cards are the task Issue: title and three sections (ADR 0009).
 func TestTaskTemplateAndSkill(t *testing.T) {
 	raw, err := fs.ReadFile(assets.Templates, "templates/issue-task-template.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	v2 := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	last := -1
-	for _, field := range []string{"**Observable behavior:**", "**First verification:**", "**Blocked by:**", "**Seam:**", "**Modules and interfaces:**"} {
-		i := strings.Index(v2, field)
-		if i <= last {
-			t.Errorf("v2 task card should have %s after the previous field", field)
+	// The template is the task Issue's skeleton (ADR 0009): its title and
+	// three sections; the writing guidance lives in mulix-tasks.
+	if !strings.HasPrefix(v2, "# [area]: ") {
+		t.Error("v2 task cards open with the `<area>: <behavior>` title")
+	}
+	var sections []string
+	for line := range strings.SplitSeq(v2, "\n") {
+		if heading, ok := strings.CutPrefix(line, "## "); ok {
+			sections = append(sections, heading)
 		}
-		last = i
 	}
-	if strings.Contains(v2, "**Files and interfaces:**") || strings.Contains(v2, "exact signature") {
-		t.Error("v2 task cards stay at module level")
+	if !slices.Equal(sections, quality.TaskSections) {
+		t.Errorf("v2 task card sections = %v, want %v", sections, quality.TaskSections)
 	}
-	// Tasks declare no tests: runs name them (ADR 0009).
-	if strings.Contains(v2, "mulix-tests") || !strings.Contains(v2, "--test <suite>:<file>:<identity>") {
-		t.Error("v2 task cards declare no test cases and show how a run names its tests")
+	for _, unwanted := range []string{"mulix-tests", "**Blocked by:**", "## Task", "## Parent", "<!--", "--test"} {
+		if strings.Contains(v2, unwanted) {
+			t.Errorf("v2 task cards are a bare skeleton without %q", unwanted)
+		}
+	}
+	if !strings.Contains(v2, "- [ ] AC-001 ") || !strings.HasSuffix(v2, "\n"+quality.NoBlockers+"\n") {
+		t.Error("v2 task cards quote their criteria and default to no blockers")
 	}
 
 	body, err := fs.ReadFile(assets.Skills, "skills/mulix-tasks/SKILL.md")
@@ -141,7 +147,7 @@ func TestTaskTemplateAndSkill(t *testing.T) {
 	}
 	// A bounded single-task plan of an autonomous change has no granularity
 	// or blockers to confirm (#59).
-	for _, want := range []string{"single fresh context window", "**Blocked by:**", "mulix tracker publish tasks --dry-run", "references/remote.md", "bounded with one task and\n  `autonomous: true`"} {
+	for _, want := range []string{"single fresh context window", "`# <area>: <behavior>`", "`- [ ] AC-NNN <text>`", quality.NoBlockers, "`## Parent`", "mulix tracker publish tasks --dry-run", "references/remote.md", "bounded with one task and\n  `autonomous: true`"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-tasks SKILL.md should mention %s", want)
 		}

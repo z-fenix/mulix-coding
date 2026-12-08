@@ -14,7 +14,8 @@ func readSkillAsset(t *testing.T, rel string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(body)
+	// Skills follow the checkout's line endings (CRLF on Windows).
+	return strings.ReplaceAll(string(body), "\r\n", "\n")
 }
 
 func requireSkillText(t *testing.T, rel, body string, wants ...string) {

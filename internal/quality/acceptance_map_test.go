@@ -70,6 +70,8 @@ func TestCheckAcceptanceMap(t *testing.T) {
 	p := nativeApprovalFixture(t)
 	spec := strings.Replace(nativeSpecFixture, "returned unchanged.\n", "returned unchanged.\n- **AC-002** (US 1) Negative values are preserved too.\n", 1)
 	put(t, p.Root, p.SpecPath, spec)
+	put(t, p.Root, p.TasksDir+"/01-value.md", taskCardFixture("value: values come back unchanged",
+		"- [ ] AC-001 The requested value is returned unchanged.\n- [ ] AC-002 Negative values are preserved too.\n"))
 	put(t, p.Root, PolicyPath, policyFixture+"  - id: karate\n    format: karate-jsonl\n    karate:\n      version: 2.1.5.RC1\n      sha256: "+strings.Repeat("a", 64)+"\n")
 	final := ".mulix/.runtime/001-x/tests/features/final/api.feature"
 	put(t, p.Root, final, "Feature: API\n")

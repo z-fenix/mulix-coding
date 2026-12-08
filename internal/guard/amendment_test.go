@@ -28,7 +28,7 @@ func reorderedGuardFixture(t *testing.T) (string, flow.State) {
 	s.DesignPath = ".mulix/.runtime/value/specs/design.md"
 	writeFile(t, root, s.DesignPath, "# Approved return value design\n")
 	beginGuardAmendment(t, root, &s, flow.PhaseTasks, &quality.TaskSet{Order: []int{1, 3, 2}}, 1)
-	writeFile(t, root, nativeGuardTaskPath(s, 3), nativeGuardTask(3, "Task 1")+"Check the value through the public entry point.\n")
+	writeFile(t, root, nativeGuardTaskPath(s, 3), nativeGuardTask(3, "Task 1", "Check the value through the public entry point."))
 	return root, s
 }
 
@@ -42,7 +42,7 @@ func TestStructuralAmendmentGuardAcceptsOnlyTheConfirmedScope(t *testing.T) {
 		{
 			name: "changed predecessor", wantErr: "Task 1 is outside",
 			change: func(t *testing.T, root string, s *flow.State) {
-				writeFile(t, root, nativeGuardTaskPath(*s, 1), nativeGuardTask(1, "none")+"Change the already approved setup.\n")
+				writeFile(t, root, nativeGuardTaskPath(*s, 1), nativeGuardTask(1, "none", "Change the already approved setup."))
 			},
 		},
 		{
@@ -125,7 +125,7 @@ func TestBuildUsesExactApprovedAmendedTaskDocuments(t *testing.T) {
 		t.Fatalf("handoff recommended work against an edited approved plan: %+v, %v", rows, err)
 	}
 	writeFile(t, root, nativeGuardTaskPath(s, 3), "## Task 4: Check the value\n")
-	if err := CheckAmendment(root, s); err == nil || !strings.Contains(err.Error(), "Task 3 heading") {
+	if err := CheckAmendment(root, s); err == nil || !strings.Contains(err.Error(), "H1 title") {
 		t.Fatalf("invalid amended task contract accepted: %v", err)
 	}
 }
