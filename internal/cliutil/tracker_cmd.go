@@ -80,6 +80,9 @@ func newTrackerPublishCmd() *cobra.Command {
 					for _, l := range p.Links {
 						fmt.Fprintf(out, "Link %s\n", describeLink(l))
 					}
+					for _, r := range p.Retirements {
+						fmt.Fprintln(out, describeRetirement(r))
+					}
 					fmt.Fprintf(out, "Token: %s\n", token)
 					return nil
 				}
@@ -201,6 +204,7 @@ type publicationPlan struct {
 	Drafts        []publicationDraft
 	Items         []publicationItem
 	Links         []publicationLink
+	Retirements   []publicationRetirement
 	Recovery      bool
 }
 
@@ -210,6 +214,17 @@ type publicationPlan struct {
 type publicationLink struct {
 	Slot    int
 	Blocker int
+}
+
+// publicationRetirement closes a retired task's Issue as not planned, after
+// a marked comment naming the tasks that supersede it (ADR 0009). Comment is
+// false once a rerun finds that comment already posted.
+type publicationRetirement struct {
+	Slot         int
+	Issue        tracker.Issue
+	Reason       string
+	Replacements []int
+	Comment      bool
 }
 
 func boundIssue(b tracker.ChangeBinding, slot int) tracker.Issue {
@@ -480,8 +495,11 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 		if p.Links, err = plannedLinks(ctx, c, b, p.Drafts); err != nil {
 			return p, err
 		}
+		if p.Retirements, err = plannedRetirements(ctx, c, b, s); err != nil {
+			return p, err
+		}
 	}
-	if len(p.Items) == 0 && len(p.Links) == 0 {
+	if len(p.Items) == 0 && len(p.Links) == 0 && len(p.Retirements) == 0 {
 		return p, fmt.Errorf("no unpublished %s; use tracker preview to inspect a bound Issue", scope)
 	}
 	return p, nil
@@ -576,7 +594,119 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 		}
 		fmt.Fprintf(w, "Linked %s\n", describeLink(l))
 	}
+	for _, r := range p.Retirements {
+		name := tracker.SlotName(r.Slot)
+		if r.Comment {
+			if err := c.Comment(ctx, b.Target, r.Issue, retirementComment(*b, r)); err != nil {
+				return fmt.Errorf("retiring %s is pending; run tracker publish tasks --dry-run to finish it: %w", name, err)
+			}
+			fmt.Fprintf(w, "Commented on retired %s Issue #%s\n", name, r.Issue.Number)
+		}
+		if err := c.CloseNotPlanned(ctx, b.Target, r.Issue); err != nil {
+			return fmt.Errorf("retiring %s is pending; run tracker publish tasks --dry-run to finish it: %w", name, err)
+		}
+		fmt.Fprintf(w, "Closed retired %s Issue #%s as not planned\n", name, r.Issue.Number)
+	}
 	return nil
+}
+
+// plannedRetirements lists the bound Issues of retired tasks that are still
+// open. One closed by hand is left as it is.
+func plannedRetirements(ctx context.Context, c tracker.Client, b tracker.ChangeBinding, s flow.State) ([]publicationRetirement, error) {
+	set := s.TaskSet()
+	if set == nil {
+		return nil, nil
+	}
+	var out []publicationRetirement
+	for _, task := range set.Retired {
+		m := b.Issues[task.Number]
+		if !m.Published() {
+			continue
+		}
+		issue, err := c.Get(ctx, b.Target, m.Number)
+		if err != nil {
+			return nil, err
+		}
+		if issue.ID != m.ID || issue.NodeID != m.NodeID {
+			return nil, fmt.Errorf("retired %s Issue #%s no longer has its bound identity", tracker.SlotName(task.Number), m.Number)
+		}
+		if issue.Closed {
+			continue
+		}
+		posted, err := c.HasComment(ctx, b.Target, issue, retirementMarker(b, task.Number))
+		if err != nil {
+			return nil, err
+		}
+		reason, replacements := supersession(s, task.Number)
+		out = append(out, publicationRetirement{Slot: task.Number, Issue: issue, Reason: reason, Replacements: replacements, Comment: !posted})
+	}
+	slices.SortFunc(out, func(a, b publicationRetirement) int { return a.Slot - b.Slot })
+	return out, nil
+}
+
+func retirementMarker(b tracker.ChangeBinding, slot int) string {
+	return b.EventMarker("retired-" + tracker.SlotName(slot))
+}
+
+// supersession reads the amendment that retired a task: its reason and the
+// tasks it added, which take over the retired task's work.
+func supersession(s flow.State, slot int) (string, []int) {
+	for _, a := range s.Amendments {
+		if _, retired := a.TaskSet.RetiredTask(slot); !retired {
+			continue
+		}
+		var added []int
+		for _, id := range a.TaskSet.Order {
+			if !slices.ContainsFunc(a.Before.Tasks, func(t quality.TaskInput) bool { return t.Number == id }) {
+				added = append(added, id)
+			}
+		}
+		return a.Reason, added
+	}
+	return "", nil
+}
+
+// retirementComment is rendered after the batch's creates, so replacement
+// tasks published in the same run are named by their Issue numbers.
+func retirementComment(b tracker.ChangeBinding, r publicationRetirement) string {
+	var out strings.Builder
+	out.WriteString(retirementMarker(b, r.Slot) + "\nNot planned: an amendment retired this task.\n\n")
+	if len(r.Replacements) == 0 {
+		out.WriteString("No task supersedes it.\n")
+	} else {
+		out.WriteString("Superseded by:\n\n")
+		for _, slot := range r.Replacements {
+			m := b.Issues[slot]
+			switch {
+			case m.Published() && m.Title != "":
+				fmt.Fprintf(&out, "- #%s %s\n", m.Number, m.Title)
+			case m.Published():
+				fmt.Fprintf(&out, "- #%s\n", m.Number)
+			default:
+				fmt.Fprintf(&out, "- %s, not yet published\n", tracker.SlotName(slot))
+			}
+		}
+	}
+	if r.Reason != "" {
+		fmt.Fprintf(&out, "\nReason: %s\n", r.Reason)
+	}
+	return out.String()
+}
+
+func describeRetirement(r publicationRetirement) string {
+	var names []string
+	for _, slot := range r.Replacements {
+		names = append(names, tracker.SlotName(slot))
+	}
+	by := "no task"
+	if len(names) != 0 {
+		by = strings.Join(names, ", ")
+	}
+	action := "Comment on and close"
+	if !r.Comment {
+		action = "Close (comment already posted)"
+	}
+	return fmt.Sprintf("%s retired %s Issue #%s as not planned, superseded by %s", action, tracker.SlotName(r.Slot), r.Issue.Number, by)
 }
 
 // GitHub's bound Issue read re-probes the project's slug. GitLab reads by
@@ -695,9 +825,10 @@ func newTrackerCloseCmd() *cobra.Command {
 	var change, expect string
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use: "close <spec|task-N|all>", Short: "Separately authorize closing one eligible bound Issue, or all of them after archive",
+		Use: "close <spec|task-N|all>", Short: "Separately authorize closing one eligible bound Issue, or writing the archive timeline",
 		Long: "Task close requires active Build, a current GREEN/CHECK receipt and its matching ledger line. " +
-			"Spec close requires an already archived --change. all closes every active bound task Issue and then the spec Issue of an already archived --change under one token. " +
+			"Spec close requires an already archived --change. all writes an already archived --change's timeline under one token: " +
+			"a needs-triage Issue for the review's deferred findings, a Landed comment and closure for each task Issue still open, then the spec Issue's summary and closure. " +
 			"Run --dry-run, obtain authorization, then pass its token to --expect. " +
 			"Closing an Issue does not run tests, authenticate review, or verify integration.",
 		Args: cobra.ExactArgs(1),
@@ -762,94 +893,6 @@ func newTrackerCloseCmd() *cobra.Command {
 	cmd.Flags().StringVar(&expect, "expect", "", "confirm the exact authorized closure with its dry-run token")
 	cmd.Flags().StringVar(&change, "change", "", "required for spec; tasks default to the effective change")
 	return cmd
-}
-
-// runCloseAll closes every active bound task Issue, then the spec Issue, of
-// an archived change under one confirmed plan. Closing never edits local
-// state: a failure leaves the archive as it was.
-func runCloseAll(cmd *cobra.Command, change string, dryRun bool, expect string) error {
-	if dryRun == (expect != "") {
-		return fmt.Errorf("use either --dry-run or --expect TOKEN from an authorized close dry run")
-	}
-	if change == "" {
-		return fmt.Errorf("closing every Issue requires explicit --change ID after archive")
-	}
-	access := sessionctx.CloseArchivedSpec
-	if dryRun {
-		access = sessionctx.InspectReadOnly
-	}
-	return withRemoteChange(cmd, change, access, func(root string, s flow.State) error {
-		views, err := prepareClosureAll(cmd.Context(), root, s)
-		if err != nil {
-			return err
-		}
-		intents := slices.Clone(views)
-		for i := range intents {
-			intents[i].Issue.Body = ""
-		}
-		token, err := trackerToken("close-all", intents)
-		if err != nil {
-			return err
-		}
-		out := cmd.OutOrStdout()
-		if dryRun {
-			printTrackerTarget(out, views[0].Target, views[0].Change)
-			for _, v := range views {
-				fmt.Fprintf(out, "Close %s Issue #%s (ID %s) for %s\nBody SHA-256: %s\n", tracker.SlotName(v.Slot), v.Issue.Number, v.Issue.ID, v.Path, v.RemoteDigest)
-			}
-			fmt.Fprintln(out, "Eligibility: change already archived locally; tasks close before the spec.")
-			fmt.Fprintf(out, "Token: %s\n", token)
-			return nil
-		}
-		if token != expect {
-			return fmt.Errorf("closure approval is stale; review a fresh tracker close all --dry-run")
-		}
-		for i, v := range views {
-			if err := (tracker.Client{}).Close(cmd.Context(), v.Target, v.Issue); err != nil {
-				return fmt.Errorf("closure not confirmed for %s after closing %d of %d Issues; local change state was not modified: %w", tracker.SlotName(v.Slot), i, len(views), err)
-			}
-			fmt.Fprintf(out, "Closed %s Issue #%s\n", tracker.SlotName(v.Slot), v.Issue.Number)
-		}
-		fmt.Fprintf(out, "Closed %d Issues; local change state unchanged\n", len(views))
-		return nil
-	})
-}
-
-func prepareClosureAll(ctx context.Context, root string, s flow.State) ([]closureView, error) {
-	if s.Phase != flow.PhaseArchive || !s.Archived {
-		return nil, fmt.Errorf("closing every Issue requires an already archived change")
-	}
-	set, b := s.TaskSet(), s.Tracker
-	var slots []int
-	for slot, m := range b.Issues {
-		if slot != 0 && set.Active(slot) && m.Published() {
-			slots = append(slots, slot)
-		}
-	}
-	slices.Sort(slots)
-	if !b.Issues[0].Published() {
-		return nil, fmt.Errorf("spec has no verified Issue binding")
-	}
-	slots = append(slots, 0)
-	verified, err := verifyTrackerSnapshots(ctx, root, s, len(slots) > 1)
-	if err != nil {
-		return nil, err
-	}
-	var views []closureView
-	for _, slot := range slots {
-		i := slices.IndexFunc(verified, func(snap verifiedTrackerSnapshot) bool { return snap.doc.Number == slot })
-		if i < 0 {
-			return nil, fmt.Errorf("%s has no current snapshot", tracker.SlotName(slot))
-		}
-		selected := verified[i]
-		views = append(views, closureView{Change: s.Change, Key: b.RemoteKey, Phase: s.Phase, Target: b.Target, Slot: slot,
-			Path: selected.doc.Path, Issue: selected.issue, LocalDigest: tracker.BodyDigest(string(selected.doc.Markdown)), RemoteDigest: b.Issues[slot].BodyDigest,
-			AmendmentEpoch: len(s.Amendments)})
-	}
-	if err := recheckTrackerInputs(root, s, verified); err != nil {
-		return nil, err
-	}
-	return views, nil
 }
 
 type closureView struct {

@@ -134,7 +134,7 @@ func TestClientIssueAdapterPinnedProvider(t *testing.T) {
 			input := " --input - --header Content-Type: application/json"
 			kind, projectKey := "github", "full_name"
 			pages := `[{"number":99,"pull_request":{},"body":` + quoted + `}]` + "\n[" + tc.response + "]\n"
-			want := tracker.Issue{ID: "512", Number: "7", Body: body, NodeID: "I_original"}
+			want := tracker.Issue{ID: "512", Number: "7", Body: body, NodeID: "I_original", Closed: true}
 			receipt := tracker.CreateReceipt{Number: "7", NodeID: "I_original"}
 			createCall := cli + "graphql" + host + " --method POST" + input
 			closeCall := createCall

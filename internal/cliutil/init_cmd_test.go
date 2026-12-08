@@ -23,7 +23,10 @@ func init() {
 		os.Exit(1)
 	}
 	if len(os.Args) > 2 && os.Args[2] == "graphql" {
-		var request struct{ Query string }
+		var request struct {
+			Query     string
+			Variables map[string]string
+		}
 		if json.NewDecoder(os.Stdin).Decode(&request) != nil {
 			os.Exit(2)
 		}
@@ -37,9 +40,9 @@ func init() {
 		}
 		switch {
 		case strings.Contains(request.Query, "createLabel("):
-			fmt.Print(`{"data":{"createLabel":{"label":{"id":"LA_ready","name":"ready-for-agent"}}}}`)
+			fmt.Printf(`{"data":{"createLabel":{"label":{"id":"LA_new","name":%q}}}}`, request.Variables["name"])
 		case strings.Contains(request.Query, "label(name:") && os.Getenv("MULIX_SETUP_TEST_LABEL") == "1":
-			fmt.Print(`{"data":{"node":{"label":{"id":"LA_ready","name":"ready-for-agent"}}}}`)
+			fmt.Printf(`{"data":{"node":{"label":{"id":"LA_found","name":%q}}}}`, request.Variables["name"])
 		case strings.Contains(request.Query, "label(name:"):
 			fmt.Print(`{"data":{"node":{"label":null}}}`)
 		default:
@@ -108,31 +111,31 @@ func TestSetupRetainsVerifiedIdentityOfflineAndRejectsReplacement(t *testing.T) 
 	}
 }
 
-func TestSetupCreatesTheReadyLabelOnlyWhenAuthorized(t *testing.T) {
+func TestSetupCreatesTheLabelsOnlyWhenAuthorized(t *testing.T) {
 	root := t.TempDir()
 	setupFakeGH(t)
 	log := filepath.Join(t.TempDir(), "graphql")
 	t.Setenv("MULIX_SETUP_TEST_LOG", log)
 	args := []string{"_setup", "--dir", root, "--host", "claude", "--tracker", "github", "--hostname", "github.example.test", "--project", "Team/Repo"}
 	out, err := runPresetCLI(t, args...)
-	if err != nil || !strings.Contains(out, `Label "ready-for-agent": missing`) || !strings.Contains(out, "--create-label") {
+	if err != nil || !strings.Contains(out, `Label "ready-for-agent": missing`) || !strings.Contains(out, `Label "needs-triage": missing`) || !strings.Contains(out, "--create-label") {
 		t.Fatalf("setup did not report the missing label: %v\n%s", err, out)
 	}
 	if calls := trackerRead(t, log); strings.Contains(calls, "createLabel(") {
 		t.Fatalf("setup created a label without --create-label:\n%s", calls)
 	}
 	out, err = runPresetCLI(t, append(args, "--create-label")...)
-	if err != nil || !strings.Contains(out, `Label "ready-for-agent": created`) || strings.Count(trackerRead(t, log), "createLabel(") != 1 {
+	if err != nil || !strings.Contains(out, `Label "ready-for-agent": created`) || !strings.Contains(out, `Label "needs-triage": created`) || strings.Count(trackerRead(t, log), "createLabel(") != 2 {
 		t.Fatalf("authorized setup did not create the label: %v\n%s", err, out)
 	}
 	t.Setenv("MULIX_SETUP_TEST_LABEL", "1")
 	out, err = runPresetCLI(t, append(args, "--create-label")...)
-	if err != nil || !strings.Contains(out, `Label "ready-for-agent": present`) || strings.Count(trackerRead(t, log), "createLabel(") != 1 {
+	if err != nil || !strings.Contains(out, `Label "ready-for-agent": present`) || !strings.Contains(out, `Label "needs-triage": present`) || strings.Count(trackerRead(t, log), "createLabel(") != 2 {
 		t.Fatalf("setup recreated an existing label: %v\n%s", err, out)
 	}
 	t.Setenv("MULIX_SETUP_TEST_FAIL", "1")
 	out, err = runPresetCLI(t, append(args, "--create-label", "--allow-pending")...)
-	if err != nil || strings.Contains(out, "Label ") || strings.Count(trackerRead(t, log), "createLabel(") != 1 {
+	if err != nil || strings.Contains(out, "Label ") || strings.Count(trackerRead(t, log), "createLabel(") != 2 {
 		t.Fatalf("an offline setup touched labels: %v\n%s", err, out)
 	}
 	if _, err := runPresetCLI(t, "_setup", "--dir", t.TempDir(), "--host", "claude", "--tracker", "markdown", "--create-label"); err == nil {

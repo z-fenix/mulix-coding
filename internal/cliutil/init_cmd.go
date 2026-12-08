@@ -265,13 +265,13 @@ func newInitCmd() *cobra.Command {
 			fmt.Println("Tracker configuration is pending verification; no remote writes are authorized.")
 		}
 		if target.Kind != "markdown" && !probeFailed {
-			return setupReadyLabel(cmd.Context(), target, createLabel)
+			return setupLabels(cmd.Context(), target, createLabel)
 		}
 		return nil
 	}}
 	cmd.Flags().BoolVar(&force, "force", false, "back up and replace managed files")
 	cmd.Flags().BoolVar(&allowPending, "allow-pending", false, "save an unreachable tracker as pending")
-	cmd.Flags().BoolVar(&createLabel, "create-label", false, "create the ready-for-agent label if the project lacks it (requires the user's authorization)")
+	cmd.Flags().BoolVar(&createLabel, "create-label", false, "create the ready-for-agent and needs-triage labels the project lacks (requires the user's authorization)")
 	cmd.Flags().StringVar(&dir, "dir", ".", "target project directory")
 	cmd.Flags().StringSliceVar(&hosts, "host", nil, "selected agent hosts: claude,codex")
 	cmd.Flags().StringVar(&kind, "tracker", "", "tracker: markdown, github, gitlab")
@@ -281,26 +281,39 @@ func newInitCmd() *cobra.Command {
 	return cmd
 }
 
-// setupReadyLabel checks the label mulix creates spec and task Issues with
-// (ADR 0009). Creating it is a remote write: only --create-label, which the
+// setupLabels checks the labels mulix writes (ADR 0009): ready-for-agent on
+// spec and task Issues, needs-triage on the archive's follow-up Issue.
+// Creating one is a remote write: only --create-label, which the
 // setup skill passes after the user authorizes it, does that.
-func setupReadyLabel(ctx context.Context, target tracker.Target, create bool) error {
+func setupLabels(ctx context.Context, target tracker.Target, create bool) error {
 	c := tracker.Client{}
-	found, err := c.HasLabel(ctx, target, tracker.ReadyLabel)
-	switch {
-	case err != nil:
-		fmt.Printf("Could not check the project for the %q label: %v. Publishing Issues needs it.\n", tracker.ReadyLabel, err)
-	case found:
-		fmt.Printf("Label %q: present.\n", tracker.ReadyLabel)
-	case create:
-		if err := c.CreateLabel(ctx, target, tracker.ReadyLabel, "0e8a16", "Specified and ready for an agent"); err != nil {
-			return fmt.Errorf("setup is saved, but creating the %q label failed: %w", tracker.ReadyLabel, err)
+	for _, l := range []struct{ name, color, description, use string }{
+		{tracker.ReadyLabel, "0e8a16", "Specified and ready for an agent", "publishing spec and task Issues"},
+		{tracker.TriageLabel, "d93f0b", "Needs a human to triage", "archiving a change whose review deferred findings"},
+	} {
+		found, err := c.HasLabel(ctx, target, l.name)
+		switch {
+		case err != nil:
+			fmt.Printf("Could not check the project for the %q label: %v. %s needs it.\n", l.name, err, capitalize(l.use))
+		case found:
+			fmt.Printf("Label %q: present.\n", l.name)
+		case create:
+			if err := c.CreateLabel(ctx, target, l.name, l.color, l.description); err != nil {
+				return fmt.Errorf("setup is saved, but creating the %q label failed: %w", l.name, err)
+			}
+			fmt.Printf("Label %q: created.\n", l.name)
+		default:
+			fmt.Printf("Label %q: missing; %s needs it. With the user's authorization, rerun setup with --create-label.\n", l.name, l.use)
 		}
-		fmt.Printf("Label %q: created.\n", tracker.ReadyLabel)
-	default:
-		fmt.Printf("Label %q: missing. mulix creates spec and task Issues with it; with the user's authorization, rerun setup with --create-label.\n", tracker.ReadyLabel)
 	}
 	return nil
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // setupAutonomy settles the project's autonomy setting (ADR 0005). An

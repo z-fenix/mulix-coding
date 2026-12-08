@@ -16,6 +16,10 @@ import (
 // both with it (ADR 0009); setup creates the label only when authorized.
 const ReadyLabel = "ready-for-agent"
 
+// TriageLabel marks the one Issue that collects the findings a review
+// deferred or waived, created at archive (ADR 0009).
+const TriageLabel = "needs-triage"
+
 // ErrMissingLabel reports a label the project does not have.
 var ErrMissingLabel = errors.New("tracker project has no label")
 
