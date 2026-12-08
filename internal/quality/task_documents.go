@@ -141,7 +141,7 @@ func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
 	if err != nil {
 		return nil, c, err
 	}
-	c.Criteria, err = validateSpec(spec)
+	c.Criteria, err = validateNativeSpec(spec)
 	if err != nil {
 		return nil, c, err
 	}

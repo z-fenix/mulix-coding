@@ -39,7 +39,7 @@ func readAmendmentInputs(p Project, allowReserved bool) (AmendmentInputs, error)
 		return in, fmt.Errorf("read amendment spec: %w", err)
 	}
 	in.Spec = ArtifactInput{Path: p.SpecPath, SHA256: Digest(spec)}
-	in.Criteria, _ = validateSpec(spec)
+	in.Criteria, _ = validateSpecFor(p, spec)
 	if p.DesignPath != "" {
 		design, err := ReadProjectFile(p.Root, p.DesignPath)
 		if err != nil {

@@ -155,7 +155,7 @@ func TestKarateContractRejectsInvalidOwnership(t *testing.T) {
 
 func TestIssueTaskDocumentsAndKarateScopes(t *testing.T) {
 	p := Project{Root: t.TempDir(), Change: "001-x", SpecPath: ".mulix/.runtime/001-x/spec.md", TasksDir: ".mulix/.runtime/001-x/issues"}
-	spec := strings.TrimSuffix(specFixture, "```\n") + "  - id: AC-002\n    requirement: FR-001\n    expected: The persisted value can still be retrieved.\n```\n"
+	spec := strings.Replace(nativeSpecFixture, "returned unchanged.\n", "returned unchanged.\n- **AC-002** (US 1) The persisted value can still be retrieved.\n", 1)
 	put(t, p.Root, p.SpecPath, spec)
 	put(t, p.Root, PolicyPath, "schema: mulix.quality.v1\nsuites:\n  - id: karate\n    format: karate-jsonl\n    karate:\n      version: 2.1.5.RC1\n      sha256: "+strings.Repeat("a", 64)+"\n")
 	for _, rel := range []string{karateA, karateB, karateFinal, karateHelper} {

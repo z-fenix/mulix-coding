@@ -30,7 +30,7 @@ func setupQualityCLI(t *testing.T, root, change string) flow.State {
 	s.ExecutionMethod = flow.ExecInline
 	s.SpecPath = "docs/specs/" + change + "/spec.md"
 	s.TasksPath = "docs/changes/" + change + "/tasks.md"
-	qualityCLIFile(t, root, s.SpecPath, "# Spec\nFR-001: Return the specified value.\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Value returns exactly two.\n```\n")
+	qualityCLIFile(t, root, s.SpecPath, legacySpecFixture)
 	qualityCLIFile(t, root, s.TasksPath, "# Plan\n```mulix-tests\ntasks:\n  - number: 1\n    kind: code\ncases:\n  - id: TC-001\n    criterion: AC-001\n    task: 1\n    point: literal return value\n    given: an initialized module\n    when: Value is called\n    then: the result equals two\n    suite: unit\n    test: fixture#TestValue\n    file: value_test.go\n```\n\n## Task 1: Implement Value\n- [ ] **Step 1: Test**\n")
 	qualityCLIFile(t, root, ".mulix/quality.yaml", "schema: mulix.quality.v1\nsuites:\n  - id: unit\n    command: [go, test, -json, -count=1, ./...]\n    cwd: .\n    format: go-json\n    timeout_seconds: 30\n")
 	qualityCLIFile(t, root, "go.mod", "module fixture\n\ngo 1.27.0\n")
@@ -278,7 +278,7 @@ func setupIssueQualityCLI(t *testing.T, root, change string, phase flow.Phase) f
 	s.Tracker = &tracker.ChangeBinding{Target: tracker.Target{Kind: "markdown"}}
 	base := ".mulix/.runtime/" + change
 	s.SpecPath, s.TasksDir, s.ReportPath = base+"/spec.md", base+"/issues", base+"/report.md"
-	qualityCLIFile(t, root, s.SpecPath, "# Spec\nFR-001: Return the specified value.\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Value returns exactly two.\n```\n")
+	qualityCLIFile(t, root, s.SpecPath, v2SpecFixture)
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
 	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting"))
 	qualityCLIFile(t, root, quality.PolicyPath, issueTaskPolicy)

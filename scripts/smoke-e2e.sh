@@ -158,25 +158,47 @@ expect_codex_patch deny "src/main.go"
 expect_codex_patch allow "$spec"
 scratch=$(mulix context show --field scratch-dir)
 if command -v cygpath >/dev/null 2>&1; then scratch=$(cygpath -m "$scratch"); fi
-cat > "$spec" <<'EOF'
-# Spec
+cat > "$spec" <<EOF
+# Spec: a greeting CLI and a value of two
 
-- FR-001: Value returns exactly two.
-- FR-002: The greeting CLI prints hello.
+> Change: \`$c\` · Classification: $flow
 
-```mulix-acceptance
-criteria:
-  - id: AC-001
-    requirement: FR-001
-    expected: Value returns exactly two.
-  - id: AC-002
-    requirement: FR-002
-    expected: The CLI exits zero and stdout equals hello.
-```
+## Problem Statement
 
-## Clarifications
+Callers have no value to rely on and users get no greeting.
 
-- Q: Is a newline required? → A: No; stdout is exactly hello.
+## Solution
+
+Value returns two and the CLI prints hello.
+
+## User Stories
+
+1. As a caller, I want Value to return two, so that I can build on it.
+2. As a user, I want the CLI to greet me, so that I know it runs.
+
+## Acceptance criteria
+
+- **AC-001** (US 1) Value returns exactly two.
+- **AC-002** (US 2) The CLI exits zero and stdout equals hello, with no newline.
+
+## Implementation Decisions
+
+- The fixture module owns Value; the CLI calls nothing else.
+
+## Testing Decisions
+
+- **Value seam**: the exported function, called with no input.
+- **CLI seam**: the built binary, run as a subprocess.
+
+## Out of Scope
+
+- Localized greetings.
+
+## Further Notes
+
+### Assumptions
+
+- **Classification**: $flow, chosen by the smoke flow.
 EOF
 expect_fail mulix state transition clarify-complete   # the clarify phase is retired
 if [ "$flow" = bounded ]; then
@@ -397,8 +419,8 @@ expect_hook deny "src/main.go"
 cat > "$report" <<'EOF'
 # Delivery review
 
-- AC-001: exact Value assertion reviewed against FR-001.
-- AC-002: subprocess exit/stdout assertion reviewed against FR-002.
+- AC-001: exact Value assertion reviewed against US 1.
+- AC-002: subprocess exit/stdout assertion reviewed against US 2.
 
 ```mulix-review
 reviewer: smoke fixture review (synthetic, not human approval)

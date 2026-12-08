@@ -44,21 +44,20 @@ request before writing anything. An empty request is not a feature: ask for one.
 ## Write the spec
 
 Fill `.mulix/templates/spec-template.md` (or `mulix preset resolve
-spec-template`) at the pinned `spec_path`, keeping its section order. Don't
-interview while writing: the spec records what the questions settled. An
-empty `spec_path` is a legacy change: ask the human to run `setup-mulix` and
-register it again with `mulix new`.
+spec-template`) at the pinned `spec_path`, keeping its `##` sections in order.
+The file is the spec Issue (H1 title, body below): no HTML comments, local
+paths or record of the questions; the glossary's terms, the project's language.
+An empty `spec_path` is a legacy change: ask the human to run `setup-mulix` and
+register it again with `mulix new`. Don't interview while writing: the spec
+records what the questions settled.
 
-- **Requirements:** testable FR identifiers; measurable SC items only when
-  they matter.
-- **Acceptance:** the Baseline & Scope and exactly one `mulix-acceptance`
-  fence, every FR covered by an observable AC.
+- **Acceptance criteria:** `- **AC-001** (US 2) <observable result>`; every
+  user story needs one, and none says "matches the implementation".
 - **Implementation Decisions:** module-level decisions and the ADRs they
   rely on, without file paths. For a bounded change this is the short design.
 - **Testing Decisions:** the agreed seams, each with what it catches and
   misses.
-- **Clarifications:** each answered question as `- Q: … → A: …` under
-  `### Session YYYY-MM-DD`.
+- **Further Notes:** open gates and their owners, then `### Assumptions`.
 
 ## Confirm once and leave
 
@@ -74,7 +73,7 @@ mulix state transition design-skipped    # straight to tasks
 ```
 
 An architectural change uses `spec-complete` instead, which leads to design.
-The guards check a real spec, the acceptance fence, the classification and the
+The guards check the spec's shape, its criteria, the classification and the
 confirmation; whether the spec is complete and valuable still needs review.
 Editing the spec after confirmation needs a new confirmation; once it has left
 specify, use the amendment route in `mulix-using`.

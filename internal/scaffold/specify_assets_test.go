@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,29 +12,37 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/quality"
 )
 
-// The spec template merges Matt Pocock's spec sections with the native
-// acceptance fence.
-func TestSpecTemplateMergesSpecSectionsWithAcceptance(t *testing.T) {
+// The spec template is the spec Issue in Matt Pocock's to-spec sections, with
+// acceptance criteria as a list on the user stories (ADR 0009).
+func TestSpecTemplateUsesMattSpecSections(t *testing.T) {
 	raw, err := fs.ReadFile(assets.Templates, "templates/spec-template.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Templates follow the checkout's line endings (CRLF on Windows).
-	v2 := []byte(strings.ReplaceAll(string(raw), "\r\n", "\n"))
-	last := -1
-	for _, heading := range []string{"## Problem Statement", "## Solution", "## User Stories", "## Requirements", "## Acceptance", "## Implementation Decisions", "## Testing Decisions", "## Out of Scope", "## Assumptions", "## Clarifications"} {
-		i := strings.Index(string(v2), "\n"+heading+"\n")
-		if i <= last {
-			t.Errorf("v2 spec template should have %q after the previous section", heading)
+	v2 := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	if !strings.HasPrefix(v2, "# Spec: ") {
+		t.Error("the spec template should open with its `# Spec: ` Issue title")
+	}
+	var headings []string
+	for line := range strings.SplitSeq(v2, "\n") {
+		if h, ok := strings.CutPrefix(line, "## "); ok {
+			headings = append(headings, h)
 		}
-		last = i
 	}
-	var block map[string]any
-	if err := quality.Block(v2, "mulix-acceptance", &block); err != nil {
-		t.Errorf("v2 spec template keeps one acceptance fence: %v", err)
+	if !slices.Equal(headings, quality.SpecSections) {
+		t.Errorf("spec template sections = %q, want %q", headings, quality.SpecSections)
 	}
-	if _, assumptions, _ := strings.Cut(string(v2), "\n## Assumptions\n"); !strings.Contains(assumptions, "**Classification**") {
-		t.Error("v2 spec template records the classification under Assumptions")
+	if !regexp.MustCompile(`(?m)^- \*\*AC-001\*\* \(US 1\) `).MatchString(v2) {
+		t.Error("the spec template should show an acceptance criterion hung on a user story")
+	}
+	for _, stale := range []string{"mulix-acceptance", "<!--", "FR-001", "Clarifications"} {
+		if strings.Contains(v2, stale) {
+			t.Errorf("the spec template should not carry %q", stale)
+		}
+	}
+	if _, notes, _ := strings.Cut(v2, "\n## Further Notes\n"); !strings.Contains(notes, "### Assumptions") || !strings.Contains(notes, "**Classification**") {
+		t.Error("the spec template records the classification under Further Notes' Assumptions")
 	}
 	if _, err := fs.Stat(assets.Templates, "templates/v1"); err == nil {
 		t.Error("the retired workflow v1 templates should no longer ship (ADR 0007)")
