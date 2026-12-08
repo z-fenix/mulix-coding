@@ -1,6 +1,7 @@
 package cliutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -136,7 +137,7 @@ func prepareSetupDocs(root string, target tracker.Target, previous tracker.Targe
 }
 
 func newInitCmd() *cobra.Command {
-	var force, allowPending bool
+	var force, allowPending, createLabel bool
 	var dir, kind, hostname, project, autonomy string
 	var hosts []string
 	cmd := &cobra.Command{Use: "_setup", Hidden: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
@@ -169,6 +170,9 @@ func newInitCmd() *cobra.Command {
 		autonomous, err := setupAutonomy(autonomy, target.Kind, sameTarget, existingConfig.Autonomous)
 		if err != nil {
 			return err
+		}
+		if createLabel && target.Kind == "markdown" {
+			return fmt.Errorf("--create-label applies only to GitHub or GitLab trackers")
 		}
 		checked, err := (tracker.Client{}).Probe(cmd.Context(), target)
 		probeFailed := err != nil
@@ -260,10 +264,14 @@ func newInitCmd() *cobra.Command {
 		if target.Kind != "markdown" && target.ProjectID == "" {
 			fmt.Println("Tracker configuration is pending verification; no remote writes are authorized.")
 		}
+		if target.Kind != "markdown" && !probeFailed {
+			return setupReadyLabel(cmd.Context(), target, createLabel)
+		}
 		return nil
 	}}
 	cmd.Flags().BoolVar(&force, "force", false, "back up and replace managed files")
 	cmd.Flags().BoolVar(&allowPending, "allow-pending", false, "save an unreachable tracker as pending")
+	cmd.Flags().BoolVar(&createLabel, "create-label", false, "create the ready-for-agent label if the project lacks it (requires the user's authorization)")
 	cmd.Flags().StringVar(&dir, "dir", ".", "target project directory")
 	cmd.Flags().StringSliceVar(&hosts, "host", nil, "selected agent hosts: claude,codex")
 	cmd.Flags().StringVar(&kind, "tracker", "", "tracker: markdown, github, gitlab")
@@ -271,6 +279,28 @@ func newInitCmd() *cobra.Command {
 	cmd.Flags().StringVar(&project, "project", "", "explicit remote project path")
 	cmd.Flags().StringVar(&autonomy, "autonomy", "", "on or off: whether new changes publish and close Issues and commit locally without asking (default: on for GitHub or GitLab, kept on rerun)")
 	return cmd
+}
+
+// setupReadyLabel checks the label mulix creates spec and task Issues with
+// (ADR 0009). Creating it is a remote write: only --create-label, which the
+// setup skill passes after the user authorizes it, does that.
+func setupReadyLabel(ctx context.Context, target tracker.Target, create bool) error {
+	c := tracker.Client{}
+	found, err := c.HasLabel(ctx, target, tracker.ReadyLabel)
+	switch {
+	case err != nil:
+		fmt.Printf("Could not check the project for the %q label: %v. Publishing Issues needs it.\n", tracker.ReadyLabel, err)
+	case found:
+		fmt.Printf("Label %q: present.\n", tracker.ReadyLabel)
+	case create:
+		if err := c.CreateLabel(ctx, target, tracker.ReadyLabel, "0e8a16", "Specified and ready for an agent"); err != nil {
+			return fmt.Errorf("setup is saved, but creating the %q label failed: %w", tracker.ReadyLabel, err)
+		}
+		fmt.Printf("Label %q: created.\n", tracker.ReadyLabel)
+	default:
+		fmt.Printf("Label %q: missing. mulix creates spec and task Issues with it; with the user's authorization, rerun setup with --create-label.\n", tracker.ReadyLabel)
+	}
+	return nil
 }
 
 // setupAutonomy settles the project's autonomy setting (ADR 0005). An

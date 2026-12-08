@@ -22,6 +22,9 @@ type IssueBinding struct {
 	NodeID        string         `yaml:"node_id,omitempty"`
 	Baseline      string         `yaml:"baseline,omitempty"`
 	BodyDigest    string         `yaml:"body_digest,omitempty"`
+	// Title is the accepted remote title: the H1 of Baseline, unless the
+	// draft had none and was published under a generated title.
+	Title string `yaml:"title,omitempty"`
 }
 
 func (b IssueBinding) Published() bool { return b.ID != "" && b.Number != "" }
@@ -61,9 +64,10 @@ func (b ChangeBinding) ReadBoundIssue(ctx context.Context, c Client, slot int) (
 	return issue, nil
 }
 
-// VerifySnapshot checks the two accepted body versions and their immutable
-// mapping. It is read-only and independent of the caller's phase policy. The
-// caller supplies Markdown read from the slot's owning path.
+// VerifySnapshot checks the accepted local document, the accepted remote
+// title and body, and their immutable mapping. It is read-only and
+// independent of the caller's phase policy. The caller supplies Markdown read
+// from the slot's owning path.
 func (b ChangeBinding) VerifySnapshot(ctx context.Context, c Client, slot int, path string, markdown []byte) (Issue, error) {
 	m := b.Issues[slot]
 	if m.Path != path {
@@ -73,8 +77,8 @@ func (b ChangeBinding) VerifySnapshot(ctx context.Context, c Client, slot int, p
 	if err != nil {
 		return Issue{}, err
 	}
-	if BodyDigest(string(markdown)) != BodyDigest(m.Baseline) || BodyDigest(issue.Body) != m.BodyDigest {
-		return Issue{}, fmt.Errorf("%s snapshot has drifted; use mulix tracker preview %s", SlotName(slot), SlotName(slot))
+	if BodyDigest(string(markdown)) != BodyDigest(m.Baseline) || BodyDigest(issue.Body) != m.BodyDigest || issue.Title != m.Title {
+		return Issue{}, fmt.Errorf("%s title or body has drifted; use mulix tracker preview %s", SlotName(slot), SlotName(slot))
 	}
 	return issue, nil
 }

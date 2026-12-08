@@ -9,9 +9,11 @@ carry is enough, and the steps below that ask for one go straight on.
 
 ## Publish a new spec with its confirmation
 
-1. Run `mulix tracker publish spec --dry-run`. Present the exact target and
-   body as the spec to confirm; the human reviews the content that will be
-   published, not a separate draft.
+1. Run `mulix tracker publish spec --dry-run`. Present the exact target,
+   title and body as the spec to confirm; the human reviews the content that
+   will be published, not a separate draft. The Issue is created with the
+   `ready-for-agent` label; if the project lacks it the dry run stops, and
+   `setup-mulix` creates it with the user's authorization.
 2. On a clear yes to that exact preview, run
    `mulix tracker publish spec --expect TOKEN` and then
    `mulix state set spec_approved true`. One confirmation covers both. If
@@ -22,7 +24,9 @@ carry is enough, and the steps below that ask for one go straight on.
 ## Revise a bound spec
 
 Use this for an approved amendment back to specify. The bound snapshot is
-read-only: draft the revised body separately.
+read-only: draft the revised body separately. The Issue's title is its H1:
+gates report a changed remote title or body as drift, and `tracker apply`
+writes both back to the local file.
 
 1. Show the exact revised body and the verified host, project and Issue
    number. Edit that same Issue only with separate authorization (an

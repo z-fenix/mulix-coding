@@ -95,8 +95,13 @@ func TestChangeBindingValidation(t *testing.T) {
 					v.ID, v.Number, v.NodeID = "", "", ""
 					x.Issues = map[int]tracker.IssueBinding{0: v}
 				}},
+				{"unbound title", func(x *tracker.ChangeBinding) {
+					v := x.Issues[0]
+					v.ID, v.Number, v.NodeID, v.BodyDigest, v.Title = "", "", "", "", "Spec: a"
+					x.Issues = map[int]tracker.IssueBinding{0: v}
+				}},
 			}
-			wants := map[string]string{"unbound snapshot": "unbound spec has a snapshot"}
+			wants := map[string]string{"unbound snapshot": "unbound spec has a snapshot", "unbound title": "unbound spec has a snapshot"}
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
 					x := *b
@@ -123,12 +128,12 @@ func TestBoundIssueSnapshotAndRecovery(t *testing.T) {
 	b := tracker.ChangeBinding{Target: target, RemoteKey: strings.Repeat("a", 32)}
 	marker := b.Marker(0)
 	body := "Approved\n\n" + marker + "\n"
-	entry := tracker.IssueBinding{Path: "spec.md", DraftDigest: tracker.BodyDigest("draft"), PublishDigest: tracker.BodyDigest(body), ID: "512", Number: "7", Baseline: "Local\ntext\n", BodyDigest: tracker.BodyDigest(body)}
+	entry := tracker.IssueBinding{Path: "spec.md", DraftDigest: tracker.BodyDigest("draft"), PublishDigest: tracker.BodyDigest(body), ID: "512", Number: "7", Baseline: "Local\ntext\n", BodyDigest: tracker.BodyDigest(body), Title: "Spec: a"}
 	b.Issues = map[int]tracker.IssueBinding{0: entry}
 	const get = "glab api projects/74/issues/7 --hostname gitlab.com"
 	const list = "glab api projects/74/issues?scope=all&state=all&per_page=100 --hostname gitlab.com --paginate"
 	row := func(id, number int, content string) string {
-		data, err := json.Marshal(map[string]any{"id": id, "iid": number, "project_id": 74, "description": content})
+		data, err := json.Marshal(map[string]any{"id": id, "iid": number, "project_id": 74, "title": "Spec: a", "description": content})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +144,7 @@ func TestBoundIssueSnapshotAndRecovery(t *testing.T) {
 	c := tracker.Client{}
 	setIssueRoutes(t, map[string]issueRoute{get: {Response: good}})
 	issue, err := b.VerifySnapshot(ctx, c, 0, "spec.md", []byte("Local\r\ntext\r\n"))
-	if err != nil || issue.ID != "512" || issue.Number != "7" || issue.Body != body {
+	if err != nil || issue.ID != "512" || issue.Number != "7" || issue.Body != body || issue.Title != "Spec: a" {
 		t.Fatalf("verified snapshot: %+v %v", issue, err)
 	}
 	if _, err := b.VerifySnapshot(ctx, c, 0, "other.md", []byte("Local\ntext\n")); err == nil {
@@ -150,6 +155,9 @@ func TestBoundIssueSnapshotAndRecovery(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, response string }{
 		{"wrong identity", row(513, 7, body)}, {"missing marker", row(512, 7, "other")}, {"duplicate marker", row(512, 7, body+marker)}, {"remote drift", row(512, 7, body+"changed")},
+		// ADR 0009: the title is part of the snapshot, unlike labels or state.
+		{"remote retitle", strings.Replace(good, `"Spec: a"`, `"Spec: b"`, 1)},
+		{"title missing", strings.Replace(good, `,"title":"Spec: a"`, "", 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setIssueRoutes(t, map[string]issueRoute{get: {Response: tc.response}})
@@ -162,7 +170,7 @@ func TestBoundIssueSnapshotAndRecovery(t *testing.T) {
 		t.Error("accepted missing binding")
 	}
 	pending := entry
-	pending.ID, pending.Number, pending.Baseline, pending.BodyDigest = "", "", "", ""
+	pending.ID, pending.Number, pending.Baseline, pending.BodyDigest, pending.Title = "", "", "", "", ""
 	b.Issues[0] = pending
 	for _, tc := range []struct {
 		name, listing string

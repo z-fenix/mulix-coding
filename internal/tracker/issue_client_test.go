@@ -31,6 +31,18 @@ func setIssueRoutes(t *testing.T, routes map[string]issueRoute) {
 	t.Setenv("MULIX_TRACKER_TEST_ROUTES", filename)
 }
 
+const testGitHubCreateIssue = `mutation($repository:ID!,$title:String!,$body:String!,$labels:[ID!]!){createIssue(input:{repositoryId:$repository,title:$title,body:$body,labelIds:$labels}){issue{id number}}}`
+
+func testGitHubLabelRoute(repository, label string) issueRoute {
+	return issueRoute{
+		Request: map[string]any{
+			"query":     `query($repository:ID!,$name:String!){node(id:$repository){... on Repository{label(name:$name){id name}}}}`,
+			"variables": map[string]any{"repository": repository, "name": "ready-for-agent"},
+		},
+		Response: `{"data":{"node":{"label":` + label + `}}}`,
+	}
+}
+
 const testGitLabCloseQuery = `mutation($id:WorkItemID!){workItemUpdate(input:{id:$id,stateEvent:CLOSE}){workItem{id iid state} errors}}`
 const testGitLabWorkItemID = "gid://gitlab/WorkItem/512"
 const testGitLabClosed = `{"data":{"workItemUpdate":{"workItem":{"id":"gid://gitlab/WorkItem/512","iid":"7","state":"CLOSED"},"errors":[]}}}`
@@ -128,11 +140,12 @@ func TestClientIssueAdapterPinnedProvider(t *testing.T) {
 			closeCall := createCall
 			createRequest := issueRoute{
 				Request: map[string]any{
-					"query":     `mutation($repository:ID!,$title:String!,$body:String!){createIssue(input:{repositoryId:$repository,title:$title,body:$body}){issue{id number}}}`,
-					"variables": map[string]any{"repository": "R_original", "title": title, "body": body},
+					"query":     testGitHubCreateIssue,
+					"variables": map[string]any{"repository": "R_original", "title": title, "body": body, "labels": []any{"LA_ready"}},
 				},
 				Response: `{"data":{"createIssue":{"issue":{"id":"I_original","number":7}}}}`,
 			}
+			labelCall, labelRoute := createCall, testGitHubLabelRoute("R_original", `{"id":"LA_ready","name":"ready-for-agent"}`)
 			closeRequest := issueRoute{
 				Request: map[string]any{
 					"query":     `mutation($issue:ID!){closeIssue(input:{issueId:$issue}){issue{id number state}}}`,
@@ -146,8 +159,10 @@ func TestClientIssueAdapterPinnedProvider(t *testing.T) {
 				want.NodeID, receipt.ID, receipt.NodeID = "", "512", ""
 				createCall = cli + tc.endpoint + host + " --method POST" + input
 				closeCall = testGitLabCloseCall(tc.host)
-				createRequest = issueRoute{Request: map[string]any{"title": title, "description": body}, Response: tc.response}
+				createRequest = issueRoute{Request: map[string]any{"title": title, "description": body, "labels": "ready-for-agent"}, Response: tc.response}
 				closeRequest = issueRoute{Response: testGitLabClosed}
+				labelCall = cli + "projects/" + tc.id + "/labels?search=ready-for-agent&include_ancestor_groups=true&per_page=100" + host + " --paginate"
+				labelRoute = issueRoute{Response: `[{"id":3,"name":"ready-for-agent"}]`}
 			}
 			routes := map[string]issueRoute{
 				cli + tc.probe + host:                               {Response: fmt.Sprintf(`{"id":%s,%q:%q,"node_id":"R_original"}`, tc.id, projectKey, tc.project)},
@@ -155,6 +170,10 @@ func TestClientIssueAdapterPinnedProvider(t *testing.T) {
 				cli + tc.endpoint + tc.query + host + " --paginate": {Response: pages},
 				createCall: createRequest,
 			}
+			if labelCall == createCall {
+				labelCall += " #2"
+			}
+			routes[labelCall] = labelRoute
 			setIssueRoutes(t, routes)
 			target, err := (tracker.Client{}).Probe(ctx, tracker.Target{Kind: kind, Host: tc.host, Project: tc.project})
 			if err != nil || target.ProjectID != tc.id {
@@ -167,7 +186,7 @@ func TestClientIssueAdapterPinnedProvider(t *testing.T) {
 			if got, err := client.Find(ctx, target, marker); len(got) != 1 || got[0] != want || err != nil {
 				t.Fatalf("Find must see closed issues on all pages and ignore PRs: %+v %v", got, err)
 			}
-			if got, err := client.Create(ctx, target, title, body); got != receipt || err != nil {
+			if got, err := client.Create(ctx, target, title, body, []string{tracker.ReadyLabel}); got != receipt || err != nil {
 				t.Fatalf("Create: %+v %v", got, err)
 			}
 			routes[closeCall] = closeRequest
@@ -204,7 +223,7 @@ func TestClientIssueAdapterRejectsInvalidIdentity(t *testing.T) {
 	}
 	pending := target
 	pending.ProjectID = ""
-	if _, err := c.Create(ctx, pending, "Title", "Body"); err == nil {
+	if _, err := c.Create(ctx, pending, "Title", "Body", nil); err == nil {
 		t.Fatal("unverified target can create issues")
 	}
 	if _, err := os.Stat(log); !os.IsNotExist(err) {
@@ -275,14 +294,14 @@ func TestIssueCreateUsesPinnedNodeAfterSlugMoves(t *testing.T) {
 		},
 		"gh api graphql --hostname github.com --method POST --input - --header Content-Type: application/json": {
 			Request: map[string]any{
-				"query":     `mutation($repository:ID!,$title:String!,$body:String!){createIssue(input:{repositoryId:$repository,title:$title,body:$body}){issue{id number}}}`,
-				"variables": map[string]any{"repository": "R_original", "title": "Draft", "body": "Only for the original repo"},
+				"query":     testGitHubCreateIssue,
+				"variables": map[string]any{"repository": "R_original", "title": "Draft", "body": "Only for the original repo", "labels": []any{}},
 			},
 			Response: `{"data":{"createIssue":{"issue":{"id":"I_original","number":10}}}}`,
 		},
 	})
 	target := tracker.Target{Kind: "github", Host: "github.com", Project: "team/repo", ProjectID: "42"}
-	result, err := (tracker.Client{}).Create(context.Background(), target, "Draft", "Only for the original repo")
+	result, err := (tracker.Client{}).Create(context.Background(), target, "Draft", "Only for the original repo", nil)
 	calls, readErr := os.ReadFile(log)
 	if err != nil || readErr != nil || result.Number != "10" || strings.Contains(string(calls), "repos/team/repo/issues") || !strings.Contains(string(calls), "api graphql ") {
 		t.Fatalf("draft did not go exclusively to the pinned repository node: %+v %v\n%s", result, err, calls)

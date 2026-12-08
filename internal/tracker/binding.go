@@ -58,7 +58,7 @@ func (b ChangeBinding) Validate() error {
 			return fmt.Errorf("invalid positive create receipt for %s", SlotName(slot))
 		}
 		if m.ID == "" && m.Number == "" {
-			if m.NodeID != "" || m.BodyDigest != "" || m.Baseline != "" {
+			if m.NodeID != "" || m.BodyDigest != "" || m.Baseline != "" || m.Title != "" {
 				return fmt.Errorf("unbound %s has a snapshot", SlotName(slot))
 			}
 			continue
