@@ -58,6 +58,10 @@ type Contract struct {
 	// Native contracts retain the exact version actually parsed. Receipts
 	// must not bind a newer on-disk version to an older case selection.
 	native *nativeContractVersion
+	// A native run adds what it was asked to prove: a task run's reason (its
+	// tests are its Cases), the final run's acceptance mapping.
+	runReason  string
+	acceptance []AcceptanceEntry
 }
 type testMatrix struct {
 	Tasks       []Task `yaml:"tasks"`
@@ -256,6 +260,16 @@ func validateContract(p Project, c Contract, numbers []int) (Contract, error) {
 	}
 	if err := p.TaskSet.CheckOrder(numbers); err != nil {
 		return c, err
+	}
+	if p.TasksDir != "" {
+		// Native tasks declare no tests: runs register them and verify maps
+		// the acceptance criteria to them (ADR 0009).
+		for i, task := range c.Tasks {
+			if task.Number != numbers[i] || (p.TaskSet == nil && task.Number != i+1) {
+				return c, fmt.Errorf("task documents must be numbered 1..n in order")
+			}
+		}
+		return c, nil
 	}
 	taskKinds := map[int]string{}
 	for i, task := range c.Tasks {

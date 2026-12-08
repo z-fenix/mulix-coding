@@ -15,8 +15,8 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	realTaskEvidence(t, root)
-	qualityCommand(t, "test", "run", "--task", "2", "--stage", "check")
+	issueTaskEvidence(t, root)
+	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
 	one := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
 	retired := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "2", "--id-only"))
 	oldDoc := filepath.Join(root, filepath.FromSlash(s.TasksDir+"/02-existing.md"))
@@ -48,9 +48,8 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 	if !strings.Contains(data, retired) {
 		t.Fatal("retired receipt was lost")
 	}
-	for _, id := range []string{"3", "4"} {
-		qualityCommand(t, "test", "run", "--task", id, "--stage", "check")
-	}
+	qualityCommand(t, issueRunArgs(3, "check", "TestExisting")...)
+	qualityCommand(t, issueRunArgs(4, "check", "TestFinal")...)
 	three := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "3", "--id-only"))
 	four := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "4", "--id-only"))
 	if three == retired || four == retired {
@@ -59,7 +58,7 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 	ledger := fmt.Sprintf("# SDD progress — plan: %s\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n- Task 3: complete (receipt %s)\n- Task 4: complete (receipt %s)\n", s.TasksDir, one, retired, three, four)
 	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", ledger)
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, s.ReportPath, "```mulix-review\nreviewer: new scope fixture\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap+"```mulix-review\nreviewer: new scope fixture\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 	recordFixtureReview(t)
 	qualityCommand(t, "verify")
 	qualityCommand(t, "state", "transition", "verify-pass")
@@ -71,7 +70,7 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 		t.Fatalf("execution order was sorted by ID:\n%s", view)
 	}
 	rejectDeliveryCommand(t, "evidence", "test", "receipt", "--task", "4")
-	qualityCommand(t, "test", "run", "--task", "4", "--stage", "check")
+	qualityCommand(t, issueRunArgs(4, "check", "TestFinal")...)
 	prefixReceipt := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "4", "--id-only"))
 	confirmAmendment(t, "tasks", "--from-task", "1", "--reason", "revise the second task without touching its predecessor")
 	first := s.TasksDir + "/01-value.md"

@@ -31,13 +31,16 @@ func requireSkillText(t *testing.T, rel, body string, wants ...string) {
 func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 	const rel = "skills/mulix-verify/SKILL.md"
 	body := readSkillAsset(t, rel)
-	run, review := strings.Index(body, "Run `mulix verify`"), strings.Index(body, "Invoke `two-axis-review`")
+	mapping, run, review := strings.Index(body, "## Acceptance\nmapping"), strings.Index(body, "run `mulix verify`"), strings.Index(body, "Invoke `two-axis-review`")
+	if mapping < 0 || mapping > run {
+		t.Errorf("%s should write the acceptance mapping before running mulix verify", rel)
+	}
 	if run < 0 || review < 0 || run > review {
 		t.Errorf("%s should run mulix verify before invoking two-axis-review", rel)
 	}
 	requireSkillText(t, rel, body,
 		"no further agents",                    // recursion guard for each axis
-		"AC→TC results",                        // Spec axis input
+		"acceptance results",                   // Spec axis input
 		"open its citation",                    // findings are checked before they block
 		"deferred",                             // judgement calls are recorded, not blocking
 		"result: blocked",                      // blocked verdict

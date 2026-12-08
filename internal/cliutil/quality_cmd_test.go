@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -248,26 +250,34 @@ suites:
     timeout_seconds: 60
 `
 
+// issueTaskText is a native task document: it declares no tests (ADR 0009);
+// its runs name them, as issueRunArgs does.
 func issueTaskText(n int, title, kind, test string) string {
-	reason := ""
-	if kind != "code" {
-		reason = "    reason: Check the already implemented behavior.\n"
+	return fmt.Sprintf("## Task %d: %s\n\nA %s task, proved by fixture#%s.\n", n, title, kind, test)
+}
+
+const issueCheckReason = "Check the already implemented behavior."
+
+// issueAcceptanceMap is a native report's acceptance mapping for the fixture
+// spec's one criterion, written before mulix verify (ADR 0009).
+const issueAcceptanceMap = "## Acceptance mapping\n\n- AC-001: `unit` `fixture#TestValue`\n\n"
+
+// issueRunArgs runs a native task stage registering the fixture test it
+// proves; a CHECK also gives its reason.
+func issueRunArgs(task int, stage, test string) []string {
+	args := []string{"test", "run", "--task", strconv.Itoa(task), "--stage", stage, "--test", "unit:value_test.go:fixture#" + test}
+	if stage == "check" {
+		args = append(args, "--reason", issueCheckReason)
 	}
-	return fmt.Sprintf("## Task %d: %s\n\n", n, title) + "```mulix-tests\n" + fmt.Sprintf(`tasks:
-  - number: %d
-    kind: %s
-%scases:
-  - id: TC-%03d
-    criterion: AC-001
-    task: %d
-    point: exact result
-    given: an initialized fixture
-    when: the behavior is exercised
-    then: the required result is observed
-    suite: unit
-    test: fixture#%s
-    file: value_test.go
-`, n, kind, reason, n, n, test) + "```\n"
+	return args
+}
+
+// issueTaskEvidence records a real RED and GREEN for native Task 1.
+func issueTaskEvidence(t *testing.T, root string, options ...string) {
+	t.Helper()
+	qualityCommand(t, append(issueRunArgs(1, "red", "TestValue"), options...)...)
+	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int {return 2}\n")
+	qualityCommand(t, append(issueRunArgs(1, "green", "TestValue"), options...)...)
 }
 
 func setupIssueQualityCLI(t *testing.T, root, change string, phase flow.Phase) flow.State {
@@ -298,16 +308,14 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 }
 
 func TestIssueTaskContract(t *testing.T) {
-	t.Run("two tasks and final-only case", func(t *testing.T) {
+	t.Run("two tasks and a final-only Karate feature", func(t *testing.T) {
 		root := chdirTemp(t)
 		initMulixRoot(t, root)
 		s := setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
 		final := ".mulix/.runtime/issue/tests/features/final/delivery.feature"
 		qualityCLIFile(t, root, final, "Feature: Delivery\nScenario: Join\n  * match 2 + 1 == 3\n")
 		qualityCLIFile(t, root, quality.PolicyPath, issueTaskPolicy+"  - id: karate\n    format: karate-jsonl\n    karate:\n      version: 2.1.5.RC1\n      sha256: "+strings.Repeat("a", 64)+"\n")
-		second := strings.TrimSuffix(issueTaskText(2, "Check Existing", "verification", "TestExisting"), "```\n") +
-			"verify_cases:\n  - id: TC-003\n    criterion: AC-001\n    task: 0\n    suite: karate\n    test: '" + final + "#Join'\n    file: '" + final + "'\n```\n"
-		qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", second)
+		second := issueTaskText(2, "Check Existing", "verification", "TestExisting")
 		qualityCommand(t, "state", "transition", "tasks-complete")
 		if out := qualityCommand(t, "_task-input", "2", "--plan-path", s.TasksDir); out != second {
 			t.Fatalf("expected exactly task 2 Markdown, got %q", out)
@@ -320,14 +328,6 @@ func TestIssueTaskContract(t *testing.T) {
 		{"duplicate number", "01-existing.md", "", "", "duplicate task number"},
 		{"heading mismatch", "02-existing.md", "## Task 2:", "## Task 1:", "Task 2 heading"},
 		{"extra heading", "02-existing.md", "", "\n### Task 99: Different task\n", "Task 2 heading"},
-		{"duplicate fence", "02-existing.md", "", "\n```mulix-tests\ntasks: []\n```\n", "exactly one"},
-		{"wrong declaration", "02-existing.md", "number: 2", "number: 1", "declare exactly task 2"},
-		{"case owned by another task", "02-existing.md", "task: 2", "task: 1", "ownership"},
-		{"case file from another change", "02-existing.md", "file: value_test.go", "file: .mulix/.runtime/sibling/tests/features/task-2/value.feature", "owned"},
-		{"global duplicate case", "02-existing.md", "TC-002", "TC-001", "duplicate test case"},
-		{"unknown criterion", "02-existing.md", "AC-001", "AC-999", "unknown criterion"},
-		{"inexact Go identity", "02-existing.md", "fixture#TestExisting", "TestExisting", "exact Package#Test"},
-		{"task without any case", "02-existing.md", "", "", "no executable case"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := chdirTemp(t)
@@ -339,9 +339,6 @@ func TestIssueTaskContract(t *testing.T) {
 				body = issueTaskText(1, "Duplicate task", "verification", "TestExisting")
 			case "numbering gap":
 				body = issueTaskText(3, "Check Existing", "verification", "TestExisting")
-			case "task without any case":
-				prefix, _, _ := strings.Cut(body, "\ncases:")
-				body = prefix + "\ncases: []\n```\n"
 			default:
 				if tc.old == "" {
 					body += tc.replacement
@@ -362,6 +359,80 @@ func TestIssueTaskContract(t *testing.T) {
 				t.Fatalf("reader returned task 1 despite invalid task set: %v %q", err, out)
 			}
 		})
+	}
+}
+
+// A native task run names the tests it proves; the receipt keeps them and,
+// for a CHECK, the reason (ADR 0009).
+func TestIssueTaskRunRegistersItsTests(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
+	qualityCLIFile(t, root, ".mulix/.runtime/issue/tests/features/task-2/value.feature", "Feature: Value\n")
+	run := func(task, stage string, extra ...string) error {
+		t.Helper()
+		out, err := runPresetCLI(t, append([]string{"test", "run", "--task", task, "--stage", stage}, extra...)...)
+		if err != nil {
+			return fmt.Errorf("%w\n%s", err, out)
+		}
+		return nil
+	}
+	value := "unit:value_test.go:fixture#TestValue"
+	for _, tc := range []struct {
+		name       string
+		task       string
+		stage      string
+		args       []string
+		diagnostic string
+	}{
+		{"no tests", "1", "red", nil, "--test suite:file:identity"},
+		{"malformed test", "1", "red", []string{"--test", "unit:fixture#TestValue"}, "suite:file:identity"},
+		{"check without reason", "2", "check", []string{"--test", value}, "--reason"},
+		{"reason on red", "1", "red", []string{"--test", value, "--reason", "why"}, "only to a CHECK"},
+		{"unknown suite", "1", "red", []string{"--test", "e2e:value_test.go:fixture#TestValue"}, "unknown suite"},
+		{"inexact Go identity", "1", "red", []string{"--test", "unit:value_test.go:TestValue"}, "exact Package#Test"},
+		{"another task's Karate feature", "1", "red", []string{"--test", "unit:.mulix/.runtime/issue/tests/features/task-2/value.feature:x#y"}, "own Karate feature"},
+		{"test named twice", "1", "red", []string{"--test", value, "--test", value}, "named twice"},
+		{"unknown task", "9", "red", []string{"--test", value}, "unknown task 9"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := run(tc.task, tc.stage, tc.args...); err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
+				t.Fatalf("wanted %q, got %v", tc.diagnostic, err)
+			}
+		})
+	}
+	issueTaskEvidence(t, root)
+	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
+	loaded, err := state.Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []quality.TestRef{{Suite: "unit", Test: "fixture#TestValue", File: "value_test.go"}}
+	red, _ := quality.Latest(loaded.QualityRuns, 1, "red")
+	green, _ := quality.Latest(loaded.QualityRuns, 1, "green")
+	check, _ := quality.Latest(loaded.QualityRuns, 2, "check")
+	if !red.Success || !green.Success || !slices.Equal(red.Tests, want) || !slices.Equal(green.Tests, want) || green.Reason != "" {
+		t.Fatalf("RED/GREEN receipts lost their tests: %+v / %+v", red, green)
+	}
+	if !check.Success || check.Reason != issueCheckReason || len(check.Tests) != 1 || check.Tests[0].Test != "fixture#TestExisting" {
+		t.Fatalf("CHECK receipt lost its test or reason: %+v", check)
+	}
+	if got := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only")); got != green.ID {
+		t.Fatalf("Task 1 closes with %q, want GREEN %s", got, green.ID)
+	}
+	// GREEN must prove what RED did.
+	qualityCommand(t, "test", "run", "--task", "1", "--stage", "green", "--test", value, "--test", "unit:value_test.go:fixture#TestExisting")
+	if out, err := runPresetCLI(t, "test", "receipt", "--task", "1"); err == nil || !strings.Contains(err.Error(), "different tests") {
+		t.Fatalf("GREEN with other tests closed the task: %v\n%s", err, out)
+	}
+}
+
+func TestLegacyTaskRunRefusesRuntimeTests(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	setupQualityCLI(t, root, "quality")
+	if out, err := runPresetCLI(t, "test", "run", "--task", "1", "--stage", "red", "--test", "unit:value_test.go:fixture#TestValue"); err == nil || !strings.Contains(err.Error(), "declares its tests in the plan") {
+		t.Fatalf("a legacy change took runtime tests: %v\n%s", err, out)
 	}
 }
 
@@ -450,13 +521,13 @@ func TestIssueTaskClosureRequiresLatestReceipt(t *testing.T) {
 		t.Helper()
 		qualityCLIFile(t, root, ledger, "# SDD progress — plan: "+s.TasksDir+"\n"+line+"\n")
 	}
-	qualityCommand(t, "test", "run", "--task", "1", "--stage", "check")
+	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	old := latestIssueCheck(t, root, s)
 	writeClosure("- Task 1: complete (receipt " + old.ID + ")")
 
 	// A valid revised plan with fresh execution evidence is still unclosed.
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Revised Check", "verification", "TestValue"))
-	qualityCommand(t, "test", "run", "--task", "1", "--stage", "check")
+	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	fresh := latestIssueCheck(t, root, s)
 	if out, err := runPresetCLI(t, "state", "transition", "build-complete"); err == nil || !strings.Contains(out, "plan-tasks-complete") || strings.Contains(out, "tdd-evidence-present") {
 		t.Fatalf("fresh CHECK %s reused closure for %s: %v\n%s", fresh.ID, old.ID, err, out)
@@ -474,7 +545,7 @@ func TestIssueTaskClosureRequiresLatestReceipt(t *testing.T) {
 	}
 	writeClosure("- Task 1: complete (receipt " + fresh.ID + ")")
 	// Even another successful attempt at the same version needs closure.
-	qualityCommand(t, "test", "run", "--task", "1", "--stage", "check")
+	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	if out, err := runPresetCLI(t, "state", "transition", "build-complete"); err == nil || !strings.Contains(out, "plan-tasks-complete") {
 		t.Fatalf("retry inherited the previous attempt's closure: %v\n%s", err, out)
 	}
@@ -487,8 +558,8 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
-	realTaskEvidence(t, root)
-	qualityCommand(t, "test", "run", "--task", "2", "--stage", "check")
+	issueTaskEvidence(t, root)
+	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
 	green := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
 	check := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "2", "--id-only"))
 	closures := fmt.Sprintf("\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n", green, check)
@@ -558,11 +629,30 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 		})
 	}
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, s.ReportPath, "```mulix-review\nreviewer: review fixture reference\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: [remaining defect]\n```\n")
+	review := func(blocking string) string {
+		return "```mulix-review\nreviewer: review fixture reference\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: " + blocking + "\n```\n"
+	}
+	// The acceptance mapping is required and may name only tests a task
+	// registered, or final-only Karate scenarios.
+	for _, tc := range []struct{ mapping, diagnostic string }{
+		{"", "## Acceptance mapping"},
+		{"## Acceptance mapping\n\n- AC-001: `final` `fixture#TestFinal`\n\n", "no task registered"},
+		{"## Acceptance mapping\n\n- AC-001: `unit` `fixture#TestValue`\n- AC-002: `unit` `fixture#TestValue`\n\n", "not an acceptance criterion"},
+		{"## Acceptance mapping\n\n- AC-001 fixture#TestValue\n\n", "- AC-NNN"},
+	} {
+		qualityCLIFile(t, root, s.ReportPath, tc.mapping+review("[]"))
+		if out, err := runPresetCLI(t, "verify"); err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
+			t.Fatalf("verify with mapping %q: wanted %q, got %v\n%s", tc.mapping, tc.diagnostic, err, out)
+		}
+	}
+	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap+review("[remaining defect]"))
 	qualityCommand(t, "verify")
 	rejectDeliveryCommand(t, "no blocking findings", "review", "--expect", reviewFixtureToken(t))
-	qualityCLIFile(t, root, s.ReportPath, "```mulix-review\nreviewer: review fixture reference\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap+review("[]"))
 	qualityCommand(t, "verify")
+	if report := trackerRead(t, filepath.Join(root, s.ReportPath)); !strings.Contains(report, "#### Acceptance mapping results\n\n- AC-001: pass (`unit` `fixture#TestValue`)\n") {
+		t.Fatalf("verify did not append the acceptance results:\n%s", report)
+	}
 	loaded, err := state.Load(root, s.Change)
 	if err != nil {
 		t.Fatal(err)
@@ -605,6 +695,15 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 				t.Fatalf("old final report after %s: %v\n%s", m.name, err, out)
 			}
 		})
+	}
+	// The mapping is judged by the run; remapping afterwards stales it.
+	remapped := strings.Replace(report, "- AC-001: `unit` `fixture#TestValue`\n", "- AC-001: `unit` `fixture#TestExisting`\n", 1)
+	if remapped == report {
+		t.Fatal("fixture report lacks its acceptance mapping")
+	}
+	qualityCLIFile(t, root, s.ReportPath, remapped)
+	if out, err := runPresetCLI(t, "state", "transition", "archived"); err == nil || !strings.Contains(out, "verification report changed after execution") {
+		t.Fatalf("a remapped acceptance criterion kept the final receipt: %v\n%s", err, out)
 	}
 	qualityCLIFile(t, root, s.ReportPath, report+"\nModified after execution.\n")
 	if out, err := runPresetCLI(t, "state", "transition", "archived"); err == nil || !strings.Contains(out, "verification report changed after execution") {

@@ -19,10 +19,13 @@ unit, integration and final-artifact suite must be declared (see
 additional gate, run its procedure and record input identities and actual
 results in the report; an unresolved required gate is a blocking finding.
 
-Run `mulix verify`. It executes every configured suite, including all task
-and final-only Karate entries, checks the exact mapped cases and appends
-summaries to the report. Missing, all-skipped or malformed results fail
-closed; manual `verify_result=pass`, old logs and handwritten RED/GREEN are
+Write the acceptance mapping in `report_path` first: under `## Acceptance
+mapping`, one ``- AC-001: `suite` `test identity` `` line per acceptance
+criterion, `; ` between tests. Map tests the task receipts registered, or
+final-only Karate scenarios. Then run `mulix verify`: it executes every
+configured suite, judges each AC by its mapped tests and appends the results.
+An unmapped AC, or one with no passing mapped test, fails it; editing the
+mapping afterwards stales the receipt. Old logs and handwritten results are
 not receipts. A red run goes straight to `mulix state transition
 verify-fail`: explain the failing behavior and its task, and review nothing.
 
@@ -37,8 +40,8 @@ verify-fail`: explain the failing behavior and its task, and review nothing.
 3. Give each axis a fresh subagent that reviews directly: its own axis, no
    `two-axis-review` call, no further agents. Without subagents, run the axes
    one after the other here. Standards checks the documented standards. Spec
-   gets the AC→TC results `mulix verify` appended and judges what the runner
-   cannot: whether each test asserts its AC, missing or wrong behavior,
+   gets the acceptance results `mulix verify` appended and judges what the
+   runner cannot: whether each test asserts its AC, missing or wrong behavior,
    behavior beyond the spec, and whether each build ruling holds.
    **Re-review:** give both axes the handoff's blocking findings and the diff
    since its revision; they confirm each finding resolved and review only

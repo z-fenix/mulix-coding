@@ -24,18 +24,29 @@ import (
 )
 
 func newTestCmd() *cobra.Command {
-	var change, stage string
+	var change, stage, reason string
 	var task int
+	var tests []string
 	parent := &cobra.Command{Use: "test", Short: "Run configured tests and record actual task evidence"}
 	run := &cobra.Command{Use: "run", Short: "Execute a task's red, green or non-code check stage", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		if task < 1 || (stage != "red" && stage != "green" && stage != "check") {
 			return fmt.Errorf("use --task N and --stage red|green|check")
 		}
-		return executeQuality(cmd, change, task, stage)
+		var refs []quality.TestRef
+		for _, arg := range tests {
+			ref, err := quality.ParseTestRef(arg)
+			if err != nil {
+				return err
+			}
+			refs = append(refs, ref)
+		}
+		return executeQuality(cmd, change, task, stage, qualityRequest{tests: refs, reason: reason})
 	}}
 	run.Flags().IntVar(&task, "task", 0, "approved task number")
 	run.Flags().StringVar(&stage, "stage", "", "red, green, or check for a reasoned non-code task")
 	run.Flags().StringVar(&change, "change", "", "change id (must match effective session context)")
+	run.Flags().StringArrayVar(&tests, "test", nil, "a test this run proves, as suite:file:identity (repeatable; native changes)")
+	run.Flags().StringVar(&reason, "reason", "", "why a CHECK task has no RED (native changes)")
 	parent.AddCommand(run, newTestReceiptCmd())
 	return parent
 }
@@ -167,7 +178,9 @@ func newTaskInputCmd() *cobra.Command {
 
 func newVerifyCmd() *cobra.Command {
 	var change string
-	cmd := &cobra.Command{Use: "verify", Short: "Run every mandatory suite and bind the delivery report to current inputs", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error { return executeQuality(cmd, change, 0, "verify") }}
+	cmd := &cobra.Command{Use: "verify", Short: "Run every mandatory suite and bind the delivery report to current inputs", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		return executeQuality(cmd, change, 0, "verify", qualityRequest{})
+	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (must match effective session context)")
 	return cmd
 }
@@ -223,7 +236,7 @@ func taskReceiptSummary(c quality.Contract, records []quality.RunRecord) string 
 	var b strings.Builder
 	b.WriteString("\n#### Task receipts checked for this verification\n\n")
 	for _, task := range c.Tasks {
-		if task.Kind == "code" {
+		if quality.CompletionStage(records, task) == "green" {
 			red, _ := quality.Latest(records, task.Number, "red")
 			green, _ := quality.Latest(records, task.Number, "green")
 			fmt.Fprintf(&b, "- Task %d: RED %s; GREEN %s\n", task.Number, red.ID, green.ID)
@@ -280,7 +293,15 @@ func taskReportPath(root string, s flow.State) (string, error) {
 	rel, err := filepath.Rel(root, workspace)
 	return filepath.ToSlash(rel), err
 }
-func executeQuality(cmd *cobra.Command, change string, task int, stage string) error {
+
+// qualityRequest is what a native task run registers: its tests, and a
+// CHECK's reason.
+type qualityRequest struct {
+	tests  []quality.TestRef
+	reason string
+}
+
+func executeQuality(cmd *cobra.Command, change string, task int, stage string, req qualityRequest) error {
 	store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 	if err != nil {
 		return err
@@ -312,6 +333,11 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 	policy, err := quality.LoadPolicy(p.Root)
 	if err != nil {
 		return err
+	}
+	if task != 0 {
+		if contract, err = contract.ForRun(p, task, stage, req.tests, req.reason); err != nil {
+			return err
+		}
 	}
 	if err := quality.ValidateMapping(contract, policy); err != nil {
 		return err
@@ -359,6 +385,16 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string) e
 			// The final suite runs before the two-axis review (ADR 0006);
 			// only keep the report from changing during the run.
 			reviewed, runErr = readReportSnapshot(p.Root, report)
+		}
+		if runErr == nil && p.TasksDir != "" {
+			// The acceptance mapping is written before the run and judged by
+			// it; the report digest binds it to the receipt (ADR 0009).
+			var mapping []quality.AcceptanceEntry
+			if mapping, runErr = quality.ParseAcceptanceMap(reviewed); runErr == nil {
+				if runErr = quality.CheckAcceptanceMap(p, contract, initial.QualityRuns, mapping); runErr == nil {
+					contract = contract.WithAcceptance(mapping)
+				}
+			}
 		}
 	}
 	record := pending

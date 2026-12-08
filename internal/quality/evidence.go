@@ -57,11 +57,21 @@ func ValidateTaskReceipt(p Project, c Contract, records []RunRecord, n int) (Run
 }
 
 func taskEvidence(p Project, c Contract, records []RunRecord, task Task, requireCurrent bool) (RunRecord, error) {
+	c = receiptContract(c, records, task)
 	current, err := ExecutionFingerprint(p, c, task.Number)
 	if err != nil {
 		return RunRecord{}, err
 	}
 	return taskEvidenceForSnapshot(p, c, records, task, current, requireCurrent)
+}
+
+// receiptContract is the contract a native task's closing receipt ran
+// against: its current test inputs are the files of the tests it registered.
+func receiptContract(c Contract, records []RunRecord, task Task) Contract {
+	if r, ok := Latest(records, task.Number, CompletionStage(records, task)); ok {
+		return c.forReceipt(r)
+	}
+	return c
 }
 
 // ErrTaskInputsIncomplete distinguishes unreadable inputs from a missing receipt.
@@ -70,6 +80,7 @@ var ErrTaskInputsIncomplete = errors.New("task inputs could not be fingerprinted
 // InspectTaskEvidence reports provenance and whether that same receipt could
 // close the task now. It does not run a test or change a gate decision.
 func InspectTaskEvidence(p Project, c Contract, records []RunRecord, task Task) (RunRecord, bool, error) {
+	c = receiptContract(c, records, task)
 	current, err := ExecutionFingerprint(p, c, task.Number)
 	if err != nil {
 		return RunRecord{}, false, fmt.Errorf("%w: %w", ErrTaskInputsIncomplete, err)
@@ -79,13 +90,14 @@ func InspectTaskEvidence(p Project, c Contract, records []RunRecord, task Task) 
 }
 
 func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Task, current Snapshot, requireCurrent bool) (RunRecord, error) {
-	stage := "check"
-	if task.Kind == "code" {
-		stage = "green"
-	}
+	stage := CompletionStage(records, task)
 	green, ok := Latest(records, task.Number, stage)
 	if !ok {
-		return green, fmt.Errorf("task %d lacks runner-generated %s evidence; use mulix test run", task.Number, stage)
+		want := stage
+		if task.Kind == "" && c.native != nil {
+			want = "green or check"
+		}
+		return green, fmt.Errorf("task %d lacks runner-generated %s evidence; use mulix test run", task.Number, want)
 	}
 	retained := equivalentNativeTaskInputs(p, c, green, current)
 	if err := validateReceiptInputs(c, green, retained); err != nil {
@@ -100,7 +112,7 @@ func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Ta
 	if requireCurrent && (green.Snapshot.Source != current.Source || green.Snapshot.Tests != current.Tests) {
 		return green, fmt.Errorf("task %d receipt is stale; run the current task check before closing it", task.Number)
 	}
-	if task.Kind == "code" {
+	if stage == "green" {
 		red, ok := Latest(records, task.Number, "red")
 		if !ok {
 			return green, fmt.Errorf("task %d has no actual RED run", task.Number)
@@ -113,6 +125,9 @@ func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Ta
 		}
 		if red.Snapshot.Source == green.Snapshot.Source {
 			return green, fmt.Errorf("task %d has no implementation change between RED and GREEN", task.Number)
+		}
+		if !slices.Equal(red.Tests, green.Tests) {
+			return green, fmt.Errorf("task %d ran different tests for RED and GREEN", task.Number)
 		}
 	}
 	return green, nil
@@ -309,6 +324,11 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 	if r.ReportDigest == "" || r.ReportDigest != digest {
 		return fmt.Errorf("verification report changed after execution")
 	}
+	if c.native != nil {
+		if err := CheckAcceptanceMap(p, c, records, r.Acceptance); err != nil {
+			return err
+		}
+	}
 	return validateReview(data)
 }
 
@@ -373,6 +393,12 @@ func Summary(r RunRecord) string {
 			fmt.Fprintf(&b, "- Input %q: SHA-256 %s\n", input.Path, input.SHA256)
 		}
 	}
+	for _, t := range r.Tests {
+		fmt.Fprintf(&b, "- Test `%s` `%s` (%s)\n", t.Suite, t.Test, t.File)
+	}
+	if r.Reason != "" {
+		fmt.Fprintf(&b, "- Reason: %s\n", r.Reason)
+	}
 	for _, s := range r.Suites {
 		fmt.Fprintf(&b, "- Suite %s: exit %d; passed %d, failed %d, skipped %d\n", s.ID, s.ExitCode, s.Passed, s.Failed, s.Skipped)
 		if s.Format == KarateFormat {
@@ -388,5 +414,6 @@ func Summary(r RunRecord) string {
 	if r.Error != "" {
 		fmt.Fprintf(&b, "- Failure: %s\n", r.Error)
 	}
+	b.WriteString(acceptanceSummary(r))
 	return b.String()
 }

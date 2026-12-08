@@ -162,32 +162,8 @@ func TestIssueTaskDocumentsAndKarateScopes(t *testing.T) {
 		put(t, p.Root, rel, "fixture\n")
 	}
 	file1, file2 := p.TasksDir+"/01-value.md", p.TasksDir+"/002-read.md"
-	doc := func(n int, feature, scenario string) string {
-		return fmt.Sprintf("## Task %d: A real check\n\n", n) + "```mulix-tests\n" + fmt.Sprintf(`tasks:
-  - number: %[1]d
-    kind: code
-cases:
-  - id: TC-%03[1]d
-    criterion: AC-%03[1]d
-    task: %[1]d
-    point: literal value
-    given: a configured fixture
-    when: the action runs
-    then: the expected result is returned
-    suite: karate
-    test: '%[2]s#%[3]s'
-    file: '%[2]s'
-`, n, feature, scenario)
-	}
-	body1 := doc(1, karateA, "保存成功") + "```\n"
-	body2 := doc(2, karateB, "second") + fmt.Sprintf(`verify_cases:
-  - id: TC-003
-    criterion: AC-001
-    task: 0
-    suite: karate
-    test: '%[1]s#joined'
-    file: '%[1]s'
-`, karateFinal) + "```\n"
+	body1 := "## Task 1: A real check\n\nSave the value.\n"
+	body2 := "## Task 2: A second check\n\nRead it back.\n"
 	put(t, p.Root, file1, body1)
 	put(t, p.Root, file2, body2)
 
@@ -206,14 +182,27 @@ cases:
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(c.SelectedCases(0)) != 0 {
+		t.Fatalf("native task documents declared cases: %+v", c.SelectedCases(0))
+	}
+	scenario := map[int]TestRef{1: {Suite: "karate", File: karateA, Test: karateA + "#保存成功"}, 2: {Suite: "karate", File: karateB, Test: karateB + "#second"}}
 	for n, want := range map[int][]string{1: {karateA}, 2: {karateB}, 0: {karateFinal, karateA, karateB}} {
-		sel, err := karateInputs(p, c, policy.Suites[0], n)
+		run := c
+		if n != 0 {
+			if run, err = c.ForRun(p, n, "red", []TestRef{scenario[n]}, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sel, err := karateInputs(p, run, policy.Suites[0], n)
 		if err != nil || !slices.Equal(sel.Features, want) || !slices.Equal(sel.Helpers, []string{karateHelper}) {
 			t.Fatalf("task %d scope: %+v %v", n, sel, err)
 		}
 	}
-	if final := c.SelectedCases(0); len(final) != 3 || final[2].Task != 0 || final[2].File != karateFinal {
-		t.Fatalf("wrong final-only mapping: %+v", final)
+	if _, err := c.ForRun(p, 1, "red", []TestRef{scenario[2]}, ""); err == nil {
+		t.Fatal("task 1 ran another task's Karate feature")
+	}
+	if !finalKarateScenario(p, karateFinal+"#joined") || finalKarateScenario(p, karateA+"#保存成功") {
+		t.Fatal("only features under final/ are final-only scenarios")
 	}
 
 	t.Run("another change directory", func(t *testing.T) {

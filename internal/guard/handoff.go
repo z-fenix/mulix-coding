@@ -154,7 +154,7 @@ func HandoffTasks(root string, s flow.State) ([]HandoffTask, string, string, err
 			if errors.Is(err, quality.ErrTaskInputsIncomplete) {
 				row.Status = "inspect"
 			}
-			if red, ok := quality.Latest(s.QualityRuns, task.Number, "red"); task.Kind == "code" && ok && red.Success && red.Error == "" {
+			if red, ok := quality.Latest(s.QualityRuns, task.Number, "red"); quality.CompletionStage(s.QualityRuns, task) == "green" && ok && red.Success && red.Error == "" {
 				row.Note += fmt.Sprintf(" Recorded RED %s; confirm its task inputs and baseline before repeating it.", red.ID)
 			}
 		}

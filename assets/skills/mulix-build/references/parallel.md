@@ -38,9 +38,10 @@ State, ledger and receipts live in the main checkout, so integration is
 serial there, on the change branch:
 
 1. Cherry-pick the test commit and run
-   `mulix test run --task N --stage red`; confirm the mapped failure.
-2. Cherry-pick the implementation commits and run
-   `mulix test run --task N --stage green`.
+   `mulix test run --task N --stage red` with the task's `--test` arguments;
+   confirm the failure.
+2. Cherry-pick the implementation commits and run the same command with
+   `--stage green`.
 3. Review the task as `subagent-driven-development` does, with the change
    tip before step 1 as BASE, and handle its findings.
 4. Close the task in the ledger with its receipt and commit it, as any

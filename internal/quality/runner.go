@@ -64,6 +64,11 @@ type RunRecord struct {
 	ReportDigest      string          `yaml:"report_sha256,omitempty" json:"report_sha256,omitempty"`
 	ReportDigestRule  string          `yaml:"report_digest_rule,omitempty" json:"report_digest_rule,omitempty"`
 	ArtifactInputs    []ArtifactInput `yaml:"artifact_inputs,omitempty" json:"artifact_inputs,omitempty"`
+	// Native runs record what they were asked to prove: the tests a task
+	// run registered, a CHECK's reason, the final run's acceptance mapping.
+	Tests      []TestRef         `yaml:"tests,omitempty" json:"tests,omitempty"`
+	Reason     string            `yaml:"reason,omitempty" json:"reason,omitempty"`
+	Acceptance []AcceptanceEntry `yaml:"acceptance,omitempty" json:"acceptance,omitempty"`
 }
 
 const outputLimit = 16 << 20
@@ -307,6 +312,13 @@ func validateStage(c Contract, task int, stage string) error {
 	if !ok {
 		return fmt.Errorf("unknown task %d", task)
 	}
+	if t.Kind == "" && c.native != nil {
+		// A native task's kind is chosen when it runs (ADR 0009).
+		if stage != "red" && stage != "green" && stage != "check" {
+			return fmt.Errorf("task runs use the red, green or check stage")
+		}
+		return nil
+	}
 	if t.Kind == "code" {
 		if stage != "red" && stage != "green" {
 			return fmt.Errorf("code tasks require red/green stages")
@@ -351,6 +363,14 @@ func validateMapping(c Contract, p Policy, native bool) error {
 func outcome(c Contract, r RunRecord) error {
 	if r.ID == "" || r.Started.IsZero() || r.Finished.Before(r.Started) || len(r.Suites) == 0 {
 		return fmt.Errorf("incomplete execution receipt")
+	}
+	if c.native != nil && r.Task != 0 {
+		if len(r.Tests) == 0 {
+			return fmt.Errorf("run %s registered no tests", r.ID)
+		}
+		if (r.Stage == "check") != concrete(r.Reason) {
+			return fmt.Errorf("run %s: a CHECK, and only a CHECK, records its reason", r.ID)
+		}
 	}
 	results := map[string]map[string]string{}
 	mappedFailure := false
@@ -399,7 +419,7 @@ func outcome(c Contract, r RunRecord) error {
 		}
 		results[suite.ID] = statuses
 	}
-	for _, tc := range c.SelectedCases(r.Task) {
+	for _, tc := range receiptCases(c, r) {
 		status := results[tc.Suite][tc.Test]
 		if status == "" || status == "skip" {
 			return fmt.Errorf("mandatory case %s (%s) was absent or skipped", tc.ID, tc.Test)
@@ -413,6 +433,9 @@ func outcome(c Contract, r RunRecord) error {
 	}
 	if r.Stage == "red" && !mappedFailure {
 		return fmt.Errorf("RED requires an actually failing mapped test")
+	}
+	if c.native != nil && r.Task == 0 {
+		return acceptanceOutcome(c, r, results)
 	}
 	return nil
 }
@@ -450,6 +473,9 @@ func Run(ctx context.Context, p Project, c Contract, policy Policy, task int, st
 		return record, fmt.Errorf("execution policy does not match .mulix/quality.yaml")
 	}
 	policy = actualPolicy
+	if c.native != nil && task != 0 && len(c.runTests(task)) == 0 {
+		return record, fmt.Errorf("a native task run names its tests; use Contract.ForRun")
+	}
 	if err = ValidateMapping(c, policy); err != nil {
 		return record, err
 	}
@@ -459,6 +485,10 @@ func Run(ctx context.Context, p Project, c Contract, policy Policy, task int, st
 	}
 	if c.native != nil {
 		record.ArtifactInputs = slices.Clone(c.native.inputs)
+		record.Tests, record.Reason = c.runTests(task), c.runReason
+		if task == 0 {
+			record.Acceptance = slices.Clone(c.acceptance)
+		}
 	}
 	selected := map[string]bool{}
 	for _, tc := range c.SelectedCases(task) {

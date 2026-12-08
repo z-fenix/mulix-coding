@@ -15,7 +15,7 @@ func TestOlderChangeNeedsProofOfItsExistingTaskSet(t *testing.T) {
 	s := setupSingleIssueCheck(t, root)
 	args := []string{"amend", "tasks", "--reason", "update the existing check", "--dry-run"}
 	rejectDeliveryCommand(t, "original task set", args...)
-	qualityCommand(t, "test", "run", "--task", "1", "--stage", "check")
+	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	rejectDeliveryCommand(t, "original task set", args...) // a new run is not a historical approval
 	before, err := state.Load(root, s.Change)
 	if err != nil {
