@@ -222,7 +222,7 @@ func TestNativeArtifactValidationAndInvalidYAML(t *testing.T) {
 			t.Fatalf("invalid save altered state: %v", err)
 		}
 	}
-	bad := []byte("artifact_layout: runtime-issues-v1\ntracker: [\n")
+	bad := []byte("artifact_layout: runtime-issues-v2\ntracker: [\n")
 	if err := os.WriteFile(path, bad, 0644); err != nil {
 		t.Fatal(err)
 	}

@@ -80,11 +80,17 @@ an earlier mulix release, or register it again with `mulix new`.
 ### Layout
 
 Run `mulix state show` for the current change's workflow, layout, tracker and paths.
-`mulix new` pins `runtime-issues-v1` and the project's tracker:
+`mulix new` pins `runtime-issues-v2` and the project's tracker:
 `.mulix/.runtime/<change>/spec.md`, `issues/NN-short-name.md` (one file per
 numbered task), and `report.md`. Markdown is local-only. GitHub/GitLab use
 these paths for drafts, then retain snapshots of the bound authoritative Issue
 bodies. Changing the project default affects future changes only.
+
+The `runtime-issues-v1` layout is retired
+([ADR 0009](docs/adr/0009-matt-shaped-issues-and-acceptance-mapping.md)):
+mulix refuses a change pinned to it. Finish an unarchived one with an earlier
+mulix release, or register it again with `mulix new`; read an archived one
+with an earlier release.
 
 A project set up before tracker configuration has no `.mulix/tracker.json`.
 There `mulix new` refuses and asks for `setup-mulix`; choose `markdown` to stay

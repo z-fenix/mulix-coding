@@ -68,8 +68,8 @@ func TestNewPinsArtifactLayoutAndTracker(t *testing.T) {
 	y := create("configured y")
 	for _, tc := range []struct{ id, kind, host, project string }{{x, "github", "github.example", "team/first"}, {y, "gitlab", "gitlab.example", "team/second"}} {
 		m := load(tc.id)
-		if m["artifact_layout"] != "runtime-issues-v1" {
-			t.Errorf("%s layout = %v, want runtime-issues-v1", tc.id, m["artifact_layout"])
+		if m["artifact_layout"] != "runtime-issues-v2" {
+			t.Errorf("%s layout = %v, want runtime-issues-v2", tc.id, m["artifact_layout"])
 			continue
 		}
 		base := ".mulix/.runtime/" + tc.id + "/"
@@ -122,7 +122,7 @@ func TestNewPinsArtifactLayoutAndTracker(t *testing.T) {
 		}
 	}
 	out, err := runPresetCLI(t, "state", "show")
-	if err != nil || !strings.Contains(out, "runtime-issues-v1") || !strings.Contains(out, "tasks_dir:") {
+	if err != nil || !strings.Contains(out, "runtime-issues-v2") || !strings.Contains(out, "tasks_dir:") {
 		t.Errorf("state show missing layout/tasks dir: %s %v", out, err)
 	}
 }

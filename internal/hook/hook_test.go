@@ -18,7 +18,7 @@ func TestRuntimeIssueArtifactWritesPerPhase(t *testing.T) {
 	root := t.TempDir()
 	var s flow.State
 	// Decode a future on-disk fixture without depending on new Go symbols.
-	if err := yaml.Unmarshal([]byte("change: example\nartifact_layout: runtime-issues-v1\nspec_path: .mulix/.runtime/example/spec.md\ntasks_dir: .mulix/.runtime/example/issues\nreport_path: .mulix/.runtime/example/report.md\n"), &s); err != nil {
+	if err := yaml.Unmarshal([]byte("change: example\nartifact_layout: runtime-issues-v2\nspec_path: .mulix/.runtime/example/spec.md\ntasks_dir: .mulix/.runtime/example/issues\nreport_path: .mulix/.runtime/example/report.md\n"), &s); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {

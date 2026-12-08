@@ -91,7 +91,7 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
             runtime = Path(ctx['runtime_dir']).relative_to(root).as_posix()
             fields = dict(line.split(':', 1) for line in cli('state', 'show').splitlines()
                           if ':' in line and not line.startswith(' '))
-            assert fields['artifact_layout'].strip() == 'runtime-issues-v1'
+            assert fields['artifact_layout'].strip() == 'runtime-issues-v2'
             spec, plan, report = (fields[name].strip() for name in ('spec_path', 'tasks_dir', 'report_path'))
 
             def karate_runs():

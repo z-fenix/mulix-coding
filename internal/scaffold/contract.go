@@ -19,7 +19,10 @@ import (
 // 3: change state may record a blocked review and a report digest rule on
 // the final receipt (ADR 0006). Contract-2 binaries reject the new fields
 // and would hash a report with a later review as changed.
-const CLIContract = 3
+//
+// 4: new changes pin the runtime-issues-v2 layout (ADR 0009), whose
+// documents and Issue timeline contract-3 binaries would misread.
+const CLIContract = 4
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.
