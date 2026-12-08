@@ -4,9 +4,9 @@
 
 ## 约定
 
-- **内容仍要确认。** 规格确认一次，任务拆分确认一次粒度和阻塞关系；修订后的规格或任务正文也要确认。自主去掉的是这些确认之外的单独授权：确认之后直接发布或同步，dry-run 预览和 expect 令牌照旧绑定内容。
+- **内容仍要确认。** 规格确认一次，任务拆分确认一次粒度和阻塞关系；修订后的规格或任务正文也要确认。自主去掉的是这些确认之外的单独授权：确认之后直接发布或同步，令牌照旧绑定内容；只在有人看预览时分 dry-run 和 expect 两步，见 [ADR 0010](0010-lighter-delivery-flow.md)。
 - **提交。** 自主变更登记时即具备提交授权，build 按任务在变更分支上提交，不再询问；人可以用 `mulix state set commit_authorized false` 收回。
-- **关闭。** 归档成功后直接关闭全部绑定 Issue。Issue 关闭仍不证明验收或合入（[ADR 0002](0002-tracker-and-acceptance-evidence.md)）。
+- **关闭。** 绑定 Issue 随 PR 合入由平台关闭；归档成功后直接补关其余 Issue、发总结评论，有遗留事项时建汇总 Issue，见 [ADR 0009](0009-matt-shaped-issues-and-acceptance-mapping.md)。Issue 关闭仍不证明验收或合入（[ADR 0002](0002-tracker-and-acceptance-evidence.md)）。
 - **固定在变更上。** 设置记在 `.mulix/tracker.json`，`mulix new` 把它固定进变更，与**流程版本**的做法相同；之后改项目设置只影响新变更。setup 对同一目标的重跑保留已记录的选择，`--autonomy off` 关闭。Markdown 跟踪器没有 Issue，不开启自主。
 - **证据链不变。** 回执、**门禁快照**、**双轴审阅**和**合入记录**的要求不变，`--force` 仍只用于恢复。
 
