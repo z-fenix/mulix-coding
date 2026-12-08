@@ -25,8 +25,10 @@ func TestInstalledVerifiableAcceptanceContract(t *testing.T) {
 			t.Error(err)
 			continue
 		}
+		// Installed files follow the checkout's line endings (CRLF on Windows).
+		text := strings.ReplaceAll(string(data), "\r\n", "\n")
 		for _, needle := range required {
-			if !strings.Contains(string(data), needle) {
+			if !strings.Contains(text, needle) {
 				t.Errorf("%s is missing %q", rel, needle)
 			}
 		}
