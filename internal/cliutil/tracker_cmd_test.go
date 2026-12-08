@@ -45,6 +45,8 @@ type fakeHostedIssue struct {
 	Status  string   `json:"state"`
 	Labels  []string `json:"labels"`
 	Replies int      `json:"comments"`
+	Reason  string   `json:"state_reason,omitempty"`
+	Notes   []string `json:"notes,omitempty"`
 }
 
 // The fake persists independent provider state, including when a POST accepts
@@ -111,6 +113,28 @@ func init() {
 		}
 		os.Exit(0)
 	}
+	if gitlab && args[1] == "projects/42/labels?search=needs-triage&include_ancestor_groups=true&per_page=100" && strings.Join(args[4:], " ") == "--paginate" {
+		if os.Getenv("MULIX_TRACKER_WORKFLOW_NO_TRIAGE_LABEL") != "" {
+			fmt.Println("[]")
+		} else {
+			fmt.Println(`[{"id":9,"name":"needs-triage"}]`)
+		}
+		os.Exit(0)
+	}
+	for _, issue := range issues {
+		route := endpoint + "/" + strconv.Itoa(issue.Number) + "/comments?per_page=100"
+		if gitlab {
+			route = endpoint + "/" + strconv.Itoa(issue.Number) + "/notes?per_page=100"
+		}
+		if args[1] == route && strings.Join(args[4:], " ") == "--paginate" {
+			notes := []map[string]string{}
+			for _, body := range issue.Notes {
+				notes = append(notes, map[string]string{"body": body})
+			}
+			_ = json.NewEncoder(os.Stdout).Encode(notes)
+			os.Exit(0)
+		}
+	}
 	callOptions := strings.Join(args[4:], " ")
 	if gitlab && args[1] == "graphql" && len(args) >= 8 && args[4] == "-f" && args[6] == "-f" {
 		query, id := strings.TrimPrefix(args[5], "query="), strings.TrimPrefix(args[7], "id=")
@@ -120,9 +144,12 @@ func init() {
 		if strings.Contains(query, "workItemAddLinkedItems(") && len(args) == 12 {
 			fakeAddLink(dir, id, strings.TrimPrefix(args[9], "target="), strings.TrimPrefix(args[11], "type="), "workItemAddLinkedItems", true)
 		}
+		if strings.Contains(query, "createNote(") && len(args) == 10 && args[8] == "-f" {
+			fakeComment(dir, file, issues, id, strings.TrimPrefix(args[9], "body="), true)
+		}
 	}
 	if gitlab && args[1] == "graphql" && len(args) == 8 && args[4] == "-f" && args[6] == "-f" && strings.Contains(args[5], "workItemUpdate(input:{id:$id,stateEvent:CLOSE})") {
-		fakeCloseIssue(dir, file, issues, strings.TrimPrefix(args[7], "id="), gitlab)
+		fakeCloseIssue(dir, file, issues, strings.TrimPrefix(args[7], "id="), "", gitlab)
 	}
 	if (args[1] == "graphql" && !gitlab || args[1] == endpoint && gitlab) && callOptions == "--method POST --input - --header Content-Type: application/json" {
 		var request struct {
@@ -140,9 +167,13 @@ func init() {
 			return v
 		}
 		if !gitlab && strings.Contains(request.Query, "label(name:$name)") {
-			label := `{"id":"LA_ready","name":"ready-for-agent"}`
-			if os.Getenv("MULIX_TRACKER_WORKFLOW_NO_LABEL") != "" || variable("repository") != "R_fake_project" || variable("name") != tracker.ReadyLabel {
-				label = "null"
+			label := "null"
+			switch {
+			case variable("repository") != "R_fake_project":
+			case variable("name") == tracker.ReadyLabel && os.Getenv("MULIX_TRACKER_WORKFLOW_NO_LABEL") == "":
+				label = `{"id":"LA_ready","name":"ready-for-agent"}`
+			case variable("name") == TriageLabel && os.Getenv("MULIX_TRACKER_WORKFLOW_NO_TRIAGE_LABEL") == "":
+				label = `{"id":"LA_triage","name":"needs-triage"}`
 			}
 			fmt.Printf(`{"data":{"node":{"label":%s}}}`, label)
 			os.Exit(0)
@@ -157,7 +188,13 @@ func init() {
 			fakeAddLink(dir, variable("issue"), variable("blocker"), "BLOCKED_BY", "addBlockedBy", false)
 		}
 		if !gitlab && strings.Contains(request.Query, "closeIssue(input:{issueId:$issue})") {
-			fakeCloseIssue(dir, file, issues, variable("issue"), gitlab)
+			fakeCloseIssue(dir, file, issues, variable("issue"), "", gitlab)
+		}
+		if !gitlab && strings.Contains(request.Query, "closeIssue(input:{issueId:$issue,stateReason:NOT_PLANNED})") {
+			fakeCloseIssue(dir, file, issues, variable("issue"), "not_planned", gitlab)
+		}
+		if !gitlab && strings.Contains(request.Query, "addComment(input:{subjectId:$issue,body:$body})") {
+			fakeComment(dir, file, issues, variable("issue"), variable("body"), gitlab)
 		}
 		logFakeTrackerCall(dir, "posts", "POST")
 		issue := fakeHostedIssue{Title: request.Title, Body: request.Description}
@@ -171,10 +208,14 @@ func init() {
 			issue.Title, issue.Body = variable("title"), variable("body")
 			labels, _ := request.Variables["labels"].([]any)
 			for _, id := range labels {
-				if id != "LA_ready" {
+				switch id {
+				case "LA_ready":
+					issue.Labels = append(issue.Labels, tracker.ReadyLabel)
+				case "LA_triage":
+					issue.Labels = append(issue.Labels, TriageLabel)
+				default:
 					os.Exit(2)
 				}
-				issue.Labels = append(issue.Labels, tracker.ReadyLabel)
 			}
 		}
 		if issue.Title == "" || issue.Body == "" {
@@ -186,7 +227,9 @@ func init() {
 			os.Exit(2)
 		}
 		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ReplaceAll(issue.Body, "\r\n", "\n"))))
-		intentSaved := false
+		// The follow-up Issue has no publication intent; its marker is its
+		// identity (ADR 0009).
+		intentSaved := strings.HasPrefix(issue.Body, current.Tracker.EventMarker("triage")+"\n")
 		for n, m := range current.Tracker.Issues {
 			if !m.Published() && m.PublishDigest == digest && strings.HasPrefix(issue.Body, current.Tracker.Marker(n)+"\n") {
 				intentSaved = true
@@ -312,7 +355,33 @@ func fakeIssueResponse(issue fakeHostedIssue, gitlab bool) any {
 	return issue
 }
 
-func fakeCloseIssue(dir, file string, issues []fakeHostedIssue, id string, gitlab bool) {
+// fakeComment adds a comment addressed by the Issue's immutable ID.
+func fakeComment(dir, file string, issues []fakeHostedIssue, id, body string, gitlab bool) {
+	logFakeTrackerCall(dir, "comments", id)
+	if os.Getenv("MULIX_TRACKER_WORKFLOW_COMMENT_FAIL") != "" {
+		fmt.Fprintln(os.Stderr, "comment failed: fake-sensitive-token")
+		os.Exit(1)
+	}
+	for i, issue := range issues {
+		if !gitlab && id != issue.NodeID || gitlab && id != "gid://gitlab/Issue/"+strconv.Itoa(issue.ID) {
+			continue
+		}
+		issues[i].Notes = append(issues[i].Notes, body)
+		data, err := json.Marshal(issues)
+		if err != nil || os.WriteFile(file, data, 0600) != nil {
+			os.Exit(2)
+		}
+		if gitlab {
+			fmt.Print(`{"data":{"createNote":{"note":{"id":"gid://gitlab/Note/1"},"errors":[]}}}`)
+		} else {
+			fmt.Printf(`{"data":{"addComment":{"subject":{"id":%q}}}}`, id)
+		}
+		os.Exit(0)
+	}
+	os.Exit(2)
+}
+
+func fakeCloseIssue(dir, file string, issues []fakeHostedIssue, id, reason string, gitlab bool) {
 	logFakeTrackerCall(dir, "closes", id)
 	if os.Getenv("MULIX_TRACKER_WORKFLOW_CLOSE_FAIL") != "" {
 		fmt.Fprintln(os.Stderr, "close failed: fake-sensitive-token")
@@ -322,7 +391,7 @@ func fakeCloseIssue(dir, file string, issues []fakeHostedIssue, id string, gitla
 		if !gitlab && id != issue.NodeID || gitlab && id != "gid://gitlab/WorkItem/"+strconv.Itoa(issue.ID) {
 			continue
 		}
-		issues[i].Status = "closed"
+		issues[i].Status, issues[i].Reason = "closed", reason
 		data, err := json.Marshal(issues)
 		if err != nil || os.WriteFile(file, data, 0600) != nil {
 			os.Exit(2)

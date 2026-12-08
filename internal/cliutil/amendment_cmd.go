@@ -181,7 +181,11 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 				retired = append(retired, old.Number)
 			}
 		}
-		fmt.Printf("Active task order: %s\nNew task IDs: %v\nRetire task IDs: %v (keep old bindings and history; no remote writes)\n", formatTaskOrder(a.TaskSet.Order), added, retired)
+		keep := "keep old bindings and history"
+		if s.Tracker != nil && s.Tracker.Target.Kind != "markdown" && len(retired) != 0 {
+			keep += "; tracker publish tasks then closes their Issues as not planned"
+		}
+		fmt.Printf("Active task order: %s\nNew task IDs: %v\nRetire task IDs: %v (%s)\n", formatTaskOrder(a.TaskSet.Order), added, retired, keep)
 	} else {
 		fmt.Println("Preserve: the existing task set and order.")
 	}

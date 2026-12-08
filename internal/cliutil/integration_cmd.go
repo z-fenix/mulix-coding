@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/flow"
@@ -97,9 +100,11 @@ func newIntegrationTargetCmd(change *string) *cobra.Command {
 
 func newIntegrationPrepareCmd(change *string) *cobra.Command {
 	var adopt bool
-	cmd := &cobra.Command{Use: "prepare", Short: "Pin the current verified, committed candidate", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "prepare", Short: "Pin the current verified, committed candidate and print the request's Closes lines", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
-		return updateIntegration(cmd, *change, func(root string, s *flow.State) error {
+		var closes []string
+		err := updateIntegration(cmd, *change, func(root string, s *flow.State) error {
+			closes = closingLines(*s)
 			if s.Integration == nil {
 				return fmt.Errorf("confirm an integration target first")
 			}
@@ -149,6 +154,10 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 			s.ArchiveConfirmation = flow.ArchivePending
 			return nil
 		})
+		if err == nil {
+			printClosingLines(cmd.OutOrStdout(), closes)
+		}
+		return err
 	}}
 	cmd.Flags().BoolVar(&adopt, "adopt", false, "check a local candidate that was already merged before preparation")
 	return cmd
@@ -182,6 +191,46 @@ func newIntegrationLinkCmd(change *string) *cobra.Command {
 	}}
 	cmd.Flags().BoolVar(&adopt, "adopt", false, "verify and adopt an already merged PR or MR")
 	return cmd
+}
+
+// closingLines are the lines a PR or MR body carries so that merging it
+// closes the spec Issue and every active task Issue (ADR 0009). A request
+// on another host or provider cannot close them; archive does instead.
+func closingLines(s flow.State) []string {
+	if s.Tracker == nil || s.Tracker.Target.Kind == "markdown" || s.Integration == nil || s.Integration.Target.Forge == nil {
+		return nil
+	}
+	issues, forge := s.Tracker.Target, *s.Integration.Target.Forge
+	if forge.Kind != issues.Kind || !strings.EqualFold(forge.Host, issues.Host) {
+		return nil
+	}
+	prefix := "#"
+	if !strings.EqualFold(forge.Project, issues.Project) {
+		prefix = issues.Project + "#"
+	}
+	set := s.TaskSet()
+	var slots []int
+	for slot, m := range s.Tracker.Issues {
+		if set.Active(slot) && m.Published() {
+			slots = append(slots, slot)
+		}
+	}
+	slices.Sort(slots)
+	var lines []string
+	for _, slot := range slots {
+		lines = append(lines, "Closes "+prefix+s.Tracker.Issues[slot].Number)
+	}
+	return lines
+}
+
+func printClosingLines(out io.Writer, lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+	fmt.Fprintln(out, "Put these lines in the request body so merging it closes the Issues:")
+	for _, line := range lines {
+		fmt.Fprintln(out, line)
+	}
 }
 
 func requireIntegrationPhase(s flow.State) error {

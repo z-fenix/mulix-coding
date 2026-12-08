@@ -596,7 +596,9 @@ earlier. Retired tasks and their receipts never qualify new ones.
 
 For a remote tracker, the amendment makes no remote edits or closures.
 Publish only the new drafts through the usual separately authorized preview
-and `--expect` flow. Keep surviving Issue identities and apply authorized
+and `--expect` flow. That flow also closes each retired task's open Issue as
+not planned, after a comment naming the tasks that supersede it and the
+amendment's reason; a retire-only amendment runs it for that alone. Keep surviving Issue identities and apply authorized
 edits to their original snapshots. If a revised plan is still in Tasks, you can supersede it to withdraw an
 unpublished reservation without creating an Issue. Its ID stays retired.
 If creation was attempted but the outcome is uncertain, reconcile the pending
@@ -620,6 +622,9 @@ For a GitHub or GitLab delivery, use `integration target github` or `gitlab`
 with an explicit base, `--host` and `--project`. A replacement target requires
 a fresh preview and confirmation. After obtaining separate commit authorization
 and committing, run `mulix verify` if needed, then `mulix integration prepare`.
+For a GitHub or GitLab delivery on the tracker's own host, preparation prints
+a `Closes #N` line for the spec Issue and each active task Issue; put them in
+the request body so merging it closes those Issues.
 Preparation checks the actual tested inputs against the commit, including
 authored tests; Git status and a matching HEAD alone are insufficient. Go
 suites fingerprint ignored Go build inputs and reject such inputs outside
@@ -826,10 +831,12 @@ project. Markdown and legacy need no tracker options or network access.
    publication or links use a fresh dry run for reconciliation; it never
    blindly retries creation.
 
-The spec and every task Issue are created with the `ready-for-agent` label.
-A dry run stops if the project lacks it; `setup-mulix` checks for it and,
-with `--create-label` after the user authorizes it, creates it. mulix never
-creates a label implicitly or re-adds one a human removed.
+The spec and every task Issue are created with the `ready-for-agent` label,
+and archive's follow-up Issue for deferred review findings with
+`needs-triage`. A dry run stops if the project lacks the label it needs;
+`setup-mulix` checks for both and, with `--create-label` after the user
+authorizes it, creates the missing ones. mulix never creates a label
+implicitly or re-adds one a human removed.
 
 Publication is not automatic: it follows a content confirmation, and needs a
 separate authorization only in a change that is not autonomous. Specify and
@@ -857,8 +864,12 @@ changes; labels, state and comments are not part of the snapshot.
 
 - **All:** after `archived` succeeds, `mulix tracker close all --change
   ID --dry-run`, then with one explicit authorization (none for an autonomous
-  change) `--expect TOKEN` closes every bound task Issue and then the spec
-  Issue.
+  change) `--expect TOKEN` writes the archive timeline: a `needs-triage`
+  Issue collecting the review's deferred findings and waivers, if any, with a
+  textual `## Parent`; a `Landed in <sha> (PR #X)` comment and closure for
+  each task Issue still open; then one summary comment on the spec Issue and
+  its closure. Issues the merged request closed are left alone, and each write
+  carries a marker, so a rerun plans only what is missing.
 
 Closing an Issue is optional and does not run tests, authenticate review,
 prove target-branch integration, or replace archival confirmation. Tokens

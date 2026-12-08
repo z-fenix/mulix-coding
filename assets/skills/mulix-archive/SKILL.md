@@ -33,6 +33,7 @@ current, then `mulix integration prepare`. Stage deliverable inputs only.
   the two-axis review record with its `deferred` findings, and the task
   receipts that matter, as before and after runs. Claim nothing else.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
+- **Closes:** the `Closes #N` lines from `integration prepare`, if any.
 
 Record the request with `mulix integration link <number>`. A PR or kept work
 is not archival: stay in archive until it merges, keeping the verified
@@ -71,7 +72,9 @@ mulix tracker close all --change ID --dry-run
 mulix tracker close all --change ID --expect TOKEN
 ```
 
-One authorization, or none when state shows `autonomous: true`, closes every
-bound task Issue, then the spec Issue. A failure leaves the local archive
-intact; retry from a fresh dry run. Closing is tracker status, not proof of
-tests, review, integration or release.
+One authorization, or none when state shows `autonomous: true`, writes the
+timeline: a `needs-triage` Issue for the review's `deferred` findings, with a
+textual `## Parent`; a `Landed in <sha> (PR #X)` comment and closure for each
+open task Issue; then the spec Issue's summary comment and closure. Closed
+Issues stay as they are; after a failure, a fresh dry run plans what is left.
+Closing is tracker status, not proof of tests or review.

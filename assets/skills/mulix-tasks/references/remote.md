@@ -13,7 +13,8 @@ the breakdown or the revised task is enough.
    create and every link to record: each task under the spec Issue, and each
    task blocked by the tasks its Blocked by section names. Each task Issue is
    titled by its H1, and its body opens with a generated `## Parent` naming
-   the spec Issue. Present this exact plan as the breakdown to confirm.
+   the spec Issue. After an amendment it also lists each retired task's Issue
+   to close. Present this exact plan as the breakdown to confirm.
 2. On the human's clear yes to that plan, run
    `mulix tracker publish tasks --expect TOKEN`. If the token no longer
    matches, show the fresh preview and ask again; never route around it.
@@ -38,6 +39,11 @@ retired documents stay as history.
   `mulix tracker preview task-N` and, after confirmation,
   `mulix tracker apply task-N --expect TOKEN`. Do not republish a bound task.
 - New tasks from the amendment go through the publication steps above.
+- Each retired task's open Issue is closed there too, as not planned, after
+  a comment naming the tasks that supersede it and the amendment's reason
+  (GitLab has no close reason; the comment carries it). A retire-only
+  amendment still runs the publication steps for this; an Issue a human
+  already closed is left alone.
 - A changed remote title is drift like a changed body; `tracker apply`
   writes the remote title to the local H1.
 - Stop on drift or a missing mapping; do not force `tasks-complete`.

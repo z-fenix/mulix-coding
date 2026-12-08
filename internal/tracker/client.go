@@ -20,15 +20,16 @@ var ErrUnreachable = errors.New("tracker probe unavailable")
 
 type Client struct{}
 
-// Issue exposes stable provider identity and authored title and body, not
-// tracker status. Number is repository-local on GitHub and the IID on GitLab;
-// ID is not.
+// Issue exposes stable provider identity, the authored title and body, and
+// whether it is closed. Number is repository-local on GitHub and the IID on
+// GitLab; ID is not.
 type Issue struct {
 	ID     string
 	Number string
 	Title  string
 	Body   string
 	NodeID string // immutable GitHub GraphQL ID, returned by REST as node_id
+	Closed bool
 }
 
 // CreateReceipt records the identity known from a positive mutation response.
@@ -197,6 +198,7 @@ type apiIssue struct {
 	NodeID        string          `json:"node_id"`
 	Title         json.RawMessage `json:"title"`
 	Body          json.RawMessage `json:"body"`
+	State         string          `json:"state"`
 	Description   json.RawMessage `json:"description"`
 }
 
@@ -218,6 +220,7 @@ func (r apiIssue) issue(target Target, number string) (Issue, error) {
 	if len(r.Title) != 0 && json.Unmarshal(r.Title, &identity.Title) != nil {
 		return Issue{}, fmt.Errorf("tracker Issue response has an invalid title field")
 	}
+	identity.Closed = r.State == "closed"
 	return identity, nil
 }
 
@@ -335,6 +338,7 @@ func (c Client) Find(ctx context.Context, target Target, marker string) ([]Issue
 
 const githubCreateIssue = `mutation($repository:ID!,$title:String!,$body:String!,$labels:[ID!]!){createIssue(input:{repositoryId:$repository,title:$title,body:$body,labelIds:$labels}){issue{id number}}}`
 const githubCloseIssue = `mutation($issue:ID!){closeIssue(input:{issueId:$issue}){issue{id number state}}}`
+const githubCloseNotPlanned = `mutation($issue:ID!){closeIssue(input:{issueId:$issue,stateReason:NOT_PLANNED}){issue{id number state}}}`
 
 func githubMutation(ctx context.Context, target Target, query, operation string, variables map[string]any) (CreateReceipt, string, error) {
 	request := struct {
@@ -415,6 +419,16 @@ func (Client) Create(ctx context.Context, target Target, title, body string, lab
 // Close is a provider primitive, not workflow permission to close an Issue.
 // The caller supplies the verified Issue rather than just a reusable number.
 func (c Client) Close(ctx context.Context, target Target, expected Issue) error {
+	return c.close(ctx, target, expected, githubCloseIssue)
+}
+
+// CloseNotPlanned closes an Issue whose work will not be done. GitHub records
+// the reason; GitLab has none, so the caller's comment carries it.
+func (c Client) CloseNotPlanned(ctx context.Context, target Target, expected Issue) error {
+	return c.close(ctx, target, expected, githubCloseNotPlanned)
+}
+
+func (c Client) close(ctx context.Context, target Target, expected Issue, githubQuery string) error {
 	if !decimalID(expected.ID) {
 		return fmt.Errorf("closure requires the verified Issue ID")
 	}
@@ -429,7 +443,7 @@ func (c Client) Close(ctx context.Context, target Target, expected Issue) error 
 		return fmt.Errorf("bound Issue body changed before closure; review a fresh dry run")
 	}
 	if target.Kind == "github" {
-		closed, status, err := githubMutation(ctx, target, githubCloseIssue, "closeIssue", map[string]any{"issue": expected.NodeID})
+		closed, status, err := githubMutation(ctx, target, githubQuery, "closeIssue", map[string]any{"issue": expected.NodeID})
 		if err != nil {
 			return err
 		}
