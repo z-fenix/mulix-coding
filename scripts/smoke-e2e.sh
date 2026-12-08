@@ -250,11 +250,11 @@ expect_hook deny "$plan/nested/01-greeter.md"
 expect_hook deny "docs/changes/$c/tasks.md"
 expect_hook deny "$change_dir/specs/2026-01-01-greeting-design.md"
 cat > "$plan/01-greeter.md" <<'EOF'
-## Task 1: Greeter
+# greeting: Value returns two
+
+## What to build
 
 Value returns two, proved by `fixture#TestValue` in value_test.go.
-
-**Step 1: Write the failing test**
 
 ````markdown
 ## Task 9: an example heading inside a fence is not a task
@@ -262,14 +262,28 @@ Value returns two, proved by `fixture#TestValue` in value_test.go.
 - [ ] **Step 1: An example, not an executed step**
 ````
 
-**Step 5: Commit (not authorized in this fixture)**
+## Acceptance criteria
+
+- [ ] AC-001 Value returns exactly two.
+
+## Blocked by
+
+None (can start immediately)
 EOF
 cat > "$plan/02-cli.md" <<'EOF'
-## Task 2: CLI
+# greeting: the CLI prints hello
+
+## What to build
 
 The CLI prints hello, proved by `fixture#TestGreetingCLI` in cli_test.go.
 
-**Step 1: Write the failing test**
+## Acceptance criteria
+
+- [ ] AC-002 The CLI exits zero and stdout equals hello, with no newline.
+
+## Blocked by
+
+- greeting: Value returns two
 EOF
 cat > .mulix/quality.yaml <<'EOF'
 schema: mulix.quality.v1

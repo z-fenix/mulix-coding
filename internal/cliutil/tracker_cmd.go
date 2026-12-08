@@ -174,6 +174,8 @@ type publicationDraft struct {
 	Path     string
 	Digest   string
 	Markdown string `json:"-"`
+	// Blockers are the task IDs the draft's Blocked by section names.
+	Blockers []int `json:"-"`
 }
 
 type publicationItem struct {
@@ -227,10 +229,7 @@ func plannedLinks(ctx context.Context, c tracker.Client, b tracker.ChangeBinding
 		if d.Slot == 0 {
 			continue
 		}
-		blockers, err := guard.TaskBlockers(d.Markdown, d.Slot)
-		if err != nil {
-			return nil, err
-		}
+		blockers := d.Blockers
 		for _, id := range blockers {
 			if !active[id] {
 				return nil, fmt.Errorf("Task %d is blocked by Task %d, which is not an active task", d.Slot, id)
@@ -245,6 +244,7 @@ func plannedLinks(ctx context.Context, c tracker.Client, b tracker.ChangeBinding
 				}
 				parent = &links
 			}
+			var err error
 			if existing, err = c.Links(ctx, b.Target, boundIssue(b, d.Slot)); err != nil {
 				return nil, err
 			}
@@ -292,7 +292,7 @@ func readPublicationDrafts(root string, s flow.State, scope string) ([]publicati
 		if !utf8.Valid(md) || strings.TrimSpace(string(md)) == "" {
 			return fmt.Errorf("%s draft needs nonempty UTF-8 Markdown", tracker.SlotName(slot))
 		}
-		inputs = append(inputs, publicationDraft{slot, path, tracker.BodyDigest(string(md)), string(md)})
+		inputs = append(inputs, publicationDraft{Slot: slot, Path: path, Digest: tracker.BodyDigest(string(md)), Markdown: string(md)})
 		return nil
 	}
 	spec, err := quality.ReadProjectFile(root, p.SpecPath)
@@ -316,17 +316,25 @@ func readPublicationDrafts(root string, s flow.State, scope string) ([]publicati
 			if err := add(doc.Number, doc.Path, doc.Markdown); err != nil {
 				return nil, err
 			}
+			inputs[len(inputs)-1].Blockers = doc.Blockers
 		}
 	}
 	return inputs, nil
 }
 
+// publicationPrefix is what mulix adds in front of a published body: the
+// binding marker and, for a task, the generated Parent section naming the
+// spec Issue by its title and number (ADR 0009).
 func publicationPrefix(b tracker.ChangeBinding, slot int) string {
 	prefix := b.Marker(slot) + "\n\n"
 	if slot != 0 {
 		// Both providers render #N as an Issue link within the same project.
 		// A native reference also works for self-hosted web URLs with prefixes.
-		prefix += "Parent spec: #" + b.Issues[0].Number + "\n\n"
+		parent := "#" + b.Issues[0].Number
+		if title, _, _, ok := quality.SplitTitle(b.Issues[0].Baseline); ok {
+			parent = title + " " + parent
+		}
+		prefix += "## " + quality.ParentSection + "\n\n" + parent + "\n\n"
 	}
 	return prefix
 }
@@ -444,6 +452,9 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 			if line == marker {
 				return p, fmt.Errorf("%s draft already contains its reserved Issue marker", tracker.SlotName(d.Slot))
 			}
+		}
+		if d.Slot != 0 && quality.HasParentSection(d.Markdown) {
+			return p, fmt.Errorf("%s draft already has a Parent section; mulix generates it when publishing", tracker.SlotName(d.Slot))
 		}
 		title, header, published := publishedDraft(s.Change, d.Slot, d.Markdown)
 		body := publicationPrefix(b, d.Slot) + published

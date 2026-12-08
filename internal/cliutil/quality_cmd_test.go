@@ -250,10 +250,27 @@ suites:
     timeout_seconds: 60
 `
 
-// issueTaskText is a native task document: it declares no tests (ADR 0009);
-// its runs name them, as issueRunArgs does.
-func issueTaskText(n int, title, kind, test string) string {
-	return fmt.Sprintf("## Task %d: %s\n\nA %s task, proved by fixture#%s.\n", n, title, kind, test)
+// issueTaskText is a Matt-shaped native task document (ADR 0009): titled
+// `value: <title>`, delivering the fixture spec's AC-001 and blocked by the
+// tasks titled blockedBy. It declares no tests; its runs name them, as
+// issueRunArgs does. The task number lives in its filename.
+func issueTaskText(_ int, title, kind, test string, blockedBy ...string) string {
+	blocked := quality.NoBlockers + "\n"
+	if len(blockedBy) > 0 {
+		blocked = ""
+		for _, b := range blockedBy {
+			blocked += "- " + issueTaskTitle(b) + "\n"
+		}
+	}
+	return fmt.Sprintf("# %s\n\n## What to build\n\nA %s task, proved by fixture#%s.\n\n## Acceptance criteria\n\n- [ ] AC-001 Value returns exactly two.\n\n## Blocked by\n\n%s",
+		issueTaskTitle(title), kind, test, blocked)
+}
+
+func issueTaskTitle(title string) string { return "value: " + title }
+
+// addTaskNote adds a line to a task document's What to build section.
+func addTaskNote(body, note string) string {
+	return strings.Replace(body, "\n## Acceptance criteria", "\n"+note+"\n\n## Acceptance criteria", 1)
 }
 
 const issueCheckReason = "Check the already implemented behavior."
@@ -326,8 +343,16 @@ func TestIssueTaskContract(t *testing.T) {
 		{"missing file number", "existing.md", "", "", "task filename"},
 		{"numbering gap", "03-existing.md", "2", "3", "numbered 1..n"},
 		{"duplicate number", "01-existing.md", "", "", "duplicate task number"},
-		{"heading mismatch", "02-existing.md", "## Task 2:", "## Task 1:", "Task 2 heading"},
-		{"extra heading", "02-existing.md", "", "\n### Task 99: Different task\n", "Task 2 heading"},
+		{"old task heading", "02-existing.md", "# value: Check Existing", "## Task 2: Check Existing", "H1 title"},
+		{"numbered title", "02-existing.md", "# value: Check Existing", "# value: Task 2 checks Existing", "filename carries the task number"},
+		{"extra section", "02-existing.md", "## Blocked by", "## Test cases\n\n- fixture#TestExisting\n\n## Blocked by", "task sections must be"},
+		{"test block", "02-existing.md", "", "\n```mulix-tests\ncases: []\n```\n", "does not belong in a task"},
+		{"unknown criterion", "02-existing.md", "AC-001", "AC-002", "not an acceptance criterion of the spec"},
+		{"criterion text drift", "02-existing.md", "AC-001 Value returns exactly two.", "AC-001 Value returns two.", "must quote the spec"},
+		{"uncovered criterion", "02-existing.md", "", "", "no active task delivers: AC-002"},
+		{"duplicate title", "02-existing.md", "value: Check Existing", "value: Implement Value", "share the title"},
+		{"unknown blocker", "02-existing.md", quality.NoBlockers, "- value: Missing task", "not the title of an active task"},
+		{"self blocker", "02-existing.md", quality.NoBlockers, "- value: Check Existing", "cannot block itself"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := chdirTemp(t)
@@ -339,6 +364,8 @@ func TestIssueTaskContract(t *testing.T) {
 				body = issueTaskText(1, "Duplicate task", "verification", "TestExisting")
 			case "numbering gap":
 				body = issueTaskText(3, "Check Existing", "verification", "TestExisting")
+			case "uncovered criterion":
+				qualityCLIFile(t, root, s.SpecPath, strings.Replace(v2SpecFixture, "Value returns exactly two.\n", "Value returns exactly two.\n- **AC-002** (US 1) Value is never negative.\n", 1))
 			default:
 				if tc.old == "" {
 					body += tc.replacement
@@ -614,7 +641,7 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 		}, func() { remove(third) }},
 		{"delete", func() { remove(second) }, func() { qualityCLIFile(t, root, second, secondBody) }},
 		{"rename", func() { rename(second, s.TasksDir+"/02-renamed.md") }, func() { rename(s.TasksDir+"/02-renamed.md", second) }},
-		{"edit", func() { qualityCLIFile(t, root, second, secondBody+"\nA different approved input.\n") }, func() { qualityCLIFile(t, root, second, secondBody) }},
+		{"edit", func() { qualityCLIFile(t, root, second, addTaskNote(secondBody, "A different approved input.")) }, func() { qualityCLIFile(t, root, second, secondBody) }},
 	}
 	for _, m := range mutations {
 		t.Run("task receipt "+m.name, func(t *testing.T) {

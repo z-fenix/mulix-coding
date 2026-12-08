@@ -522,10 +522,11 @@ recorded through the executor without re-running the task. `--change ID`
 inspects a different change without selecting it; `--json` gives the same
 local view in a machine-readable form.
 
-Each task card leads with a verifiable behavior and first mapped RED/CHECK
-before files and implementation. Use `**Blocked by:** none` or active
-`Task N` IDs to make prerequisites explicit. A missing or unclear hint
-calls for inspecting the plan, not assuming readiness; it adds no gate.
+A native task's `## Blocked by` section names its blocking tasks by their
+exact titles, or reads `None (can start immediately)`; `tasks-complete`
+refuses a title that is not an active task's. A legacy plan's
+`**Blocked by:**` line uses `none` or active `Task N` IDs, and a missing or
+unclear hint calls for inspecting the plan, not assuming readiness.
 The `ready:` line lists every task whose blockers have verified completion:
 the frontier the `parallel` executor dispatches from, after it checks that
 the tasks share no files, fixtures or services. Neither the view nor
@@ -661,7 +662,12 @@ verification; declare nested modules and integration suites explicitly.
   sections, and each acceptance criterion reads `- **AC-NNN** (US n) <observable
   result>` with every user story covered. Legacy single-file changes keep one
   `mulix-acceptance` YAML fence, AC → FR + observable expectation.
-- Native task documents declare no tests. Each `mulix test run` names its
+- Native task documents are the task Issue: the H1 `# <area>: <behavior>` is
+  its title, without a task number or change ID, and the body has exactly
+  `## What to build`, `## Acceptance criteria` (`- [ ] AC-NNN <text>` lines
+  quoting the spec) and `## Blocked by`. `tasks-complete` refuses an unknown
+  criterion, a criterion whose text differs from the spec, and a criterion no
+  active task delivers. Tasks declare no tests: each `mulix test run` names its
   tests as `--test suite:file:identity` and the receipt keeps them; a CHECK also
   gives `--reason`. Legacy changes keep one `mulix-tests` fence in the combined
   `tasks.md`, mapping each TC to an AC/task, point, Given/When/Then, suite,
@@ -726,13 +732,14 @@ native-platform/real-host qualification still need their own controls (P1/P2).
 Setup installs `assets/templates/*.md` in `.mulix/templates/`. The
 `spec-template.md` is the spec Issue: a `# Spec: <outcome>` title and Matt
 Pocock's to-spec sections, with acceptance criteria hung on the user stories;
-`constitution-template.md` mirrors spec-kit's format. For native plans, use `issue-task-template.md` for each
-`NN-short-name.md`: cards lead with the observable behavior, first
-verification, `Blocked by`, seam and module-level interfaces.
-For the first plan, number from 1 without gaps. After a structural amendment,
-use the approved stable IDs, which may be nonconsecutive and out of numeric
-order. Match each ID to its `## Task N:` heading and matrix. Record steps and `- Task N: complete (receipt <id>)` in the
-owning ledger; don't change task Markdown to record progress.
+`constitution-template.md` mirrors spec-kit's format. For native plans,
+`issue-task-template.md` is the bare skeleton of each `NN-short-name.md`: the
+title and Matt Pocock's to-tickets sections; `mulix-tasks` says how to fill
+them. The filename's number is the task's identity. For the first plan,
+number from 1 without gaps. After a structural amendment, use the approved
+stable IDs, which may be nonconsecutive and out of numeric order. Record
+steps and `- Task N: complete (receipt <id>)` in the owning ledger; don't
+change task Markdown to record progress.
 
 An existing legacy change's plan is one combined `tasks.md` with ordered
 `## Task N:` sections; no template writes a new one. Mark only verified steps
@@ -812,7 +819,9 @@ project. Markdown and legacy need no tracker options or network access.
 3. **Tasks:** write one draft per task using the per-task template. Run
    `mulix tracker publish tasks --dry-run`, then after exact authorization
    `mulix tracker publish tasks --expect TOKEN`. The plan publishes each
-   task under the spec Issue and links it to its `Blocked by` tasks. Pending
+   task under the spec Issue, titled by its H1, with a generated `## Parent`
+   section naming the spec Issue ahead of the body, and links it to the
+   tasks its `Blocked by` section names. Pending
    publication or links use a fresh dry run for reconciliation; it never
    blindly retries creation.
 

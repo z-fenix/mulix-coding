@@ -40,7 +40,7 @@ func TestHandoffSkipsClosedHistoricalTaskAndIsReadOnly(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
-	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting")+"\n**Blocked by:** Task 1\n")
+	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting", "Implement Value"))
 	issueTaskEvidence(t, root)
 	id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
 	ledger := ".mulix/.runtime/issue/sdd/issues/progress.md"
@@ -66,8 +66,8 @@ func TestHandoffReportsBlockedPredecessorInApprovedOrder(t *testing.T) {
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	confirmAmendment(t, "tasks", "--task-order", "2,1", "--reason", "reorder the existing checks")
-	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting")+"\n**Blocked by:** Task 1\n")
-	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue")+"\n**Blocked by:** none\n")
+	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting", "Implement Value"))
+	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	v := readHandoffFixture(t)
 	if v.NextTask != 0 || len(v.Tasks) != 2 || v.Tasks[0].ID != 2 || v.Tasks[0].Status != "blocked" {
@@ -100,8 +100,9 @@ func TestHandoffDoesNotReadRemoteTracker(t *testing.T) {
 	calls := f.calls("calls")
 	t.Setenv("MULIX_TRACKER_WORKFLOW_OFFLINE", "1")
 	view := readHandoffFixture(t)
-	if len(view.Tasks) != 2 || view.Tasks[0].Status != "inspect" || view.NextTask != 0 {
-		t.Fatalf("old plans without explicit prerequisites claim readiness: %+v", view)
+	// The blockers come from the local titles; no executor is recorded yet.
+	if len(view.Tasks) != 2 || view.Tasks[0].Status != "ready" || view.Tasks[1].Status != "ready" || view.NextTask != 0 {
+		t.Fatalf("published tasks nothing blocks are not ready: %+v", view)
 	}
 	if f.calls("calls") != calls {
 		t.Fatal("local projection contacted the provider")
@@ -111,7 +112,7 @@ func TestHandoffDoesNotReadRemoteTracker(t *testing.T) {
 func TestHandoffDoesNotRecommendRecordingAgainstAnUnusableLedger(t *testing.T) {
 	root := chdirTemp(t)
 	s := setupSingleIssueCheck(t, root)
-	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue")+"\n**Blocked by:** none\n")
+	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue"))
 	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	for _, scenario := range []string{"missing", "wrong owner"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -129,7 +130,7 @@ func TestHandoffDoesNotRecommendRecordingAgainstAnUnusableLedger(t *testing.T) {
 func TestHandoffDoesNotTreatMissingRegisteredInputsAsReady(t *testing.T) {
 	root := chdirTemp(t)
 	s := setupSingleIssueCheck(t, root)
-	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue")+"\n**Blocked by:** none\n")
+	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue"))
 	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n")
 	// The receipt registered value_test.go; without it the task cannot be
@@ -146,7 +147,7 @@ func TestHandoffDoesNotTreatMissingRegisteredInputsAsReady(t *testing.T) {
 func TestHandoffUsesCurrentReceiptWithoutRecordingOrRerunning(t *testing.T) {
 	root := chdirTemp(t)
 	s := setupSingleIssueCheck(t, root)
-	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue")+"\n**Blocked by:** none\n")
+	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue"))
 	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
 	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n")
@@ -166,15 +167,16 @@ func TestHandoffListsTheReadyFrontier(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
-	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue")+"\n**Blocked by:** none\n")
+	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
 	for _, tc := range []struct {
-		blockers, line string
-		ready          []int
+		blockers []string
+		line     string
+		ready    []int
 	}{
-		{"none", "ready: Task 1, Task 2\n", []int{1, 2}},
-		{"Task 1", "ready: Task 1\n", []int{1}},
+		{nil, "ready: Task 1, Task 2\n", []int{1, 2}},
+		{[]string{"Implement Value"}, "ready: Task 1\n", []int{1}},
 	} {
-		qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting")+"\n**Blocked by:** "+tc.blockers+"\n")
+		qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting", tc.blockers...))
 		var v struct {
 			Ready []int `json:"ready"`
 		}

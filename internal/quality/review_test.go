@@ -56,7 +56,7 @@ func TestContentReviewBindsDeliveryInputsNotVerificationReportProse(t *testing.T
 		{
 			"task acceptance mapping", p.TasksDir + "/01-value.md",
 			func(text string) string {
-				return strings.Replace(text, "the returned value equals the literal input", "the returned value matches for every signed input", 1)
+				return strings.Replace(text, "The value path returns the caller's value.", "The value path returns every signed value unchanged.", 1)
 			},
 			func(s ReviewSubject) string { return s.Contract },
 		},

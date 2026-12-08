@@ -62,7 +62,7 @@ func TestTaskAmendmentKeepsUnaffectedReceiptAndRejectsTaskSetEdits(t *testing.T)
 	}
 	second := s.TasksDir + "/02-existing.md"
 	body := trackerRead(t, filepath.Join(root, filepath.FromSlash(second)))
-	qualityCLIFile(t, root, second, body+"\nEdit before approval.\n")
+	qualityCLIFile(t, root, second, addTaskNote(body, "Edit before approval."))
 	rejectDeliveryCommand(t, "token", append(append([]string{"amend"}, args...), "--expect", token)...)
 	qualityCLIFile(t, root, second, body)
 	qualityCommand(t, append(append([]string{"amend"}, args...), "--expect", token)...)
@@ -76,7 +76,7 @@ func TestTaskAmendmentKeepsUnaffectedReceiptAndRejectsTaskSetEdits(t *testing.T)
 	if err := os.Remove(filepath.Join(root, filepath.FromSlash(third))); err != nil {
 		t.Fatal(err)
 	}
-	qualityCLIFile(t, root, second, body+"\nCheck after the approved Task 1 result.\n")
+	qualityCLIFile(t, root, second, addTaskNote(body, "Check after the approved Task 1 result."))
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	if id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only")); id != first {
 		t.Fatalf("the unchanged receipt was rewritten: %q != %q", id, first)

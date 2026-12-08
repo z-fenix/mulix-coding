@@ -55,7 +55,7 @@ func TestRemoteAmendmentReusesExistingIssuesAndRejectsDrift(t *testing.T) {
 			if f.load().Phase != flow.PhaseTasks {
 				t.Fatal("amendment did not return to tasks")
 			}
-			issues[2].Body += "\nUse the existing Task 1 outcome before checking.\n"
+			issues[2].Body = addTaskNote(issues[2].Body, "Use the existing Task 1 outcome before checking.")
 			f.setRemote(issues)
 			rejectDeliveryCommand(t, "tracker sync", "guard", "tasks-complete")
 			f.success("apply", "task-2", "--expect", f.token("preview", "task-2"))

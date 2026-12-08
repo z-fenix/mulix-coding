@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/quality"
 )
 
 type fakeLinks struct {
@@ -54,7 +55,7 @@ func TestV2TaskPublicationLinksSubIssuesAndBlockers(t *testing.T) {
 			f.writeTwoTasks()
 			second := filepath.Join(f.root, filepath.FromSlash(f.s.TasksDir), "02-existing.md")
 			body := trackerRead(t, second)
-			blocked := strings.Replace(body, "## Task 2: Check Existing\n\n", "## Task 2: Check Existing\n\n**Blocked by:** Task 1\n\n", 1)
+			blocked := strings.Replace(body, quality.NoBlockers, "- "+issueTaskTitle("Implement Value"), 1)
 			if blocked == body {
 				t.Fatal("fixture cannot add a Blocked by line")
 			}
@@ -108,5 +109,24 @@ func TestV2TaskPublicationLinksSubIssuesAndBlockers(t *testing.T) {
 				t.Errorf("task-2 blockers = %v, want task-1", got)
 			}
 		})
+	}
+}
+
+// Publication generates each task's Parent section (ADR 0009), so a draft
+// that already carries one is refused before anything is created.
+func TestTaskPublicationRefusesADraftedParentSection(t *testing.T) {
+	f := newTrackerFixtureFor(t, "github")
+	f.publishSpec()
+	f.writeTwoTasks()
+	s := f.load()
+	s.Phase, s.DesignTrack, s.SpecApproved = flow.PhaseTasks, flow.TrackBounded, true
+	saveStateForTest(t, f.root, s)
+	body := issueTaskText(2, "Check Existing", "verification", "TestExisting")
+	qualityCLIFile(t, f.root, f.s.TasksDir+"/02-existing.md", strings.Replace(body, "## What to build", "## Parent\n\nSpec: value returns two #1\n\n## What to build", 1))
+	if out, err := f.run("publish", "tasks", "--dry-run"); err == nil || !strings.Contains(err.Error(), "mulix generates it when publishing") {
+		t.Fatalf("a drafted Parent section was accepted: %v\n%s", err, out)
+	}
+	if f.posts() != 1 {
+		t.Fatal("a refused task draft created an Issue")
 	}
 }

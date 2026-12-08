@@ -14,8 +14,28 @@ import (
 
 const nativeGuardPolicy = "schema: mulix.quality.v1\nsuites:\n  - id: unit\n    command: [go, test, -json, -count=1, ./...]\n    cwd: .\n    format: go-json\n"
 
-func nativeGuardTask(id int, dependency string) string {
-	return fmt.Sprintf("## Task %d: Verify the returned value\n\n**Blocked by:** %s\n\nCheck that Value still returns two.\n", id, dependency)
+func nativeGuardTitle(id int) string {
+	return fmt.Sprintf("value: check %d still returns two", id)
+}
+
+// nativeGuardTask writes a Matt-shaped task document. dependency is "none"
+// or a list such as "Task 1, Task 2", written as the blockers' titles; prose
+// joins What to build.
+func nativeGuardTask(id int, dependency string, prose ...string) string {
+	blocked := quality.NoBlockers + "\n"
+	if dependency != "none" {
+		blocked = ""
+		for item := range strings.SplitSeq(dependency, ", ") {
+			var n int
+			if _, err := fmt.Sscanf(item, "Task %d", &n); err != nil {
+				panic("bad fixture dependency " + item)
+			}
+			blocked += "- " + nativeGuardTitle(n) + "\n"
+		}
+	}
+	what := strings.Join(append([]string{"Check that Value still returns two."}, prose...), "\n")
+	return "# " + nativeGuardTitle(id) + "\n\n## What to build\n\n" + what + "\n\n## Acceptance criteria\n\n" +
+		"- [ ] AC-001 Value returns exactly two.\n\n## Blocked by\n\n" + blocked
 }
 
 func nativeGuardTaskPath(s flow.State, id int) string {
@@ -75,7 +95,7 @@ func runGuardFixtureTest(t *testing.T, root string, s flow.State, id int, stage 
 }
 
 func TestHandoffAndTaskClosureRequireTheOwningLedger(t *testing.T) {
-	root, s := nativeGuardFixture(t, "none", "Task 1", "Task 19", "Task 2, Task 2")
+	root, s := nativeGuardFixture(t, "none", "Task 1", "Task 2", "Task 1, Task 2")
 	receipt := runGuardFixtureTest(t, root, s, 1, "check")
 	s.QualityRuns = []quality.RunRecord{receipt}
 	const workspace = ".mulix/.runtime/value/sdd/issues/"
@@ -92,23 +112,23 @@ func TestHandoffAndTaskClosureRequireTheOwningLedger(t *testing.T) {
 	}{
 		{
 			name: "same basename is not workspace ownership", marker: ".mulix/.runtime/other/issues\n", ledger: header + closeLine,
-			statuses: []string{"inspect", "blocked", "inspect", "inspect"}, closureErr: "no execution workspace",
+			statuses: []string{"inspect", "blocked", "blocked", "blocked"}, closureErr: "no execution workspace",
 		},
 		{
 			name: "ledger missing", marker: s.TasksDir + "\n",
-			statuses: []string{"inspect", "blocked", "inspect", "inspect"}, closureErr: "no ledger",
+			statuses: []string{"inspect", "blocked", "blocked", "blocked"}, closureErr: "no ledger",
 		},
 		{
 			name: "wrong ledger owner", marker: s.TasksDir + "\n", ledger: "# SDD progress — plan: .mulix/.runtime/other/issues\n" + closeLine,
-			statuses: []string{"inspect", "blocked", "inspect", "inspect"}, closureErr: "does not start with",
+			statuses: []string{"inspect", "blocked", "blocked", "blocked"}, closureErr: "does not start with",
 		},
 		{
 			name: "forged completion does not unblock dependency", marker: s.TasksDir + "\n", ledger: header + "- Task 1: complete (receipt " + strings.Repeat("a", 32) + ")\n",
-			statuses: []string{"record", "blocked", "inspect", "inspect"}, closureErr: "current receipt",
+			statuses: []string{"record", "blocked", "blocked", "blocked"}, closureErr: "current receipt",
 		},
 		{
 			name: "current receipt in matching CRLF ledger", marker: s.TasksDir + "\n", ledger: header + closeLine,
-			statuses: []string{"complete", "ready", "inspect", "inspect"},
+			statuses: []string{"complete", "ready", "blocked", "blocked"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,8 +149,8 @@ func TestHandoffAndTaskClosureRequireTheOwningLedger(t *testing.T) {
 				}
 				statuses = append(statuses, row.Status)
 			}
-			if !slices.Equal(statuses, tt.statuses) || rows[0].Receipt != receipt.ID || !strings.Contains(rows[2].Note, "Task 19 is not active") || !strings.Contains(rows[3].Note, "Prerequisites are not explicit") {
-				t.Fatalf("expected %v and appropriate evidence/prerequisite notes; got %+v", tt.statuses, rows)
+			if !slices.Equal(statuses, tt.statuses) || rows[0].Receipt != receipt.ID || !strings.Contains(rows[2].Note, "Task IDs [2]") {
+				t.Fatalf("expected %v, waiting on the blockers named by title; got %+v", tt.statuses, rows)
 			}
 			wantPath := ""
 			if tt.marker == s.TasksDir+"\n" {
