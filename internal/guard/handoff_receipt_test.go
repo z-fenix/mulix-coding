@@ -15,22 +15,7 @@ import (
 const nativeGuardPolicy = "schema: mulix.quality.v1\nsuites:\n  - id: unit\n    command: [go, test, -json, -count=1, ./...]\n    cwd: .\n    format: go-json\n"
 
 func nativeGuardTask(id int, dependency string) string {
-	return fmt.Sprintf("## Task %d: Verify the returned value\n\n**Blocked by:** %s\n\n", id, dependency) + "```mulix-tests\n" + fmt.Sprintf(`tasks:
-  - number: %[1]d
-    kind: verification
-    reason: The behavior is already implemented.
-cases:
-  - id: TC-%03[1]d
-    criterion: AC-001
-    task: %[1]d
-    point: exact result
-    given: an existing value provider
-    when: Value is called
-    then: the result is two
-    suite: unit
-    test: fixture#TestGuardValue%[1]d
-    file: value_test.go
-`, id) + "```\n"
+	return fmt.Sprintf("## Task %d: Verify the returned value\n\n**Blocked by:** %s\n\nCheck that Value still returns two.\n", id, dependency)
 }
 
 func nativeGuardTaskPath(s flow.State, id int) string {
@@ -71,6 +56,16 @@ func runGuardFixtureTest(t *testing.T, root string, s flow.State, id int, stage 
 	policy, err := quality.LoadPolicy(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	reason := ""
+	if stage == "check" {
+		reason = "The behavior is already implemented."
+	}
+	test := quality.TestRef{Suite: "unit", File: "value_test.go", Test: fmt.Sprintf("fixture#TestGuardValue%d", id)}
+	if p.TasksDir != "" {
+		if c, err = c.ForRun(p, id, stage, []quality.TestRef{test}, reason); err != nil {
+			t.Fatal(err)
+		}
 	}
 	receipt, err := quality.Run(t.Context(), p, c, policy, id, stage, t.TempDir())
 	if err != nil {

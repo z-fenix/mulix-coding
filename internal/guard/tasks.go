@@ -44,11 +44,7 @@ var nativeReceiptID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 func completedReceiptTasks(ledger string, tasks []quality.Task, records []quality.RunRecord) map[int]bool {
 	markers := make(map[string]int, len(tasks))
 	for _, task := range tasks {
-		stage := "check"
-		if task.Kind == "code" {
-			stage = "green"
-		}
-		r, ok := quality.Latest(records, task.Number, stage)
+		r, ok := quality.Latest(records, task.Number, quality.CompletionStage(records, task))
 		if ok && r.Success && r.Error == "" && nativeReceiptID.MatchString(r.ID) {
 			markers[fmt.Sprintf("- Task %d: complete (receipt %s)", task.Number, r.ID)] = task.Number
 		}

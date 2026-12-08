@@ -161,7 +161,7 @@ func receiptRetryGitProbe(args []string, resultPath string) int {
 func TestIssueTaskReceiptChecksUnderChangeLock(t *testing.T) {
 	root := chdirTemp(t)
 	s := setupSingleIssueCheck(t, root)
-	qualityCommand(t, "test", "run", "--task", "1", "--stage", "check")
+	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	run := latestIssueCheck(t, root, s)
 	exe, err := os.Executable()
 	if err != nil {

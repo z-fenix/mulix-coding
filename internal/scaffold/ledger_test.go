@@ -251,24 +251,11 @@ func TestIssueLayoutLedger(t *testing.T) {
 	s.Tracker = &tracker.ChangeBinding{Target: tracker.Target{Kind: "markdown"}}
 	const runtime = ".mulix/.runtime/native"
 	s.SpecPath, s.TasksDir, s.ReportPath = runtime+"/spec.md", runtime+"/issues", runtime+"/report.md"
+	// Native task documents declare no tests (ADR 0009); runs name them.
 	task := func(n, tc, title, name string) string {
-		return "## Task " + n + ": " + title + "\n\n" + "```mulix-tests\n" + `tasks:
-  - number: ` + n + `
-    kind: documentation
-    reason: Confirm the documented behavior already works.
-cases:
-  - id: ` + tc + `
-    criterion: AC-001
-    task: ` + n + `
-    point: Literal result
-    given: A fixture module
-    when: The function runs
-    then: The result is two
-    suite: unit
-    test: fixture#` + name + `
-    file: value_test.go
-` + "```\n"
+		return "## Task " + n + ": " + title + "\n\nConfirm the documented behavior (" + tc + ", fixture#" + name + ").\n"
 	}
+	checkRun := []string{sessionTestBin, "test", "run", "--task", "1", "--stage", "check", "--test", "unit:value_test.go:fixture#TestValue", "--reason", "Confirm the documented behavior already works."}
 	first := task("1", "TC-001", "Document Value", "TestValue") + "\n- [ ] **Step 1: Inspect Value**\n"
 	second := task("2", "TC-002", "Document Caller", "TestCaller") + "\n~~~~markdown\n## Task 55: Example only\n~~~\n~~~~\n"
 	for rel, data := range map[string]string{
@@ -326,13 +313,13 @@ cases:
 	done := []string{"bash", inline + "/task-done", plan, "1", base, "--"}
 	receipt := []string{"mulix", "test", "receipt", "--task", "1"}
 	fail(append(done, "true")...)
-	if out := fail(append(done, receipt...)...); !strings.Contains(out, "lacks runner-generated check") {
+	if out := fail(append(done, receipt...)...); !strings.Contains(out, "lacks runner-generated green or check") {
 		t.Fatalf("missing evidence did not block completion: %s", out)
 	}
 	if _, err := os.Stat(filepath.Join(root, ws, "progress.md")); !os.IsNotExist(err) {
 		t.Fatalf("failed receipt check created ledger completion: %v", err)
 	}
-	ledgerCommand(t, cwd, sessionTestBin, "test", "run", "--task", "1", "--stage", "check")
+	ledgerCommand(t, cwd, checkRun[0], checkRun[1:]...)
 	if report := readProjectFile(t, root, ws+"/task-1-report.md"); !strings.Contains(report, "Stage: check") {
 		t.Fatal("runner did not use executor's plan workspace")
 	}
@@ -343,7 +330,7 @@ cases:
 	if _, err := os.Stat(filepath.Join(root, ws, "progress.md")); !os.IsNotExist(err) {
 		t.Fatalf("stale receipt created a ledger: %v", err)
 	}
-	ledgerCommand(t, cwd, sessionTestBin, "test", "run", "--task", "1", "--stage", "check")
+	ledgerCommand(t, cwd, checkRun[0], checkRun[1:]...)
 
 	// Force an otherwise valid definition edit during brief refresh. Closure
 	// must use the receipt after that refresh, rather than an earlier check.
@@ -395,14 +382,14 @@ exec bash "$@"`
 	// The marker is an exact identity, not a shell string with NULs stripped.
 	writeProjectFile(t, root, ws+"/plan-path", s.TasksDir+"\x00\n")
 	fail("bash", sdd+"/sdd-workspace", plan)
-	fail(sessionTestBin, "test", "run", "--task", "1", "--stage", "check")
+	fail(checkRun...)
 
 	// Legacy fallback must not adopt native history without an exact marker.
 	if err := os.Remove(filepath.Join(root, ws, "plan-path")); err != nil {
 		t.Fatal(err)
 	}
 	fail("bash", sdd+"/sdd-workspace", plan)
-	fail(sessionTestBin, "test", "run", "--task", "1", "--stage", "check")
+	fail(checkRun...)
 	if after := readProjectFile(t, root, ws+"/progress.md"); after != ledger {
 		t.Fatal("unbound workspace history was overwritten")
 	}

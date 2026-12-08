@@ -60,13 +60,11 @@ entries, `features/final/` for final-only entries, and `helpers/` for reusable
 includes can use `this:../../helpers/...` from a directly nested task entry.
 Keep reports, logs, credentials and the JAR out of `tests/`.
 
-For each case, put its root-relative source in `file` and
-`<file>#<exact scenario name>` in `test` (use the expanded Outline name).
-Declare final-only mandatory cases under `verify_cases` in the same
-`mulix-tests` fence. In a native task directory the responsible task declares
-these cases in its own file. Use `id`, `criterion`, `suite`, `file`, and `test`,
-and either omit `task` or set it to `0`. Task commands use only the mapped
-entries; final verification
+Name a Karate test `<feature path>#<exact scenario name>` (the expanded
+Outline name), its feature path being root-relative. A task run passes
+`--test <suite>:<feature path>:<feature path>#<scenario>` for its own entries;
+final-only scenarios are named in the report's acceptance mapping. Task
+commands use only the named entries; final verification
 runs all task and final entries, not helpers as standalone cases. It also runs
 all other configured mandatory suites. Read the produced JSONL evidence; a zero
 exit on a dry run, empty scope, or skipped required scenario is not PASS.
@@ -81,12 +79,13 @@ tracked plus nonignored untracked files; non-Git projects scan regular files.
 Ignored application inputs and external services/dependencies are not fully
 bound: promote important inputs to tracked files and qualify externally in CI.
 
-Use `mulix test run --task N --stage red`, then implement, then `--stage green`.
+Use `mulix test run --task N --stage red --test <suite>:<file>:<identity>`,
+then implement, then the same command with `--stage green`.
 A successful RED command exits zero because it observed the required test failure;
 the receipt retains the subprocess's actual nonzero exit. Tests, policy, spec
 and plan definitions stay stable between RED/GREEN. Keep native step progress
 in the SDD ledger; only legacy `tasks.md` normalizes checkbox-status edits.
-Non-code tasks declare a concrete reason and use `check`.
+A task with no behavior to drive red uses `check` with a concrete `--reason`.
 The CLI saves receipts to existing state.yaml and summaries to task reports.
 Human prose or `state set verify_result pass` cannot substitute for execution.
 

@@ -46,12 +46,12 @@ task card name; a new seam needs the human's confirmation first.
 
 1. Run `sdd-workspace` with the plan path from state and the current session
    identity; initialize with `progress-init` and keep its ledger format.
-2. Code task: write the mapped behavior test, run
-   `mulix test run --task N --stage red` and observe the mapped failure,
-   implement, then `mulix test run --task N --stage green`. Keep inputs,
-   policy and test stable across the pair; an infrastructure failure is not
-   RED. A reasoned documentation or verification task runs
-   `mulix test run --task N --stage check`.
+2. Code task: write the behavior test, run `mulix test run --task N --stage
+   red --test <suite>:<file>:<identity>` (one `--test` per test) and observe
+   its failure, implement, then rerun it with `--stage green`. Keep inputs,
+   policy and the named tests the same across the pair; an infrastructure
+   failure is not RED. A documentation or verification task runs `--stage
+   check --reason "<why>"` with the tests that check it.
    Reusing prototype source follows [promotion](references/promotion.md).
 3. Record verified step outcomes and command results in the task's
    `### Task N` ledger section. Task files are inputs, not progress files.

@@ -201,7 +201,7 @@ func fingerprint(p Project, c Contract, task int, stampMissing bool) (Snapshot, 
 		if err != nil {
 			return s, err
 		}
-		if !reflect.DeepEqual(c, live) {
+		if !reflect.DeepEqual(c.declared(), live) {
 			return s, fmt.Errorf("native acceptance contract changed after it was read; retry with the current inputs")
 		}
 		s.Contract = live.native.digest

@@ -178,20 +178,8 @@ func mergeTaskDocument(c *Contract, d TaskDocument) error {
 	if count != 1 || !matching {
 		return fmt.Errorf("expected exactly one Task %d heading (## Task %d: <title>) outside fences", d.Number, d.Number)
 	}
-	var matrix testMatrix
-	if err := Block(d.Markdown, "mulix-tests", &matrix); err != nil {
-		return err
-	}
-	if len(matrix.Tasks) != 1 || matrix.Tasks[0].Number != d.Number {
-		return fmt.Errorf("mulix-tests must declare exactly task %d", d.Number)
-	}
-	for _, tc := range matrix.Cases {
-		if tc.Task != d.Number {
-			return fmt.Errorf("case %s has invalid task ownership: task %d must own its cases", tc.ID, d.Number)
-		}
-	}
-	c.Tasks = append(c.Tasks, matrix.Tasks...)
-	c.Cases = append(c.Cases, matrix.Cases...)
-	c.VerifyCases = append(c.VerifyCases, matrix.VerifyCases...)
+	// Tasks declare no tests (ADR 0009): its runs register them, and a
+	// leftover mulix-tests block is not read.
+	c.Tasks = append(c.Tasks, Task{Number: d.Number})
 	return nil
 }

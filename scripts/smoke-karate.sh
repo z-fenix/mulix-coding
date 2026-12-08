@@ -118,31 +118,16 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
             first = 'features/task-1/first case.feature'
             second = 'features/task-2/second.feature'
             final = 'features/final/integration.feature'
-            def case(id, file, scenario, task=None):
-                row = dict(id=id, criterion='AC-001', suite='karate', file=f'{runtime}/tests/{file}',
-                           test=f'{runtime}/tests/{file}#{scenario}')
-                if task:
-                    row.update(task=task, point='specified result', given='the local service',
-                               when='getting its endpoint', then='its specified value is returned')
-                return row
-            docs_case = dict(id='TC-003', criterion='AC-001', task=3, point='fixture docs', given='the API notes',
-                             when='checking the documented route', then='its spelling is correct',
-                             suite='docs', test='documented route', file='check-docs.py')
-            def task_doc(n, filename, heading, task_case, *, kind='code', reason=None, final_case=None):
-                task = dict(number=n, kind=kind)
-                if reason is not None:
-                    task['reason'] = reason
-                matrix = dict(tasks=[task], cases=[task_case])
-                if final_case is not None:
-                    matrix['verify_cases'] = [final_case]
-                put(f'{plan}/{n:02d}-{filename}.md',
-                    f'## Task {n}: {heading}\n\n```mulix-tests\n' + json.dumps(matrix, ensure_ascii=False) + '\n```\n')
+            def ref(suite, file, test):
+                return f'{suite}:{file}:{test}'
+            def karate(file, scenario):
+                return ref('karate', f'{runtime}/tests/{file}', f'{runtime}/tests/{file}#{scenario}')
+            def task_doc(n, filename, heading, proof):
+                put(f'{plan}/{n:02d}-{filename}.md', f'## Task {n}: {heading}\n\n{proof}\n')
 
-            task_doc(1, 'first-endpoint', 'Implement first endpoint', case('TC-001', first, '值保持不变', 1))
-            task_doc(2, 'second-endpoint', 'Implement second endpoint', case('TC-002', second, 'second', 2),
-                     final_case=case('TC-004', final, 'joined flow'))
-            task_doc(3, 'check-docs', 'Check docs', docs_case,
-                     kind='documentation', reason='check the actual API notes')
+            task_doc(1, 'first-endpoint', 'Implement first endpoint', 'The first endpoint returns 2.')
+            task_doc(2, 'second-endpoint', 'Implement second endpoint', 'The second endpoint returns 3.')
+            task_doc(3, 'check-docs', 'Check docs', 'The API notes spell the documented route correctly.')
             put('.mulix/quality.yaml', json.dumps(dict(schema='mulix.quality.v1', suites=[
                 dict(id='karate', format='karate-jsonl', karate=dict(version='2.1.5.RC1', sha256=jar_sha, environment='smoke', env=['SMOKE_URL'])),
                 dict(id='docs', format='json', cwd='.', command=[sys.executable, '-I', '-B', 'check-docs.py']),
@@ -174,14 +159,16 @@ And match response.value == {json.dumps(expected)}
 
             completions = []
             for n, key, value, file, name in [('1','first',2,first,'值保持不变'),('2','second',3,second,'second')]:
-                assert scenario_run('test','run','--task',n,'--stage','red') == [(file,name,False)]
+                test = karate(file, name)
+                assert scenario_run('test','run','--task',n,'--stage','red','--test',test) == [(file,name,False)]
                 data[key] = value; put('behavior.json', json.dumps(data))
-                assert scenario_run('test','run','--task',n,'--stage','green') == [(file,name,True)]
+                assert scenario_run('test','run','--task',n,'--stage','green','--test',test) == [(file,name,True)]
                 before = karate_runs()
                 completions.append(receipt(n))
                 assert karate_runs() == before, 'closure relaunched JAR'
             before = karate_runs()
-            cli('test','run','--task','3','--stage','check')
+            cli('test','run','--task','3','--stage','check','--test',ref('docs','check-docs.py','documented route'),
+                '--reason','check the actual API notes')
             completions.append(receipt('3'))
             assert karate_runs() == before, 'non-Karate task ran the JAR'
             workspace = f'{runtime}/sdd/issues'
@@ -189,7 +176,8 @@ And match response.value == {json.dumps(expected)}
             put(f'{workspace}/progress.md', f'# SDD progress — plan: {plan}\n' + ''.join(completions))
             transition('build-complete')
             assert karate_runs() == before
-            put(report, '# Synthetic smoke review\n```mulix-review\nreviewer: smoke fixture\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n')
+            mapping = '; '.join(f'`karate` `{runtime}/tests/{f}#{n}`' for f, n in [(first,'值保持不变'),(second,'second'),(final,'joined flow')])
+            put(report, f'# Synthetic smoke review\n\n## Acceptance mapping\n\n- AC-001: {mapping}\n\n## Review\n\n' + '```mulix-review\nreviewer: smoke fixture\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n')
             failed = scenario_run('verify', ok=False)
             assert sorted(failed) == sorted([(first,'值保持不变',True),(second,'second',True),(final,'joined flow',False)])
             transition('verify-pass', ok=False)

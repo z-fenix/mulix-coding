@@ -661,10 +661,16 @@ verification; declare nested modules and integration suites explicitly.
   sections, and each acceptance criterion reads `- **AC-NNN** (US n) <observable
   result>` with every user story covered. Legacy single-file changes keep one
   `mulix-acceptance` YAML fence, AC → FR + observable expectation.
-- Native task documents: one `mulix-tests` YAML fence per numbered task.
-  For legacy, use one fence in the combined `tasks.md`. Map each TC to an
-  AC/task, point, Given/When/Then, suite, emitted test identity and source file.
-  Cover every AC and task across the plan.
+- Native task documents declare no tests. Each `mulix test run` names its
+  tests as `--test suite:file:identity` and the receipt keeps them; a CHECK also
+  gives `--reason`. Legacy changes keep one `mulix-tests` fence in the combined
+  `tasks.md`, mapping each TC to an AC/task, point, Given/When/Then, suite,
+  emitted test identity and source file, covering every AC and task.
+- Native `report.md`: before `mulix verify`, an `## Acceptance mapping` section
+  maps each acceptance criterion to tests the task receipts registered or to
+  final-only Karate scenarios, one ``- AC-001: `suite` `identity` `` line each.
+  `mulix verify` judges each criterion by its mapped tests and fails, listing
+  them, when one has no passing mapped test.
 - `report.md`: one `mulix-review` YAML fence, reviewer reference, `result: approved`
   and `blocking: []`. Preview the subject with `mulix review --dry-run`, review
   the actual intended delivery (including uncommitted files) and acceptance,
@@ -676,10 +682,10 @@ verification; declare nested modules and integration suites explicitly.
   reviewer identity authentication or authorization to commit, push or merge.
 
 ```sh
-# Build phase, after writing the behavior test:
-mulix test run --task 1 --stage red
-# Implement without changing the mapped test or approved contract, then:
-mulix test run --task 1 --stage green
+# Build phase, after writing the behavior test (native: name the tests):
+mulix test run --task 1 --stage red --test unit:value_test.go:example.com/m#TestValue
+# Implement without changing the test or approved contract, then:
+mulix test run --task 1 --stage green --test unit:value_test.go:example.com/m#TestValue
 # Record each verified task in the owning ledger with its current receipt.
 # A reasoned documentation/verification task uses --stage check.
 mulix state transition build-complete

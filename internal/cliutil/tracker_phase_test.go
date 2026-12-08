@@ -406,7 +406,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 `)
 			deny("task-1", "--dry-run")
 			deny("task-1", "--expect", strings.Repeat("b", 64))
-			realTaskEvidence(t, f.root)
+			issueTaskEvidence(t, f.root)
 			workspace := ".mulix/.runtime/" + f.s.Change + "/sdd/issues/"
 			ledger := "# SDD progress — plan: " + f.s.TasksDir + "\n"
 			receipt := func(n string) string {
@@ -449,7 +449,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 				return
 			}
 			// A subsequent passing attempt still requires its own marker and approval.
-			qualityCommand(t, "test", "run", "--task", "1", "--stage", "green")
+			qualityCommand(t, issueRunArgs(1, "green", "TestValue")...)
 			deny("task-1", "--expect", m[1])
 			ledger = strings.Replace(ledger, line(1, one), line(1, receipt("1")), 1)
 			qualityCLIFile(t, f.root, workspace+"progress.md", ledger)
@@ -459,7 +459,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			if issues := f.remote(); issues[0].Status != "open" || issues[1].Status != "closed" || issues[2].Status != "open" {
 				t.Fatalf("task close affected the wrong Issue: %+v", issues)
 			}
-			qualityCommand(t, "test", "run", "--task", "2", "--stage", "check")
+			qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
 			qualityCLIFile(t, f.root, workspace+"progress.md", ledger+line(2, receipt("2")))
 			deny("task-2", "--expect", m[1])
 			closeAttempts := 1
@@ -469,7 +469,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			} // Leave the other provider's qualified task open; closure is optional.
 			qualityCommand(t, "guard", "build-complete")
 			qualityCommand(t, "state", "transition", "build-complete")
-			qualityCLIFile(t, f.root, f.s.ReportPath, "# Fixture review\n```mulix-review\nreviewer: test fixture reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
+			qualityCLIFile(t, f.root, f.s.ReportPath, "# Fixture review\n"+issueAcceptanceMap+"```mulix-review\nreviewer: test fixture reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 			qualityCommand(t, "verify")
 			issues = f.remote()
 			changed = append([]fakeHostedIssue(nil), issues...)

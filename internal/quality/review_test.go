@@ -50,7 +50,8 @@ func TestContentReviewBindsDeliveryInputsNotVerificationReportProse(t *testing.T
 		{
 			"test assertion", "value_test.go",
 			func(text string) string { return strings.ReplaceAll(text, "42", "43") },
-			func(s ReviewSubject) string { return s.Tests },
+			// Project test files are source; tasks declare no test inputs.
+			func(s ReviewSubject) string { return s.Source },
 		},
 		{
 			"task acceptance mapping", p.TasksDir + "/01-value.md",

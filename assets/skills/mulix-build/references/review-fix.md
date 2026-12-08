@@ -17,8 +17,9 @@ Route each finding to the Task ID whose task file owns the behavior or code it
 cites, and record the fix in that task's `### Task N` ledger section.
 
 - **spec:** write or correct the test that asserts the AC, run
-  `mulix test run --task N --stage red` and observe the mapped failure, fix
-  the source, then run `mulix test run --task N --stage green`. A corrected
+  `mulix test run --task N --stage red` with the task's `--test` arguments,
+  that test included, and observe its failure, fix the source, then run the
+  same command with `--stage green`. A corrected
   test that passes before any source change cannot go RED: report it to the
   human instead of forcing a receipt.
 - **standards:** fix the source, then run `--stage green` again; the task's

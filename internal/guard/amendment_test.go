@@ -124,8 +124,8 @@ func TestBuildUsesExactApprovedAmendedTaskDocuments(t *testing.T) {
 	if err == nil || len(rows) != 0 || !strings.Contains(err.Error(), "not the approved revision") {
 		t.Fatalf("handoff recommended work against an edited approved plan: %+v, %v", rows, err)
 	}
-	writeFile(t, root, nativeGuardTaskPath(s, 3), "## Task 3: Check the value\n")
-	if err := CheckAmendment(root, s); err == nil || !strings.Contains(err.Error(), "mulix-tests") {
+	writeFile(t, root, nativeGuardTaskPath(s, 3), "## Task 4: Check the value\n")
+	if err := CheckAmendment(root, s); err == nil || !strings.Contains(err.Error(), "Task 3 heading") {
 		t.Fatalf("invalid amended task contract accepted: %v", err)
 	}
 }

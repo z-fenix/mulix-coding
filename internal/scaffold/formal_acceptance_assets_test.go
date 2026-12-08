@@ -50,8 +50,7 @@ func TestInstalledProjectFormalAcceptanceAssets(t *testing.T) {
 				}
 			}
 			for path, fence := range map[string]string{
-				".mulix/templates/issue-task-template.md": "mulix-tests",
-				skills + "/mulix-verify/SKILL.md":         "mulix-review",
+				skills + "/mulix-verify/SKILL.md": "mulix-review",
 			} {
 				var block map[string]any
 				if err := quality.Block([]byte(readProjectFile(t, root, path)), fence, &block); err != nil {

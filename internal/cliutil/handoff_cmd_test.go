@@ -41,7 +41,7 @@ func TestHandoffSkipsClosedHistoricalTaskAndIsReadOnly(t *testing.T) {
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
 	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting")+"\n**Blocked by:** Task 1\n")
-	realTaskEvidence(t, root)
+	issueTaskEvidence(t, root)
 	id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
 	ledger := ".mulix/.runtime/issue/sdd/issues/progress.md"
 	body := fmt.Sprintf("# SDD progress — plan: %s\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n", s.TasksDir, id, strings.Repeat("a", 32))
@@ -112,7 +112,7 @@ func TestHandoffDoesNotRecommendRecordingAgainstAnUnusableLedger(t *testing.T) {
 	root := chdirTemp(t)
 	s := setupSingleIssueCheck(t, root)
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue")+"\n**Blocked by:** none\n")
-	qualityCommand(t, "test", "run", "--task", "1", "--stage", "check")
+	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	for _, scenario := range []string{"missing", "wrong owner"} {
 		t.Run(scenario, func(t *testing.T) {
 			if scenario == "wrong owner" {
@@ -126,18 +126,20 @@ func TestHandoffDoesNotRecommendRecordingAgainstAnUnusableLedger(t *testing.T) {
 	}
 }
 
-func TestHandoffDoesNotTreatMissingMappedInputsAsReady(t *testing.T) {
+func TestHandoffDoesNotTreatMissingRegisteredInputsAsReady(t *testing.T) {
 	root := chdirTemp(t)
 	s := setupSingleIssueCheck(t, root)
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue")+"\n**Blocked by:** none\n")
-	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/plan-path", s.TasksDir+"\n")
+	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n")
+	// The receipt registered value_test.go; without it the task cannot be
+	// judged, whatever its receipt says.
 	if err := os.Remove(filepath.Join(root, "value_test.go")); err != nil {
 		t.Fatal(err)
 	}
 	v := readHandoffFixture(t)
 	if v.NextTask != 0 || len(v.Tasks) != 1 || v.Tasks[0].Status != "inspect" {
-		t.Fatalf("unusable mapped inputs were labelled ready: %+v", v)
+		t.Fatalf("unusable registered inputs were labelled ready: %+v", v)
 	}
 }
 
@@ -145,7 +147,7 @@ func TestHandoffUsesCurrentReceiptWithoutRecordingOrRerunning(t *testing.T) {
 	root := chdirTemp(t)
 	s := setupSingleIssueCheck(t, root)
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue")+"\n**Blocked by:** none\n")
-	qualityCommand(t, "test", "run", "--task", "1", "--stage", "check")
+	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	id := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
 	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n")
 	before := trackerRead(t, state.PathFor(root, s.Change))

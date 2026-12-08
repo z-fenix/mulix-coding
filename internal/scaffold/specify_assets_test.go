@@ -125,9 +125,9 @@ func TestTaskTemplateAndSkill(t *testing.T) {
 	if strings.Contains(v2, "**Files and interfaces:**") || strings.Contains(v2, "exact signature") {
 		t.Error("v2 task cards stay at module level")
 	}
-	var block map[string]any
-	if err := quality.Block([]byte(v2), "mulix-tests", &block); err != nil {
-		t.Errorf("v2 task card keeps one mulix-tests fence: %v", err)
+	// Tasks declare no tests: runs name them (ADR 0009).
+	if strings.Contains(v2, "mulix-tests") || !strings.Contains(v2, "--test <suite>:<file>:<identity>") {
+		t.Error("v2 task cards declare no test cases and show how a run names its tests")
 	}
 
 	body, err := fs.ReadFile(assets.Skills, "skills/mulix-tasks/SKILL.md")

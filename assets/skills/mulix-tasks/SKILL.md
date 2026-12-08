@@ -33,17 +33,15 @@ structural amendment follow `task_order` without renumbering. An empty
 plan is already written, ask the human to run `setup-mulix` and register it
 again with `mulix new`.
 
-- Stay at module level: behavior, seam, modules and interfaces. No file paths
-  or code beyond the `mulix-tests` fence; the implementer derives them with `tdd`.
+- Stay at module level: behavior, seam, modules and interfaces. No file paths,
+  code or test cases; the implementer derives them with `tdd`.
 - Tests drive the seams the spec's Testing Decisions confirmed. A task that
   needs a new seam proposes it in the breakdown for the human to confirm and
   records it on the card; a change to acceptance goes back to specify.
-- Each card's fence declares only its own cases, with unique TC IDs across the
-  plan. Together the cards cover every AC with concrete Given/When/Then, an
-  actual suite, emitted test identity and project-relative test file.
-  Final-only Karate coverage goes in its owning card's `verify_cases`.
-- Code tasks plan `--stage red` then `--stage green`; non-code tasks give a
-  reason and an actual `--stage check`.
+- Together the cards deliver every AC. Tests are named when they run, and
+  verify maps each AC to them.
+- Code tasks run `--stage red` then `--stage green`; a task with no behavior
+  to drive red runs a reasoned `--stage check`.
 
 ## Confirm once and advance
 

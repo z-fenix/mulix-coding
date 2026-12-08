@@ -252,22 +252,7 @@ expect_hook deny "$change_dir/specs/2026-01-01-greeting-design.md"
 cat > "$plan/01-greeter.md" <<'EOF'
 ## Task 1: Greeter
 
-```mulix-tests
-tasks:
-  - number: 1
-    kind: code
-cases:
-  - id: TC-001
-    criterion: AC-001
-    task: 1
-    point: exact numeric value
-    given: a fixture module
-    when: Value is called
-    then: the result equals two
-    suite: unit
-    test: fixture#TestValue
-    file: value_test.go
-```
+Value returns two, proved by `fixture#TestValue` in value_test.go.
 
 **Step 1: Write the failing test**
 
@@ -282,22 +267,7 @@ EOF
 cat > "$plan/02-cli.md" <<'EOF'
 ## Task 2: CLI
 
-```mulix-tests
-tasks:
-  - number: 2
-    kind: code
-cases:
-  - id: TC-002
-    criterion: AC-002
-    task: 2
-    point: real CLI stdout and exit status
-    given: the greeting executable source
-    when: the CLI is run
-    then: exit zero and stdout hello
-    suite: integration
-    test: fixture#TestGreetingCLI
-    file: cli_test.go
-```
+The CLI prints hello, proved by `fixture#TestGreetingCLI` in cli_test.go.
 
 **Step 1: Write the failing test**
 EOF
@@ -352,7 +322,7 @@ grep -q 'lacks runner-generated green' "$ws/task-1-tests.log"
 
 # Negative probe: a passing candidate without a prior RED cannot close a task.
 cp "$spike/value.go" value.go
-mulix test run --task 1 --stage green >/dev/null
+mulix test run --task 1 --stage green --test unit:value_test.go:fixture#TestValue >/dev/null
 if premature_receipt=$(mulix test receipt --task 1 2>&1); then
   printf 'FAIL: prematurely promoted source obtained a task receipt\n' >&2
   exit 1
@@ -361,9 +331,9 @@ printf '%s\n' "$premature_receipt" | grep -F 'has no actual RED run'
 
 # Restore the fixture baseline, observe its behavior, then reuse only source.
 cp "$baseline_value" value.go
-mulix test run --task 1 --stage red >/dev/null
+mulix test run --task 1 --stage red --test unit:value_test.go:fixture#TestValue >/dev/null
 cp "$spike/value.go" value.go
-mulix test run --task 1 --stage green >/dev/null
+mulix test run --task 1 --stage green --test unit:value_test.go:fixture#TestValue >/dev/null
 ledger=$(bash "$scripts/progress-init" "$plan")
 printf '\n### Task 1\n\n- Step 1: verified — observed behavioral RED.\n' >> "$ledger"
 state_file="$change_dir/state.yaml"
@@ -400,9 +370,9 @@ func TestGreetingCLI(t *testing.T) {
     if err != nil || string(out) != "hello" { t.Fatalf("CLI: %v %q; want hello", err, out) }
 }
 EOF
-mulix test run --task 2 --stage red >/dev/null
+mulix test run --task 2 --stage red --test integration:cli_test.go:fixture#TestGreetingCLI >/dev/null
 printf 'package main\nimport "fmt"\nfunc main(){fmt.Print("hello")}\n' > cmd/greet/main.go
-mulix test run --task 2 --stage green >/dev/null
+mulix test run --task 2 --stage green --test integration:cli_test.go:fixture#TestGreetingCLI >/dev/null
 before_receipt=$(git hash-object --no-filters "$state_file")
 bash "$done_script" "$plan" 2 "$base" -- mulix test receipt --task 2 >/dev/null
 [ "$before_receipt" = "$(git hash-object --no-filters "$state_file")" ]
@@ -418,6 +388,13 @@ expect_hook deny "$change_dir/sdd/issues/progress.md"
 expect_hook deny "src/main.go"
 cat > "$report" <<'EOF'
 # Delivery review
+
+## Acceptance mapping
+
+- AC-001: `unit` `fixture#TestValue`
+- AC-002: `integration` `fixture#TestGreetingCLI`
+
+## Review
 
 - AC-001: exact Value assertion reviewed against US 1.
 - AC-002: subprocess exit/stdout assertion reviewed against US 2.

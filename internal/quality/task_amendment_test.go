@@ -188,7 +188,15 @@ func TestAmendmentRetainsReceiptsOnlyForUnchangedDependencyPrefix(t *testing.T) 
 	scratch := t.TempDir()
 	run := func(task int, stage string) RunRecord {
 		t.Helper()
-		r, err := Run(t.Context(), p, original, policy, task, stage, scratch)
+		test, reason := "fixture#TestValue", ""
+		if stage == "check" {
+			test, reason = "fixture#TestNegative", "verify an existing value path without implementing it"
+		}
+		c, err := original.ForRun(p, task, stage, []TestRef{{Suite: "unit", Test: test, File: "value_test.go"}}, reason)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := Run(t.Context(), p, c, policy, task, stage, scratch)
 		if err != nil {
 			t.Fatalf("Task %d %s: %v", task, stage, err)
 		}
@@ -223,7 +231,7 @@ func TestAmendmentRetainsReceiptsOnlyForUnchangedDependencyPrefix(t *testing.T) 
 	_, err = ValidateTaskReceipt(p, amended, records, 2)
 	requireQualityError(t, err, "unknown task 2")
 	_, err = ValidateTaskReceipt(p, amended, records, 5)
-	requireQualityError(t, err, "task 5 lacks runner-generated check evidence")
+	requireQualityError(t, err, "task 5 lacks runner-generated green or check evidence")
 
 	t.Run("amended version was not approved", func(t *testing.T) {
 		unapproved := p
