@@ -397,6 +397,18 @@ pending record; retries preserve them. To accept one:
    without pending cannot be accepted this way. If the binary changed,
    finish with the matching version or explicitly choose force.
 
+The spec and task parsers read `.mulix/templates/spec-template.md` and
+`.mulix/templates/issue-task-template.md`, so update also checks their shape.
+When the local copy of a conflicted template still uses a retired format, the
+conflict line names what it found and points at the candidate's `incoming.md`.
+Retired formats include a `mulix-*` fence, template comments, a `## Task N:`
+heading, an H1 the parser does not read, and missing or reordered sections.
+Don't resolve the marked-up merge: start from `incoming.md`, carry the project's
+prompts into its sections as bracketed placeholders, and drop the retired
+writing. `--accept` refuses a resolution of either template that the parser
+could not read, lists each problem, and keeps the pending update. Bracketed
+placeholders count as content.
+
 The canonical entry is **`mulix-using`**. Only exact old entry files
 `using-mulix/SKILL.md` and `mulix-using-mulix/SKILL.md` are migration
 sources. Known pristine sources or a single customization with a trusted
