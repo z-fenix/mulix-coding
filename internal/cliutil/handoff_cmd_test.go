@@ -18,6 +18,7 @@ type handoffFixtureView struct {
 	LocalOnly bool   `json:"local_only"`
 	Tasks     []struct {
 		ID      int    `json:"id"`
+		Path    string `json:"path"`
 		Status  string `json:"status"`
 		Receipt string `json:"receipt"`
 	} `json:"tasks"`

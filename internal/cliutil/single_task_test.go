@@ -68,8 +68,8 @@ func TestSingleTaskPublishesOnlyTheSpecIssue(t *testing.T) {
 	if err := state.Save(f.root, bound); err == nil || !strings.Contains(err.Error(), "binds only its spec Issue") {
 		t.Fatalf("a single-task change must not bind a task Issue: %v", err)
 	}
-	if out := qualityCommand(t, "_task-input", "1", "--plan-path", s.TasksDir); out != trackerRead(t, filepath.Join(f.root, filepath.FromSlash(s.SpecPath))) {
-		t.Fatalf("Task 1's brief should be the spec itself:\n%s", out)
+	if v := readHandoffFixture(t); len(v.Tasks) != 1 || v.Tasks[0].ID != 1 || v.Tasks[0].Path != s.SpecPath {
+		t.Fatalf("Task 1's card should be the spec itself: %+v", v)
 	}
 	if out, err := f.run("publish", "tasks", "--dry-run"); err == nil || !strings.Contains(err.Error(), "its spec Issue is the ticket") {
 		t.Fatalf("there is no task Issue to publish: %v\n%s", err, out)
@@ -141,8 +141,8 @@ func TestAmendTasksReplansASingleTaskChange(t *testing.T) {
 	if got, err = state.Load(root, s.Change); err != nil || got.Phase != flow.PhaseBuild || got.SingleTask || len(got.ApprovedInputs.Tasks) != 2 {
 		t.Fatalf("the new plan should be approved with its two cards: %+v %v", got, err)
 	}
-	if out := qualityCommand(t, "_task-input", "2", "--plan-path", s.TasksDir); !strings.Contains(out, "# value: Check Existing") {
-		t.Fatalf("Task 2 should read its own card:\n%s", out)
+	if v := readHandoffFixture(t); len(v.Tasks) != 2 || v.Tasks[1].ID != 2 || v.Tasks[1].Path != s.TasksDir+"/02-existing.md" {
+		t.Fatalf("Task 2 should name its own card: %+v", v)
 	}
 }
 
