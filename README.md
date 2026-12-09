@@ -488,7 +488,7 @@ mulix state show [--change ID]   # see the current phase and what can happen nex
 mulix state set <field> <value>  # record an artifact path or flag (does not change phase)
 mulix state transition <event>   # run guards, then advance the phase if they pass
 mulix state select <change>      # set the active change for commands that omit --change
-mulix guard <event>              # run guards read-only, without transitioning
+mulix guard <event>              # diagnose guards read-only; not needed before a transition
 mulix status                     # list every change and its phase
 mulix handoff                    # summarize local evidence and the next action on resume
 ```

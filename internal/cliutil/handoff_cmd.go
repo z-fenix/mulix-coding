@@ -136,7 +136,7 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 			}
 			return v
 		}
-		v.Next = "Active task evidence and closure agree locally. Use the normal build-complete guard."
+		v.Next = "Active task evidence and closure agree locally. Advance with mulix state transition build-complete; it runs the guard itself."
 		if b := v.ReviewBlocked; b != nil && b.Status == "unfixed" {
 			v.Next = fmt.Sprintf("Fix the %s from the blocked review in one batch, under the tasks that own them, and take their receipts before build-complete.", blockingCount(b))
 		}
@@ -149,7 +149,7 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 		v.Next = "Check the approved target and actual integration through the normal Archive phase."
 		nextAfterBlockedReview(&v)
 	default:
-		v.Next = fmt.Sprintf("Resume %s using the recorded inputs and its normal guard.", s.Phase)
+		v.Next = fmt.Sprintf("Resume %s from the recorded inputs; mulix state transition runs the phase's guard itself.", s.Phase)
 	}
 	return v
 }
