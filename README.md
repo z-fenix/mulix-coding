@@ -1,18 +1,19 @@
 # mulix-coding
 
 A Go CLI that brings spec-driven development, an enforced phase state
-machine, and the superpowers execution skills together for **Claude Code**
+machine, and Matt Pocock's and superpowers' skills together for **Claude Code**
 and **Codex**. It borrows from four existing projects:
 
 - **spec-kit** — the constitution and the template preset system.
 - **comet** — the phase state machine, guard-check gating, and (the core
   enforcement mechanism) a Claude Code `PreToolUse` hook that blocks
   `Write`/`Edit` calls that don't match the current phase.
-- **superpowers** — its execution skills ship inside mulix and run build
-  (subagent-driven-development / executing-plans), alongside
-  verification-before-completion, finishing-a-development-branch and the
-  other retained skills, with retained artifacts under `.mulix/.runtime/`
-  and transient output in context-scoped system scratch.
+- **superpowers** — verification-before-completion, dispatching-parallel-agents
+  and the other retained skills ship inside mulix, with retained artifacts
+  under `.mulix/.runtime/` and transient output in context-scoped system
+  scratch. Build runs mulix's own thin task loop and archive opens the PR
+  itself ([ADR 0010](docs/adr/0010-lighter-delivery-flow.md)), so the
+  superpowers executors and branch finisher are no longer embedded.
 - **caveman** — the discipline of writing `SKILL.md` `description` fields
   as trigger conditions only (never a process summary, so the model can't
   use the summary as an excuse to skip loading the real content).
@@ -53,15 +54,18 @@ specify → [design] → tasks → build → verify → archive
 | specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open, then writes once with no separate shared-understanding check; the agent decides the classification and other bookkeeping itself and lists them under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
 | tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded change one task delivers writes no card (`tasks-complete --single-task`: the spec is Task 1 and its Issue the ticket); a bounded local plan self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir`, none for a single task |
-| build   | `tdd` per task through an executor (`inline`, `subagent-driven`, or `parallel`: ready tasks built at once in worktrees, integrated and receipted one at a time); one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and `sdd/<plan>/` evidence |
-| verify  | full suite, then one `two-axis-review` (Standards and Spec) | `report_path` and current verification receipt |
-| archive | confirm target, `pr` body, prove actual integration, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
+| build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd`, RED and GREEN through `mulix test run`, one ledger line, a commit; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and the `sdd/<plan>/` ledger |
+| verify  | acceptance mapping and full suite, then one `two-axis-review` (Standards, and Spec judged on each AC's result) | `report_path` and current verification receipt |
+| archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
 
 A **bounded** change (no change to a public interface, permission boundary,
 data migration or deployment contract) leaves specify by `design-skipped`: its
 confirmed spec is the short design. An **architectural** change leaves by
 `spec-complete` into design. The classification only moves up. The phase
-skills wrap the embedded Matt Pocock skills and replace their hand-offs.
+skills wrap the embedded Matt Pocock skills and replace their hand-offs. Rules
+every phase shares (transitions run their own guards, what waits for you,
+autonomy, tokens and drift, scratch) are written once, in `mulix-using`'s
+[shared rules](assets/skills/mulix-using/references/shared-rules.md).
 
 On a GitHub or GitLab tracker, setup turns **autonomy** on unless you pass
 `--autonomy off`, and `mulix new` pins it into each new change
@@ -103,9 +107,10 @@ work again with `mulix new` after setup.
 
 The runtime directory also holds `state.yaml`, design docs in `specs/`,
 authored Karate sources in `tests/` and execution records in `sdd/<plan>/`
-(`sdd/issues/` for native). For native plans the latter retains only the plan
-marker and progress ledger; their briefs, task reports and review packages go
-to the context's scratch `sdd/` directory. New changes start with an empty
+(`sdd/issues/` for native). A task's first `mulix test run` binds that
+workspace to the plan and writes its ledger, `progress.md`, with the plan as
+its first line; the workspace ignores itself in Git. Build appends one
+`- Task N: complete` line per closed task, with any rulings under it. New changes start with an empty
 `tests/`; it holds only authored Karate `.feature` entries and helpers.
 Visual companions, diagnostics, ad-hoc RED/rerun logs, verification tooling,
 migration manifests and build binaries go in private context-scoped system
@@ -263,7 +268,7 @@ identity when neither `--session-id` nor `MULIX_SESSION_ID` is set.
 
 ## Embedded superpowers
 
-All fifteen [superpowers](https://github.com/obra/superpowers) skills
+Seven [superpowers](https://github.com/obra/superpowers) skills
 are vendored into `assets/superpowers/` (MIT; license and version
 installed to `.mulix/superpowers/`) and installed by `setup-mulix` as
 plain project skills in the host's skills directory (`.claude/skills/`
@@ -277,24 +282,20 @@ compete with the phase gates.
 copy. The current source pin is `v7.0.2` at
 `22f0b463e7a5e579904dd6211a520321035526f7`; use that clean checkout for
 release verification. The script stages the generated files and checks all
-patches before replacing the embedded tree. It rewrites
-`superpowers:<skill>` references to the unprefixed
-names, moves retained design/SDD output under `.mulix/.runtime/`, directs
-transient companion/diagnosis material to system scratch (the scripts resolve
-paths through `mulix context show`), and applies exact patches for the phase
-handoffs and execution ledger. The `mulix-tasks` phase skill writes native
-per-task cards; the executors still run an existing legacy combined plan.
-They keep their workspace as the change's record. Each patch must match exactly once, so
-upstream drift fails the sync instead of shipping a half-rewritten copy.
-The mulix-owned runtime ledger tools and templates are maintained in
-`scripts/superpowers-overrides/` and copied into the embedded skills by
-that sync; edit the overlay and refresh its matching files under
-`assets/superpowers/skills/` together. New progress files use
-`# SDD progress — plan: ...` as their first line, followed by execution
-context, pre-flight, per-task progress, and final-review sections, with
-separate completion markers and linked evidence. Existing files stay
-unchanged: legacy `# SDD ledger` identities and plain completion lines
-remain valid.
+patches before replacing the embedded tree. It drops the skills mulix no
+longer uses, rewrites `superpowers:<skill>` references to the unprefixed
+names, directs transient diagnosis material to system scratch through
+`mulix context show`, and fails if a kept skill still names a dropped one.
+Each patch must match exactly once, so upstream drift fails the sync instead
+of shipping a half-rewritten copy.
+
+The executors (`executing-plans`, `subagent-driven-development`) and
+`finishing-a-development-branch` are no longer vendored
+([ADR 0010](docs/adr/0010-lighter-delivery-flow.md)): `mulix-build` runs one
+fresh context per task and `mulix-archive` opens the PR with `pr`. `mulix
+update` removes their unmodified installed files; a file you edited stays as
+your own, no longer managed, and the update still succeeds. Existing ledgers
+stay valid, including legacy `# SDD ledger` identities.
 
 ## Embedded Matt Pocock skills
 
@@ -409,7 +410,9 @@ the updater's obsolete-file ownership. The retired Issue exporter is a
 narrow exception to force: only its exact installed `SKILL.md` is removed,
 after backing up a verified unmodified vendor copy. Customized, unknown or
 pending copies are reported and retained even with force; resolve those
-manually. Update does not change historical docs or Issue records.
+manually. The retired executor skills are the other exception: an edited or
+unverified file of theirs is kept as yours, no longer managed, and reported
+without failing the update. Update does not change historical docs or Issue records.
 
 Destructive changes preserve old L, old B, and original metadata in a
 unique `.mulix/.backups/update-*/` directory (`local/`, `baseline/`,
@@ -508,7 +511,8 @@ Receipts, integration records, and override records are not settable through
 Settable fields: `design_track` (`bounded|architectural`, only upward; the
 `spec-complete` and `design-skipped` transitions record it), `design_path`,
 `design_approved`, `execution_method` (`subagent-driven|inline|parallel`; by
-default the track picks inline or subagent-driven), `archive_confirmation`
+default the track picks inline or subagent-driven, and only your request for
+`parallel` changes it), `archive_confirmation`
 (a local merge's archive choice), `spec_approved` (in specify) and
 `commit_authorized` (in tasks or build). Legacy can also set `spec_path`,
 `tasks_path` and `report_path`; native paths are pinned.
@@ -522,8 +526,9 @@ Codex's hook approval is bound to it.
 `mulix handoff` uses the session's effective change. It shows the spec,
 design, plan and owning ledger, then the first unfinished task in approved
 order during Build. The ledger alone is not evidence: closure must agree
-with the qualifying task receipt. An unrecorded current receipt can be
-recorded through the executor without re-running the task. `--change ID`
+with the qualifying task receipt. A task with an unrecorded current receipt
+is closed in the ledger without re-running it. Before a build's first task
+run there is no ledger yet; handoff starts at Task 1. `--change ID`
 inspects a different change without selecting it; `--json` gives the same
 local view in a machine-readable form.
 
@@ -703,15 +708,15 @@ verification; declare nested modules and integration suites explicitly.
 mulix test run --task 1 --stage red --test unit:value_test.go:example.com/m#TestValue
 # Implement without changing the test or approved contract, then:
 mulix test run --task 1 --stage green --test unit:value_test.go:example.com/m#TestValue
-# Close each verified task in the owning ledger: - Task 1: complete
-# A reasoned documentation/verification task uses --stage check.
+# Close each verified task in the ledger the first run wrote: - Task 1: complete
+# A reasoned documentation task uses --stage check.
 mulix state transition build-complete
-# Obtain an actual whole-change review, write its verdict in report_path,
-# then bind it to the reviewed content.
-mulix review
+# Map each AC to its tests in report_path, run the suites, then obtain one
+# whole-change review, write its verdict and bind it to the reviewed content.
 mulix verify
+mulix review
 mulix state transition verify-pass
-# Get the human's finishing decision before archive confirmation.
+# Archive asks once to push and open the PR; the merge is the human's.
 ```
 
 A successful RED command means the runner observed a real mapped test failure;
@@ -747,8 +752,8 @@ title and Matt Pocock's to-tickets sections; `mulix-tasks` says how to fill
 them. The filename's number is the task's identity. For the first plan,
 number from 1 without gaps. After a structural amendment, use the approved
 stable IDs, which may be nonconsecutive and out of numeric order. Record
-steps and `- Task N: complete` in the owning ledger; don't
-change task Markdown to record progress.
+`- Task N: complete` in the owning ledger; don't change task Markdown to
+record progress.
 
 An existing legacy change's plan is one combined `tasks.md` with ordered
 `## Task N:` sections; no template writes a new one. Mark only verified steps

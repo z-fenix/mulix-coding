@@ -3,10 +3,8 @@
 Use this when state records `execution_method: parallel`. Only the human
 chooses it; record that choice with `mulix state set execution_method
 parallel`. It is the human's permission for the worktrees below and needs
-`commit_authorized: true`, because each task arrives as commits. Follow
-`subagent-driven-development` for briefs, report statuses and task reviews,
-except as this page says: its rule against parallel implementers gives way to
-the frontier below.
+`commit_authorized: true`, because each task arrives as commits. Each
+implementer is a fresh subagent, briefed with pointers as build's loop is.
 
 ## Read the frontier
 
@@ -43,10 +41,8 @@ serial there, on the change branch:
    confirm the failure.
 2. Cherry-pick the implementation commits and run the same command with
    `--stage green`.
-3. Review the task as `subagent-driven-development` does, with the change
-   tip before step 1 as BASE, and handle its findings.
-4. Close the task in the ledger with its receipt and commit it, as any
-   executor does.
+3. Close the task in the ledger with its rulings and commit it, as build's
+   loop does. The whole change is reviewed once, in verify.
 
 A conflicting cherry-pick, a RED that does not fail as mapped, or a failing
 GREEN stops that task: undo its cherry-picks with `git reset --keep` to the

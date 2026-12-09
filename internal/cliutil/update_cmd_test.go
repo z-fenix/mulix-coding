@@ -147,8 +147,8 @@ func TestUpdate_PartialIOFailurePrintsCompletedPaths(t *testing.T) {
 	if _, err := scaffold.Init(scaffold.InitOptions{Root: dir}); err != nil {
 		t.Fatal(err)
 	}
-	first := ".claude/skills/executing-plans/SKILL.md"
-	broken := ".claude/skills/executing-plans/scripts/task-done"
+	first := ".claude/skills/dispatching-parallel-agents/SKILL.md"
+	broken := ".claude/skills/writing-skills/render-graphs.js"
 	if err := os.Remove(filepath.FromSlash(first)); err != nil {
 		t.Fatal(err)
 	}

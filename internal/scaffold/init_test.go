@@ -30,7 +30,7 @@ func TestInit_WritesExpectedFiles(t *testing.T) {
 		".claude/skills/mulix-using/SKILL.md",
 		".claude/skills/verification-before-completion/SKILL.md",
 		".claude/skills/tdd/SKILL.md",
-		".claude/skills/subagent-driven-development/scripts/sdd-workspace",
+		".claude/skills/writing-skills/render-graphs.js",
 		".mulix/superpowers/LICENSE",
 		".mulix/.runtime/.gitignore",
 		".claude/settings.json",

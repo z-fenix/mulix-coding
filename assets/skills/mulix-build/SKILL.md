@@ -5,73 +5,65 @@ description: Use when the active change is in the build phase, before writing an
 
 # Build phase
 
-## Start from a fresh context
+The [shared rules](../mulix-using/references/shared-rules.md) apply throughout.
 
-Begin build after `/clear` or in a new session, then run `mulix handoff`. It
-names the spec, approved task files (a single-task change's is the spec),
-owning ledger, recorded receipts and the first unfinished task in `task_order`. Read those inputs before acting. Pass
-stable task IDs, not positions, to task and Issue commands. A task with a
-current receipt and ledger closure is done: record it, don't rerun it.
+## Read the handoff
 
-## Authorize local commits once
+Run `mulix handoff`. It names the spec, the approved task cards (a
+single-task change's card is the spec), the ledger, recorded receipts and
+the next ready task in `task_order`. Pass stable task IDs, not positions, to
+task and Issue commands. A task with a current receipt and ledger closure is
+done; one reported as `record` has a current receipt: close it, don't rerun
+it.
 
-The task confirmation, or an autonomous change's registration, may already
-have recorded it. If state shows `commit_authorized: false`, ask the human
-once whether you may commit each completed task on this change's branch. On
-a clear yes run `mulix state set commit_authorized true`; otherwise leave work
-uncommitted. It never covers pushing, opening a PR or merging: Archive
-previews and authorizes those separately. Use a worktree only with the
-human's permission; commands and hook context must refer to the same checkout.
+If state shows `commit_authorized: false`, ask the human once whether you may
+commit each completed task on this change's branch. On a clear yes run
+`mulix state set commit_authorized true`; otherwise leave work uncommitted.
+Use a worktree only with the human's permission; commands and hook context
+must refer to the same checkout.
 
-## Choose the executor
+## Give each task a fresh context
 
-The track picks the executor (`mulix state show` prints it): inline for a
-bounded change, subagent-driven for an architectural one. Run parallel only
-when the human asks for it; [parallel](references/parallel.md) records it.
+`mulix state show` prints the executor the track picked:
 
-- **inline:** `executing-plans` implements the tasks in this session.
-- **subagent-driven:** `subagent-driven-development` gives each task a fresh
-  implementer and a task review.
-- **parallel:** needs commit authorization; [parallel](references/parallel.md)
-  builds ready tasks at once in worktrees and integrates them one at a time.
+- **subagent-driven** (architectural): dispatch one fresh subagent per task
+  with pointers, not copies: its card, the spec and the loop below. It runs
+  the loop and reports DONE with its receipt IDs and rulings, or what blocks
+  it.
+- **inline** (bounded): run the loop yourself, one task at a time.
+- **parallel**, only when the human asks for it:
+  [parallel](references/parallel.md) builds ready tasks at once in worktrees.
 
-If implementation would exceed the approved scope or acceptance, stop for a
-new decision; the existing approval does not stretch.
+If a task would exceed the approved scope or acceptance, stop for a new
+decision; the existing approval does not stretch.
 
-## Execute each task
+## The loop, per task
 
-**REQUIRED SUB-SKILL:** invoke the executor and `tdd` before the first code
-task. Test only at the seams the spec's Testing Decisions or the confirmed
-task card name; a new seam needs the human's confirmation first.
+**REQUIRED SUB-SKILL:** `tdd`. Test only at the seams the spec's Testing
+Decisions or the task card name.
 
-1. Run `sdd-workspace` with the plan path from state and the current session
-   identity; initialize with `progress-init` and keep its ledger format.
-2. Code task: write the behavior test, run `mulix test run --task N --stage
-   red --test <suite>:<file>:<identity>` (one `--test` per test) and observe
-   its failure, implement, then rerun it with `--stage green`. Keep inputs,
+1. Write the behavior test, run `mulix test run --task N --stage red --test
+   <suite>:<file>:<identity>` (one `--test` per test) and observe its
+   failure, implement, then rerun it with `--stage green`. Keep inputs,
    policy and the named tests the same across the pair; an infrastructure
-   failure is not RED. A documentation or verification task runs `--stage
-   check --reason "<why>"` with the tests that check it.
-   Reusing prototype source follows [promotion](references/promotion.md).
-3. Record verified step outcomes and command results in the task's
-   `### Task N` ledger section. Task files are inputs, not progress files.
-4. Once its GREEN/CHECK passed, close it with `- Task N: complete` (inline:
-   `task-done`). The guards take its latest receipt from state; a missing or
-   stale receipt is not completion.
-5. With commit authorization, commit the task's changes on the change's
-   branch in the same step as its ledger line.
+   failure is not RED. A documentation task runs `--stage check --reason
+   "<why>"` with the tests that check it. Reusing prototype source follows
+   [promotion](references/promotion.md).
+2. Close the task: append `- Task N: complete` to the ledger its first run
+   wrote (`mulix handoff` names it), then one indented
+   `- Ruling: <decision>; if wrong: <cost>` line per decision you made on
+   the human's behalf. The guards take the task's latest receipt from state;
+   a missing or stale receipt is not completion.
+3. With commit authorization, commit the task's changes on the change's
+   branch.
 
-Run tasks at once only through the parallel executor. After an amendment,
-resume from current receipts; old ledger entries stay history. Fix a
-blocked review that `mulix handoff` lists as one batch:
-[review fix](references/review-fix.md).
+Then run `mulix handoff` for the next ready task. After an amendment, resume
+from current receipts; old ledger lines stay history. Fix a blocked review
+that `mulix handoff` lists as one batch: [review fix](references/review-fix.md).
 
 ## Advance
 
-Keep ad-hoc logs and build output in the context's scratch `verification/`
-directory (see `mulix-using`). Report the task reviews' rulings and deferred
-findings; the whole change gets one two-axis review in verify, and
-integration waits for Archive. Then run
-`mulix state transition build-complete`: its guards check the owning ledger
-and runner receipts, not rulings or checkboxes. Raise a substantive plan
-change with the human instead of editing approved inputs or forcing drift.
+Report every ruling to the human. The whole change gets one two-axis review
+in verify, and integration waits for archive. Then run
+`mulix state transition build-complete`. Raise a substantive plan change with
+the human instead of editing approved inputs.

@@ -152,9 +152,10 @@ func TestTaskTemplateAndSkill(t *testing.T) {
 			t.Errorf("mulix-tasks SKILL.md should mention %s", want)
 		}
 	}
-	// No template writes a legacy change's combined plan (ADR 0008).
-	if !regexp.MustCompile("An empty\\s+`tasks_dir`[^.]*legacy change[^.]*setup-mulix[^.]*`mulix new`").MatchString(string(body)) {
-		t.Error("mulix-tasks SKILL.md should send an unplanned legacy change to setup-mulix and mulix new")
+	// A behavior's tests belong to the task that builds it (ADR 0009); the
+	// legacy layout is routed once, in mulix-using's session context.
+	if text := strings.Join(strings.Fields(string(body)), " "); !strings.Contains(text, "No task only checks") || strings.Contains(text, "legacy") {
+		t.Error("mulix-tasks SKILL.md should rule out check-only tasks and leave legacy routing to mulix-using")
 	}
 	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
 		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-tasks", m[1])); err != nil {
@@ -171,7 +172,8 @@ func TestArchiveSkillKeepsV2MainPathShort(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-archive SKILL.md has %d lines, want at most 80", lines)
 	}
-	for _, want := range []string{"`pr`", "Summary", "Evidence", "Merge Danger", "mulix tracker close all --change", "`/retro`"} {
+	// Archive defaults to a PR and asks once (ADR 0010).
+	for _, want := range []string{"`pr`", "Summary", "Evidence", "Merge Danger", "mulix tracker close all --change", "`/retro`", "Ask once: push and open a PR", "mulix integration link"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-archive SKILL.md should mention %s", want)
 		}
@@ -204,38 +206,9 @@ func TestV2PhaseSkillsStayShortWithResolvableReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"`prototype`", "`research`", "scratch-dir", "never a repository branch", "/clear", "mulix handoff", "design-skipped", "`two-axis-review`", "{{SKILLS_DIR}}", "references/session-context.md", "references/runtime-artifacts.md"} {
+	for _, want := range []string{"`prototype`", "`research`", "scratch-dir", "never a repository branch", "/clear", "mulix handoff", "design-skipped", "`two-axis-review`", "{{SKILLS_DIR}}", "references/session-context.md", "references/shared-rules.md"} {
 		if !strings.Contains(string(using), want) {
 			t.Errorf("mulix-using should mention %s", want)
 		}
-	}
-}
-
-// An autonomous change (ADR 0005) needs no authorization of its own for Issue
-// writes and local commits; every skill that asks for one names the exception,
-// and none extends it to pushing, requests or merging.
-func TestV2SkillsNameTheAutonomousException(t *testing.T) {
-	for _, rel := range []string{
-		"skills/mulix-archive/SKILL.md",
-		"skills/mulix-build/SKILL.md",
-		"skills/mulix-using/SKILL.md",
-		"skills/mulix-specify/references/remote.md",
-		"skills/mulix-tasks/references/remote.md",
-		"skills/mulix-using/references/amendment.md",
-	} {
-		body, err := fs.ReadFile(assets.Skills, rel)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(body), "autonomous") {
-			t.Errorf("%s should name the autonomous exception", rel)
-		}
-	}
-	archive, err := fs.ReadFile(assets.Skills, "skills/mulix-archive/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(archive), "Each push, PR and merge needs its own authorization") {
-		t.Error("autonomy must not cover pushing, requests or merging")
 	}
 }

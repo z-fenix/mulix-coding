@@ -16,7 +16,7 @@ behavior beyond the spec.
   baseline or a style preference no documented rule requires. Record it with
   its axis and citation; it never blocks approval.
 - **Behavior beyond the spec**: stop and ask the human. Removing it makes it
-  a blocking finding; keeping it is an amendment through `mulix-using`, not a
+  a blocking finding; keeping it is an amendment, not a
   review outcome.
 
 ## Record

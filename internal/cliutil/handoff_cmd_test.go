@@ -116,8 +116,11 @@ func TestHandoffDoesNotRecommendRecordingAgainstAnUnusableLedger(t *testing.T) {
 	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	for _, scenario := range []string{"missing", "wrong owner"} {
 		t.Run(scenario, func(t *testing.T) {
+			ledger := ".mulix/.runtime/issue/sdd/issues/progress.md"
 			if scenario == "wrong owner" {
-				qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: other/plan\n")
+				qualityCLIFile(t, root, ledger, "# SDD progress — plan: other/plan\n")
+			} else if err := os.Remove(filepath.Join(root, filepath.FromSlash(ledger))); err != nil {
+				t.Fatal(err) // the first task run wrote it
 			}
 			v := readHandoffFixture(t)
 			if v.NextTask != 0 || len(v.Tasks) != 1 || v.Tasks[0].Status == "record" || v.Tasks[0].Receipt == "" {

@@ -8,7 +8,8 @@ description: Use when the active change is in the tasks phase, after its design 
 Read the confirmed spec at `spec_path` (its Implementation and Testing
 Decisions are a bounded change's design), the approved `design_path` for an
 architectural change, `.mulix/memory/constitution.md` and `.mulix/quality.yaml`.
-Keep the plan inside the approved scope; executor choice belongs to build.
+Keep the plan inside the approved scope; the
+[shared rules](../mulix-using/references/shared-rules.md) apply throughout.
 
 ## Slice vertically
 
@@ -18,7 +19,9 @@ Keep the plan inside the approved scope; executor choice belongs to build.
 - Size each task to fit in a single fresh context window.
 - Put prefactoring first: make the change easy, then make the easy change. A
   wide mechanical refactor runs expand, migrate in batches, then contract.
-- An enabling-only task names the behavior and the task it unlocks.
+- An enabling-only task names the behavior and the task it unlocks. No task
+  only checks: a behavior's tests belong to the task that builds it, and the
+  change's acceptance runs in verify.
 - Order blockers before dependents. Name shared files, ports, data and
   fixtures; a missing blocker is not proof tasks can run in parallel.
 - A bounded change one task delivers needs no card: the spec is Task 1 and its
@@ -30,18 +33,15 @@ Keep the plan inside the approved scope; executor choice belongs to build.
 Copy `.mulix/templates/issue-task-template.md` to one `NN-short-name.md` per
 task in the pinned `tasks_dir`; the file is the task Issue. The filename's
 number is the task's identity: number the first plan `1..n`; after a
-structural amendment follow `task_order` without renumbering. An empty
-`tasks_dir` is a legacy change with no plan template: unless its `tasks_path`
-plan is already written, ask the human to run `setup-mulix` and register it
-again with `mulix new`.
+structural amendment follow `task_order` without renumbering.
 
 - **Title:** the H1 `# <area>: <behavior>`, a statement of what holds once the
   task lands, unique in the plan. No task number or change ID.
 - **What to build:** the end-to-end behavior from the user's view; add the seam
   the tests drive, module-level interfaces and shared resources when needed.
   No file paths, code, test cases or layered steps: the implementer derives
-  them with `tdd`. A new seam is proposed in the breakdown for the human to
-  confirm; a change to acceptance goes back to specify.
+  them with `tdd`. Name in the breakdown any seam the spec's Testing
+  Decisions lack.
 - **Acceptance criteria:** `- [ ] AC-NNN <text>` lines quoting the spec's
   criteria exactly; together the tasks deliver every AC.
 - **Blocked by:** one `- <title>` line per blocking task, its exact H1, or
@@ -61,8 +61,7 @@ blocks it.
   [remote tasks](references/remote.md) describes. In the same question, if
   state shows `commit_authorized: false`, ask whether build may commit each
   completed task locally on this change's branch; on a clear yes to that part
-  run `mulix state set commit_authorized true`. It never covers pushing,
-  opening a PR or merging.
+  run `mulix state set commit_authorized true`.
 - If the plan would change approved scope or acceptance, stop for a new
   decision before publishing or advancing.
 
@@ -72,5 +71,4 @@ mulix state transition tasks-complete
 
 The guard checks every card's title and sections, the quoted criteria and
 their coverage, and the blocker titles; on a remote tracker every task must
-also be bound and current. Revising an existing plan
-uses the amendment route in `mulix-using`.
+also be bound and current. Revising a confirmed plan is an amendment.

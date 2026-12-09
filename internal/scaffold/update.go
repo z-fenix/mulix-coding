@@ -403,6 +403,9 @@ func (r *updateRun) removeObsolete(rel string) (err error) {
 		if !hasBase && !(r.opts.Force && hasPending) {
 			return fmt.Errorf("scaffold: obsolete baseline missing for %s", rel)
 		}
+		if exists && !r.opts.Force && retiredExecutorPath(rel) && (string(local) != string(base) || !r.state.trustedVendor(rel, base, nil)) {
+			return r.releaseRetiredFile(rel)
+		}
 		if !r.opts.Force && !r.state.trustedVendor(rel, base, nil) {
 			r.result.Blocked = append(r.result.Blocked, rel+" (obsolete, no trusted baseline; retained)")
 			return nil
@@ -454,6 +457,25 @@ func (r *updateRun) removeObsolete(rel string) (err error) {
 		removeEmptyParents(r.opts.Root, filepath.Dir(full))
 		removeEmptyParents(r.opts.Root, filepath.Dir(baseFull))
 	}
+	return nil
+}
+
+// releaseRetiredFile keeps an edited file of a retired executor skill as the
+// user's own: like a retired host's file, it loses its baseline and vendor
+// record and is reported, and update still succeeds. A pending record never
+// reaches here: removeObsolete blocks it first.
+func (r *updateRun) releaseRetiredFile(rel string) error {
+	baseFull := baselinePath(r.opts.Root, rel)
+	err := r.remove(baseFull)
+	if err == nil {
+		removeEmptyParents(r.opts.Root, filepath.Dir(baseFull))
+		delete(r.state.Files, managedMapKey(r.state.Files, rel))
+		err = r.saveState(r.state)
+	}
+	if err != nil {
+		return fmt.Errorf("scaffold: releasing retired %s: %w", rel, err)
+	}
+	r.result.Retained = append(r.result.Retained, rel+" (retired skill, locally modified; kept, no longer managed)")
 	return nil
 }
 

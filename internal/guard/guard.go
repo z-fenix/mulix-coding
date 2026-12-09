@@ -320,7 +320,7 @@ func loadPlanAndWorkspace(root string, s flow.State, name string) ([]quality.Tas
 	}
 	ws, ok := FindWorkspace(root, s)
 	if !ok {
-		return nil, "", Result{Name: name, Pass: false, Next: fmt.Sprintf("No execution workspace for %s under %s/. Run the build through the executor skill (it resolves the workspace with sdd-workspace).", s.PlanPath(), layout.ChangeRuntimePath(s.Change, layout.SddDir))}
+		return nil, "", Result{Name: name, Pass: false, Next: fmt.Sprintf("No execution workspace for %s under %s/. A task's first mulix test run --task N binds it and writes the ledger.", s.PlanPath(), layout.ChangeRuntimePath(s.Change, layout.SddDir))}
 	}
 	return tasks, ws, Result{Name: name, Pass: true}
 }

@@ -19,7 +19,7 @@ func TestNativeSetupPreflightScopesHostsAndResources(t *testing.T) {
 	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostCodex}}); err != nil {
 		t.Fatal(err)
 	}
-	stale := filepath.Join(root, ".agents/skills/executing-plans/scripts/task-start")
+	stale := filepath.Join(root, ".agents/skills/mulix-build/SKILL.md")
 	if err := os.WriteFile(stale, []byte("old"), 0644); err != nil {
 		t.Fatal(err)
 	}

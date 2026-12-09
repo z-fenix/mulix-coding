@@ -118,7 +118,7 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 			return v
 		}
 		if note != "" {
-			v.Next = "Use the Build executor to initialize or restore the owning ledger before resuming tasks."
+			v.Next = "Restore the owning ledger before resuming tasks."
 			return v
 		}
 		for _, task := range rows {

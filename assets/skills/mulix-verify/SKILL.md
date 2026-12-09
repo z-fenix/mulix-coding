@@ -6,6 +6,7 @@ description: Use when the active change is in the verify phase, or archive evide
 # Verify phase
 
 **REQUIRED SUB-SKILL:** `verification-before-completion` governs claims.
+The [shared rules](../mulix-using/references/shared-rules.md) apply throughout.
 
 Read the spec, the approved task files, the owning ledger and
 `.mulix/memory/constitution.md`, then run `mulix handoff`: a blocked review
@@ -25,9 +26,9 @@ criterion, `; ` between tests. Map tests the task receipts registered, or
 final-only Karate scenarios. Then run `mulix verify`: it executes every
 configured suite, judges each AC by its mapped tests and appends the results.
 An unmapped AC, or one with no passing mapped test, fails it; editing the
-mapping afterwards stales the receipt. Old logs and handwritten results are
-not receipts. A red run goes straight to `mulix state transition
-verify-fail`: explain the failing behavior and its task, and review nothing.
+mapping afterwards stales the receipt. A red run goes straight to
+`mulix state transition verify-fail`: explain the failing behavior and its
+task, and review nothing.
 
 ## Review once, on two axes
 
@@ -42,7 +43,7 @@ verify-fail`: explain the failing behavior and its task, and review nothing.
    one after the other here. Standards checks the documented standards. Spec
    gets the acceptance results `mulix verify` appended and judges what the
    runner cannot: whether each test asserts its AC, missing or wrong behavior,
-   behavior beyond the spec, and whether each build ruling holds.
+   behavior beyond the spec, and whether each ruling in the ledger holds.
    **Re-review:** give both axes the handoff's blocking findings and the diff
    since its revision; they confirm each finding resolved and review only
    that increment.
@@ -71,9 +72,7 @@ verify-fail`: explain the failing behavior and its task, and review nothing.
 - **Blocked again on a re-review:** stop and report the findings. The human
   chooses another fix round, a waiver, or an amendment.
 
-A sync failure is not a test result: resolve tracker drift through the
-confirmed sync first. Source, tests, policy, spec, plan or Git revision
-edits after verify-pass need `mulix verify` again in archive, and
+A sync failure is not a test result. Source, tests, policy, spec, plan or Git
+revision edits after verify-pass need `mulix verify` again in archive, and
 `verify-fail` if it fails; feedback while waiting to merge follows
-`mulix-archive`'s return path. Runner output stays in the context's scratch
-`verification/` directory; keep requirement checks in the report.
+`mulix-archive`'s return path.

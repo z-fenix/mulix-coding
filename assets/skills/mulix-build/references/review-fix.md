@@ -14,7 +14,7 @@ run `mulix handoff` and work from its list, not from the review conversation.
 ## Each finding
 
 Route each finding to the Task ID whose task file owns the behavior or code it
-cites, and record the fix in that task's `### Task N` ledger section.
+cites.
 
 - **spec:** write or correct the test that asserts the AC, run
   `mulix test run --task N --stage red` with the task's `--test` arguments,
@@ -26,12 +26,12 @@ cites, and record the fix in that task's `### Task N` ledger section.
   RED still holds while its tests are unchanged. A documentation or
   verification task runs `--stage check`.
 
-A fix that needs a new AC, a new seam or a task no file owns is an amendment
-through `mulix-using`: stop and raise it with the human.
+A fix that needs a new AC, a new seam or a task no file owns is an amendment:
+stop and raise it with the human.
 
 ## Done
 
 Close each touched task again with `- Task N: complete` once its new
-GREEN/CHECK passed, and commit it on the change branch when commits are
-authorized. When every listed finding has its fix and a current receipt, run
+GREEN/CHECK passed, as build's loop does, and commit it on the change branch
+when commits are authorized. When every listed finding has its fix and a current receipt, run
 `mulix state transition build-complete`.

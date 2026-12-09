@@ -17,7 +17,7 @@ from quality_policy import GateError, aggregate, check_coverage, coverage, evalu
 from quality_run import Runner, reject_race_logs
 
 ROOT = Path(__file__).resolve().parent.parent
-MANDATORY = ("tools", "root-full", "example-full", "root-vet", "example-vet", "python", "coverage", "shell", "parity", "diff", "delivery", "source-stable")
+MANDATORY = ("tools", "root-full", "example-full", "root-vet", "example-vet", "python", "coverage", "shell", "diff", "delivery", "source-stable")
 
 
 def write_json(path, value):
@@ -226,9 +226,7 @@ def native(args, policy):
             report["checks"]["coverage"] = "PASS"
             for path in sorted((ROOT / "scripts").glob("*.sh")):
                 runner.run("syntax-" + path.stem, ["bash", "-n", path.relative_to(ROOT).as_posix()])
-            for relative in ("executing-plans/scripts/task-done", "subagent-driven-development/progress-format.md"):
-                require((ROOT / "scripts/superpowers-overrides" / relative).read_bytes() == (ROOT / "assets/superpowers/skills" / relative).read_bytes(), "embedded override drift: " + relative)
-            report["checks"].update(shell="PASS", parity="PASS")
+            report["checks"]["shell"] = "PASS"
             runner.run("diff", ["git", "diff", "--check", base_ref, "--"])
             report["checks"]["diff"] = "PASS"
             runner.run("delivery", [sys.executable, "-I", "-B", ROOT / "scripts/qualify_delivery.py", "--bundle", args.bundle.absolute(), "--baseline-bundle", args.baseline_bundle.absolute(), "--output", output / "delivery", "--target", target])

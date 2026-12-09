@@ -168,19 +168,6 @@ func PreflightNativeSetup(root string, hosts []Host, force bool) error {
 	if err != nil {
 		return err
 	}
-	sensitive := map[string]bool{
-		"executing-plans/SKILL.md":                           true,
-		"executing-plans/scripts/task-done":                  true,
-		"executing-plans/scripts/task-start":                 true,
-		"subagent-driven-development/SKILL.md":               true,
-		"subagent-driven-development/implementer-prompt.md":  true,
-		"subagent-driven-development/progress-format.md":     true,
-		"subagent-driven-development/references/resuming.md": true,
-		"subagent-driven-development/scripts/progress-init":  true,
-		"subagent-driven-development/scripts/review-package": true,
-		"subagent-driven-development/scripts/sdd-workspace":  true,
-		"subagent-driven-development/scripts/task-brief":     true,
-	}
 	for _, f := range files {
 		for _, h := range checked {
 			prefix := h.skillsDir() + "/"
@@ -189,7 +176,7 @@ func PreflightNativeSetup(root string, hosts []Host, force bool) error {
 			}
 			rel := strings.TrimPrefix(f.Rel, prefix)
 			phase := strings.HasPrefix(rel, "mulix-") && strings.HasSuffix(rel, "/SKILL.md")
-			if !phase && !sensitive[rel] {
+			if !phase {
 				continue
 			}
 			local, exists, err := readInstalledFile(root, f.Rel)

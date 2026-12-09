@@ -35,61 +35,6 @@ func TestBuildSkillKeepsMainPathShort(t *testing.T) {
 	}
 }
 
-// Both executors load Matt Pocock's tdd; superpowers' test-driven-development
-// is no longer vendored.
-func TestExecutorsLoadTDD(t *testing.T) {
-	for _, file := range []string{
-		"superpowers/skills/executing-plans/SKILL.md",
-		"superpowers/skills/subagent-driven-development/implementer-prompt.md",
-	} {
-		body, err := fs.ReadFile(assets.Superpowers, file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(body), "`tdd`") || strings.Contains(string(body), "test-driven-development") {
-			t.Errorf("%s should load tdd only", file)
-		}
-	}
-}
-
-// The executors leave the whole-change review to verify and integration to
-// archive: they report their rulings and hand back to mulix-build.
-func TestExecutorsDeferFinalReviewToVerify(t *testing.T) {
-	for _, file := range []string{
-		"superpowers/skills/executing-plans/SKILL.md",
-		"superpowers/skills/subagent-driven-development/references/final-review.md",
-	} {
-		body, err := fs.ReadFile(assets.Superpowers, file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, want := range []string{"Under mulix, skip the final whole-branch review", "`Final review: deferred to mulix verify`", "Rulings I made", "Return to the mulix-build phase skill"} {
-			if !strings.Contains(string(body), want) {
-				t.Errorf("%s should contain %q", file, want)
-			}
-		}
-		for _, stale := range []string{"code-reviewer.md", "Use finishing-a-development-branch", "Workflow v1"} {
-			if strings.Contains(string(body), stale) {
-				t.Errorf("%s still runs the retired executor review or finish: %q", file, stale)
-			}
-		}
-	}
-	sdd, err := fs.ReadFile(assets.Superpowers, "superpowers/skills/subagent-driven-development/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(sdd), "defers the whole-change review to `mulix verify`") || strings.Contains(string(sdd), "Use finishing-a-development-branch") {
-		t.Error("subagent-driven-development should defer its final review and hand back to mulix-build")
-	}
-	build, err := fs.ReadFile(assets.Skills, "skills/mulix-build/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(build), "Finish the executor's review") || !strings.Contains(string(build), "one two-axis review in verify") {
-		t.Error("the v2 build path leaves the whole-change review to verify")
-	}
-}
-
 // The verify skill keeps only its main path and records both axes.
 func TestVerifySkillKeepsMainPathShort(t *testing.T) {
 	body, err := fs.ReadFile(assets.Skills, "skills/mulix-verify/SKILL.md")

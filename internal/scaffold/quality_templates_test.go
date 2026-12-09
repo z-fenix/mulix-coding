@@ -15,7 +15,7 @@ func TestInstalledVerifiableAcceptanceContract(t *testing.T) {
 	for rel, required := range map[string][]string{
 		".mulix/templates/spec-template.md":     {"# Spec: ", "## Acceptance criteria", "- **AC-001** (US 1) "},
 		".mulix/templates/quality-template.md":  {"mulix.quality.v1", "go-json", "timeout_seconds", ".mulix/quality.yaml", "mandatory"},
-		".claude/skills/mulix-build/SKILL.md":   {"mulix test run --task N --stage", "--test <suite>:<file>:<identity>", "--stage green", "--stage\n   check --reason"},
+		".claude/skills/mulix-build/SKILL.md":   {"mulix test run --task N --stage", "--test <suite>:<file>:<identity>", "--stage green", "--stage check --reason"},
 		".claude/skills/mulix-verify/SKILL.md":  {"mulix verify", "mulix-review", "blocking: []"},
 		".claude/skills/mulix-archive/SKILL.md": {"mulix verify", "--reason", "current"},
 	} {
@@ -24,8 +24,9 @@ func TestInstalledVerifiableAcceptanceContract(t *testing.T) {
 			t.Error(err)
 			continue
 		}
-		// Installed files follow the checkout's line endings (CRLF on Windows).
-		text := strings.ReplaceAll(string(data), "\r\n", "\n")
+		// Installed files follow the checkout's line endings (CRLF on Windows),
+		// and a command may wrap anywhere.
+		text := strings.Join(strings.Fields(string(data)), " ")
 		for _, needle := range required {
 			if !strings.Contains(text, needle) {
 				t.Errorf("%s is missing %q", rel, needle)
