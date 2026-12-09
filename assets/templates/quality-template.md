@@ -89,17 +89,34 @@ A task with no behavior to drive red uses `check` with a concrete `--reason`.
 The CLI saves task receipts only to existing state.yaml; `mulix verify` adds
 its summary to the report. Human prose cannot substitute for execution.
 
-Record independent review in the native change's pinned
-`.mulix/.runtime/<change>/report.md`. For a legacy change use its existing
-`docs/changes/<change>/report.md`:
+Final verification tests first, then reviews. The report is the native
+change's pinned `.mulix/.runtime/<change>/report.md`; a legacy change uses its
+existing `docs/changes/<change>/report.md`.
 
-```mulix-review
-reviewer: actual reviewer identity or review session reference
-result: approved
-blocking: []
-```
+1. For a native change, write the acceptance mapping in the report: under
+   `## Acceptance mapping`, one ``- AC-001: `suite` `test identity` `` line
+   per acceptance criterion, `; ` between tests.
+2. Run `mulix verify`. It runs every mandatory suite, judges each AC by its
+   mapped tests and appends the results. A red run goes straight to
+   `mulix state transition verify-fail`, with no review.
+3. Review the delivery independently on two axes, standards and spec, with
+   the acceptance results in hand.
+4. Record the verdict in the report's `mulix-review` fence, editing nothing
+   else in the report, then run `mulix review`:
 
-Run `mulix verify` after review, then `mulix state transition verify-pass`.
+   ```mulix-review
+   reviewer: actual reviewer identity or review session reference
+   result: approved
+   axes:
+     standards: approved
+     spec: approved
+   blocking: []
+   deferred: []
+   ```
+
+5. Approved: `mulix state transition verify-pass`. Blocked:
+   `mulix state transition verify-fail`.
+
 All mandatory suites and mapped cases must pass against current inputs. The
 native report records the spec and task paths and SHA-256 digests actually
 run against, the checked receipt IDs, and suite results. Editing source,

@@ -14,7 +14,7 @@ func TestInstalledVerifiableAcceptanceContract(t *testing.T) {
 	}
 	for rel, required := range map[string][]string{
 		".mulix/templates/spec-template.md":     {"# Spec: ", "## Acceptance criteria", "- **AC-001** (US 1) "},
-		".mulix/templates/quality-template.md":  {"mulix.quality.v1", "go-json", "timeout_seconds", ".mulix/quality.yaml", "mandatory"},
+		".mulix/templates/quality-template.md":  {"mulix.quality.v1", "go-json", "timeout_seconds", ".mulix/quality.yaml", "mandatory", "## Acceptance mapping", "mulix review", "standards: approved"},
 		".claude/skills/mulix-build/SKILL.md":   {"mulix test run --task N --stage", "--test <suite>:<file>:<identity>", "--stage green", "--stage check --reason"},
 		".claude/skills/mulix-verify/SKILL.md":  {"mulix verify", "mulix-review", "blocking: []"},
 		".claude/skills/mulix-archive/SKILL.md": {"mulix verify", "--reason", "current"},
