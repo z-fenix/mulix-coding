@@ -26,6 +26,9 @@ type Project struct {
 	AmendedContract                   string
 	RetainedTasks                     []int
 	TaskSet                           *TaskSet
+	// SingleTask derives a native plan's one task from the spec (ADR 0010):
+	// TasksDir then holds no card.
+	SingleTask bool
 }
 type Criterion struct {
 	ID          string `yaml:"id" json:"id"`

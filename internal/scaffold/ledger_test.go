@@ -398,6 +398,62 @@ func TestIssueLayoutLedger(t *testing.T) {
 	fail("bash", sdd+"/sdd-workspace", borrowed)
 }
 
+// A single-task change has no card (ADR 0010): the executor's brief for
+// Task 1 is the spec, and task-done records it like any native task.
+func TestSingleTaskLedger(t *testing.T) {
+	temp := t.TempDir()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, temp)
+	}
+	root, skills := ledgerFixture(t, HostClaude)
+	s := flow.New("solo", "")
+	s.Phase, s.DesignTrack, s.SingleTask = flow.PhaseBuild, flow.TrackBounded, true
+	s.ArtifactLayout = flow.RuntimeIssuesLayout
+	s.Tracker = &tracker.ChangeBinding{Target: tracker.Target{Kind: "markdown"}}
+	const runtime = ".mulix/.runtime/solo"
+	s.SpecPath, s.TasksDir, s.ReportPath = runtime+"/spec.md", runtime+"/issues", runtime+"/report.md"
+	const spec = "# Spec: value returns two\n\n## Problem Statement\n\nNo value.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Value returns two.\n\n## Implementation Decisions\n\n- None.\n\n## Testing Decisions\n\n- **Value seam**: the function.\n\n## Out of Scope\n\n- None.\n\n## Further Notes\n\n- None.\n"
+	for rel, data := range map[string]string{
+		s.SpecPath:            spec,
+		".mulix/quality.yaml": "schema: mulix.quality.v1\nsuites:\n  - id: unit\n    format: go-json\n    cwd: .\n    command: [go, test, -json, -count=1, .]\n",
+		"go.mod":              "module fixture\n\ngo 1.27.0\n",
+		"value.go":            "package fixture\nfunc Value() int { return 2 }\n",
+		"value_test.go":       "package fixture\nimport \"testing\"\nfunc TestValue(t *testing.T) { if Value()!=2 { t.Fatal(\"wrong value\") } }\n",
+	} {
+		writeProjectFile(t, root, rel, data)
+	}
+	if err := os.MkdirAll(filepath.Join(root, s.TasksDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(root, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SetActive(root, s.Change); err != nil {
+		t.Fatal(err)
+	}
+	sdd := filepath.ToSlash(filepath.Join(root, skills, "subagent-driven-development", "scripts"))
+	inline := filepath.ToSlash(filepath.Join(root, skills, "executing-plans", "scripts"))
+	ledgerCommand(t, root, "bash", inline+"/task-start", s.TasksDir, "1")
+	sws := ledgerCommand(t, root, "bash", sdd+"/sdd-workspace", "--scratch", s.TasksDir)
+	if brief, err := os.ReadFile(filepath.Join(sws, "task-1-brief.md")); err != nil || string(brief) != spec {
+		t.Fatalf("Task 1's brief should be the spec: %v\n%s", err, brief)
+	}
+	cmd := exec.Command("bash", sdd+"/task-brief", s.TasksDir, "2")
+	cmd.Dir, cmd.Env = root, scriptEnv("")
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "unknown task 2") {
+		t.Fatalf("a single-task plan has no Task 2: %v\n%s", err, out)
+	}
+
+	base := ledgerCommand(t, root, "git", "rev-parse", "HEAD")
+	ledgerCommand(t, root, sessionTestBin, "test", "run", "--task", "1", "--stage", "check", "--test", "unit:value_test.go:fixture#TestValue", "--reason", "Confirm the documented behavior already works.")
+	ledgerCommand(t, root, "bash", inline+"/task-done", s.TasksDir, "1", base)
+	ledger := readProjectFile(t, root, runtime+"/sdd/issues/progress.md")
+	if !strings.HasPrefix(ledger, "# SDD progress — plan: "+s.TasksDir+"\n") || !strings.Contains(ledger, "\n- Task 1: complete\n") {
+		t.Fatalf("task-done should close Task 1 in the plan's ledger:\n%s", ledger)
+	}
+	ledgerCommand(t, root, sessionTestBin, "guard", "build-complete")
+}
+
 func issueExecutorFixture(t *testing.T) (string, string, flow.State) {
 	t.Helper()
 	// Native briefs and review packages live in the context's scratch under

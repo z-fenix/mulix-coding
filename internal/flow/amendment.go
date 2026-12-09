@@ -72,6 +72,8 @@ func (s *State) BeginAmendment(a Amendment) {
 	}
 	s.Amendments = append(s.Amendments, a)
 	s.QualityRuns = live
+	// Every amendment returns to tasks or earlier, where the plan is made again.
+	s.SingleTask = false
 	s.RetireReviewApproval()
 	s.invalidateVerification()
 	s.ArchiveConfirmation = ArchivePending

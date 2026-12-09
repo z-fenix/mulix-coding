@@ -52,7 +52,7 @@ specify → [design] → tasks → build → verify → archive
 |---------|--------------|----------|
 | specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open, then writes once with no separate shared-understanding check; the agent decides the classification and other bookkeeping itself and lists them under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
-| tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded local plan, or a bounded single-task plan in an autonomous change, self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir` |
+| tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded change one task delivers writes no card (`tasks-complete --single-task`: the spec is Task 1 and its Issue the ticket); a bounded local plan self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir`, none for a single task |
 | build   | `tdd` per task through an executor (`inline`, `subagent-driven`, or `parallel`: ready tasks built at once in worktrees, integrated and receipted one at a time); one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and `sdd/<plan>/` evidence |
 | verify  | full suite, then one `two-axis-review` (Standards and Spec) | `report_path` and current verification receipt |
 | archive | confirm target, `pr` body, prove actual integration, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
@@ -833,7 +833,10 @@ project. Markdown and legacy need no tracker options or network access.
    section naming the spec Issue ahead of the body, and links it to the
    tasks its `Blocked by` section names. Pending
    publication or links use a fresh dry run for reconciliation; it never
-   blindly retries creation.
+   blindly retries creation. A bounded change one task delivers skips this
+   step: `mulix state transition tasks-complete --single-task` makes the spec
+   Task 1 and its Issue the only ticket. `mulix amend tasks` plans it again
+   with cards if it must be split.
 
 The spec and every task Issue are created with the `ready-for-agent` label,
 and archive's follow-up Issue for deferred review findings with

@@ -32,7 +32,8 @@ var issueFilename = regexp.MustCompile(`^([0-9]{2,})-[A-Za-z0-9]+(?:[-_][A-Za-z0
 
 // ReadTaskDocuments returns the whole validated native plan in execution order.
 // It checks the same acceptance contract and suite mapping the runner uses;
-// callers never receive a partial set or documents from another change.
+// callers never receive a partial set or documents from another change. A
+// single-task plan's one document is the spec, numbered 1.
 func ReadTaskDocuments(p Project) ([]TaskDocument, error) {
 	docs, _, err := readNativeContract(p)
 	return docs, err
@@ -40,7 +41,8 @@ func ReadTaskDocuments(p Project) ([]TaskDocument, error) {
 
 // ReadTaskSnapshotInputs reads the numbered native task files without parsing
 // the acceptance contract or policy. Tracker sync compares these exact bytes
-// and owning paths; local readiness and execution use ReadTaskDocuments.
+// and owning paths; local readiness and execution use ReadTaskDocuments. A
+// single-task plan has none: the spec Issue is its only snapshot.
 func ReadTaskSnapshotInputs(p Project) ([]TaskDocument, error) {
 	return readTaskSnapshotInputs(p, false)
 }
@@ -60,7 +62,7 @@ func readTaskSnapshotInputs(p Project, allowReserved bool) ([]TaskDocument, erro
 		return nil, err
 	}
 	entries, err := os.ReadDir(filepath.Dir(probe))
-	if err != nil && !(allowReserved && p.TaskSet != nil && os.IsNotExist(err)) {
+	if err != nil && !((allowReserved && p.TaskSet != nil || p.SingleTask) && os.IsNotExist(err)) {
 		return nil, err
 	}
 
@@ -98,8 +100,15 @@ func readTaskSnapshotInputs(p Project, allowReserved bool) ([]TaskDocument, erro
 		}
 		docs = append(docs, TaskDocument{Number: n, Path: rel, Markdown: md})
 	}
+	if p.SingleTask {
+		// The spec is the one task's input; a card would be a second plan.
+		if len(docs) > 0 {
+			return nil, fmt.Errorf("%s: a single-task change has no task cards; remove it, or plan the tasks with mulix amend tasks", docs[0].Path)
+		}
+		return nil, nil
+	}
 	if len(docs) == 0 && !(allowReserved && p.TaskSet != nil) {
-		return nil, fmt.Errorf("%w in %s; write at least 01-short-name.md", errNoTaskDocuments, p.TasksDir)
+		return nil, fmt.Errorf("%w in %s; write at least 01-short-name.md, or for a bounded change with one task run mulix state transition tasks-complete --single-task", errNoTaskDocuments, p.TasksDir)
 	}
 	if p.TaskSet != nil {
 		byID := make(map[int]TaskDocument, len(docs))
@@ -145,19 +154,28 @@ func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
 		texts[a.ID] = a.Expected
 	}
 	numbers := make([]int, 0, len(docs))
-	cards := make([]taskCard, 0, len(docs))
-	for _, d := range docs {
-		card, err := parseTaskCard(d.Markdown, texts)
-		if err != nil {
-			return nil, c, fmt.Errorf("%s: %w", d.Path, err)
+	plan := docs
+	if p.SingleTask {
+		// One task delivers every criterion and the spec is its card (ADR
+		// 0010); the contract's inputs stay the spec and the policy.
+		title, _, _, _ := SplitTitle(string(spec))
+		plan = []TaskDocument{{Number: 1, Path: p.SpecPath, Markdown: spec, Title: title}}
+		c.Tasks, numbers = []Task{{Number: 1}}, []int{1}
+	} else {
+		cards := make([]taskCard, 0, len(docs))
+		for _, d := range docs {
+			card, err := parseTaskCard(d.Markdown, texts)
+			if err != nil {
+				return nil, c, fmt.Errorf("%s: %w", d.Path, err)
+			}
+			cards = append(cards, card)
+			// Tasks declare no tests (ADR 0009): their runs register them.
+			c.Tasks = append(c.Tasks, Task{Number: d.Number})
+			numbers = append(numbers, d.Number)
 		}
-		cards = append(cards, card)
-		// Tasks declare no tests (ADR 0009): their runs register them.
-		c.Tasks = append(c.Tasks, Task{Number: d.Number})
-		numbers = append(numbers, d.Number)
-	}
-	if err := linkTaskCards(docs, cards, c.Criteria); err != nil {
-		return nil, c, err
+		if err := linkTaskCards(docs, cards, c.Criteria); err != nil {
+			return nil, c, err
+		}
 	}
 	c, err = validateContract(p, c, numbers)
 	if err != nil {
@@ -175,5 +193,5 @@ func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
 		return nil, c, err
 	}
 	c.native = versionNativeContract(p, spec, docs, policyData, policy)
-	return docs, c, nil
+	return plan, c, nil
 }
