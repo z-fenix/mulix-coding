@@ -11,7 +11,11 @@ import (
 
 func newGuardCmd() *cobra.Command {
 	var change string
-	cmd := &cobra.Command{Use: "guard <event>", Short: "Read-only guard checks without transitioning state", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "guard <event>", Short: "Diagnose an event's guards read-only; state transition runs these itself", Long: `Run the guards for <event> read-only, to diagnose why a transition would be
+refused. State does not change.
+
+Not needed before a transition: "mulix state transition <event>" runs the same
+tracker sync check and guards itself, and refuses when they fail.`, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		store, r, err := resolveCommandContext(cmd, change, sessionctx.InspectReadOnly)
 		if err != nil {
 			return err

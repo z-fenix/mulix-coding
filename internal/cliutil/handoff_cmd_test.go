@@ -195,3 +195,28 @@ func TestHandoffListsTheReadyFrontier(t *testing.T) {
 		}
 	}
 }
+
+// ADR 0010: handoff's next action names the transition, which runs the guard
+// itself, so an agent resuming work does not call `mulix guard` first.
+func TestHandoffNextActionNamesTheTransitionNotGuard(t *testing.T) {
+	t.Run("build with every task closed", func(t *testing.T) {
+		root := chdirTemp(t)
+		initMulixRoot(t, root)
+		setupQualityCLI(t, root, "quality")
+		realTaskEvidence(t, root)
+		closeFixtureTask(t, root)
+		next := readHandoffBlocked(t).Next
+		if !strings.Contains(next, "mulix state transition build-complete") || strings.Contains(next, "normal build-complete guard") {
+			t.Fatalf("build handoff does not name the build-complete transition: %s", next)
+		}
+	})
+	t.Run("phase without task rows", func(t *testing.T) {
+		root := chdirTemp(t)
+		initMulixRoot(t, root)
+		setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
+		next := readHandoffBlocked(t).Next
+		if !strings.Contains(next, "mulix state transition") || strings.Contains(next, "normal guard") {
+			t.Fatalf("tasks handoff does not name the transition: %s", next)
+		}
+	})
+}
