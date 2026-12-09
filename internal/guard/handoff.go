@@ -98,8 +98,14 @@ func HandoffTasks(root string, s flow.State) ([]HandoffTask, string, string, err
 	}
 
 	done := map[int]bool{}
-	ledgerPath, ledgerNote := "", "No owned execution ledger yet; use the normal Build executor to initialize it."
-	if ws, ok := FindWorkspace(root, s); ok {
+	// A build that has run no task has no ledger yet: the first task run
+	// writes it (ADR 0010). Task runs without one mean it was lost.
+	ledgerPath, ledgerNote := "", ""
+	ws, ok := FindWorkspace(root, s)
+	if !ok && slices.ContainsFunc(s.QualityRuns, func(r quality.RunRecord) bool { return r.Task > 0 }) {
+		ledgerNote = "No execution ledger for the recorded task runs; restore the change's sdd/ workspace before recording work."
+	}
+	if ok {
 		ledgerPath = slashRel(root, filepath.Join(ws, "progress.md"))
 		data, err := quality.ReadProjectFile(root, ledgerPath)
 		if err == nil {
@@ -131,7 +137,7 @@ func HandoffTasks(root string, s flow.State) ([]HandoffTask, string, string, err
 				row.Status = "complete"
 				complete[task.Number] = true
 			case current && ledgerNote == "":
-				row.Status, row.Note = "record", "Current receipt is valid; record the existing receipt with the executor without rerunning."
+				row.Status, row.Note = "record", "Current receipt is valid; close the task in the ledger without rerunning."
 			case current:
 				row.Status, row.Note = "inspect", "Current receipt is valid; restore the owning ledger before recording it."
 			default:

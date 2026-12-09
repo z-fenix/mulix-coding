@@ -98,7 +98,7 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 }
 
 func TestRetiredSuperpowersSkillsAreNotBundled(t *testing.T) {
-	for _, name := range retiredSuperpowersSkills {
+	for _, name := range append(slices.Clone(retiredSuperpowersSkills), retiredExecutorSkills...) {
 		if _, err := fs.Stat(assets.Superpowers, "superpowers/skills/"+name); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s should no longer be bundled: %v", name, err)
 		}
@@ -156,6 +156,66 @@ func TestUpdate_FromPreMattPocockInstallAddsLeafSkills(t *testing.T) {
 	}
 	if len(res.Removed) != 0 {
 		t.Errorf("update removed files: %v", res.Removed)
+	}
+}
+
+// A project installed with the superpowers executors loses them on update
+// (ADR 0010). A file its team edited stays as the team's own, no longer
+// managed, and update still succeeds.
+func TestUpdate_RetiresExecutorSkills(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostCodex}}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	var shipped []string
+	for _, skills := range []string{".claude/skills/", ".agents/skills/"} {
+		for _, rel := range []string{"executing-plans/SKILL.md", "executing-plans/scripts/task-done", "subagent-driven-development/SKILL.md", "subagent-driven-development/scripts/task-brief", "finishing-a-development-branch/SKILL.md"} {
+			rel = skills + rel
+			writeProjectFile(t, root, rel, "old\n")
+			writeProjectFile(t, root, ".mulix/.installed/"+rel, "old\n")
+			recordVendorForTest(t, root, rel, "old\n")
+			shipped = append(shipped, rel)
+		}
+	}
+	const edited = ".claude/skills/executing-plans/SKILL.md"
+	writeProjectFile(t, root, edited, "old\nLocal team note.\n")
+	const unverified = ".agents/skills/finishing-a-development-branch/SKILL.md"
+	st, err := loadInstallState(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(st.Files, unverified)
+	if err := saveInstallState(root, st); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Update(UpdateOptions{Root: root})
+	if err != nil || res.NeedsAttention() {
+		t.Fatalf("Update: %+v %v", res, err)
+	}
+	for _, rel := range shipped {
+		_, local := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+		_, base := os.Stat(filepath.Join(root, ".mulix", ".installed", filepath.FromSlash(rel)))
+		kept := rel == edited || rel == unverified
+		if kept != (local == nil) || !os.IsNotExist(base) {
+			t.Errorf("%s: local kept=%v (want %v), baseline %v", rel, local == nil, kept, base)
+		}
+	}
+	if got := readProjectFile(t, root, edited); got != "old\nLocal team note.\n" {
+		t.Errorf("update changed the edited file: %q", got)
+	}
+	for _, rel := range []string{edited, unverified} {
+		if !slices.ContainsFunc(res.Retained, func(r string) bool { return strings.HasPrefix(r, rel+" (retired skill") }) {
+			t.Errorf("%s should be reported as kept and no longer managed: %v", rel, res.Retained)
+		}
+	}
+	if len(res.Removed) != len(shipped)-2 {
+		t.Errorf("removed %v", res.Removed)
+	}
+	again, err := Update(UpdateOptions{Root: root})
+	if err != nil || again.NeedsAttention() || len(again.Retained)+len(again.Removed) != 0 {
+		t.Fatalf("a released file should no longer be managed: %+v %v", again, err)
 	}
 }
 

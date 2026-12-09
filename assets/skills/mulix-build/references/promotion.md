@@ -8,7 +8,7 @@ approved spec and observe its behavioral RED there. Only then apply the
 prototype source needed for this task, run GREEN, and review the result.
 A separately built, throwaway prototype is not production code written
 ahead of its test: it can be reused *after* RED without rewriting it.
-This promotion rule applies to both executors, ahead of generic TDD
+This promotion rule applies to every executor, ahead of generic TDD
 cleanup guidance. When dispatching an implementer, pass the prototype
 location and the RED-before-import rule alongside the task brief.
 Keep the original prototype outside the delivery workspace; its logs,

@@ -9,7 +9,8 @@ Only **architectural** changes reach design: a bounded change's confirmed
 spec is its short design, and it leaves specify by `design-skipped`.
 
 Use this phase for the selected delivery change only. An unrelated request or
-a throwaway spike goes back to `mulix-using` for routing.
+a throwaway spike goes back to `mulix-using` for routing. The
+[shared rules](../mulix-using/references/shared-rules.md) apply throughout.
 
 ## Inputs
 
@@ -37,9 +38,9 @@ left open.
 - Run the [builder check](references/builder-check.md) on the written file and
   fold its answers into the design.
 
-If the design shows the spec itself is wrong, stop and tell the human: return
-to specify through the amendment route in `mulix-using`. The track only moves
-up; nothing here makes an architectural change bounded.
+If the design shows the spec itself is wrong, stop and tell the human: that is
+an amendment back to specify. The track only moves up; nothing here makes an
+architectural change bounded.
 
 ## Approve and leave
 
@@ -53,8 +54,5 @@ mulix state transition design-approved
 ```
 
 Don't change the file after approval or use another file under the same
-approval; it is the cross-session handoff to tasks. Visual companion output
-and other temporary material belong in the context's scratch directory. For a
-GitHub or GitLab change the bound spec must still be current: handle drift
-through the authorized `tracker preview spec` / `tracker apply spec` route,
-never with a design-phase edit or a forced transition.
+approval; it is the handoff to tasks. For a GitHub or GitLab change the bound
+spec must still be current; a design-phase edit never touches it.

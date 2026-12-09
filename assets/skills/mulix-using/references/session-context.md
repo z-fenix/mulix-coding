@@ -18,15 +18,11 @@ Details behind `mulix-using`. Read the part you need.
    only after the user trusts the project and approves it in `/hooks`; Codex
    lets the call run on hook errors and never sends Bash writes. Writers
    without this hook (Bash, MCP and others) rely on your discipline. This is not a filesystem security sandbox.
-2. **Guard checks** (`mulix guard <event>`, run automatically inside
-   `mulix state transition <event>`) check recorded evidence (artifact
-   existence, acceptance mappings, approval flags, ledger completion and
-   source-bound runner receipts). Use `mulix test run` and `mulix verify` for
-   actual executions; read `.mulix/templates/quality-template.md` when configuring
+2. **Transitions** check recorded evidence: artifact existence, acceptance
+   mappings, approval flags, ledger completion and source-bound runner
+   receipts. Read `.mulix/templates/quality-template.md` when configuring
    suites or interpreting receipts. Local records do not authenticate human
-   consent, assertion quality or a writer controlling all files. `--force` with
-   a nonempty `--reason` records a recovery bypass, never test qualification,
-   and cannot make an illegal event legal or bypass remote sync.
+   consent, assertion quality or a writer controlling all files.
 3. **Which mulix runs.** Hooks and shell commands run the first `mulix` on
    the PATH the host captured when the session started (Codex takes it from
    its shell snapshot). A mulix whose CLI contract is lower than the one the
@@ -53,17 +49,8 @@ default tracker:
 
 For a remote change, the forward guards require the verified project and
 current spec Issue from `spec-complete`; `tasks-complete` through `archived`
-also require an exact, current binding for every task document. For drift,
-review `mulix tracker preview <spec|task-N>` and use `mulix tracker apply`
-only with authorization for that exact token. For a local conflict, review
-again with `--backup-local` and apply with the same flag and fresh token.
-Never substitute a different writer or `--force`. `verify-fail` is local
-recovery, not forward acceptance.
-
-Invoke the skill for the current phase before acting. `setup-mulix` installs
-unprefixed superpowers and Matt Pocock skills under `{{SKILLS_DIR}}/`, e.g. `tdd`.
-The phase skill replaces their hand-offs: pass the CLI gate before invoking
-an executor or the next phase's skill.
+also require an exact, current binding for every task document.
+`verify-fail` is local recovery, not forward acceptance.
 
 ## Session context
 
@@ -96,9 +83,8 @@ that archived change: an A→X binding with global Y stays bound to archived X,
 not Y, until explicitly repaired or unbound.
 
 For retained runtime artifacts, query `mulix context show --field runtime-dir`
-with the same identity; the SDD scripts use that query themselves. For temporary
-material, query `mulix context show --field scratch-dir`. A query error stops
-creation. With no current change, JSON
+with the same identity, and `--field scratch-dir` for temporary material.
+With no current change, JSON
 inspection succeeds with an empty `runtime_dir` and a valid `scratch_dir`, while
 querying `runtime-dir` alone fails. Each running tool/script keeps its startup
 snapshot; a switch affects the next call, not an already-running process.

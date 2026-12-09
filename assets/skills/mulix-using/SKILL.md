@@ -23,10 +23,11 @@ to put a current mulix first on PATH.
   file, selection or Issue. Report the findings and where any prototype lives;
   its tests are not delivery evidence.
 - **Delivery:** resume the intended change, or register one with
-  `mulix new "<title>"`, then follow its
-  phase. A same-goal revision of approved inputs takes the
-  [amendment route](references/amendment.md); an original, unbound request
-  goes through [intake](references/intake.md) first.
+  `mulix new "<title>"`: it creates the change's state in specify, its
+  pinned paths and its `feat/<change-id>` branch, and refuses a project
+  without tracker setup (ask the human to run `setup-mulix`). Then follow
+  its phase. An original, unbound request goes through
+  [intake](references/intake.md) first.
 
 Ask which of the three only when intent is unclear and changes the route.
 **Promotion** registers delivery for a spike the human decided to ship: its
@@ -35,43 +36,38 @@ reusing its code, and none of its receipts or approvals carry over.
 
 ## Follow the phase
 
-Invoke the current phase's skill before acting:
+Invoke the current phase's skill before acting. Every phase follows the
+[shared rules](references/shared-rules.md): read them once per session.
 
 | Phase | Skill | Uses | Leaves by |
 |---|---|---|---|
 | specify | `mulix-specify` | `grilling`, `domain-modeling` | `design-skipped` (bounded), `spec-complete` |
 | design | `mulix-design` | `grilling`, `codebase-design` | `design-approved` (architectural only) |
 | tasks | `mulix-tasks` | vertical slices | `tasks-complete` |
-| build | `mulix-build` | `tdd` with an executor | `build-complete` |
+| build | `mulix-build` | `tdd`, a fresh context per task | `build-complete` |
 | verify | `mulix-verify` | `two-axis-review` | `verify-pass` / `verify-fail` |
-| archive | `mulix-archive` | `pr` | `archived` after real integration |
+| archive | `mulix-archive` | `pr` | `archived` after the merge |
 
-Sub-skills are installed unprefixed under `{{SKILLS_DIR}}/`. The phase skill
-replaces their hand-offs: a sub-skill never commits, publishes or moves on by
-itself; pass the CLI gate, then the next phase's skill takes over.
-
-Guards in `mulix state transition` check recorded evidence: the spec and its
-acceptance mapping, explicit confirmations, the ledger and CLI-run receipts.
-On Claude Code a hook also checks `Write`/`Edit` against the phase; Bash, MCP
-and other hosts are not gated. Neither is a security sandbox. Artifact
-locations are in [runtime artifacts](references/runtime-artifacts.md).
+Sub-skills are installed unprefixed under `{{SKILLS_DIR}}/`. On Claude Code a
+hook also checks `Write`/`Edit` against the phase; Bash, MCP and other hosts
+are not gated. Neither the guards nor the hook is a security sandbox.
 
 ## Context boundaries
 
-Pick the first that fits: continue; `/clear`; hand off with `mulix handoff`;
-a fresh subagent for work that can run unattended; compact only as a last resort.
+Keep one session from specify to archive while its context stays small.
 
-- Keep specify through tasks in one context: the questions settled there
-  feed the spec and the breakdown.
-- Start build after `/clear` or in a new session, then `mulix handoff`: it names
-  inputs, evidence and the next task without rerunning anything.
-- Run every review in a fresh subagent.
+- Specify through tasks share one context: the questions settled there feed
+  the spec and the breakdown.
+- Build gives each task its own fresh context; run every review in a fresh
+  subagent.
+- If the context grows too large, suggest the human run `/clear`, then
+  resume with `mulix handoff`: it names inputs, evidence and the next task
+  without rerunning anything. Compact only as a last resort.
 
 ## Red flags
 
 - "Code first, backfill the phases later": routing around the gates is a bug.
-- "`--force` is fine here": it records recovery, never qualification; read
-  the failed check's next step instead.
-- "They didn't object": spec, design and archive need an explicit answer
-  recorded in state; so do commits unless state shows `autonomous: true`.
-- "The sub-skill says to publish, commit or continue": the phase skill decides.
+- "The guard will catch it": guards check recorded evidence, not whether the
+  work is right.
+- "The handoff says done, but I remember otherwise": after `/clear` or
+  compaction, trust `mulix handoff` and `git log` over recollection.

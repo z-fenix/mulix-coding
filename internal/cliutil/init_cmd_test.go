@@ -171,7 +171,7 @@ func TestSetupCaseOnlySpellingRetainsPin(t *testing.T) {
 }
 
 func TestSetupRejectsStaleLayoutResources(t *testing.T) {
-	for _, rel := range []string{".claude/skills/mulix-specify/SKILL.md", ".claude/skills/subagent-driven-development/scripts/task-brief", ".agents/skills/executing-plans/scripts/task-start"} {
+	for _, rel := range []string{".claude/skills/mulix-specify/SKILL.md", ".agents/skills/mulix-build/SKILL.md"} {
 		t.Run(rel, func(t *testing.T) {
 			root := t.TempDir()
 			args := []string{"_setup", "--dir", root, "--host", "claude,codex", "--tracker", "markdown"}

@@ -189,7 +189,7 @@ func claimTaskWorkspace(root string, s flow.State) (string, error) {
 			_ = os.Remove(dir) // only remove the empty directory this call created
 			return "", err
 		}
-		return rel, nil
+		return rel, initLedger(root, s, rel)
 	}
 	if !ok {
 		rel := path.Join(".mulix/.runtime", s.Change, "sdd", "tasks", "plan-path")
@@ -208,7 +208,31 @@ func claimTaskWorkspace(root string, s flow.State) (string, error) {
 		workspace = filepath.Dir(full)
 	}
 	rel, err := filepath.Rel(root, workspace)
-	return filepath.ToSlash(rel), err
+	if err == nil {
+		rel = filepath.ToSlash(rel)
+		err = initLedger(root, s, rel)
+	}
+	return rel, err
+}
+
+// initLedger creates, once, the plan's ledger with its identity line and the
+// self-ignoring .gitignore that keeps every workspace out of git status. The
+// executor appends one "- Task N: complete" line per closed task.
+func initLedger(root string, s flow.State, workspace string) error {
+	for rel, data := range map[string]string{
+		path.Dir(workspace) + "/.gitignore": "*\n",
+		workspace + "/progress.md":          "# SDD progress — plan: " + s.PlanPath() + "\n\n",
+	} {
+		// An existing file is history, or the project's own ignore rules.
+		full, err := fileutil.ControlPath(root, rel, false)
+		if _, missing := os.Lstat(full); err == nil && os.IsNotExist(missing) {
+			err = fileutil.WriteFile(full, []byte(data), 0644)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // qualityRequest is what a native task run registers: its tests, and a

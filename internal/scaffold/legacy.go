@@ -8,6 +8,11 @@ import (
 const entrySkillName = "mulix-using"
 const retiredExporterSkill = "mulix-taskstoissues"
 
+// retiredExecutorSkills are vendored superpowers skills mulix no longer ships
+// (ADR 0010): build runs its own thin loop and archive writes the PR itself.
+// Update removes an untouched copy; an edited file stays as the user's own.
+var retiredExecutorSkills = []string{"executing-plans", "subagent-driven-development", "finishing-a-development-branch"}
+
 var entryAliases = []string{"using-mulix", "mulix-using-mulix"}
 
 func entryRel(host Host, name string) string {
@@ -34,6 +39,20 @@ func retiredExporterPath(rel string) string {
 		}
 	}
 	return ""
+}
+
+// retiredExecutorPath reports whether rel is a file of a retired executor
+// skill in any host's skills directory.
+func retiredExecutorPath(rel string) bool {
+	id := managedPathIdentity(rel)
+	for _, host := range allHosts {
+		for _, name := range retiredExecutorSkills {
+			if strings.HasPrefix(id, managedPathIdentity(path.Join(host.skillsDir(), name))+"/") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func legacyVendorMatch(rel string, data []byte) bool {

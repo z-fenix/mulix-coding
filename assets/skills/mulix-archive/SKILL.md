@@ -8,22 +8,26 @@ description: Use when the active change is in the archive phase, after verificat
 Read the verified report at `report_path`, the current verification receipt
 and the evidence of any delivery gate the constitution adds. Stop on missing
 evidence, input drift or an open blocker; return to the phase that owns it.
+The [shared rules](../mulix-using/references/shared-rules.md) apply throughout.
 
-## Pin the target
+## Ask once: push and open a PR
 
-Offer `finishing-a-development-branch`'s choices (local merge, push and open
-a PR, or keep the work), using this skill's evidence rules instead of its
-finish gate. Each push, PR and merge needs its own authorization, and so
-does each commit unless state shows `autonomous: true`.
+The route is a PR (GitLab: MR) into the default branch; with a local Markdown
+tracker, ask whether to merge locally, open a PR or keep the work.
 
-```sh
-mulix integration target local main --dry-run   # github|gitlab: add --host and --project
-mulix integration target local main --expect TOKEN
-```
-
-Use the target recorded in state; reconfirm any replacement. After an
-authorized commit, run `mulix verify` on that revision unless the receipt is
-current, then `mulix integration prepare`. Stage deliverable inputs only.
+1. Preview the target recorded in state, or the tracker's host, project and
+   default branch from `mulix state show`:
+   `mulix integration target github main --host H --project P --dry-run`
+   (`gitlab` likewise; `local main` for a local merge).
+2. Draft the PR title and body (below), then ask one question: push the
+   change's branch and open this PR into that target. Show the target, the
+   branch, its commits and the draft.
+3. On a clear yes, which covers that target, push and PR and nothing else:
+   run the target with `--expect TOKEN`. Commit any remaining deliverable
+   inputs if commits are authorized, run `mulix verify` on that revision
+   unless the receipt is current, then `mulix integration prepare`, which
+   prints the `Closes` lines. Push, open the PR and record it with
+   `mulix integration link <number>`. Stage deliverable inputs only.
 
 ## Write the PR body
 
@@ -35,11 +39,10 @@ current, then `mulix integration prepare`. Stage deliverable inputs only.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
 - **Closes:** the `Closes #N` lines from `integration prepare`, if any.
 
-Record the request with `mulix integration link <number>`. A PR or kept work
-is not archival: stay in archive until it merges, keeping the verified
-candidate checkout even after a squash. Review and verify a local merge whose
-result differs from the tested revision. Older pending work may use
-`--adopt` on prepare or link; adoption never invents approval or a merge.
+A PR or kept work is not archival: stay in archive until it merges, keeping
+the verified candidate checkout even after a squash. Review and verify a local
+merge whose result differs from the tested revision. Older pending work may
+use `--adopt` on prepare or link; adoption never invents approval or a merge.
 
 ## Archive
 
@@ -52,29 +55,26 @@ mulix state transition archived
 ```
 
 Stay unarchived if any evidence is missing, stale or names another target;
-there is no `--force` archive. Afterwards, suggest the human run `/retro`.
+there is no forced archive. Afterwards, suggest the human run `/retro`.
 
 ## Feedback before integration
 
-An implementation correction while the request is pending must fit the current
-spec and acceptance: run
-`mulix state transition archive-feedback --reason "<feedback>"`, then review
-the changed content and take fresh verification and preparation. A same-goal
-change to approved inputs uses the amendment route in `mulix-using`; a merged
-change or a new goal needs a new change.
+A correction while the request is pending must fit the current spec and
+acceptance: run `mulix state transition archive-feedback --reason "<feedback>"`,
+then review the changed content and take fresh verification and preparation.
+A same-goal change to approved inputs is an amendment; a merged change or a
+new goal needs a new change.
 
 ## Close the Issues (GitHub/GitLab)
 
-After `archived` succeeds, with the explicit change ID:
+After `archived` succeeds, with the explicit change ID and authorization:
 
 ```sh
 mulix tracker close all --change ID --dry-run
 mulix tracker close all --change ID --expect TOKEN
 ```
 
-One authorization, or none when state shows `autonomous: true`, writes the
-timeline: a `needs-triage` Issue for the review's `deferred` findings, with a
-textual `## Parent`; a `Landed in <sha> (PR #X)` comment and closure for each
-open task Issue; then the spec Issue's summary comment and closure. Closed
-Issues stay as they are; after a failure, a fresh dry run plans what is left.
-Closing is tracker status, not proof of tests or review.
+It writes the timeline: a `needs-triage` Issue for the review's `deferred`
+findings, with a textual `## Parent`; a `Landed in <sha> (PR #X)` comment and
+closure for each open task Issue; then the spec Issue's summary and closure.
+After a failure, a fresh dry run plans what is left.

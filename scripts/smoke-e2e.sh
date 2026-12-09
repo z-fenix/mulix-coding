@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test: install mulix into a throwaway git repo and walk
 # one change through every phase, exercising the hook, the guards, and the
-# embedded scripts as the skills would call them. It runs twice: a bounded
+# commands as the skills would call them. It runs twice: a bounded
 # change (specify straight to tasks) and an architectural change (through
 # design), unless MULIX_SMOKE_FLOW selects one.
 #
@@ -91,7 +91,9 @@ test -f .claude/skills/tdd/SKILL.md
 test ! -e .claude/skills/brainstorming
 test -f .claude/skills/mulix-using/SKILL.md
 test -f .mulix/templates/issue-task-template.md
-test -x .claude/skills/subagent-driven-development/scripts/sdd-workspace || [ "${OS:-}" = "Windows_NT" ]
+for retired in executing-plans subagent-driven-development finishing-a-development-branch; do
+  test ! -e ".claude/skills/$retired"
+done
 test -f .mulix/.runtime/.gitignore
 grep -q '"GLOSSARY.md"' .mulix/domain.json
 grep -q '"docs/adr"' .mulix/domain.json
@@ -313,64 +315,37 @@ expect_hook deny ".mulix/.runtime/$c/verification/tests.log"
 expect_hook deny ".mulix/.runtime/$c/migrations/manifest.json"
 expect_hook deny ".mulix/.runtime/$c/state.yaml"
 expect_hook deny ".mulix/.runtime/$c/specs/2026-01-01-greeting-design.md"
-scripts=.claude/skills/subagent-driven-development/scripts
-ws=$(bash "$scripts/sdd-workspace" "$plan")
-case "$ws" in */.mulix/.runtime/$c/sdd/issues) ;; *) echo "FAIL: workspace $ws" >&2; exit 1 ;; esac
-[ "$(< "$ws/plan-path")" = "$plan" ]
-# Briefs, reports and review packages are scratch; the workspace keeps the ledger.
-sws=$(bash "$scripts/sdd-workspace" --scratch "$plan")
-[ "$sws" = "$scratch/sdd/issues" ] || { echo "FAIL: scratch workspace $sws" >&2; exit 1; }
-bash "$scripts/task-brief" "$plan" 1 >/dev/null
-cmp "$plan/01-greeter.md" "$sws/task-1-brief.md"
-test ! -e "$ws/task-1-brief.md"
-expect_fail mulix state transition build-complete   # no ledger
+# The build loop runs no script: a task's first `mulix test run` binds the
+# plan's workspace and writes its ledger; closing a task appends one line.
+ws="$change_dir/sdd/issues"
+expect_fail mulix state transition build-complete   # no workspace yet
 shown=$(mulix state show); grep -q '^execution: .*(default for the '"$flow"' track)$' <<<"$shown"
-base=$(git rev-parse HEAD)
-cp "$sws/task-1-brief.md" "$work/brief-before.md"
+cp "$plan/01-greeter.md" "$work/card-before.md"
 printf 'module fixture\n\ngo 1.27.0\n' > go.mod
 baseline_value="$work/baseline-value.go"
 printf 'package fixture\nfunc Value() int { return 0 }\n' > "$baseline_value"
 cp "$baseline_value" value.go
 cp "$work/value_test.go" value_test.go
-done_script=.claude/skills/executing-plans/scripts/task-done
-expect_fail bash "$done_script" "$plan" 1 "$base" -- true   # a native task takes no test command
-test ! -f "$ws/progress.md"
-cmp "$work/brief-before.md" "$sws/task-1-brief.md"
 
 # Negative probe: a passing candidate without a prior RED cannot close a task.
 cp "$spike/value.go" value.go
 mulix test run --task 1 --stage green --test unit:value_test.go:fixture#TestValue >/dev/null
 premature_receipt=$(mulix guard build-complete 2>&1 || true)
 printf '%s\n' "$premature_receipt" | grep -F 'has no actual RED run'
+[ "$(< "$ws/plan-path")" = "$plan" ]
+[ "$(< "$ws/progress.md")" = "# SDD progress — plan: $plan" ]
+[ "$(< "$change_dir/sdd/.gitignore")" = "*" ]
+git check-ignore -q "$ws/progress.md"
 
 # Restore the fixture baseline, observe its behavior, then reuse only source.
 cp "$baseline_value" value.go
 mulix test run --task 1 --stage red --test unit:value_test.go:fixture#TestValue >/dev/null
 cp "$spike/value.go" value.go
 mulix test run --task 1 --stage green --test unit:value_test.go:fixture#TestValue >/dev/null
-ledger=$(bash "$scripts/progress-init" "$plan")
-printf '\n### Task 1\n\n- Step 1: verified — observed behavioral RED.\n' >> "$ledger"
-state_file="$change_dir/state.yaml"
-before_receipt=$(git hash-object --no-filters "$state_file")
-bash "$done_script" "$plan" 1 "$base" >/dev/null
-[ "$before_receipt" = "$(git hash-object --no-filters "$state_file")" ]
-cmp "$work/brief-before.md" "$plan/01-greeter.md"
-cmp "$work/brief-before.md" "$sws/task-1-brief.md"
-grep -Fxq "# SDD progress — plan: $plan" "$ledger"
-[ "$(sed -n '2p' "$ws/progress.md")" = "" ]
-grep -q '^## Execution context$' "$ws/progress.md"
-grep -q '^## Pre-flight$' "$ws/progress.md"
-grep -q '^## Task progress$' "$ws/progress.md"
-grep -q '^### Task 1$' "$ws/progress.md"
-grep -Fxq -- "- Task 1: complete" "$ws/progress.md"
-grep -Fq -- '  - Evidence: latest GREEN/CHECK receipt in state' "$ws/progress.md"
-test ! -e "$ws/task-1-tests.log"
-# No ledger entry can be created for an unapproved task.
-cp "$ws/progress.md" "$work/ledger-before.md"
-expect_fail bash "$done_script" "$plan" 99 "$base"
-cmp "$work/ledger-before.md" "$ws/progress.md"
-expect_fail mulix state transition build-complete   # Task 2 not done, no reports
-base=$(git rev-parse HEAD)
+printf -- '- Task 1: complete\n  - Ruling: reused the spike Value after RED; if wrong: rewrite it\n' >> "$ws/progress.md"
+cmp "$work/card-before.md" "$plan/01-greeter.md"
+handoff=$(mulix handoff); grep -Fq "Task 2: ready ($plan/02-cli.md)" <<<"$handoff"
+expect_fail mulix state transition build-complete   # Task 2 not done
 mkdir -p cmd/greet
 printf 'package main\nimport "fmt"\nfunc main(){fmt.Print("")}\n' > cmd/greet/main.go
 cat > cli_test.go <<'EOF'
@@ -387,10 +362,7 @@ EOF
 mulix test run --task 2 --stage red --test integration:cli_test.go:fixture#TestGreetingCLI >/dev/null
 printf 'package main\nimport "fmt"\nfunc main(){fmt.Print("hello")}\n' > cmd/greet/main.go
 mulix test run --task 2 --stage green --test integration:cli_test.go:fixture#TestGreetingCLI >/dev/null
-before_receipt=$(git hash-object --no-filters "$state_file")
-bash "$done_script" "$plan" 2 "$base" >/dev/null
-[ "$before_receipt" = "$(git hash-object --no-filters "$state_file")" ]
-cmp "$plan/02-cli.md" "$sws/task-2-brief.md"
+printf -- '- Task 2: complete\n' >> "$ws/progress.md"
 mulix state transition build-complete >/dev/null
 
 step verify

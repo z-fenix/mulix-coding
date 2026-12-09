@@ -5,15 +5,16 @@ description: Use when the active change is in the specify phase, to write the fu
 
 # Specify phase
 
-Ask first, then write.
+Ask first, then write. The [shared rules](../mulix-using/references/shared-rules.md)
+apply throughout.
 
 ## Ask until nothing material is open
 
 **REQUIRED SUB-SKILLS:** run `grilling` together with `domain-modeling` on the
 request before writing anything. An empty request is not a feature: ask for one.
 
-- Read `docs/agents/domain.md` and the glossary and ADRs it points to, the
-  actual `.mulix/memory/constitution.md`, and the relevant code. Look facts up
+- Read `docs/agents/domain.md` and the glossary and ADRs it points to,
+  `.mulix/memory/constitution.md` and the relevant code. Look facts up
   yourself; ask the human only for decisions.
 - Reproduce a reported defect before asking: run the observable behavior, or
   for a hard bug follow `diagnosing-bugs` through its feedback loop only, in
@@ -24,9 +25,9 @@ request before writing anything. An empty request is not a feature: ask for one.
   those is open; use stated defaults for the rest and record them as
   assumptions.
 - Decide Mulix's own bookkeeping yourself and never ask it as a question: the
-  classification, glossary and ADR edits, an empty or missing constitution,
-  and documentation the changed behavior makes stale. List each under the
-  spec's Assumptions; the human overrules any of them at the spec confirmation.
+  classification, glossary and ADR edits, and documentation the changed
+  behavior makes stale. List each under the spec's Assumptions; the human
+  overrules any of them at the spec confirmation.
 - Update the glossary and ADRs as terms and decisions settle; the hook permits
   the registered domain files in this phase. Add an ADR only for a decision
   that is hard to reverse, surprising without context and a real trade-off.
@@ -46,10 +47,11 @@ Fill `.mulix/templates/spec-template.md` (or `mulix preset resolve
 spec-template`) at the pinned `spec_path`, keeping its `##` sections in order.
 The file is the spec Issue (H1 title, body below): no HTML comments, local
 paths or record of the questions; the glossary's terms, the project's language.
-An empty `spec_path` is a legacy change: ask the human to run `setup-mulix` and
-register it again with `mulix new`. Don't interview while writing: the spec
-records what the questions settled.
+Don't interview while writing: the spec records what the questions settled.
 
+- **Title:** `# Spec: <outcome>`, the result the user gets, not the work.
+- **User Stories:** numbered `As a <actor>, I want <capability>, so that
+  <benefit>.`
 - **Acceptance criteria:** `- **AC-001** (US 2) <observable result>`; every
   user story needs one, and none says "matches the implementation".
 - **Implementation Decisions:** module-level decisions and the ADRs they
@@ -74,4 +76,4 @@ An architectural change uses `spec-complete` instead, which leads to design.
 The guards check the spec's shape, its criteria, the classification and the
 confirmation; whether the spec is complete and valuable still needs review.
 Editing the spec after confirmation needs a new confirmation; once it has left
-specify, use the amendment route in `mulix-using`.
+specify, it is an amendment.

@@ -174,7 +174,7 @@ func acceptanceFixture(t *testing.T, root string, s *flow.State) {
 }
 
 // buildFixture lays out a change whose tasks.md holds tasksMD and whose
-// plan workspace (as sdd-workspace creates it) is .mulix/.runtime/001-x/
+// plan workspace (as a first task run creates it) is .mulix/.runtime/001-x/
 // sdd/tasks/, returning the state and the workspace's rel path.
 func buildFixture(t *testing.T, root, tasksMD string) (flow.State, string) {
 	t.Helper()

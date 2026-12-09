@@ -60,7 +60,7 @@ Every PR/main push/tag/manual/scheduled qualification runs:
 - Coverage versus the actual same-platform base revision in a private clone.
   Linux amd64 also has a fixed floor from observed baseline data. Fractions are
   compared exactly; repeated `-coverpkg` blocks are merged before counting.
-- Owned shell syntax, embedded override parity and Git whitespace checks.
+- Owned shell syntax and Git whitespace checks.
 - Verified bundle → temporary prefix → version → initialization → all three
   smoke scripts against the same installed final binary (DELIVER-01).
 - Real pinned old bundle → old project → corrupted-install rejection → current
