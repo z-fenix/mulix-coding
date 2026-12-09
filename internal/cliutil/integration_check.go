@@ -8,6 +8,7 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/integration"
+	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
 
@@ -90,7 +91,7 @@ func readArchiveEvidence(ctx context.Context, root string, s flow.State) (*integ
 	if err != nil {
 		return nil, err
 	}
-	if r.Snapshot.Revision != verifyRevision {
+	if same, err := quality.RecordOnlyChange(ctx, s.QualityProject(root), r.Snapshot.Revision, verifyRevision); err != nil || !same {
 		return nil, fmt.Errorf("verification must match the local merge result or the exact forge candidate")
 	}
 	if r.Snapshot.Project != candidate.Checkout || r.Snapshot.Contract != candidate.Contract || r.Snapshot.Tests != candidate.Tests || r.Snapshot.Karate != candidate.Karate {
