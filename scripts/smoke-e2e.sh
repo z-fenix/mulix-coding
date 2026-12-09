@@ -457,6 +457,6 @@ step "legacy git hygiene"
 # writes this retained path. Init/update deliberately do not delete history.
 mkdir -p ".mulix/.runtime/$c/brainstorm/s1" && echo key > ".mulix/.runtime/$c/brainstorm/s1/.last-token"
 git check-ignore -q ".mulix/.runtime/$c/brainstorm/s1/.last-token"
-! git check-ignore -q ".mulix/.runtime/$c/state.yaml"
+git check-ignore -q ".mulix/.runtime/$c/state.yaml" # stays local; archive commits the rest
 
 printf '\nsmoke-e2e (%s): all phases passed\n' "$flow"

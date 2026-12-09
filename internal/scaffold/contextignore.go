@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/z-fenix/mulix-coding/internal/fileutil"
@@ -23,30 +24,33 @@ func ensureContextIgnore(root string) (bool, error) {
 	if info, statErr := os.Stat(p); statErr == nil {
 		mode = info.Mode().Perm()
 	}
-	original := string(data)
+	result, added := appendMissingLines(string(data), []string{"/context.json", "/sessions/", "/.locks/"})
+	if len(added) == 0 {
+		return false, nil
+	}
+	return true, fileutil.WriteFile(p, []byte(result), mode)
+}
+
+// appendMissingLines appends each of lines that original lacks as a whole
+// line, keeping every existing line and the file's CRLF line endings. It
+// returns the new text and the lines it added, in order.
+func appendMissingLines(original string, lines []string) (string, []string) {
 	newline := "\n"
 	if strings.Contains(original, "\r\n") {
 		newline = "\r\n"
 	}
-	lines := strings.Split(strings.ReplaceAll(original, "\r\n", "\n"), "\n")
+	present := strings.Split(strings.ReplaceAll(original, "\r\n", "\n"), "\n")
 	result := original
-	for _, rule := range []string{"/context.json", "/sessions/", "/.locks/"} {
-		found := false
-		for _, line := range lines {
-			if line == rule {
-				found = true
-				break
-			}
+	var added []string
+	for _, line := range lines {
+		if slices.Contains(present, line) {
+			continue
 		}
-		if !found {
-			if result != "" && !strings.HasSuffix(result, "\n") {
-				result += newline
-			}
-			result += rule + newline
+		if result != "" && !strings.HasSuffix(result, "\n") {
+			result += newline
 		}
+		result += line + newline
+		added = append(added, line)
 	}
-	if result == original {
-		return false, nil
-	}
-	return true, fileutil.WriteFile(p, []byte(result), mode)
+	return result, added
 }

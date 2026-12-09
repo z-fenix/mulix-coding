@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/z-fenix/mulix-coding/internal/fileutil"
+	"github.com/z-fenix/mulix-coding/internal/layout"
 )
 
 // UpdateResult reports completed per-file operations and preserved problems.
@@ -82,7 +85,8 @@ func newUpdateRun(opts UpdateOptions) (*updateRun, error) {
 
 // Update refreshes only installed hosts and managed resources. Baselines hold
 // pure vendor bytes; locally edited or unknown obsolete content is preserved.
-// It does not update the constitution, runtime, presets, or Claude settings.
+// It does not update the constitution, runtime data, presets, or Claude
+// settings; of the runtime it only adds missing rules to init's .gitignore.
 // Callers must inspect both the partial result and error/NeedsAttention.
 func Update(opts UpdateOptions) (result UpdateResult, err error) {
 	run, err := newUpdateRun(opts)
@@ -239,7 +243,42 @@ func Update(opts UpdateOptions) (result UpdateResult, err error) {
 	if err := run.saveState(run.state); err != nil {
 		return result, err
 	}
+	if err := run.refreshRuntimeIgnore(); err != nil {
+		return result, err
+	}
 	return result, nil
+}
+
+// refreshRuntimeIgnore appends each rule init now writes to the runtime
+// .gitignore that the file lacks, such as */state.yaml for installs from
+// before archive committed the change's record. It keeps every existing line
+// and touches only a file carrying init's header: a missing file, or one
+// without the header, belongs to the project.
+func (r *updateRun) refreshRuntimeIgnore() error {
+	rel := path.Join(layout.RuntimeDir, ".gitignore")
+	local, exists, err := readInstalledFile(r.opts.Root, rel)
+	if err != nil || !exists {
+		return err
+	}
+	text := string(local)
+	if !slices.Contains(strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), runtimeIgnoreHeader) {
+		return nil
+	}
+	rules := strings.Split(strings.TrimSuffix(runtimeGitignore, "\n"), "\n")[1:]
+	updated, added := appendMissingLines(text, rules)
+	if len(added) == 0 {
+		return nil
+	}
+	full := filepath.Join(r.opts.Root, filepath.FromSlash(rel))
+	info, err := os.Lstat(full)
+	if err == nil {
+		err = r.write(full, []byte(updated), info.Mode().Perm())
+	}
+	if err != nil {
+		return fmt.Errorf("scaffold: adding ignore rules to %s: %w", rel, err)
+	}
+	r.result.Updated = append(r.result.Updated, rel+" (added "+strings.Join(added, ", ")+")")
+	return nil
 }
 
 // refreshBootstrap rewrites the shared AGENTS.md section for the preferred

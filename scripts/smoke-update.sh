@@ -21,6 +21,16 @@ if [ -z "$bin" ]; then
   (cd "$repo" && go build -o "$bin" ./cmd/mulix)
 fi
 mulix() { "$bin" "$@"; }
+# refute asserts that grep finds no match: exit 1. A bare `! grep` never
+# trips set -e, and a grep error (exit 2, e.g. a missing file) is not a pass.
+refute() {
+  local status=0
+  grep "$@" || status=$?
+  if [ "$status" -ne 1 ]; then
+    printf 'FAIL: grep %s exited %s, want no match\n' "$*" "$status" >&2
+    exit 1
+  fi
+}
 update() { (cd "$1" && mulix update "${@:2}"); }
 expect_update_fail() {
   local project=$1
@@ -47,7 +57,7 @@ test -f "$project/.agents/skills/mulix-using/SKILL.md"
 # The deferred preset issue remains explicit: resolve uses embedded core,
 # not the locally edited installed core. This is not claimed as a fix.
 (cd "$project" && mulix preset resolve spec-template) > "$work/resolved.md"
-! grep -q SMOKE_LOCAL_CUSTOMIZATION "$work/resolved.md"
+refute -q SMOKE_LOCAL_CUSTOMIZATION "$work/resolved.md"
 
 printf '\n== Codex-only: skill edits, AGENTS.md section and hook file survive updates\n'
 codex="$work/codex"
@@ -66,6 +76,19 @@ done
 grep -q '`.agents/skills/`' "$codex/AGENTS.md"
 grep -q '"matcher": "apply_patch"' "$codex/.codex/hooks.json"
 grep -q '"command": "mulix hook"' "$codex/.codex/hooks.json"
+
+printf '\n== A v0.3.0 runtime .gitignore gains */state.yaml and keeps project lines\n'
+ignored="$work/runtime-ignore"
+mulix _setup --tracker markdown --dir "$ignored" --host codex >/dev/null
+ignore="$ignored/.mulix/.runtime/.gitignore"
+printf '# Written by mulix init.\n*/brainstorm/\n/_shared/\n/notes/\n' > "$ignore"
+update "$ignored" > "$work/runtime-ignore.log"
+grep -Fq 'updated: .mulix/.runtime/.gitignore (added */state.yaml)' "$work/runtime-ignore.log"
+grep -qx '/notes/' "$ignore"
+test "$(grep -cx '\*/state.yaml' "$ignore")" = 1
+update "$ignored" > "$work/runtime-ignore.log"
+refute -q 'runtime/.gitignore' "$work/runtime-ignore.log"
+test "$(grep -cx '\*/state.yaml' "$ignore")" = 1
 
 printf '\n== Retire only the exact unmodified Issue exporter, even with force\n'
 retired="$work/retired"
@@ -156,7 +179,7 @@ for n in 1 2; do
   grep -q conflicted "$work/failure.log"
   cmp "$work/local-before.md" "$conflict/$rel"
   cmp "$work/base-before.md" "$conflict/.mulix/.installed/$rel"
-  ! grep -q '^<<<<<<< incoming (mulix)' "$conflict/$rel"
+  refute -q '^<<<<<<< incoming (mulix)' "$conflict/$rel"
 done
 "$python_bin" -I - "$conflict" "$rel" <<'PY'
 import json, pathlib, sys
@@ -233,7 +256,7 @@ test ! -e "$only/.dsh"
 test ! -e "$only/.mulix/.installed/.dsh"
 test -f "$only/.agents/skills/mulix-using/SKILL.md"
 grep -q '`.agents/skills/`' "$only/AGENTS.md"
-! grep -q '.dsh/' "$only/AGENTS.md"
+refute -q '.dsh/' "$only/AGENTS.md"
 test ! -e "$only/.claude"
 
 beside="$work/dsh-beside-claude"
@@ -255,6 +278,6 @@ assert st['hosts'] == ['claude'], st['hosts']
 assert not [r for r in st['files'] if r.startswith('.dsh/')]
 PY
 update "$beside" > "$work/retire-again.log"
-! grep -q '\.dsh/' "$work/retire-again.log"
+refute -q '\.dsh/' "$work/retire-again.log"
 
-printf '\nsmoke-update: repeated update, aliases, blocked legacy, conflict/accept, dsh retirement passed\n'
+printf '\nsmoke-update: repeated update, runtime ignore rules, aliases, blocked legacy, conflict/accept, dsh retirement passed\n'
