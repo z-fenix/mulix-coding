@@ -92,6 +92,9 @@ func amendmentPreview(ctx context.Context, root string, s flow.State, a flow.Ame
 	if err := checkArchiveFeedbackPending(ctx, root, s); err != nil {
 		return a, "", err
 	}
+	if s.SingleTask && (a.FirstAffected > 0 || order != "") {
+		return a, "", fmt.Errorf("a single-task change has no task order to revise; mulix amend tasks plans its tasks again")
+	}
 	superseding := reopenedTasks && prior.TaskSet != nil
 	var in quality.AmendmentInputs
 	var remotePlanVerified bool
@@ -132,7 +135,7 @@ func amendmentPreview(ctx context.Context, root string, s flow.State, a flow.Ame
 	if prior := s.LatestAmendment(); prior != nil && prior.TaskSet == nil && len(prior.Before.Tasks) > 0 && !quality.SameTaskSet(prior.Before, in) {
 		return a, "", fmt.Errorf("restore the original task set before amending it again")
 	}
-	if !flow.IsBefore(s.Phase, flow.PhaseBuild) && len(in.Tasks) == 0 {
+	if !flow.IsBefore(s.Phase, flow.PhaseBuild) && len(in.Tasks) == 0 && !s.SingleTask {
 		return a, "", fmt.Errorf("restore the existing task set before beginning this amendment")
 	}
 	a.From, a.Before = s.Phase, in
@@ -186,6 +189,8 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 			keep += "; tracker publish tasks then closes their Issues as not planned"
 		}
 		fmt.Printf("Active task order: %s\nNew task IDs: %v\nRetire task IDs: %v (%s)\n", formatTaskOrder(a.TaskSet.Order), added, retired, keep)
+	} else if s.SingleTask {
+		fmt.Println("Replan: the spec was the one task; write the task cards, numbered from 1.")
 	} else {
 		fmt.Println("Preserve: the existing task set and order.")
 	}

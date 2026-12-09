@@ -59,7 +59,8 @@ func checkApprovedAmendmentInputs(root string, s flow.State, to flow.Phase, curr
 			return fmt.Errorf("design differs from the approved version; amend from design or specify instead")
 		}
 	}
-	if flow.IsBefore(s.Phase, flow.PhaseBuild) || remotePlanVerified || (approved != nil && len(approved.Tasks) > 0) {
+	// A single-task plan is the approved spec itself: it has no card to restore.
+	if flow.IsBefore(s.Phase, flow.PhaseBuild) || remotePlanVerified || s.SingleTask || (approved != nil && len(approved.Tasks) > 0) {
 		return nil
 	}
 	// Before 2A there was no plan checkpoint. A genuine receipt at the exact

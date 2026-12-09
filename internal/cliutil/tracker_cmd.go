@@ -416,6 +416,9 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 			return publicationPlan{}, fmt.Errorf("use an explicit spec or tasks selector to recover a pending publication outside its initial phase")
 		}
 	}
+	if scope == "tasks" && s.SingleTask {
+		return publicationPlan{}, fmt.Errorf("a single-task change publishes no task Issue: its spec Issue is the ticket")
+	}
 	b, c := *s.Tracker, tracker.Client{}
 	set := s.TaskSet()
 	var pending []int

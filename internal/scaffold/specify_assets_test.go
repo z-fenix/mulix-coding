@@ -145,9 +145,9 @@ func TestTaskTemplateAndSkill(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-tasks SKILL.md has %d lines, want at most 80", lines)
 	}
-	// A bounded single-task plan of an autonomous change has no granularity
-	// or blockers to confirm (#59).
-	for _, want := range []string{"single fresh context window", "`# <area>: <behavior>`", "`- [ ] AC-NNN <text>`", quality.NoBlockers, "`## Parent`", "mulix tracker publish tasks --dry-run", "references/remote.md", "bounded with one task and\n  `autonomous: true`"} {
+	// A bounded change one task delivers writes no card and confirms nothing:
+	// the spec is Task 1 and its Issue the ticket (ADR 0010).
+	for _, want := range []string{"single fresh context window", "`# <area>: <behavior>`", "`- [ ] AC-NNN <text>`", quality.NoBlockers, "`## Parent`", "mulix tracker publish tasks --dry-run", "references/remote.md", "`mulix state transition tasks-complete --single-task`, with no confirmation"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-tasks SKILL.md should mention %s", want)
 		}

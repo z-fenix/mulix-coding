@@ -119,6 +119,11 @@ type State struct {
 	DesignTrack    DesignTrack `yaml:"design_track,omitempty"`
 	DesignPath     string      `yaml:"design_path,omitempty"`
 	DesignApproved bool        `yaml:"design_approved,omitempty"`
+	// SingleTask marks a bounded change whose one task is its spec (ADR
+	// 0010): tasks-complete --single-task records it, the task directory
+	// holds no card and the tracker binds no task Issue. An amendment clears
+	// it, so the tasks phase plans again.
+	SingleTask bool `yaml:"single_task,omitempty"`
 
 	// ExecutionMethod is the human's choice, at the start of the build
 	// phase, of how tasks.md's "## Task N" sections get executed.
@@ -235,7 +240,7 @@ func (s State) PlanPath() string {
 func (s State) QualityProject(root string) quality.Project {
 	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, ReportPath: s.ReportPath, DesignPath: s.DesignPath}
 	if s.ArtifactLayout == RuntimeIssuesLayout {
-		p.TasksDir = s.PlanPath()
+		p.TasksDir, p.SingleTask = s.PlanPath(), s.SingleTask
 	} else {
 		p.TasksPath = s.PlanPath()
 	}

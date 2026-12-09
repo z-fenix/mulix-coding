@@ -8,8 +8,8 @@ description: Use when the active change is in the build phase, before writing an
 ## Start from a fresh context
 
 Begin build after `/clear` or in a new session, then run `mulix handoff`. It
-names the spec, approved task files, owning ledger, recorded receipts and the
-first unfinished task in `task_order`. Read those inputs before acting. Pass
+names the spec, approved task files (a single-task change's is the spec),
+owning ledger, recorded receipts and the first unfinished task in `task_order`. Read those inputs before acting. Pass
 stable task IDs, not positions, to task and Issue commands. A task with a
 current receipt and ledger closure is done: record it, don't rerun it.
 

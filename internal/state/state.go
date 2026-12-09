@@ -196,6 +196,9 @@ func validateArtifacts(root string, s flow.State) error {
 	if err := set.Validate(); err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
+	if s.SingleTask && (s.ArtifactLayout != flow.RuntimeIssuesLayout || s.DesignTrack != flow.TrackBounded || set != nil) {
+		return fmt.Errorf("state: single_task needs a bounded %s change without a task order", flow.RuntimeIssuesLayout)
+	}
 	switch s.ArtifactLayout {
 	case "":
 		if s.Tracker != nil || s.TasksDir != "" {
@@ -223,6 +226,9 @@ func validateArtifacts(root string, s flow.State) error {
 	for slot, m := range s.Tracker.Issues {
 		if slot == 0 && m.Path == s.SpecPath {
 			continue
+		}
+		if s.SingleTask {
+			return fmt.Errorf("state: a single-task change binds only its spec Issue, not slot %d", slot)
 		}
 		if !set.Active(slot) {
 			retired, ok := set.RetiredTask(slot)

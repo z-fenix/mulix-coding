@@ -50,6 +50,9 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("tasks_path:    %s\n", s.TasksPath)
 		fmt.Printf("design:        track=%s approved=%v path=%s\n", s.DesignTrack, s.DesignApproved, s.DesignPath)
 		fmt.Printf("spec_approved: %v\n", s.SpecApproved)
+		if s.SingleTask {
+			fmt.Println("single_task:   true (the spec is Task 1; its Issue is the ticket)")
+		}
 		if s.ExecutionMethod == "" && s.Execution() != "" {
 			fmt.Printf("execution:     %s (default for the %s track)\n", s.Execution(), s.DesignTrack)
 		} else {
@@ -109,7 +112,7 @@ func writableState(r sessionctx.Resolved, current flow.State) error {
 
 func newStateTransitionCmd() *cobra.Command {
 	var change string
-	var force bool
+	var force, singleTask bool
 	var reason string
 	cmd := &cobra.Command{Use: "transition <event>", Short: "Check guards and advance state under the change lock", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
@@ -128,6 +131,11 @@ func newStateTransitionCmd() *cobra.Command {
 			event := flow.Event(args[0])
 			if _, ok := flow.Find(s.Phase, event); !ok {
 				return fmt.Errorf("event %q is not legal from phase %q", event, s.Phase)
+			}
+			if singleTask {
+				if err := planSingleTask(s, event); err != nil {
+					return err
+				}
 			}
 			// Remote synchronization is an invariant, not recovery readiness.
 			// Check it on the locked state before reporting or auditing any override.
@@ -252,7 +260,27 @@ func newStateTransitionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&change, "change", "", "change id (must match a session's effective context)")
 	cmd.Flags().BoolVar(&force, "force", false, "skip readiness guards for a legal transition (recovery only)")
 	cmd.Flags().StringVar(&reason, "reason", "", "required explanation when --force bypasses failed readiness")
+	cmd.Flags().BoolVar(&singleTask, "single-task", false, "tasks-complete only: the bounded change's spec is its one task, with no card and no task Issue")
 	return cmd
+}
+
+// planSingleTask makes a bounded change's spec its one task (ADR 0010): the
+// spec Issue is the ticket, so no card is written and no task Issue published.
+func planSingleTask(s *flow.State, event flow.Event) error {
+	if event != flow.EventTasksComplete {
+		return fmt.Errorf("--single-task is only for tasks-complete")
+	}
+	if s.ArtifactLayout != flow.RuntimeIssuesLayout {
+		return fmt.Errorf("--single-task needs a task directory; this change plans in %s", s.TasksPath)
+	}
+	if s.DesignTrack != flow.TrackBounded {
+		return fmt.Errorf("--single-task is for a bounded change; the %s track writes its task cards", s.DesignTrack)
+	}
+	if s.TaskSet() != nil || len(s.Tracker.Issues) > 1 || (s.ApprovedInputs != nil && len(s.ApprovedInputs.Tasks) > 0) {
+		return fmt.Errorf("this change already has a task plan; keep its cards and run tasks-complete without --single-task")
+	}
+	s.SingleTask = true
+	return nil
 }
 
 func newStateSelectCmd() *cobra.Command {
