@@ -39,7 +39,6 @@ func NewRootCmd() *cobra.Command {
 		newPresetCmd(),
 		newVersionCmd(),
 		newTestCmd(),
-		newTaskInputCmd(),
 		newTrackerCmd(),
 		newIntegrationCmd(),
 		newAmendmentCmd(),

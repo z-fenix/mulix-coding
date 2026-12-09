@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -47,64 +46,6 @@ func newTestCmd() *cobra.Command {
 	run.Flags().StringVar(&reason, "reason", "", "why a CHECK task has no RED (native changes)")
 	parent.AddCommand(run)
 	return parent
-}
-
-func requireNativePlan(p quality.Project, plan string) error {
-	if p.TasksDir == "" {
-		return fmt.Errorf("current change does not use a native task directory")
-	}
-	// Stat resolves a relative path from the caller's actual cwd. Compare
-	// directory identity so a logical cwd or Windows short name does not
-	// invalidate the same plan. Reads still validate the pinned path.
-	if plan != "" {
-		supplied, err := os.Stat(plan)
-		if err == nil && supplied.IsDir() {
-			pinned, err := os.Stat(filepath.Join(p.Root, filepath.FromSlash(p.TasksDir)))
-			if err == nil && pinned.IsDir() && os.SameFile(supplied, pinned) {
-				return nil
-			}
-		}
-	}
-	return fmt.Errorf("plan path %q is not the current change's task directory %s", plan, p.TasksDir)
-}
-
-func newTaskInputCmd() *cobra.Command {
-	var plan string
-	cmd := &cobra.Command{Use: "_task-input <number>", Hidden: true, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		n, err := strconv.Atoi(args[0])
-		if err != nil || n < 1 || strconv.Itoa(n) != args[0] {
-			return fmt.Errorf("task number must be a positive integer")
-		}
-		store, r, err := resolveCommandContext(cmd, "", sessionctx.Inspect)
-		if err != nil {
-			return err
-		}
-		if err := requireChange(r); err != nil {
-			return err
-		}
-		if r.State.ArtifactLayout != flow.RuntimeIssuesLayout || r.Phase != flow.PhaseBuild || r.State.Archived {
-			return fmt.Errorf("task input requires an active native build phase")
-		}
-		p := r.State.QualityProject(store.Root())
-		if cmd.Flags().Changed("plan-path") {
-			if err := requireNativePlan(p, plan); err != nil {
-				return err
-			}
-		}
-		docs, err := quality.ReadTaskDocuments(p)
-		if err != nil {
-			return err
-		}
-		for _, doc := range docs {
-			if doc.Number == n {
-				_, err := os.Stdout.Write(doc.Markdown)
-				return err
-			}
-		}
-		return fmt.Errorf("unknown task %d", n)
-	}}
-	cmd.Flags().StringVar(&plan, "plan-path", "", "require this exact native plan directory")
-	return cmd
 }
 
 func newVerifyCmd() *cobra.Command {

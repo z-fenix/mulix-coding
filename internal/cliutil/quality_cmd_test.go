@@ -319,10 +319,9 @@ func TestIssueTaskContract(t *testing.T) {
 		final := ".mulix/.runtime/issue/tests/features/final/delivery.feature"
 		qualityCLIFile(t, root, final, "Feature: Delivery\nScenario: Join\n  * match 2 + 1 == 3\n")
 		qualityCLIFile(t, root, quality.PolicyPath, issueTaskPolicy+"  - id: karate\n    format: karate-jsonl\n    karate:\n      version: 2.1.5.RC1\n      sha256: "+strings.Repeat("a", 64)+"\n")
-		second := issueTaskText(2, "Check Existing", "verification", "TestExisting")
 		qualityCommand(t, "state", "transition", "tasks-complete")
-		if out := qualityCommand(t, "_task-input", "2", "--plan-path", s.TasksDir); out != second {
-			t.Fatalf("expected exactly task 2 Markdown, got %q", out)
+		if v := readHandoffFixture(t); len(v.Tasks) != 2 || v.Tasks[1].ID != 2 || v.Tasks[1].Path != s.TasksDir+"/02-existing.md" {
+			t.Fatalf("handoff should name task 2's card: %+v", v)
 		}
 	})
 
@@ -369,8 +368,8 @@ func TestIssueTaskContract(t *testing.T) {
 			}
 			s.Phase = flow.PhaseBuild // exercise the reader, not just its phase check
 			saveStateForTest(t, root, s)
-			if out, err := runPresetCLI(t, "_task-input", "1"); err == nil || !strings.Contains(err.Error(), tc.diagnostic) || out != "" {
-				t.Fatalf("reader returned task 1 despite invalid task set: %v %q", err, out)
+			if out, err := runPresetCLI(t, "handoff"); err != nil || !strings.Contains(out, tc.diagnostic) || !strings.Contains(out, "Next: Restore or clarify the approved task inputs") {
+				t.Fatalf("handoff should stop on the invalid task set with %q: %v\n%s", tc.diagnostic, err, out)
 			}
 		})
 	}
@@ -448,55 +447,32 @@ func TestLegacyTaskRunRefusesRuntimeTests(t *testing.T) {
 	}
 }
 
-func TestIssueTaskInputUsesSessionAndNestedRoot(t *testing.T) {
+// Handoff reads the session's change in the nearest Mulix root, not an
+// outer project's change of the same name or the global selection.
+func TestHandoffUsesSessionAndNestedRoot(t *testing.T) {
 	outer, _ := sessionProject(t)
-	outside := setupIssueQualityCLI(t, outer, "selected", flow.PhaseBuild)
+	setupIssueQualityCLI(t, outer, "selected", flow.PhaseBuild)
 	inner := filepath.Join(outer, "nested project")
 	initMulixRoot(t, inner)
 	t.Chdir(inner)
 	qualityCommand(t, "context", "mode", "session")
 	s := setupIssueQualityCLI(t, inner, "selected", flow.PhaseBuild)
-	other := setupIssueQualityCLI(t, inner, "global", flow.PhaseBuild)
+	setupIssueQualityCLI(t, inner, "global", flow.PhaseBuild)
 	qualityCommand(t, "state", "select", s.Change, "--session-id", "A")
-	want := issueTaskText(1, "Nested and selected", "code", "TestValue")
-	qualityCLIFile(t, inner, s.TasksDir+"/01-value.md", want)
+	// Only the nested change's Task 2 waits on Task 1.
+	qualityCLIFile(t, inner, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting", "Implement Value"))
 	before, err := os.ReadFile(state.PathFor(inner, s.Change))
 	if err != nil {
 		t.Fatal(err)
 	}
 	qualityCLIFile(t, inner, "app/main.go", "package app\n")
 	t.Chdir(filepath.Join(inner, "app"))
-	if got := qualityCommand(t, "_task-input", "1", "--session-id", "A", "--plan-path", "../"+s.TasksDir); got != want {
-		t.Fatalf("wrong effective task: %q", got)
-	}
-	for _, plan := range []string{filepath.Join(outer, outside.TasksDir), filepath.Join(inner, other.TasksDir)} {
-		if out, err := runPresetCLI(t, "_task-input", "1", "--session-id", "A", "--plan-path", plan); err == nil || out != "" {
-			t.Fatalf("accepted another plan %q: %v %q", plan, err, out)
-		}
+	if v := readHandoffFixture(t, "--session-id", "A"); v.Change != s.Change || len(v.Tasks) != 2 || v.Tasks[1].Status != "blocked" {
+		t.Fatalf("handoff did not read the nested session change: %+v", v)
 	}
 	after, err := os.ReadFile(state.PathFor(inner, s.Change))
 	if err != nil || string(before) != string(after) {
-		t.Fatalf("task input changed state: %v", err)
-	}
-}
-
-func TestIssueTaskInputAcceptsRelativePlanFromAliasedCWD(t *testing.T) {
-	root := chdirTemp(t)
-	initMulixRoot(t, root)
-	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
-	want := issueTaskText(1, "Review from an aliased directory", "code", "TestValue")
-	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", want)
-
-	alias := filepath.Join(t.TempDir(), "project-alias")
-	if err := os.Symlink(root, alias); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(alias)
-	// On Unix Getwd can return the shell's logical spelling even though the
-	// selected Mulix root was already resolved to its physical location.
-	t.Setenv("PWD", alias)
-	if got := qualityCommand(t, "_task-input", "1", "--plan-path", s.TasksDir); got != want {
-		t.Fatalf("wrong task document through alias: %q", got)
+		t.Fatalf("handoff changed state: %v", err)
 	}
 }
 
