@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -318,6 +319,79 @@ func TestUpdate_KeepsSeededOnceFilesOutOfTheObsoleteSweep(t *testing.T) {
 			}
 		}
 	}
+}
+
+// An install from before the record was committed has init's runtime
+// .gitignore without */state.yaml. Update adds the missing rule, keeps the
+// project's own lines and line endings, and leaves a file init didn't write.
+func TestUpdate_AddsMissingRuntimeIgnoreRules(t *testing.T) {
+	const rel = ".mulix/.runtime/.gitignore"
+	const v030 = "# Written by mulix init.\n*/brainstorm/\n/_shared/\n"
+	for _, tc := range []struct {
+		name, before, after string
+		added               bool
+	}{
+		{"v0.3.0 file with a project line", v030 + "/notes/", v030 + "/notes/\n*/state.yaml\n", true},
+		{"CRLF", strings.ReplaceAll(v030, "\n", "\r\n"), strings.ReplaceAll(v030+"*/state.yaml\n", "\n", "\r\n"), true},
+		{"already current", runtimeGitignore, runtimeGitignore, false},
+		{"not written by init", "*/brainstorm/\n", "*/brainstorm/\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := cliProject(t, HostClaude)
+			writeProjectFile(t, root, rel, tc.before)
+			for run := 1; run <= 2; run++ {
+				res, err := Update(UpdateOptions{Root: root})
+				if err != nil || res.NeedsAttention() {
+					t.Fatalf("update %d: %+v %v", run, res, err)
+				}
+				if got := readProjectFile(t, root, rel); got != tc.after {
+					t.Fatalf("update %d wrote %q, want %q", run, got, tc.after)
+				}
+				reported := slices.Contains(res.Updated, rel+" (added */state.yaml)")
+				if reported != (tc.added && run == 1) {
+					t.Fatalf("update %d reported %v: %+v", run, res.Updated, res)
+				}
+			}
+			if tc.added {
+				cliRun(t, root, "git", "check-ignore", "-q", ".mulix/.runtime/001-ledger/state.yaml")
+			}
+		})
+	}
+
+	t.Run("missing file stays missing", func(t *testing.T) {
+		root := t.TempDir()
+		if _, err := Init(InitOptions{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Update(UpdateOptions{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Fatalf("update created %s: %v", rel, err)
+		}
+	})
+
+	t.Run("write failure names the file", func(t *testing.T) {
+		root := t.TempDir()
+		if _, err := Init(InitOptions{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+		writeProjectFile(t, root, rel, v030)
+		run, err := newUpdateRun(UpdateOptions{Root: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run.write = func(string, []byte, fs.FileMode) error { return fs.ErrPermission }
+		if err := run.refreshRuntimeIgnore(); err == nil || !strings.Contains(err.Error(), rel) {
+			t.Fatalf("want an error naming %s, got %v", rel, err)
+		}
+		if got := readProjectFile(t, root, rel); got != v030 {
+			t.Fatalf("failed write changed the file: %q", got)
+		}
+	})
 }
 
 func TestUpdate_DerivesCodexHostFromBaselines(t *testing.T) {

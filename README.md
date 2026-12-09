@@ -115,7 +115,8 @@ its first line; the workspace ignores itself in Git. Build appends one
 The spec, task cards, report, `tests/` and `specs/` are the change's record:
 archive commits them with the change, so they stay on the main branch after
 the merge. `state.yaml` and the `sdd/` ledger stay local; `mulix init` ignores
-`state.yaml` in the runtime directory's `.gitignore`.
+`state.yaml` in the runtime directory's `.gitignore`, and `mulix update` adds
+that rule to a `.gitignore` init wrote earlier, keeping the project's lines.
 Visual companions, diagnostics, ad-hoc RED/rerun logs, verification tooling,
 migration manifests and build binaries go in private context-scoped system
 scratch. Put necessary command/output summaries in the existing ledger or report.

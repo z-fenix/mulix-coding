@@ -67,6 +67,21 @@ grep -q '`.agents/skills/`' "$codex/AGENTS.md"
 grep -q '"matcher": "apply_patch"' "$codex/.codex/hooks.json"
 grep -q '"command": "mulix hook"' "$codex/.codex/hooks.json"
 
+printf '\n== A v0.3.0 runtime .gitignore gains */state.yaml and keeps project lines\n'
+ignored="$work/runtime-ignore"
+mulix _setup --tracker markdown --dir "$ignored" --host codex >/dev/null
+ignore="$ignored/.mulix/.runtime/.gitignore"
+printf '# Written by mulix init.\n*/brainstorm/\n/_shared/\n/notes/\n' > "$ignore"
+update "$ignored" > "$work/runtime-ignore.log"
+grep -Fq 'updated: .mulix/.runtime/.gitignore (added */state.yaml)' "$work/runtime-ignore.log"
+grep -qx '/notes/' "$ignore"
+test "$(grep -cx '\*/state.yaml' "$ignore")" = 1
+update "$ignored" > "$work/runtime-ignore.log"
+if grep -q 'runtime/.gitignore' "$work/runtime-ignore.log"; then
+  printf 'FAIL: a current runtime .gitignore was reported again\n' >&2; exit 1
+fi
+test "$(grep -cx '\*/state.yaml' "$ignore")" = 1
+
 printf '\n== Retire only the exact unmodified Issue exporter, even with force\n'
 retired="$work/retired"
 mulix _setup --tracker markdown --dir "$retired" --host claude --host codex >/dev/null
@@ -257,4 +272,4 @@ PY
 update "$beside" > "$work/retire-again.log"
 ! grep -q '\.dsh/' "$work/retire-again.log"
 
-printf '\nsmoke-update: repeated update, aliases, blocked legacy, conflict/accept, dsh retirement passed\n'
+printf '\nsmoke-update: repeated update, runtime ignore rules, aliases, blocked legacy, conflict/accept, dsh retirement passed\n'
