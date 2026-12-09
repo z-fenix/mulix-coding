@@ -25,9 +25,9 @@ human's permission; commands and hook context must refer to the same checkout.
 
 ## Choose the executor
 
-Keep a recorded `execution_method`. Otherwise record `inline` for a bounded
-change; for an architectural change recommend one and record the human's
-choice with `mulix state set execution_method <method>`.
+The track picks the executor (`mulix state show` prints it): inline for a
+bounded change, subagent-driven for an architectural one. Run parallel only
+when the human asks for it; [parallel](references/parallel.md) records it.
 
 - **inline:** `executing-plans` implements the tasks in this session.
 - **subagent-driven:** `subagent-driven-development` gives each task a fresh
@@ -55,9 +55,9 @@ task card name; a new seam needs the human's confirmation first.
    Reusing prototype source follows [promotion](references/promotion.md).
 3. Record verified step outcomes and command results in the task's
    `### Task N` ledger section. Task files are inputs, not progress files.
-4. Check the current GREEN/CHECK with `mulix test receipt --task N` (inline:
-   pass it to `task-done`) and close with `- Task N: complete (receipt <id>)`;
-   a missing or stale receipt is not completion.
+4. Once its GREEN/CHECK passed, close it with `- Task N: complete` (inline:
+   `task-done`). The guards take its latest receipt from state; a missing or
+   stale receipt is not completion.
 5. With commit authorization, commit the task's changes on the change's
    branch in the same step as its ledger line.
 
@@ -71,7 +71,7 @@ blocked review that `mulix handoff` lists as one batch:
 Keep ad-hoc logs and build output in the context's scratch `verification/`
 directory (see `mulix-using`). Report the task reviews' rulings and deferred
 findings; the whole change gets one two-axis review in verify, and
-integration waits for Archive. Then run `mulix guard build-complete` and
-`mulix state transition build-complete`: the guard checks the owning ledger
+integration waits for Archive. Then run
+`mulix state transition build-complete`: its guards check the owning ledger
 and runner receipts, not rulings or checkboxes. Raise a substantive plan
 change with the human instead of editing approved inputs or forcing drift.

@@ -9,7 +9,6 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,7 +16,6 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/guard"
 	"github.com/z-fenix/mulix-coding/internal/layout"
-	"github.com/z-fenix/mulix-coding/internal/lockfile"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
@@ -47,75 +45,8 @@ func newTestCmd() *cobra.Command {
 	run.Flags().StringVar(&change, "change", "", "change id (must match effective session context)")
 	run.Flags().StringArrayVar(&tests, "test", nil, "a test this run proves, as suite:file:identity (repeatable; native changes)")
 	run.Flags().StringVar(&reason, "reason", "", "why a CHECK task has no RED (native changes)")
-	parent.AddCommand(run, newTestReceiptCmd())
+	parent.AddCommand(run)
 	return parent
-}
-
-func newTestReceiptCmd() *cobra.Command {
-	var change, plan string
-	var task int
-	var idOnly bool
-	cmd := &cobra.Command{
-		Use: "receipt", Short: "Check a current task receipt without running a suite", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if task < 1 {
-				return fmt.Errorf("use --task N")
-			}
-			store, r, err := resolveCommandContext(cmd, change, sessionctx.Inspect)
-			if err != nil {
-				return err
-			}
-			if err := requireChange(r); err != nil {
-				return err
-			}
-			root := store.Root()
-			// Resolve selects the change, but its state snapshot can be replaced
-			// by a retry. Read and check the current record under the same lock
-			// that the runner holds when it invalidates or records an attempt.
-			return lockfile.With(cmd.Context(), root, lockfile.ChangeKey(r.Change), func() error {
-				if _, err := fileutil.ControlPath(root, layout.ChangeRuntimePath(r.Change, layout.StateFile), false); err != nil {
-					return err
-				}
-				s, err := state.Load(root, r.Change)
-				if err != nil {
-					return err
-				}
-				if s.Change != r.Change {
-					return fmt.Errorf("state identity %q does not match locked change %q", s.Change, r.Change)
-				}
-				if s.Phase != flow.PhaseBuild || s.Archived {
-					return fmt.Errorf("task receipt checks for closure require an active build phase")
-				}
-				p := s.QualityProject(root)
-				if cmd.Flags().Changed("plan-path") {
-					if err := requireNativePlan(p, plan); err != nil {
-						return err
-					}
-				}
-				c, err := quality.LoadContract(p)
-				if err != nil {
-					return err
-				}
-				record, err := quality.ValidateTaskReceipt(p, c, s.QualityRuns, task)
-				if err != nil {
-					return err
-				}
-				if idOnly {
-					fmt.Println(record.ID)
-				} else {
-					fmt.Printf("Task %d: current %s receipt %s\n", task, record.Stage, record.ID)
-				}
-				return nil
-			})
-		},
-	}
-	cmd.Flags().IntVar(&task, "task", 0, "approved task number")
-	cmd.Flags().StringVar(&change, "change", "", "change id (must match effective session context)")
-	cmd.Flags().StringVar(&plan, "plan-path", "", "check the receipt only for this native plan directory")
-	cmd.Flags().BoolVar(&idOnly, "id-only", false, "print only the validated receipt ID")
-	_ = cmd.Flags().MarkHidden("plan-path")
-	_ = cmd.Flags().MarkHidden("id-only")
-	return cmd
 }
 
 func requireNativePlan(p quality.Project, plan string) error {
@@ -232,23 +163,9 @@ func readReportSnapshot(root, rel string) ([]byte, error) {
 	return data, err
 }
 
-func taskReceiptSummary(c quality.Contract, records []quality.RunRecord) string {
-	var b strings.Builder
-	b.WriteString("\n#### Task receipts checked for this verification\n\n")
-	for _, task := range c.Tasks {
-		if quality.CompletionStage(records, task) == "green" {
-			red, _ := quality.Latest(records, task.Number, "red")
-			green, _ := quality.Latest(records, task.Number, "green")
-			fmt.Fprintf(&b, "- Task %d: RED %s; GREEN %s\n", task.Number, red.ID, green.ID)
-		} else {
-			check, _ := quality.Latest(records, task.Number, "check")
-			fmt.Fprintf(&b, "- Task %d: CHECK %s\n", task.Number, check.ID)
-		}
-	}
-	return b.String()
-}
-
-func taskReportPath(root string, s flow.State) (string, error) {
+// claimTaskWorkspace binds the plan's execution workspace, which holds its
+// ledger, to the plan on the first task run; it returns the workspace path.
+func claimTaskWorkspace(root string, s flow.State) (string, error) {
 	workspace, ok := guard.FindWorkspace(root, s)
 	if !ok && s.ArtifactLayout == flow.RuntimeIssuesLayout {
 		rel := layout.ChangeRuntimePath(s.Change, layout.SddDir, layout.RuntimeIssuesDir)
@@ -347,11 +264,11 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		return err
 	}
 	if task != 0 {
-		workspace, err := taskReportPath(p.Root, initial)
-		if err != nil {
+		// A task run's receipt lives only in state (ADR 0010); the run still
+		// claims the plan's execution workspace for its ledger.
+		if _, err := claimTaskWorkspace(p.Root, initial); err != nil {
 			return err
 		}
-		report = path.Join(workspace, fmt.Sprintf("task-%d-report.md", task))
 	}
 	inputsMatch := func(s *flow.State) bool {
 		return s.Phase == want && !s.Archived && len(s.Amendments) == len(initial.Amendments) && s.SpecPath == p.SpecPath &&
@@ -444,23 +361,16 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 			record.Error = fmt.Sprintf("execution cancelled before evidence persistence: %v", e)
 			runErr = e
 		}
-		summary := quality.Summary(record)
-		if record.Success && task == 0 && p.TasksDir != "" {
-			summary += taskReceiptSummary(contract, current.QualityRuns)
-		}
-		rule := ""
 		if task == 0 {
-			rule = quality.ReportDigestExcludesReview
-		}
-		digest, e := appendQualityReport(p.Root, report, summary, reviewed, rule)
-		if e != nil {
-			if p.TasksDir != "" {
-				record.Success = false
-				record.Error = e.Error()
+			rule := quality.ReportDigestExcludesReview
+			digest, e := appendQualityReport(p.Root, report, quality.Summary(record), reviewed, rule)
+			if e != nil {
+				if p.TasksDir != "" {
+					record.Success = false
+					record.Error = e.Error()
+				}
+				return e
 			}
-			return e
-		}
-		if task == 0 {
 			record.ReportDigest = digest
 			record.ReportDigestRule = rule
 		}

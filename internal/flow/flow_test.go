@@ -165,3 +165,25 @@ func TestDesignSkippedLeadsToTasks(t *testing.T) {
 		t.Fatalf("expected design-skipped to reach tasks, got %q (%v)", next.Phase, err)
 	}
 }
+
+// The track picks the executor unless one is recorded (ADR 0010); parallel
+// is only ever an explicit choice.
+func TestExecutionDefaultsFromTheTrack(t *testing.T) {
+	for _, tc := range []struct {
+		track    DesignTrack
+		recorded ExecutionMethod
+		want     ExecutionMethod
+	}{
+		{"", "", ""},
+		{TrackBounded, "", ExecInline},
+		{TrackArchitectural, "", ExecSubagentDriven},
+		{TrackBounded, ExecParallel, ExecParallel},
+		{TrackArchitectural, ExecInline, ExecInline},
+	} {
+		s := New("x", "")
+		s.DesignTrack, s.ExecutionMethod = tc.track, tc.recorded
+		if got := s.Execution(); got != tc.want {
+			t.Errorf("track %q recorded %q: Execution() = %q, want %q", tc.track, tc.recorded, got, tc.want)
+		}
+	}
+}

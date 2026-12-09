@@ -34,7 +34,7 @@ func TestV2VerifyRequiresBothReviewAxes(t *testing.T) {
 	// The preview comes before the verdict; recording it checks both axes.
 	for _, axes := range []string{"", specRejected, "axes:\n  standards: approved\n"} {
 		review(axes)
-		rejectDeliveryCommand(t, "standards and spec axes", "review", "--expect", reviewFixtureToken(t))
+		rejectDeliveryCommand(t, "standards and spec axes", "review")
 	}
 
 	review(approved)

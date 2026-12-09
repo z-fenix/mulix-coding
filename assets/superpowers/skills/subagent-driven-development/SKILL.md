@@ -129,8 +129,8 @@ a ledger file, not only in todos.
 - Initialize the ledger with `bash ../subagent-driven-development/scripts/progress-init PLAN_FILE`
   (path relative to this skill directory), then follow
   [the shared ledger format](../subagent-driven-development/progress-format.md).
-  It preserves the first-line identity and all existing history. Native
-  closure requires a receipt ID; plain completion lines count only for legacy plans.
+  It preserves the first-line identity and all existing history. A native
+  completion line counts only with the task's latest receipt in state.
 - The ledger is your recovery map: the commits it names exist in git even
   when your context no longer remembers creating them. After compaction,
   trust the ledger and `git log` over your own recollection.
@@ -326,14 +326,12 @@ in its section of `progress.md`. Leave task documents unchanged. For a legacy
 skipped steps and fenced examples. If extraction fails, resolve it before
 recording completion.
 
-For a native directory, run
-`mulix test receipt --task N --plan-path "$PLAN_FILE" --id-only`.
-Only on success, use the exact returned ID in `- Task N: complete (receipt <id>)`.
-Record review status and other details under that line. A new runner receipt
-needs its own closure; keep previous entries as history.
+For a native directory, append `- Task N: complete` once the task's
+`mulix test run` GREEN/CHECK has passed; the guards take its latest receipt
+from state. Record review status and other details under that line. A new
+runner receipt needs its own closure; keep previous entries as history.
 
-For a legacy `tasks.md`, run `mulix test receipt --task N` and append one of
-these items only on success:
+For a legacy `tasks.md`, append one of these items once that run passed:
 
 - `- Task <N>: complete (commits <base7>..<head7>, review clean)`
 - `- Task <N>: complete (commits <base7>..<head7>, <K> parked)` after a

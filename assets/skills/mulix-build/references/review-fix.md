@@ -31,8 +31,7 @@ through `mulix-using`: stop and raise it with the human.
 
 ## Done
 
-Close each touched task again with its new receipt,
-`- Task N: complete (receipt <id>)`, and commit it on the change branch when
-commits are authorized. When every listed finding has its fix and a current
-receipt, run `mulix guard build-complete` and
+Close each touched task again with `- Task N: complete` once its new
+GREEN/CHECK passed, and commit it on the change branch when commits are
+authorized. When every listed finding has its fix and a current receipt, run
 `mulix state transition build-complete`.

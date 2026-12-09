@@ -42,7 +42,7 @@ blocking:
   - 'spec: AC-002 expects exit 2 on a missing file; cmd.go:88 exits 1'
 ```
 
-The reviewer reference names both axis sessions. `mulix review --expect`
+The reviewer reference names both axis sessions. `mulix review`
 refuses a blocked verdict without a blocked axis or without cited findings.
 
 ## Waivers and the second round

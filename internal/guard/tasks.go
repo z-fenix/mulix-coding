@@ -38,14 +38,18 @@ func CompletedTasks(ledger string) map[int]bool {
 
 var nativeReceiptID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// completedReceiptTasks binds native closure to the latest runner attempt.
-// The separate tdd-evidence-present guard validates those attempts against
-// the contract. Later tasks may advance source without undoing earlier work.
+// completedReceiptTasks binds native closure to the latest runner attempt
+// in state: the ledger's line says "- Task N: complete" and the receipt is
+// the one state holds (ADR 0010). A line written before that names the
+// receipt, which must then be that latest one. The separate
+// tdd-evidence-present guard validates those attempts against the contract.
+// Later tasks may advance source without undoing earlier work.
 func completedReceiptTasks(ledger string, tasks []quality.Task, records []quality.RunRecord) map[int]bool {
-	markers := make(map[string]int, len(tasks))
+	markers := make(map[string]int, 2*len(tasks))
 	for _, task := range tasks {
 		r, ok := quality.Latest(records, task.Number, quality.CompletionStage(records, task))
 		if ok && r.Success && r.Error == "" && nativeReceiptID.MatchString(r.ID) {
+			markers[fmt.Sprintf("- Task %d: complete", task.Number)] = task.Number
 			markers[fmt.Sprintf("- Task %d: complete (receipt %s)", task.Number, r.ID)] = task.Number
 		}
 	}

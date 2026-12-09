@@ -66,7 +66,6 @@ blocks it.
   decision before publishing or advancing.
 
 ```sh
-mulix guard tasks-complete
 mulix state transition tasks-complete
 ```
 

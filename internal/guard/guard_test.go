@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/integration"
 )
 
 func TestRun_SpecCompleteFailsWhenArtifactMissing(t *testing.T) {
@@ -19,8 +20,13 @@ func TestRun_SpecCompleteFailsWhenArtifactMissing(t *testing.T) {
 	if report.Passed() {
 		t.Fatal("expected guard to fail when spec artifact is missing")
 	}
-	if failureNamed(report, "spec-artifact-present") == nil || failureNamed(report, "acceptance-criteria-present") == nil {
-		t.Fatalf("missing specification must fail both artifact and acceptance checks: %+v", report)
+	// The acceptance check reads the spec, so it also reports a missing one.
+	if f := failureNamed(report, "acceptance-criteria-present"); f == nil || !strings.Contains(f.Next, "Write the spec at docs/specs/001-x/spec.md") {
+		t.Fatalf("a missing specification must fail its acceptance check: %+v", report)
+	}
+	s.SpecPath = ""
+	if f := failureNamed(Run(root, s, flow.EventSpecComplete), "acceptance-criteria-present"); f == nil || !strings.Contains(f.Next, "No spec path") {
+		t.Fatal("an unrecorded spec path must fail the acceptance check")
 	}
 }
 
@@ -324,18 +330,55 @@ func TestRun_TasksCompleteRejectsTasksOutsideChangeDir(t *testing.T) {
 	s.Phase = flow.PhaseTasks
 	s.TasksPath = "docs/plans/tasks.md"
 
-	if failureNamed(Run(root, s, flow.EventTasksComplete), "tasks-artifact-present") == nil {
+	if f := failureNamed(Run(root, s, flow.EventTasksComplete), "tasks-have-task-sections"); f == nil || !strings.Contains(f.Next, "outside") {
 		t.Fatal("expected tasks.md outside docs/changes/<change>/ to be rejected")
 	}
 }
 
-func TestRun_BuildCompleteRequiresExecutionMethod(t *testing.T) {
+// The execution method defaults from the track (ADR 0010); only an
+// unclassified change with no recorded method fails.
+func TestRun_BuildCompleteUsesTheTracksExecutionMethod(t *testing.T) {
 	root := t.TempDir()
 	s, _ := buildFixture(t, root, twoTasks)
-	s.ExecutionMethod = ""
-
+	s.ExecutionMethod, s.DesignTrack = "", ""
 	if failureNamed(Run(root, s, flow.EventBuildComplete), "execution-method-chosen") == nil {
-		t.Fatal("expected execution-method-chosen to fail when no method was recorded")
+		t.Fatal("expected execution-method-chosen to fail with no method and no track")
+	}
+	for track, want := range map[flow.DesignTrack]flow.ExecutionMethod{flow.TrackBounded: flow.ExecInline, flow.TrackArchitectural: flow.ExecSubagentDriven} {
+		s.DesignTrack = track
+		if s.Execution() != want || failureNamed(Run(root, s, flow.EventBuildComplete), "execution-method-chosen") != nil {
+			t.Fatalf("%s should default to %s, got %q", track, want, s.Execution())
+		}
+	}
+	s.ExecutionMethod = flow.ExecParallel
+	if s.Execution() != flow.ExecParallel {
+		t.Fatal("a recorded method wins over the default")
+	}
+}
+
+// design-skipped records the bounded track, but never moves a confirmed or
+// amended architectural change down; spec-complete always records
+// architectural.
+func TestSpecifyExitsRecordTheDesignTrack(t *testing.T) {
+	root := t.TempDir()
+	s := flow.New("001-x", "")
+	s.DesignTrack = flow.TrackArchitectural
+	if failureNamed(Run(root, s, flow.EventDesignSkipped), "design-track-bounded") != nil {
+		t.Fatal("an unconfirmed architectural spec may still be reclassified bounded")
+	}
+	s.SpecApproved = true
+	if failureNamed(Run(root, s, flow.EventDesignSkipped), "design-track-bounded") == nil {
+		t.Fatal("a confirmed architectural change must not take design-skipped")
+	}
+	next, err := flow.Apply(flow.New("001-x", ""), flow.EventDesignSkipped)
+	if err != nil || next.DesignTrack != flow.TrackBounded {
+		t.Fatalf("design-skipped must record bounded: %v %+v", err, next.DesignTrack)
+	}
+	bounded := flow.New("001-x", "")
+	bounded.DesignTrack = flow.TrackBounded
+	next, err = flow.Apply(bounded, flow.EventSpecComplete)
+	if err != nil || next.DesignTrack != flow.TrackArchitectural {
+		t.Fatalf("spec-complete must record architectural: %v %+v", err, next.DesignTrack)
 	}
 }
 
@@ -456,5 +499,28 @@ func TestRun_ArchiveRequiresExplicitConfirmation(t *testing.T) {
 	report := Run(root, s, flow.EventArchived)
 	if report.Passed() {
 		t.Fatal("expected guard to fail without explicit archive confirmation")
+	}
+}
+
+func TestArchiveConfirmedTakesTheForgeRequestAsTheChoice(t *testing.T) {
+	forge := integration.Target{Kind: "github", BaseRef: "refs/heads/main"}
+	local := integration.Target{Kind: "local", BaseRef: "refs/heads/main"}
+	for _, tc := range []struct {
+		name         string
+		confirmation flow.ArchiveConfirmation
+		in           *integration.State
+		pass         bool
+	}{
+		{"no integration", flow.ArchivePending, nil, false},
+		{"forge without a linked request", flow.ArchivePending, &integration.State{Target: forge}, false},
+		{"forge with a linked request", flow.ArchivePending, &integration.State{Target: forge, Request: &integration.Request{ID: "PR_1", Number: "5"}}, true},
+		{"local merge", flow.ArchivePending, &integration.State{Target: local, Request: &integration.Request{ID: "PR_1", Number: "5"}}, false},
+		{"local merge confirmed", flow.ArchiveConfirmed, &integration.State{Target: local}, true},
+	} {
+		s := flow.New("x", "")
+		s.Phase, s.ArchiveConfirmation, s.Integration = flow.PhaseArchive, tc.confirmation, tc.in
+		if got := checkArchiveConfirmed("", s); got.Pass != tc.pass || (!got.Pass && !strings.Contains(got.Next, "archive_confirmation confirmed")) {
+			t.Errorf("%s: %+v, want pass=%t", tc.name, got, tc.pass)
+		}
 	}
 }

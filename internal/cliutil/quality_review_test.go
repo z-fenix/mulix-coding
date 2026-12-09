@@ -2,6 +2,7 @@ package cliutil
 
 import (
 	"context"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -75,10 +76,16 @@ func TestQualityCLIVerificationCannotSurviveCorrectivePhaseCycle(t *testing.T) {
 				recordFixtureReview(t)
 				qualityCommand(t, "state", "transition", "verify-pass")
 			}
-			qualityCommand(t, "state", "set", "verify_result", "fail")
+			// A blocked review returns the change to build while its final
+			// verification still passed.
+			report := "docs/changes/quality/report.md"
+			approved := trackerRead(t, filepath.Join(root, report))
+			qualityCLIFile(t, root, report, "```mulix-review\nreviewer: independent test reviewer\nresult: blocked\naxes:\n  standards: approved\n  spec: blocked\nblocking:\n  - 'spec: AC-001 needs another case'\n```\n")
+			recordFixtureReview(t)
 			qualityCommand(t, "state", "transition", "verify-fail")
 			qualityCommand(t, "state", "transition", "build-complete")
-			qualityCommand(t, "state", "set", "verify_result", "pass")
+			qualityCLIFile(t, root, report, approved)
+			recordFixtureReview(t)
 			if _, err := runPresetCLI(t, "state", "transition", "verify-pass"); err == nil {
 				t.Fatal("old final verification accepted after corrective phase cycle")
 			}

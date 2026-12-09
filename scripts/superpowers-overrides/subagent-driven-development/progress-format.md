@@ -35,29 +35,26 @@ For native plans, record step progress here as `- Step N: verified —
 never mark it verified. Do not edit the task document. Legacy `tasks.md`
 keeps its historical checked-box step status.
 
-Keep the machine-readable completion marker on its own line. Native plans
-use `- Task N: complete (receipt <id>)`, where `<id>` is the exact 32-digit
-lowercase hexadecimal ID returned by `mulix test receipt --task N --id-only`
-for that task. Legacy plans keep `- Task N: complete`. Supporting facts go in
-indented child items:
+Keep the machine-readable completion marker on its own line:
+`- Task N: complete`. For native plans it counts only while state holds the
+task's latest GREEN/CHECK receipt from `mulix test run`; the line names no
+receipt. Supporting facts go in indented child items:
 
 ```markdown
 ### Task 1
 
 - Task 1: Ruling: <finding> — <decision and reason> — <cost if wrong>
-- Task 1: complete (receipt <id>)
+- Task 1: complete
   - Commits: <actual range, or explicitly uncommitted>
-  - Tests: <command actually run>
-  - Result: <observed result>
-  - Evidence: [test log](task-1-tests.log), [report](task-1-report.md)
+  - Evidence: latest GREEN/CHECK receipt in state (`mulix test run --task 1`)
 ```
 
 This is a format example, not evidence that Task 1 is complete. Apply the
 executor's completion contract before writing that marker. Inline
 `task-done` appends to the current task section or creates one, then writes
-the completion marker, command/result, and log link after the receipt check
-and brief refresh; do not duplicate its entry. It records the actual BASE..HEAD
-range, not proof of an authorized commit or merge. If commits were skipped,
+the completion marker and commit range after the brief refresh; do not
+duplicate its entry. It records the actual BASE..HEAD range, not proof of an
+authorized commit or merge. If commits were skipped,
 record that separately and leave legacy commit steps unchecked. Link only
 files that exist.
 
@@ -71,12 +68,11 @@ is a separate item/row, not multiple events on one prose line.
 
 Completion markers and prose are structural records, not test receipts.
 Use `mulix test run --task N --stage red`, implement, then run `--stage green`;
-reasoned non-code tasks use `--stage check`. The CLI appends summaries to task
-reports and owns source-bound receipts in `state.yaml`. Preserve those
-summaries when adding review or implementation notes. For native plans,
-`task-done` checks a current receipt without rerunning the suite. Final
-`mulix verify` runs every configured mandatory suite; neither recording an
-execution nor recording review is evidence of integration.
+reasoned non-code tasks use `--stage check`. The CLI owns source-bound
+receipts in `state.yaml`; briefs, task reports and review packages are
+scratch, not evidence. Final `mulix verify` runs every configured mandatory
+suite; neither recording an execution nor recording review is evidence of
+integration.
 
 ## Resume and historical compatibility
 

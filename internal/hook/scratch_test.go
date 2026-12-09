@@ -32,6 +32,7 @@ func TestDecideContext_ScratchAndNoChangePolicy(t *testing.T) {
 		}{
 			{filepath.Join(scratch, "brainstorm", "content", "screen.html"), phase == flow.PhaseDesign},
 			{filepath.Join(scratch, "verification", "tests.log"), phase == flow.PhaseBuild || phase == flow.PhaseVerify},
+			{filepath.Join(scratch, "sdd", "issues", "task-1-report.md"), phase == flow.PhaseBuild || phase == flow.PhaseVerify},
 			{filepath.Join(scratch, "migrations", "manifest.json"), phase == flow.PhaseBuild || phase == flow.PhaseVerify},
 			{filepath.Join(scratch, "diagnosing-superpowers", "session", "report.md"), true},
 			{filepath.Join(scratch, "verification-other", "tests.log"), false},

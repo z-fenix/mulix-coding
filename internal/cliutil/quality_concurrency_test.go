@@ -2,16 +2,13 @@ package cliutil
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
-	"github.com/z-fenix/mulix-coding/internal/lockfile"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/state"
 	"gopkg.in/yaml.v3"
@@ -51,7 +48,7 @@ func waitQualityReady(t *testing.T, sync string) {
 }
 
 func TestQualityCLIInterruptedOrChangedExecutionNeverLeavesPass(t *testing.T) {
-	for _, scenario := range []string{"cancel", "phase", "source", "report-write", "superseded"} {
+	for _, scenario := range []string{"cancel", "phase", "source", "superseded"} {
 		t.Run(scenario, func(t *testing.T) {
 			root := chdirTemp(t)
 			initMulixRoot(t, root)
@@ -89,8 +86,6 @@ func TestQualityCLIInterruptedOrChangedExecutionNeverLeavesPass(t *testing.T) {
 				_, err = state.Update(context.Background(), root, s.Change, func(current *flow.State) error { current.Phase = flow.PhaseVerify; return nil }, nil)
 			case "source":
 				qualityCLIFile(t, root, "value.go", "package fixture\n// changed during execution\n")
-			case "report-write":
-				err = os.Mkdir(filepath.Join(root, ".mulix/.runtime/quality/sdd/tasks/task-1-report.md"), 0700)
 			case "superseded":
 				_, err = state.Update(context.Background(), root, s.Change, func(current *flow.State) error { current.QualityRuns[0].ID = "newer-attempt"; return nil }, nil)
 			}
@@ -122,72 +117,5 @@ func TestQualityCLIInterruptedOrChangedExecutionNeverLeavesPass(t *testing.T) {
 				t.Fatal("old execution overwrote newer attempt")
 			}
 		})
-	}
-}
-
-// The portably named Git subprocess asks for the same state mutation a
-// retry uses. The receipt command waits for it while holding the read lock.
-func TestMain(m *testing.M) {
-	if result := os.Getenv("MULIX_RECEIPT_PROBE_RESULT"); result != "" {
-		os.Exit(receiptRetryGitProbe(os.Args[1:], result))
-	}
-	os.Exit(m.Run())
-}
-
-func receiptRetryGitProbe(args []string, resultPath string) int {
-	if len(args) != 4 || args[0] != "-C" || args[2] != "rev-parse" || args[3] != "--is-inside-work-tree" {
-		return 2
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	defer cancel()
-	_, err := state.Update(ctx, args[1], "issue", func(s *flow.State) error {
-		replaceRun(s, quality.RunRecord{ID: "pending-retry", Task: 1, Stage: "check", Error: "execution started but has not completed"})
-		return nil
-	}, nil)
-	result := "retry started"
-	if errors.Is(err, lockfile.ErrTimeout) {
-		result = "retry blocked"
-	} else if err != nil {
-		result = err.Error()
-	}
-	if err := os.WriteFile(resultPath, []byte(result), 0600); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 2
-	}
-	fmt.Println("false")
-	return 0
-}
-
-func TestIssueTaskReceiptChecksUnderChangeLock(t *testing.T) {
-	root := chdirTemp(t)
-	s := setupSingleIssueCheck(t, root)
-	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
-	run := latestIssueCheck(t, root, s)
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	probes := t.TempDir()
-	result := filepath.Join(probes, "result")
-	git := filepath.Join(probes, "git")
-	if runtime.GOOS == "windows" {
-		git += ".exe"
-	}
-	binary, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(git, binary, 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("MULIX_RECEIPT_PROBE_RESULT", result)
-	t.Setenv("PATH", probes+string(os.PathListSeparator)+os.Getenv("PATH"))
-	out := qualityCommand(t, "test", "receipt", "--task", "1")
-	status, err := os.ReadFile(result)
-	if err != nil || string(status) != "retry blocked" {
-		t.Fatalf("receipt returned with status %q (%v): %s", status, err, out)
-	}
-	if out != "Task 1: current check receipt "+run.ID+"\n" {
-		t.Fatalf("unexpected receipt output: %q", out)
 	}
 }

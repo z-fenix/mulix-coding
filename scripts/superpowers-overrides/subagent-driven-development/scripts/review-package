@@ -7,6 +7,7 @@
 # FILEs are exact paths relative to the Git root; an empty list means no edits.
 # An explicit working-candidate OUTFILE must be new and outside Git directories.
 # Default working packages keep a content suffix so a new review preserves old evidence.
+# A native plan's default package goes to the context's scratch (sdd-workspace --scratch).
 set -euo pipefail
 
 usage() {
@@ -278,6 +279,9 @@ if [ -z "$out" ]; then
       "$runtime/sdd/"*) ;;
       *) printf 'review-package: SDD workspace is not owned by the scoped change\n' >&2; exit 3 ;;
     esac
+  fi
+  if [ "$native_plan" = true ]; then
+    dir=$("${BASH:-bash}" "$here/sdd-workspace" --scratch "$plan")
   fi
   out="$dir/review-$(repo_git rev-parse --short "$base_oid")..$(repo_git rev-parse --short "$head_oid").diff"
 fi

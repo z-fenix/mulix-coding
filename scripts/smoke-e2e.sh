@@ -115,13 +115,13 @@ cp "$work/value_test.go" "$spike/value_test.go"
 (cd "$spike" && go test -count=1 ./...)
 test ! -e .mulix/active
 test -z "$(find .mulix/.runtime -mindepth 1 -maxdepth 1 -type d -print)"
-expect_fail mulix test receipt --task 1
 
 step 'register for delivery'
 mulix new "Add greeting" >/dev/null
 [ "$(phase)" = specify ]
 IFS= read -r c < .mulix/active
 [[ "$c" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-add-greeting$ ]]
+[ "$(git branch --show-current)" = "feat/$c" ]   # new creates the change's branch
 change_dir=".mulix/.runtime/$c"
 spec="$change_dir/spec.md"
 plan="$change_dir/issues"
@@ -141,10 +141,12 @@ handed=$(mulix handoff); grep -qx "workflow: v2" <<<"$handed"
 mulix new "Add greeting" >/dev/null
 IFS= read -r second < .mulix/active
 [ "$second" = "$c-2" ]
+[ "$(git branch --show-current)" = "feat/$second" ]
 test -d ".mulix/.runtime/$second/issues"
 test ! -e "docs/specs/$second"
 test ! -e "docs/changes/$second"
 mulix state select "$c" >/dev/null
+git switch -q "feat/$c"
 
 step specify
 expect_hook deny "src/main.go"
@@ -202,20 +204,18 @@ Value returns two and the CLI prints hello.
 EOF
 expect_fail mulix state transition clarify-complete   # the clarify phase is retired
 if [ "$flow" = bounded ]; then
-mulix state set design_track bounded >/dev/null
 expect_fail mulix state transition design-skipped     # spec not confirmed yet
-expect_fail mulix state transition spec-complete      # bounded skips design
 expect_fail mulix state set commit_authorized true    # commits are authorized in build
 mulix state set spec_approved true >/dev/null
-mulix state transition design-skipped >/dev/null
+mulix state transition design-skipped >/dev/null      # records the bounded track
 [ "$(phase)" = tasks ]
+shown=$(mulix state show); grep -q '^design: *track=bounded ' <<<"$shown"
 else
-mulix state set design_track architectural >/dev/null
 expect_fail mulix state transition spec-complete      # spec not confirmed yet
-expect_fail mulix state transition design-skipped     # architectural needs a design
 mulix state set spec_approved true >/dev/null
-mulix state transition spec-complete >/dev/null
+mulix state transition spec-complete >/dev/null       # records the architectural track
 [ "$(phase)" = design ]
+shown=$(mulix state show); grep -q '^design: *track=architectural ' <<<"$shown"
 
 step design
 expect_hook allow ".mulix/.runtime/$c/specs/2026-01-01-greeting-design.md"
@@ -304,7 +304,8 @@ mulix state transition tasks-complete >/dev/null
 step build
 expect_hook allow "src/main.go"
 expect_hook deny "$plan/01-greeter.md"
-expect_hook allow "$change_dir/sdd/issues/task-1-report.md"
+expect_hook allow "$change_dir/sdd/issues/progress.md"
+expect_hook allow "$scratch/sdd/issues/task-1-report.md"
 expect_hook allow ".mulix/.runtime/$c/tests/features/task-1/api.feature"
 expect_hook deny ".mulix/.runtime/$c/tests/features/task-1/run.json"
 expect_hook allow "$scratch/verification/tests.log"
@@ -316,31 +317,30 @@ scripts=.claude/skills/subagent-driven-development/scripts
 ws=$(bash "$scripts/sdd-workspace" "$plan")
 case "$ws" in */.mulix/.runtime/$c/sdd/issues) ;; *) echo "FAIL: workspace $ws" >&2; exit 1 ;; esac
 [ "$(< "$ws/plan-path")" = "$plan" ]
+# Briefs, reports and review packages are scratch; the workspace keeps the ledger.
+sws=$(bash "$scripts/sdd-workspace" --scratch "$plan")
+[ "$sws" = "$scratch/sdd/issues" ] || { echo "FAIL: scratch workspace $sws" >&2; exit 1; }
 bash "$scripts/task-brief" "$plan" 1 >/dev/null
-cmp "$plan/01-greeter.md" "$ws/task-1-brief.md"
-expect_fail mulix state transition build-complete   # no execution method, no ledger
-mulix state set execution_method inline >/dev/null
+cmp "$plan/01-greeter.md" "$sws/task-1-brief.md"
+test ! -e "$ws/task-1-brief.md"
+expect_fail mulix state transition build-complete   # no ledger
+shown=$(mulix state show); grep -q '^execution: .*(default for the '"$flow"' track)$' <<<"$shown"
 base=$(git rev-parse HEAD)
-cp "$ws/task-1-brief.md" "$work/brief-before.md"
+cp "$sws/task-1-brief.md" "$work/brief-before.md"
 printf 'module fixture\n\ngo 1.27.0\n' > go.mod
 baseline_value="$work/baseline-value.go"
 printf 'package fixture\nfunc Value() int { return 0 }\n' > "$baseline_value"
 cp "$baseline_value" value.go
 cp "$work/value_test.go" value_test.go
 done_script=.claude/skills/executing-plans/scripts/task-done
-expect_fail bash "$done_script" "$plan" 1 "$base" -- true
-expect_fail bash "$done_script" "$plan" 1 "$base" -- mulix test receipt --task 1
+expect_fail bash "$done_script" "$plan" 1 "$base" -- true   # a native task takes no test command
 test ! -f "$ws/progress.md"
-cmp "$work/brief-before.md" "$ws/task-1-brief.md"
-grep -q 'lacks runner-generated green' "$ws/task-1-tests.log"
+cmp "$work/brief-before.md" "$sws/task-1-brief.md"
 
 # Negative probe: a passing candidate without a prior RED cannot close a task.
 cp "$spike/value.go" value.go
 mulix test run --task 1 --stage green --test unit:value_test.go:fixture#TestValue >/dev/null
-if premature_receipt=$(mulix test receipt --task 1 2>&1); then
-  printf 'FAIL: prematurely promoted source obtained a task receipt\n' >&2
-  exit 1
-fi
+premature_receipt=$(mulix guard build-complete 2>&1 || true)
 printf '%s\n' "$premature_receipt" | grep -F 'has no actual RED run'
 
 # Restore the fixture baseline, observe its behavior, then reuse only source.
@@ -352,22 +352,22 @@ ledger=$(bash "$scripts/progress-init" "$plan")
 printf '\n### Task 1\n\n- Step 1: verified — observed behavioral RED.\n' >> "$ledger"
 state_file="$change_dir/state.yaml"
 before_receipt=$(git hash-object --no-filters "$state_file")
-bash "$done_script" "$plan" 1 "$base" -- mulix test receipt --task 1 >/dev/null
+bash "$done_script" "$plan" 1 "$base" >/dev/null
 [ "$before_receipt" = "$(git hash-object --no-filters "$state_file")" ]
 cmp "$work/brief-before.md" "$plan/01-greeter.md"
-cmp "$work/brief-before.md" "$ws/task-1-brief.md"
+cmp "$work/brief-before.md" "$sws/task-1-brief.md"
 grep -Fxq "# SDD progress — plan: $plan" "$ledger"
 [ "$(sed -n '2p' "$ws/progress.md")" = "" ]
 grep -q '^## Execution context$' "$ws/progress.md"
 grep -q '^## Pre-flight$' "$ws/progress.md"
 grep -q '^## Task progress$' "$ws/progress.md"
 grep -q '^### Task 1$' "$ws/progress.md"
-receipt_id=$(mulix test receipt --task 1 --id-only)
-grep -Fxq -- "- Task 1: complete (receipt $receipt_id)" "$ws/progress.md"
-grep -q '^  - Evidence: \[test log\](task-1-tests.log)$' "$ws/progress.md"
-# No receipt or ledger entry can be created for an unapproved task.
+grep -Fxq -- "- Task 1: complete" "$ws/progress.md"
+grep -Fq -- '  - Evidence: latest GREEN/CHECK receipt in state' "$ws/progress.md"
+test ! -e "$ws/task-1-tests.log"
+# No ledger entry can be created for an unapproved task.
 cp "$ws/progress.md" "$work/ledger-before.md"
-expect_fail bash "$done_script" "$plan" 99 "$base" -- mulix test receipt --task 99
+expect_fail bash "$done_script" "$plan" 99 "$base"
 cmp "$work/ledger-before.md" "$ws/progress.md"
 expect_fail mulix state transition build-complete   # Task 2 not done, no reports
 base=$(git rev-parse HEAD)
@@ -388,9 +388,9 @@ mulix test run --task 2 --stage red --test integration:cli_test.go:fixture#TestG
 printf 'package main\nimport "fmt"\nfunc main(){fmt.Print("hello")}\n' > cmd/greet/main.go
 mulix test run --task 2 --stage green --test integration:cli_test.go:fixture#TestGreetingCLI >/dev/null
 before_receipt=$(git hash-object --no-filters "$state_file")
-bash "$done_script" "$plan" 2 "$base" -- mulix test receipt --task 2 >/dev/null
+bash "$done_script" "$plan" 2 "$base" >/dev/null
 [ "$before_receipt" = "$(git hash-object --no-filters "$state_file")" ]
-cmp "$plan/02-cli.md" "$ws/task-2-brief.md"
+cmp "$plan/02-cli.md" "$sws/task-2-brief.md"
 mulix state transition build-complete >/dev/null
 
 step verify
@@ -422,19 +422,14 @@ axes:
 blocking: []
 ```
 EOF
-mulix state set verify_result pass >/dev/null
-expect_fail mulix state transition verify-pass  # manual flag is not evidence
+expect_fail mulix state set verify_result pass   # retired: verification is the only verdict
+expect_fail mulix state transition verify-pass   # no verification yet
 mulix verify >/dev/null
 grep -Fq -- "- Input \"$spec\": SHA-256 " "$report"
 grep -Fq -- "- Input \"$plan/01-greeter.md\": SHA-256 " "$report"
 grep -Fq -- "- Input \"$plan/02-cli.md\": SHA-256 " "$report"
-record_review() {
-  local token
-  token=$(mulix review --dry-run | sed -n 's/^token: //p')
-  [ -n "$token" ]
-  mulix review --expect "$token" >/dev/null
-}
-expect_fail mulix guard verify-pass  # an old-style verdict is not a bound approval
+record_review() { mulix review >/dev/null; }
+expect_fail mulix state transition verify-pass  # the report's verdict is not bound yet
 record_review
 mulix state transition verify-pass >/dev/null
 

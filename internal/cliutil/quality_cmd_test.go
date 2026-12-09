@@ -73,10 +73,9 @@ func TestQualityCLIRealRedGreenVerifyAndStaleEvidence(t *testing.T) {
 	report := "docs/changes/quality/report.md"
 	qualityCLIFile(t, root, report, "# Delivery review\n```mulix-review\nreviewer: independent test reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 	qualityCommand(t, "state", "set", "report_path", report)
-	qualityCommand(t, "state", "set", "verify_result", "pass")
-	if _, err := runPresetCLI(t, "state", "transition", "verify-pass"); err == nil {
-		t.Fatal("manual verification flag accepted")
-	}
+	// The verdict is verification evidence alone; there is no flag to set.
+	rejectDeliveryCommand(t, "unknown or unsettable field", "state", "set", "verify_result", "pass")
+	rejectDeliveryCommand(t, "verification-evidence-current", "state", "transition", "verify-pass")
 	qualityCommand(t, "verify")
 	loaded, err := state.Load(root, s.Change)
 	if err != nil {
@@ -112,31 +111,19 @@ func TestQualityCLIRealRedGreenVerifyAndStaleEvidence(t *testing.T) {
 		t.Fatalf("failed archive cleared active: %q (%v)", active, err)
 	}
 }
-func TestQualityCLIReceiptIsReadOnlyAndRequiresCurrentInputs(t *testing.T) {
+func TestQualityCLITaskReceiptLivesInStateAndRequiresCurrentInputs(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	setupQualityCLI(t, root, "quality")
-	if _, err := runPresetCLI(t, "test", "receipt", "--task", "1"); err == nil {
-		t.Fatal("task without a run returned a receipt")
-	}
+	rejectTaskReceipt(t, 1, "lacks runner-generated green evidence")
 	realTaskEvidence(t, root)
-	file := filepath.Join(root, ".mulix", ".runtime", "quality", "state.yaml")
-	before, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := qualityCommand(t, "test", "receipt", "--task", "1")
-	if !strings.Contains(out, "green") || !strings.Contains(out, "receipt") {
-		t.Fatalf("closure did not identify the verified run: %s", out)
-	}
-	after, err := os.ReadFile(file)
-	if err != nil || string(after) != string(before) {
-		t.Fatalf("receipt lookup modified state: %v", err)
+	mustTaskReceipt(t, 1)
+	// The per-task receipt command is gone (ADR 0010); the guards read state.
+	if out, err := runPresetCLI(t, "test", "receipt", "--task", "1"); err == nil {
+		t.Fatalf("the retired receipt command still runs:\n%s", out)
 	}
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int {return 5}\n")
-	if _, err := runPresetCLI(t, "test", "receipt", "--task", "1"); err == nil {
-		t.Fatal("stale task receipt closed a changed implementation")
-	}
+	rejectTaskReceipt(t, 1, "stale")
 }
 
 func TestQualityCLIArchiveFailureReturnsToBuild(t *testing.T) {
@@ -191,7 +178,7 @@ func TestQualityCLIReviewBlockerAndReceiptFields(t *testing.T) {
 	// The final suite runs before the review (ADR 0006); the review itself
 	// refuses an approval that still lists a blocking finding.
 	qualityCommand(t, "verify")
-	rejectDeliveryCommand(t, "no blocking findings", "review", "--expect", reviewFixtureToken(t))
+	rejectDeliveryCommand(t, "no blocking findings", "review")
 	for _, field := range []string{"quality_runs", "guard_overrides"} {
 		if _, err := runPresetCLI(t, "state", "set", field, "pass"); err == nil {
 			t.Fatal("CLI allowed fabricated receipt field", field)
@@ -444,14 +431,12 @@ func TestIssueTaskRunRegistersItsTests(t *testing.T) {
 	if !check.Success || check.Reason != issueCheckReason || len(check.Tests) != 1 || check.Tests[0].Test != "fixture#TestExisting" {
 		t.Fatalf("CHECK receipt lost its test or reason: %+v", check)
 	}
-	if got := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only")); got != green.ID {
+	if got := mustTaskReceipt(t, 1); got != green.ID {
 		t.Fatalf("Task 1 closes with %q, want GREEN %s", got, green.ID)
 	}
 	// GREEN must prove what RED did.
 	qualityCommand(t, "test", "run", "--task", "1", "--stage", "green", "--test", value, "--test", "unit:value_test.go:fixture#TestExisting")
-	if out, err := runPresetCLI(t, "test", "receipt", "--task", "1"); err == nil || !strings.Contains(err.Error(), "different tests") {
-		t.Fatalf("GREEN with other tests closed the task: %v\n%s", err, out)
-	}
+	rejectTaskReceipt(t, 1, "different tests")
 }
 
 func TestLegacyTaskRunRefusesRuntimeTests(t *testing.T) {
@@ -556,28 +541,19 @@ func TestIssueTaskClosureRequiresLatestReceipt(t *testing.T) {
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Revised Check", "verification", "TestValue"))
 	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
 	fresh := latestIssueCheck(t, root, s)
+	// A line that names a receipt must name the latest one.
 	if out, err := runPresetCLI(t, "state", "transition", "build-complete"); err == nil || !strings.Contains(out, "plan-tasks-complete") || strings.Contains(out, "tdd-evidence-present") {
 		t.Fatalf("fresh CHECK %s reused closure for %s: %v\n%s", fresh.ID, old.ID, err, out)
 	}
-	writeClosure("- Task 1: complete")
-	if out, err := runPresetCLI(t, "state", "transition", "build-complete"); err == nil || !strings.Contains(out, "plan-tasks-complete") {
-		t.Fatalf("unversioned native closure accepted: %v\n%s", err, out)
-	}
-	if out := qualityCommand(t, "test", "receipt", "--task", "1", "--plan-path", s.TasksDir, "--id-only"); out != fresh.ID+"\n" {
-		t.Fatalf("receipt for selected plan = %q, want %s", out, fresh.ID)
-	}
-	otherPlan := t.TempDir()
-	if out, err := runPresetCLI(t, "test", "receipt", "--task", "1", "--plan-path", otherPlan, "--id-only"); err == nil || !strings.Contains(err.Error(), "not the current change's task directory") || out != "" {
-		t.Fatalf("receipt request for a foreign plan was not rejected: %q (%v)", out, err)
-	}
 	writeClosure("- Task 1: complete (receipt " + fresh.ID + ")")
-	// Even another successful attempt at the same version needs closure.
+	qualityCommand(t, "guard", "build-complete")
+	// The plain line names none: the guards take the latest receipt from state
+	// (ADR 0010), so a later successful attempt keeps the task closed.
+	writeClosure("- Task 1: complete")
 	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
-	if out, err := runPresetCLI(t, "state", "transition", "build-complete"); err == nil || !strings.Contains(out, "plan-tasks-complete") {
-		t.Fatalf("retry inherited the previous attempt's closure: %v\n%s", err, out)
+	if current := latestIssueCheck(t, root, s); mustTaskReceipt(t, 1) != current.ID || current.ID == fresh.ID {
+		t.Fatalf("the latest CHECK %s is not the task's receipt", current.ID)
 	}
-	current := latestIssueCheck(t, root, s)
-	writeClosure("- Task 1: complete (receipt " + current.ID + ")")
 	qualityCommand(t, "state", "transition", "build-complete")
 }
 
@@ -587,9 +563,9 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
 	issueTaskEvidence(t, root)
 	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-	green := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "1", "--id-only"))
-	check := strings.TrimSpace(qualityCommand(t, "test", "receipt", "--task", "2", "--id-only"))
-	closures := fmt.Sprintf("\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n", green, check)
+	green := mustTaskReceipt(t, 1)
+	check := mustTaskReceipt(t, 2)
+	closures := fmt.Sprintf("\n- Task 1: complete\n- Task 2: complete (receipt %s)\n", check)
 	workspace := ".mulix/.runtime/issue/sdd/issues"
 	read := func(rel string) string {
 		t.Helper()
@@ -602,8 +578,11 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 	if got := read(workspace + "/plan-path"); got != s.TasksDir+"\n" {
 		t.Fatalf("task reports and ledger disagree on plan identity: %q", got)
 	}
-	if !strings.Contains(read(workspace+"/task-1-report.md"), "Stage: green") {
-		t.Fatal("native runner did not report the observed GREEN in its workspace")
+	if green == "" {
+		t.Fatal("no GREEN receipt")
+	}
+	if _, err := os.Stat(filepath.Join(root, workspace, "task-1-report.md")); !os.IsNotExist(err) {
+		t.Fatalf("a task run wrote a runtime report; its receipt lives only in state: %v", err)
 	}
 	ledger := workspace + "/progress.md"
 	wrongPlan := filepath.Join(root, "outside", s.TasksDir)
@@ -615,7 +594,7 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 	qualityCLIFile(t, root, s.TasksDir+"/.draft.md", "temporary draft\n")
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md.bak", "editor backup\n")
 	qualityCLIFile(t, root, workspace+"/task-1-tests.log", "temporary execution noise\n")
-	qualityCommand(t, "test", "receipt", "--task", "1")
+	mustTaskReceipt(t, 1)
 
 	first, second, third := s.TasksDir+"/01-value.md", s.TasksDir+"/02-existing.md", s.TasksDir+"/03-final.md"
 	firstBody := read(first)
@@ -647,10 +626,8 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 		t.Run("task receipt "+m.name, func(t *testing.T) {
 			m.mutate()
 			defer m.reset()
-			if _, err := runPresetCLI(t, "test", "receipt", "--task", "1"); err == nil || !strings.Contains(err.Error(), "contract") {
-				t.Fatalf("old GREEN after %s: %v", m.name, err)
-			}
-			if _, err := runPresetCLI(t, "test", "receipt", "--task", "2"); err == nil {
+			rejectTaskReceipt(t, 1, "contract")
+			if _, err := taskReceipt(t, 2); err == nil {
 				t.Fatalf("old CHECK after %s", m.name)
 			}
 		})
@@ -674,7 +651,7 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 	}
 	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap+review("[remaining defect]"))
 	qualityCommand(t, "verify")
-	rejectDeliveryCommand(t, "no blocking findings", "review", "--expect", reviewFixtureToken(t))
+	rejectDeliveryCommand(t, "no blocking findings", "review")
 	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap+review("[]"))
 	qualityCommand(t, "verify")
 	if report := trackerRead(t, filepath.Join(root, s.ReportPath)); !strings.Contains(report, "#### Acceptance mapping results\n\n- AC-001: pass (`unit` `fixture#TestValue`)\n") {
@@ -694,9 +671,10 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 			t.Errorf("report lacks verified input path or digest for %s:\n%s", input.path, report)
 		}
 	}
+	// The report keeps the verify summary; task receipts live only in state.
 	for _, receipt := range loaded.QualityRuns {
-		if !strings.Contains(report, receipt.ID) {
-			t.Errorf("report lacks receipt %s", receipt.ID)
+		if strings.Contains(report, receipt.ID) != (receipt.Task == 0) {
+			t.Errorf("report and receipt %s (task %d) disagree", receipt.ID, receipt.Task)
 		}
 	}
 	recordFixtureReview(t)

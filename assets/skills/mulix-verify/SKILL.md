@@ -31,7 +31,7 @@ verify-fail`: explain the failing behavior and its task, and review nothing.
 
 ## Review once, on two axes
 
-1. Run `mulix review --dry-run` for the current subject and keep its token.
+1. Leave the delivery unchanged from here until step 5 records the verdict.
 2. Invoke `two-axis-review` with the branch's recorded starting commit as the
    fixed point and the spec plus task files as the spec source. It reviews
    every change since that commit, uncommitted and untracked files included.
@@ -59,14 +59,13 @@ verify-fail`: explain the failing behavior and its task, and review nothing.
    blocking: []
    deferred: []
    ```
-5. Run `mulix review --expect TOKEN`. It records `result: approved` or
-   `result: blocked` against the reviewed content. If the token no longer
-   matches, review the changed subject instead of blessing the new token.
+5. Run `mulix review`. It records the report's `result: approved` or
+   `result: blocked` against the current content. If the delivery changed
+   since the review, review the change instead of recording.
 
 ## Advance
 
-- **Approved:** `mulix guard verify-pass`, then `mulix state transition
-  verify-pass`; archive waits for `archive_confirmation`.
+- **Approved:** `mulix state transition verify-pass`.
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed
   finding in one batch, then this phase re-reviews.
 - **Blocked again on a re-review:** stop and report the findings. The human

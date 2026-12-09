@@ -70,7 +70,7 @@ func TestAmendmentKeepsArchivedHistoryReadOnly(t *testing.T) {
 	if !strings.Contains(view, "archived:      true") {
 		t.Fatalf("history cannot be read:\n%s", view)
 	}
-	rejectDeliveryCommand(t, "archived", "review", "--dry-run", "--change", s.Change)
+	rejectDeliveryCommand(t, "archived", "review", "--change", s.Change)
 	rejectDeliveryCommand(t, "archived", "amend", "specify", "--reason", "historic change", "--dry-run", "--change", s.Change)
 	if trackerRead(t, path) != before {
 		t.Fatal("migration rewrote a historical archive")

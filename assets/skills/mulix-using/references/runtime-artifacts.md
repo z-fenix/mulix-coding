@@ -9,10 +9,11 @@ Details behind `mulix-using`. Read the part you need.
   authored Karate sources, and `sdd/<plan>/` for execution records. Only build
   authors `tests/`; use `mulix test run` for task scope and `mulix verify` for
   final scope. Karate reports and rolling logs stay in scratch.
-- SDD uses the native files as needed: `plan-path`, `progress.md`,
-  `task-N-brief.md`, `task-N-report.md`, `task-N-tests.log`, and
-  `review-<base>..<head>.diff`, plus `sdd/.gitignore`. Keep the workspace
-  for guards and recovery; keep existing progress formats and RED/GREEN evidence.
+- A native plan's runtime workspace holds only what guards read: `plan-path`
+  and `progress.md`, plus `sdd/.gitignore`. Keep it for guards and recovery,
+  in its existing ledger format. Its `task-N-brief.md`, `task-N-report.md` and
+  `review-<base>..<head>.diff` go to `<scratch-dir>/sdd/<plan>/`
+  (`sdd-workspace --scratch`); receipts live in state.
 - Temporary companion files go under `<scratch-dir>/brainstorm/` in design;
   ad-hoc RED/rerun logs, build binaries and verification or migration material
   go under `<scratch-dir>/verification/` or `migrations/` in build/verify.

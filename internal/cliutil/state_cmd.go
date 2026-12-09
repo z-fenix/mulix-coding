@@ -50,7 +50,11 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("tasks_path:    %s\n", s.TasksPath)
 		fmt.Printf("design:        track=%s approved=%v path=%s\n", s.DesignTrack, s.DesignApproved, s.DesignPath)
 		fmt.Printf("spec_approved: %v\n", s.SpecApproved)
-		fmt.Printf("execution:     %s\n", s.ExecutionMethod)
+		if s.ExecutionMethod == "" && s.Execution() != "" {
+			fmt.Printf("execution:     %s (default for the %s track)\n", s.Execution(), s.DesignTrack)
+		} else {
+			fmt.Printf("execution:     %s\n", s.ExecutionMethod)
+		}
 		fmt.Printf("commit_authorized: %v\n", s.CommitAuthorized)
 		fmt.Printf("autonomous:    %v\n", s.Autonomous)
 		fmt.Printf("report_path:   %s\n", s.ReportPath)
@@ -58,12 +62,12 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("archived:      %v\n", s.Archived)
 		showIntegration(s.Integration)
 		if s.ReviewApproval != nil {
-			fmt.Printf("review_approval: recorded by %q (contract %s; validity checked at the guard)\n", s.ReviewApproval.Reviewer, s.ReviewApproval.Subject.Contract)
+			fmt.Printf("review_approval: recorded (contract %s; the verdict is in the report; validity checked at the guard)\n", s.ReviewApproval.Subject.Contract)
 		} else if !s.Archived {
 			fmt.Println("review_approval: not recorded")
 		}
 		if b := s.ReviewBlocked; b != nil && !s.Archived {
-			fmt.Printf("review_blocked: %d blocking findings by %q (validity checked at the guard)\n", len(b.Blocking), b.Reviewer)
+			fmt.Println("review_blocked: recorded (the findings are in the report; validity checked at the guard)")
 		}
 		if a := s.LatestAmendment(); a != nil {
 			fmt.Printf("amendments:    %d (latest %s -> %s; reason: %q; retired runs: %d)\n", len(s.Amendments), a.From, a.To, a.Reason, len(a.RetiredRuns))
@@ -281,7 +285,7 @@ func newStateSetFieldCmd() *cobra.Command {
 	var change string
 	cmd := &cobra.Command{
 		Use: "set <field> <value>", Short: "Set an allowed artifact-path or flag field without changing phase",
-		Long: "Set spec_path, tasks_path, report_path, design_track, design_path, design_approved, execution_method, spec_approved (specify only), commit_authorized (tasks or build only), verify_result or archive_confirmation. Use transition to advance phases.",
+		Long: "Set spec_path, tasks_path, report_path, design_track, design_path, design_approved, execution_method, spec_approved (specify only), commit_authorized (tasks or build only) or archive_confirmation. The specify exits record design_track, and execution_method defaults to the track's (inline for bounded, subagent-driven for architectural). mulix verify records verify_result. Use transition to advance phases.",
 		Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
@@ -364,13 +368,6 @@ func setField(s *flow.State, field, value string) error {
 			return fmt.Errorf("parallel execution needs commit_authorized: true, because each task is integrated as commits")
 		}
 		s.ExecutionMethod = flow.ExecutionMethod(value)
-	case "verify_result":
-		switch value {
-		case string(flow.VerifyPending), string(flow.VerifyPass), string(flow.VerifyFail):
-			s.VerifyResult = flow.VerifyResult(value)
-		default:
-			return fmt.Errorf("verify_result must be one of pending|pass|fail, got %q", value)
-		}
 	case "archive_confirmation":
 		switch value {
 		case string(flow.ArchivePending), string(flow.ArchiveConfirmed):

@@ -63,9 +63,7 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
         return cli('state', 'transition', event, ok=ok)
 
     def record_review():
-        preview = cli('review', '--dry-run')
-        token = next(line.removeprefix('token: ') for line in preview.splitlines() if line.startswith('token: '))
-        cli('review', '--expect', token)
+        cli('review')
 
     class Service(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -113,7 +111,7 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
 
             put(spec, '# Spec: the API keeps its behavior\n\n## Problem Statement\n\nAPI behavior can drift.\n\n## Solution\n\nKeep each endpoint\'s value.\n\n## User Stories\n\n1. As a client, I want each endpoint unchanged, so that I keep working.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Each endpoint returns its specified value.\n\n## Implementation Decisions\n\n- None.\n\n## Testing Decisions\n\n- **HTTP seam**: Karate scenarios against the local service.\n\n## Out of Scope\n\n- New endpoints.\n\n## Further Notes\n\n- None.\n')
             # Workflow v2: a bounded change's confirmed spec is its design.
-            state_set('design_track', 'bounded'); state_set('spec_approved', 'true')
+            state_set('spec_approved', 'true')
             transition('design-skipped')
             first = 'features/task-1/first case.feature'
             second = 'features/task-2/second.feature'
@@ -134,7 +132,7 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
                 dict(id='karate', format='karate-jsonl', karate=dict(version='2.1.5.RC1', sha256=jar_sha, environment='smoke', env=['SMOKE_URL'])),
                 dict(id='docs', format='json', cwd='.', command=[sys.executable, '-I', '-B', 'check-docs.py']),
             ])))
-            transition('tasks-complete'); state_set('execution_method', 'inline')
+            transition('tasks-complete')
             assert (root / runtime / 'tests').is_dir()
             for rel, name, endpoint, expected in [(first,'值保持不变','first',2),(second,'second','second',3),(final,'joined flow','joined',True)]:
                 put(runtime+'/tests/'+rel, f'''Feature: {endpoint}
@@ -155,9 +153,8 @@ And match response.value == {json.dumps(expected)}
             data = dict(first=0, second=0, joined=False)
             put('behavior.json', json.dumps(data))
             def receipt(n):
-                token = cli('test', 'receipt', '--task', n, '--plan-path', plan, '--id-only').strip()
-                assert len(token) == 32 and all(ch in '0123456789abcdef' for ch in token)
-                return f'- Task {n}: complete (receipt {token})\n'
+                # The receipt stays in state; the ledger line names none (ADR 0010).
+                return f'- Task {n}: complete\n'
 
             completions = []
             for n, key, value, file, name in [('1','first',2,first,'值保持不变'),('2','second',3,second,'second')]:
@@ -165,9 +162,7 @@ And match response.value == {json.dumps(expected)}
                 assert scenario_run('test','run','--task',n,'--stage','red','--test',test) == [(file,name,False)]
                 data[key] = value; put('behavior.json', json.dumps(data))
                 assert scenario_run('test','run','--task',n,'--stage','green','--test',test) == [(file,name,True)]
-                before = karate_runs()
                 completions.append(receipt(n))
-                assert karate_runs() == before, 'closure relaunched JAR'
             before = karate_runs()
             cli('test','run','--task','3','--stage','check','--test',ref('docs','check-docs.py','documented route'),
                 '--reason','check the actual API notes')

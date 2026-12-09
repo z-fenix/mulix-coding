@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -17,10 +18,21 @@ type ReviewSubject struct {
 	Design   string `yaml:"design,omitempty" json:"design,omitempty"`
 }
 
+// ReviewApproval binds the report's approved verdict to the content it
+// reviewed. The verdict itself lives only in the report (ADR 0010): Verdict
+// is its digest. Reviewer is read from states recorded before that.
 type ReviewApproval struct {
 	Subject  ReviewSubject `yaml:"subject" json:"subject"`
-	Reviewer string        `yaml:"reviewer" json:"reviewer"`
+	Verdict  string        `yaml:"verdict,omitempty" json:"verdict,omitempty"`
+	Reviewer string        `yaml:"reviewer,omitempty" json:"reviewer,omitempty"`
 	At       time.Time     `yaml:"at" json:"at"`
+}
+
+// Digest identifies a verdict's content: reviewer, result, axes and
+// findings, deferred ones included.
+func (v ReviewVerdict) Digest() string {
+	data, _ := json.Marshal([]any{"mulix.review-verdict.v1", v.Reviewer, v.Result, v.BlockedAxes, v.Blocking, v.Deferred})
+	return Digest(data)
 }
 
 func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
@@ -42,15 +54,35 @@ func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
 
 // ReviewBlock is a recorded two-axis review that found blocking findings in
 // its subject. It justifies returning to build while that subject is current.
+// Like an approval it binds the report's verdict by digest; Reviewer, Axes
+// and Blocking are read from states recorded before that.
 type ReviewBlock struct {
-	Subject  ReviewSubject `yaml:"subject" json:"subject"`
-	Reviewer string        `yaml:"reviewer" json:"reviewer"`
+	Subject ReviewSubject `yaml:"subject" json:"subject"`
+	Verdict string        `yaml:"verdict,omitempty" json:"verdict,omitempty"`
 	// Revision is the Git commit checked out when the verdict was recorded,
 	// the starting point of the incremental re-review. Empty outside Git.
 	Revision string    `yaml:"revision,omitempty" json:"revision,omitempty"`
+	Reviewer string    `yaml:"reviewer,omitempty" json:"reviewer,omitempty"`
 	Axes     []string  `yaml:"axes,omitempty" json:"axes,omitempty"`
-	Blocking []string  `yaml:"blocking" json:"blocking"`
+	Blocking []string  `yaml:"blocking,omitempty" json:"blocking,omitempty"`
 	At       time.Time `yaml:"at" json:"at"`
+}
+
+// BlockedVerdict reads the report's blocked verdict that block records. It
+// fails once the report holds a different verdict.
+func BlockedVerdict(p Project, block *ReviewBlock) (ReviewVerdict, error) {
+	v, err := CurrentReviewVerdict(p)
+	if err != nil {
+		return v, err
+	}
+	same := v.Digest() == block.Verdict
+	if block.Verdict == "" {
+		same = v.Reviewer == block.Reviewer && slices.Equal(v.Blocking, block.Blocking)
+	}
+	if v.Result != ReviewBlocked || !same {
+		return v, fmt.Errorf("the blocked review no longer applies: the report holds a different verdict")
+	}
+	return v, nil
 }
 
 func currentReviewReport(p Project) ([]byte, error) {
@@ -97,14 +129,8 @@ func ValidateBlockedReview(p Project, c Contract, block *ReviewBlock) error {
 	if block.Subject != subject {
 		return fmt.Errorf("the blocked review no longer applies: reviewed content or acceptance inputs changed")
 	}
-	v, err := CurrentReviewVerdict(p)
-	if err != nil {
-		return err
-	}
-	if v.Result != ReviewBlocked || v.Reviewer != block.Reviewer || !slices.Equal(v.Blocking, block.Blocking) {
-		return fmt.Errorf("the blocked review no longer applies: the report holds a different verdict")
-	}
-	return nil
+	_, err = BlockedVerdict(p, block)
+	return err
 }
 
 func ValidateContentReview(p Project, c Contract, approval *ReviewApproval) error {
@@ -118,12 +144,22 @@ func ValidateContentReview(p Project, c Contract, approval *ReviewApproval) erro
 	if approval.Subject != subject {
 		return fmt.Errorf("reviewed content or acceptance inputs changed; obtain a new review")
 	}
-	ref, err := CurrentReviewReference(p)
+	if approval.Verdict == "" {
+		ref, err := CurrentReviewReference(p)
+		if err != nil {
+			return err
+		}
+		if ref != approval.Reviewer {
+			return fmt.Errorf("reviewer no longer matches the recorded approval")
+		}
+		return nil
+	}
+	v, err := CurrentReviewVerdict(p)
 	if err != nil {
 		return err
 	}
-	if ref != approval.Reviewer {
-		return fmt.Errorf("reviewer no longer matches the recorded approval")
+	if v.Result != ReviewApproved || v.Digest() != approval.Verdict {
+		return fmt.Errorf("the report's review verdict changed since it was recorded; record it again with mulix review")
 	}
 	return nil
 }

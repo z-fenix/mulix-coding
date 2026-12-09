@@ -74,7 +74,7 @@ func TestV2BlockedReviewReturnsToBuild(t *testing.T) {
 	appendQualityCLIFile(t, root, blockedReportPath, "\n"+twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding))
 	// Writing the verdict is not recording it.
 	rejectDeliveryCommand(t, "verification-failed", "state", "transition", "verify-fail")
-	out := qualityCommand(t, "review", "--expect", reviewFixtureToken(t))
+	out := qualityCommand(t, "review")
 	if !strings.Contains(out, "blocked") {
 		t.Fatalf("blocked review was not reported as blocked: %s", out)
 	}
@@ -94,11 +94,15 @@ func TestV2BlockedReviewReturnsToBuild(t *testing.T) {
 	if s.Phase != flow.PhaseBuild || s.VerifyFailures != 1 || s.ReviewApproval != nil {
 		t.Fatalf("verify-fail did not return to build as a failure: phase %s, failures %d, approval %+v", s.Phase, s.VerifyFailures, s.ReviewApproval)
 	}
-	if s.ReviewBlocked == nil || len(s.ReviewBlocked.Blocking) != 1 || s.ReviewBlocked.Reviewer != "independent test reviewer" {
-		t.Fatalf("blocked review was not kept for the fix: %+v", s.ReviewBlocked)
+	// State keeps only the binding; the findings stay in the report (ADR 0010).
+	if b := s.ReviewBlocked; b == nil || b.Verdict == "" || b.Reviewer != "" || len(b.Blocking) != 0 || len(b.Axes) != 0 {
+		t.Fatalf("blocked review was not kept, as a binding only, for the fix: %+v", s.ReviewBlocked)
 	}
-	if out := qualityCommand(t, "state", "show"); !strings.Contains(out, `review_blocked: 1 blocking findings by "independent test reviewer"`) {
+	if out := qualityCommand(t, "state", "show"); !strings.Contains(out, "review_blocked: recorded (the findings are in the report") {
 		t.Fatalf("state show does not report the blocked review:\n%s", out)
+	}
+	if out := qualityCommand(t, "handoff"); !strings.Contains(out, "independent test reviewer") {
+		t.Fatalf("handoff does not read the blocked findings from the report:\n%s", out)
 	}
 }
 
@@ -142,7 +146,7 @@ func TestV2ReviewRejectsMalformedVerdicts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			qualityCLIFile(t, root, blockedReportPath, tc.verdict)
-			rejectDeliveryCommand(t, tc.reason, "review", "--expect", reviewFixtureToken(t))
+			rejectDeliveryCommand(t, tc.reason, "review")
 		})
 	}
 }

@@ -3,28 +3,14 @@ package cliutil
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-
-	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
-func reviewFixtureToken(t *testing.T, options ...string) string {
-	t.Helper()
-	out := qualityCommand(t, append([]string{"review", "--dry-run"}, options...)...)
-	for line := range strings.SplitSeq(out, "\n") {
-		if token, ok := strings.CutPrefix(line, "token: "); ok && token != "" {
-			return token
-		}
-	}
-	t.Fatalf("review did not show a token: %s", out)
-	return ""
-}
-
+// recordFixtureReview binds the report's verdict to the current content; one
+// command does it (ADR 0010).
 func recordFixtureReview(t *testing.T, options ...string) {
 	t.Helper()
-	token := reviewFixtureToken(t, options...)
-	qualityCommand(t, append([]string{"review", "--expect", token}, options...)...)
+	qualityCommand(t, append([]string{"review"}, options...)...)
 }
 
 func TestReviewApprovalSeparatesContentFromGitRevision(t *testing.T) {
@@ -40,13 +26,7 @@ func TestReviewApprovalSeparatesContentFromGitRevision(t *testing.T) {
 	qualityCLIFile(t, root, "new.txt", "new deliverable not staged\n")
 	qualityCommand(t, "verify")
 	rejectDeliveryCommand(t, "review-approval-current", "guard", "verify-pass")
-	path := state.PathFor(root, "quality")
-	before := trackerRead(t, path)
-	token := reviewFixtureToken(t)
-	if trackerRead(t, path) != before {
-		t.Fatal("review preview wrote state")
-	}
-	qualityCommand(t, "review", "--expect", token)
+	recordFixtureReview(t)
 	qualityCommand(t, "guard", "verify-pass")
 	deliveryGit(t, root, "add", "-A", "--", "removed.txt", "new.txt")
 	deliveryGit(t, root, "commit", "-qm", "same reviewed working tree")
@@ -74,14 +54,15 @@ func TestReviewApprovalBindsUntrackedDeliveryContents(t *testing.T) {
 func TestReviewApprovalCannotBeReplacedByRerunningTests(t *testing.T) {
 	root := chdirTemp(t)
 	prepareQualityVerification(t, root)
-	oldToken := reviewFixtureToken(t)
-	qualityCommand(t, "review", "--expect", oldToken)
+	recordFixtureReview(t)
 	qualityCommand(t, "verify")
 	qualityCommand(t, "guard", "verify-pass")
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int {return 2}\n// genuine review-subject change\n")
 	qualityCommand(t, "verify")
 	rejectDeliveryCommand(t, "review-approval-current", "state", "transition", "verify-pass")
-	rejectDeliveryCommand(t, "token", "review", "--expect", oldToken)
+	for _, retired := range []string{"--dry-run", "--expect"} {
+		rejectDeliveryCommand(t, "unknown flag", "review", retired, "TOKEN")
+	}
 	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
 }

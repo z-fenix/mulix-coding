@@ -86,8 +86,8 @@ the receipt retains the subprocess's actual nonzero exit. Tests, policy, spec
 and plan definitions stay stable between RED/GREEN. Keep native step progress
 in the SDD ledger; only legacy `tasks.md` normalizes checkbox-status edits.
 A task with no behavior to drive red uses `check` with a concrete `--reason`.
-The CLI saves receipts to existing state.yaml and summaries to task reports.
-Human prose or `state set verify_result pass` cannot substitute for execution.
+The CLI saves task receipts only to existing state.yaml; `mulix verify` adds
+its summary to the report. Human prose cannot substitute for execution.
 
 Record independent review in the native change's pinned
 `.mulix/.runtime/<change>/report.md`. For a legacy change use its existing
