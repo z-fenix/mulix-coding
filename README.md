@@ -112,6 +112,10 @@ workspace to the plan and writes its ledger, `progress.md`, with the plan as
 its first line; the workspace ignores itself in Git. Build appends one
 `- Task N: complete` line per closed task, with any rulings under it. New changes start with an empty
 `tests/`; it holds only authored Karate `.feature` entries and helpers.
+The spec, task cards, report, `tests/` and `specs/` are the change's record:
+archive commits them with the change, so they stay on the main branch after
+the merge. `state.yaml` and the `sdd/` ledger stay local; `mulix init` ignores
+`state.yaml` in the runtime directory's `.gitignore`.
 Visual companions, diagnostics, ad-hoc RED/rerun logs, verification tooling,
 migration manifests and build binaries go in private context-scoped system
 scratch. Put necessary command/output summaries in the existing ledger or report.
@@ -631,7 +635,9 @@ mulix integration target local main --expect TOKEN
 For a GitHub or GitLab delivery, use `integration target github` or `gitlab`
 with an explicit base, `--host` and `--project`. A replacement target requires
 a fresh preview and confirmation. After obtaining separate commit authorization
-and committing, run `mulix verify` if needed, then `mulix integration prepare`.
+and committing, run `mulix verify` if needed, commit the change's record, then
+run `mulix integration prepare`. Preparation refuses, listing the paths, while
+the record has changes Git has not committed, and pins HEAD as the candidate.
 For a GitHub or GitLab delivery on the tracker's own host, preparation prints
 a `Closes #N` line for the spec Issue and each active task Issue; put them in
 the request body so merging it closes those Issues.
@@ -639,9 +645,10 @@ Preparation checks the actual tested inputs against the commit, including
 authored tests; Git status and a matching HEAD alone are insufficient. Go
 suites fingerprint ignored Go build inputs and reject such inputs outside
 the commit. Keep other suite inputs and fixtures tracked, too; ignored
-external dependencies are not proof of a reproducible checkout. Reports,
-runtime state and execution ledgers are local evidence, not files that must
-be committed to verify their own receipt. If a
+external dependencies are not proof of a reproducible checkout. A commit
+that changes only the change's runtime directory, such as the record commit,
+keeps the verification current: runtime files are outside the implementation
+hash, and the contract and review bind their content. If a
 checkout filter changed the tested bytes, obtain verification on the exact
 committed inputs instead of forcing a match.
 
@@ -729,7 +736,8 @@ state.yaml bind physical project, change, spec/plan/policy, test files and sourc
 full streams live in private system scratch, while existing reports retain
 summaries and state retains per-test counts/identities and stream digests.
 
-Final verification also binds the report and Git revision. Source, policy,
+Final verification also binds the report and Git revision; a later revision
+that adds only the change's record still matches. Source, policy,
 contract or report changes stale normal verify/archive acceptance; only the
 legacy parser normalizes verified checkbox-only progress. `mulix verify` can refresh evidence in not-yet-archived
 archive phase after authorized finishing changes. If it fails there,

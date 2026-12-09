@@ -16,18 +16,18 @@ The route is a PR (GitLab: MR) into the default branch; with a local Markdown
 tracker, ask whether to merge locally, open a PR or keep the work.
 
 1. Preview the target recorded in state, or the tracker's host, project and
-   default branch from `mulix state show`:
+   default branch from `mulix state show` (likewise `gitlab`, `local main`):
    `mulix integration target github main --host H --project P --dry-run`
-   (`gitlab` likewise; `local main` for a local merge).
 2. Draft the PR title and body (below), then ask one question: push the
    change's branch and open this PR into that target. Show the target, the
    branch, its commits and the draft.
 3. On a clear yes, which covers that target, push and PR and nothing else:
    run the target with `--expect TOKEN`. Commit any remaining deliverable
-   inputs if commits are authorized, run `mulix verify` on that revision
-   unless the receipt is current, then `mulix integration prepare`, which
-   prints the `Closes` lines. Push, open the PR and record it with
-   `mulix integration link <number>`. Stage deliverable inputs only.
+   inputs if commits are authorized, and `mulix verify` that revision unless
+   the receipt is current. Then commit the change's record, its runtime
+   directory but `state.yaml`; the receipt stays current through that commit.
+   Run `mulix integration prepare` for the `Closes` lines, push, open the PR
+   and record it with `mulix integration link <number>`. Stage nothing else.
 
 ## Write the PR body
 
@@ -41,8 +41,8 @@ tracker, ask whether to merge locally, open a PR or keep the work.
 
 A PR or kept work is not archival: stay in archive until it merges, keeping
 the verified candidate checkout even after a squash. Review and verify a local
-merge whose result differs from the tested revision. Older pending work may
-use `--adopt` on prepare or link; adoption never invents approval or a merge.
+merge whose result differs from the tested revision. Older pending work may use
+`--adopt` on prepare or link; adoption never invents approval or a merge.
 
 ## Archive
 

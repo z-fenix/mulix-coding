@@ -423,7 +423,14 @@ view=$(mulix integration target local "$base_branch" --dry-run)
 token=$(printf '%s\n' "$view" | sed -n 's/^token: //p')
 [ -n "$token" ]
 mulix integration target local "$base_branch" --expect "$token" >/dev/null
-mulix integration prepare >/dev/null
+expect_fail mulix integration prepare  # the change's record is not committed
+git -c core.autocrlf=false add -A -- "$change_dir"
+git -c core.autocrlf=false commit -qm 'commit the change record'
+git ls-files --error-unmatch "$spec" "$report" >/dev/null
+if git ls-files --error-unmatch "$change_dir/state.yaml" >/dev/null 2>&1; then
+  echo "FAIL: state.yaml was committed with the record" >&2; exit 1
+fi
+mulix integration prepare >/dev/null  # a record-only commit keeps the receipt
 mulix state set archive_confirmation confirmed >/dev/null
 expect_fail mulix guard archived
 git -c core.autocrlf=false switch -q "$base_branch"

@@ -14,6 +14,7 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/guard"
 	"github.com/z-fenix/mulix-coding/internal/integration"
+	"github.com/z-fenix/mulix-coding/internal/layout"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
@@ -114,11 +115,19 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 			// The remote tracker is checked at the archived transition, not
 			// here (ADR 0010).
 			result, err := verifiedCommit(ctx, root, *s)
+			head := ""
+			if err == nil {
+				err = requireCommittedRecord(ctx, root, *s)
+			}
+			if err == nil {
+				// HEAD may add the change's record to the verified revision.
+				head, err = gitread.Commit(ctx, root, "HEAD")
+			}
 			if err != nil {
 				return err
 			}
 			snapshot := result.Snapshot
-			c := integration.Candidate{OID: snapshot.Revision, ReceiptID: result.ID, Checkout: snapshot.Project, Contract: snapshot.Contract, Tests: snapshot.Tests, Karate: snapshot.Karate, Adopted: adopt}
+			c := integration.Candidate{OID: head, ReceiptID: result.ID, Checkout: snapshot.Project, Contract: snapshot.Contract, Tests: snapshot.Tests, Karate: snapshot.Karate, Adopted: adopt}
 			old := s.Integration.Candidate
 			if old != nil && old.OID == c.OID && old.Checkout == c.Checkout && old.Contract == c.Contract && old.Tests == c.Tests && old.Karate == c.Karate {
 				return errIntegrationUnchanged
@@ -276,6 +285,34 @@ func showIntegration(s *integration.State) {
 	} else {
 		fmt.Println("integration_result: pending")
 	}
+}
+
+// requireCommittedRecord refuses a native change whose record (spec, task
+// cards, report, authored tests, design) under its runtime directory has
+// changes Git has not committed, so the record lands with the request.
+// state.yaml, which mulix keeps writing, and the sdd/ ledger stay local.
+func requireCommittedRecord(ctx context.Context, root string, s flow.State) error {
+	if s.ArtifactLayout != flow.RuntimeIssuesLayout {
+		return nil
+	}
+	dir := layout.ChangeRuntimeDir(s.Change)
+	changed, err := gitread.Output(ctx, root, "diff", "--no-renames", "--relative", "--name-only", "-z", "HEAD", "--", dir)
+	if err == nil {
+		var untracked []byte
+		untracked, err = gitread.Output(ctx, root, "ls-files", "-z", "--others", "--exclude-standard", "--", dir)
+		changed = append(changed, untracked...)
+	}
+	var pending []string
+	for rel := range strings.SplitSeq(string(changed), "\x00") {
+		if rel != "" && rel != dir+"/"+layout.StateFile && !strings.HasPrefix(rel, dir+"/"+layout.SddDir+"/") {
+			pending = append(pending, rel)
+		}
+	}
+	if err == nil && len(pending) > 0 {
+		slices.Sort(pending)
+		err = fmt.Errorf("commit the change's record before preparing; not committed: %s", strings.Join(pending, ", "))
+	}
+	return err
 }
 
 func verifiedCommit(ctx context.Context, root string, s flow.State) (quality.RunRecord, error) {

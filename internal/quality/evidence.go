@@ -288,7 +288,7 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 	if err != nil {
 		return err
 	}
-	if r.Snapshot != current {
+	if !currentSnapshot(p, r.Snapshot, current) {
 		return fmt.Errorf("verification is stale or belongs to another change/project; run mulix verify again")
 	}
 	policy, err := executionPolicy(p, c)

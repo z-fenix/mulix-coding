@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -38,7 +39,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	commit := func(message string) {
 		t.Helper()
 		deliveryGit(t, root, "add", "-A")
-		deliveryGit(t, root, "commit", "-qm", message)
+		deliveryGit(t, root, "commit", "-q", "--allow-empty", "-m", message)
 	}
 	// Setup happens once per project, before any change.
 	qualityCommand(t, "_setup", "--host", "claude", "--tracker", "github", "--hostname", "tracker.example.test", "--project", "team/project")
@@ -127,12 +128,20 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	preview = mulix(append(target, "--dry-run")...)
 	human("push and open the PR")
 	mulix(append(target, "--expect", token(preview))...)
-	commit("verified delivery")
-	mulix("verify")
+	commit("the change's record") // a record-only commit keeps the verification current
 	if prepared := mulix("integration", "prepare"); !strings.Contains(prepared, "Closes #") {
 		t.Fatalf("prepare should print the Closes lines:\n%s", prepared)
 	}
 	head := deliveryGit(t, root, "rev-parse", "HEAD")
+	tracked := deliveryGit(t, root, "ls-tree", "-r", "--name-only", head, "--", path.Dir(f.s.SpecPath))
+	for _, rel := range []string{f.s.SpecPath, f.s.ReportPath, f.s.TasksDir + "/01-value.md", f.s.TasksDir + "/02-existing.md"} {
+		if !slices.Contains(strings.Split(tracked, "\n"), rel) {
+			t.Errorf("the request lacks the change's record %s:\n%s", rel, tracked)
+		}
+	}
+	if strings.Contains(tracked, "state.yaml") {
+		t.Errorf("state.yaml, which mulix keeps writing, was committed:\n%s", tracked)
+	}
 	pull := func(status string, merged bool, mergedAt string) {
 		qualityCLIFile(t, f.fake, "pull.json", fmt.Sprintf(`{"id":700,"number":5,"state":%q,"merged":%t,"merged_at":%s,"merge_commit_sha":%q,"head":{"sha":%q},"base":{"ref":"main","repo":{"id":42,"full_name":"team/project"}}}`, status, merged, mergedAt, head, head))
 	}

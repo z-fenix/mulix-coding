@@ -191,8 +191,11 @@ func prepareLocalArchiveFixture(t *testing.T, root string, options ...string) {
 	deliveryGit(t, root, "switch", "-qc", "feature")
 	deliveryGit(t, root, "add", "-A")
 	deliveryGit(t, root, "commit", "-qm", "fixture delivery")
-	candidate := deliveryGit(t, root, "rev-parse", "HEAD")
 	qualityCommand(t, append([]string{"verify"}, options...)...)
+	// Archive commits the change's record after the final verification.
+	deliveryGit(t, root, "add", "-A", "--", ".mulix/.runtime")
+	deliveryGit(t, root, "commit", "-q", "--allow-empty", "-m", "fixture record")
+	candidate := deliveryGit(t, root, "rev-parse", "HEAD")
 	recordDeliveryTarget(t, "local", "main", options...)
 	qualityCommand(t, append([]string{"integration", "prepare"}, options...)...)
 	deliveryGit(t, root, "merge-base", "--is-ancestor", before, candidate)

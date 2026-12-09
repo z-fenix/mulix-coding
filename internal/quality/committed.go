@@ -19,7 +19,12 @@ type committedEntry struct{ mode, oid string }
 
 func CheckCommittedInputs(ctx context.Context, p Project, c Contract, expected Snapshot) error {
 	head, err := gitread.Commit(ctx, p.Root, "HEAD")
-	if err != nil || head != expected.Revision {
+	same := false
+	if err == nil {
+		// HEAD may add the change's record to the verified revision.
+		same, err = RecordOnlyChange(ctx, p, expected.Revision, head)
+	}
+	if err != nil || !same {
 		return fmt.Errorf("verification must match the current committed Git revision")
 	}
 	ignored, err := ignoredGoInputs(ctx, p, c, 0)
@@ -120,7 +125,7 @@ func CheckCommittedInputs(ctx context.Context, p Project, c Contract, expected S
 	if err != nil {
 		return err
 	}
-	if live != expected {
+	if !currentSnapshot(p, expected, live) {
 		return fmt.Errorf("verification inputs changed; verify the exact committed candidate again")
 	}
 	return nil
