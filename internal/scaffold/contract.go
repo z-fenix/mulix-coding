@@ -22,7 +22,11 @@ import (
 //
 // 4: new changes pin the runtime-issues-v2 layout (ADR 0009), whose
 // documents and Issue timeline contract-3 binaries would misread.
-const CLIContract = 4
+//
+// 5: a native task may record several RED->GREEN slices (ADR 0011). A
+// contract-4 binary would refuse a GREEN that names more tests than its RED
+// and would accept a RED whose named tests partly pass.
+const CLIContract = 5
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.

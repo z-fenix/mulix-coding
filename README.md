@@ -740,12 +740,17 @@ rest of a suite surface at `mulix verify`, which returns the change to build.
   reviewer identity authentication or authorization to commit, push or merge.
 
 ```sh
-# Build phase, after writing the behavior test (native: name the tests):
+# Build phase, one slice at a time: write a test, then (native: name the tests)
 mulix test run --task 1 --stage red --test unit:value_test.go:example.com/m#TestValue
 # Implement without changing the test or approved contract, then:
 mulix test run --task 1 --stage green --test unit:value_test.go:example.com/m#TestValue
+# The next slice's GREEN names its new test and every test the task named before:
+mulix test run --task 1 --stage red --test unit:value_test.go:example.com/m#TestZero
+mulix test run --task 1 --stage green --test unit:value_test.go:example.com/m#TestValue \
+  --test unit:value_test.go:example.com/m#TestZero
 # Close each verified task in the ledger the first run wrote: - Task 1: complete
-# A reasoned documentation task uses --stage check.
+# A documentation task, or behavior delivered before the change was
+# registered, uses --stage check --reason; mulix verify lists those tasks.
 mulix state transition build-complete
 # Map each AC to its tests in report_path, run the suites, then obtain one
 # whole-change review, write its verdict and bind it to the reviewed content.
@@ -755,8 +760,13 @@ mulix state transition verify-pass
 # Archive asks once to push and open the PR; the merge is the human's.
 ```
 
-A successful RED command means the runner observed a real mapped test failure;
-it retains the subprocess's nonzero exit. Infrastructure failures, empty suites,
+A task records one RED→GREEN per slice ([ADR 0011](docs/adr/0011-slice-evidence.md)).
+A successful RED means the runner observed every named test fail; a test that
+passes before the implementation tests existing behavior. A GREEN names every
+test of its RED and of the task's previous GREEN, and is refused once the RED's
+test files change. The task closes on its latest GREEN. Receipts recorded
+before slices keep the rules they were recorded under. A RED retains the
+subprocess's nonzero exit. Infrastructure failures, empty suites,
 all-skipped/missing mapped tests, malformed streams and false PASS text fail
 closed. Incomplete/failed retries supersede old successes. Corrective
 `verify-fail` and new `build-complete` cycles invalidate earlier final verification

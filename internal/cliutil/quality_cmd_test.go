@@ -433,9 +433,22 @@ func TestIssueTaskRunRegistersItsTests(t *testing.T) {
 	if got := mustTaskReceipt(t, 1); got != green.ID {
 		t.Fatalf("Task 1 closes with %q, want GREEN %s", got, green.ID)
 	}
-	// GREEN must prove what RED did.
+	// A GREEN may name more tests than its RED, never fewer (ADR 0011).
 	qualityCommand(t, "test", "run", "--task", "1", "--stage", "green", "--test", value, "--test", "unit:value_test.go:fixture#TestExisting")
-	rejectTaskReceipt(t, 1, "different tests")
+	loaded, err = state.Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wider, _ := quality.Latest(loaded.QualityRuns, 1, "green")
+	if got := mustTaskReceipt(t, 1); got != wider.ID {
+		t.Fatalf("Task 1 closes with %q, want the wider GREEN %s", got, wider.ID)
+	}
+	if out, err := runPresetCLI(t, "test", "run", "--task", "1", "--stage", "green", "--test", "unit:value_test.go:fixture#TestExisting"); err == nil || !strings.Contains(err.Error(), "names every test its RED") {
+		t.Fatalf("a GREEN without its RED's test ran: %v\n%s", err, out)
+	}
+	if got := mustTaskReceipt(t, 1); got != wider.ID {
+		t.Fatalf("a refused GREEN replaced the receipt: %q", got)
+	}
 }
 
 // A suite that ignores MULIX_TESTS still runs whole: the receipt is judged
@@ -644,7 +657,10 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 	qualityCommand(t, "verify")
 	rejectDeliveryCommand(t, "no blocking findings", "review")
 	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap+review("[]"))
-	qualityCommand(t, "verify")
+	// Verify names the tasks that close without a RED (ADR 0011).
+	if out := qualityCommand(t, "verify"); !strings.Contains(out, "Tasks closed by CHECK, without a RED; weigh each reason:\n- Task 2: CHECK "+check+": "+issueCheckReason+"\n") || strings.Contains(out, "- Task 1: CHECK") {
+		t.Fatalf("verify did not list the CHECK-closed tasks:\n%s", out)
+	}
 	if report := trackerRead(t, filepath.Join(root, s.ReportPath)); !strings.Contains(report, "#### Acceptance mapping results\n\n- AC-001: pass (`unit` `fixture#TestValue`)\n") {
 		t.Fatalf("verify did not append the acceptance results:\n%s", report)
 	}

@@ -41,9 +41,10 @@ task, and review nothing.
 3. Give each axis a fresh subagent that reviews directly: its own axis, no
    `two-axis-review` call, no further agents. Without subagents, run the axes
    one after the other here. Standards checks the documented standards. Spec
-   gets the acceptance results `mulix verify` appended and judges what the
-   runner cannot: whether each test asserts its AC, missing or wrong behavior,
-   behavior beyond the spec, and whether each ruling in the ledger holds.
+   gets the acceptance results `mulix verify` appended and the tasks it lists
+   as closed by CHECK, and judges what the runner cannot: whether each test
+   asserts its AC, missing or wrong behavior, behavior beyond the spec, whether
+   each CHECK's reason holds, and whether each ruling in the ledger holds.
    **Re-review:** give both axes the handoff's blocking findings and the diff
    since its revision; they confirm each finding resolved and review only
    that increment.

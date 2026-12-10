@@ -40,21 +40,26 @@ decision; the existing approval does not stretch.
 ## The loop, per task
 
 **REQUIRED SUB-SKILL:** `tdd`. Test only at the seams the spec's Testing
-Decisions or the task card name.
+Decisions or the task card name. Build the task one slice, one behavior, at
+a time.
 
-1. Write the behavior test, run `mulix test run --task N --stage red --test
-   <suite>:<file>:<identity>` (one `--test` per test) and observe its
-   failure, implement, then rerun it with `--stage green`. Keep inputs,
-   policy and the named tests the same across the pair; an infrastructure
-   failure is not RED. A documentation task runs `--stage check --reason
-   "<why>"` with the tests that check it. Reusing prototype source follows
-   [promotion](references/promotion.md).
-2. Close the task: append `- Task N: complete` to the ledger its first run
+1. Write the slice's test and run `mulix test run --task N --stage red
+   --test <suite>:<file>:<identity>` (one `--test` per test). Every named
+   test must fail for the missing behavior; an infrastructure failure is not
+   RED. Implement only that behavior, then run `--stage green` naming this
+   slice's tests and every test the task named before. Don't edit a test
+   between its RED and GREEN. Repeat for the task's next behavior.
+2. Wrote code before its test? Delete it and start the slice from the test;
+   never break code to get a RED. Behavior delivered before this change was
+   registered closes with `--stage check --reason "<where it was delivered>"`
+   naming the tests that cover it, as does a documentation task. Reusing
+   prototype source follows [promotion](references/promotion.md).
+3. Close the task: append `- Task N: complete` to the ledger its first run
    wrote (`mulix handoff` names it), then one indented
    `- Ruling: <decision>; if wrong: <cost>` line per decision you made on
    the human's behalf. The guards take the task's latest receipt from state;
    a missing or stale receipt is not completion.
-3. With commit authorization, commit the task's changes on the change's
+4. With commit authorization, commit the task's changes on the change's
    branch.
 
 Then run `mulix handoff` for the next ready task. After an amendment, resume

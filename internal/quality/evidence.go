@@ -120,14 +120,25 @@ func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Ta
 		if err := validateReceiptInputs(c, red, retained && equivalentNativeTaskInputs(p, c, red, current)); err != nil {
 			return green, err
 		}
-		if red.ID == green.ID || red.Finished.After(green.Started) || red.Snapshot.Project != green.Snapshot.Project || red.Snapshot.Change != green.Snapshot.Change || red.Snapshot.Contract != green.Snapshot.Contract || red.Snapshot.Tests != green.Snapshot.Tests || red.Snapshot.Karate != green.Snapshot.Karate {
+		// A sliced GREEN may name more tests than its RED, so its test
+		// inputs differ; its RED's own test files are checked instead.
+		sliced := slicedReceipt(c, red) && slicedReceipt(c, green)
+		if red.ID == green.ID || red.Finished.After(green.Started) || red.Snapshot.Project != green.Snapshot.Project || red.Snapshot.Change != green.Snapshot.Change || red.Snapshot.Contract != green.Snapshot.Contract || (!sliced && red.Snapshot.Tests != green.Snapshot.Tests) || red.Snapshot.Karate != green.Snapshot.Karate {
 			return green, fmt.Errorf("task %d needs RED before GREEN for the same project, contract, tests and runtime", task.Number)
 		}
 		if red.Snapshot.Source == green.Snapshot.Source {
 			return green, fmt.Errorf("task %d has no implementation change between RED and GREEN", task.Number)
 		}
-		if !slices.Equal(red.Tests, green.Tests) {
-			return green, fmt.Errorf("task %d ran different tests for RED and GREEN", task.Number)
+		if !sliced {
+			if !slices.Equal(red.Tests, green.Tests) {
+				return green, fmt.Errorf("task %d ran different tests for RED and GREEN", task.Number)
+			}
+		} else if missing := missingTests(green.Tests, red.Tests); len(missing) > 0 {
+			return green, fmt.Errorf("task %d's GREEN %s does not name every test its RED %s named: %s", task.Number, green.ID, red.ID, testList(missing))
+		} else if requireCurrent {
+			if err := redTestsUnchanged(p, c, red); err != nil {
+				return green, err
+			}
 		}
 	}
 	return green, nil
