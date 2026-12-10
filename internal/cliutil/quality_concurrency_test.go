@@ -35,9 +35,12 @@ func TestQualityStageChild(t *testing.T) {
 	os.Exit(2)
 }
 
+// waitQualityReady waits for the paused suite to start. A run reaches it
+// only after the suites before it, such as a fixture's go test build, which a
+// slow Windows runner can take well over five seconds to finish.
 func waitQualityReady(t *testing.T, sync string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(filepath.Join(sync, "ready")); err == nil {
 			return
