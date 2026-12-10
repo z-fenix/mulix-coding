@@ -56,6 +56,19 @@ func newVerifyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&change, "change", "", "change id (must match effective session context)")
 	return cmd
 }
+
+// printCheckedTasks lists the tasks that close on a CHECK, which has no RED,
+// so the Spec axis and the PR's Evidence can weigh each reason (ADR 0011).
+func printCheckedTasks(checked []quality.CheckedTask) {
+	if len(checked) == 0 {
+		return
+	}
+	fmt.Println("\nTasks closed by CHECK, without a RED; weigh each reason:")
+	for _, c := range checked {
+		fmt.Printf("- Task %d: CHECK %s: %s\n", c.Task, c.ID, c.Reason)
+	}
+}
+
 func replaceRun(s *flow.State, record quality.RunRecord) {
 	var records []quality.RunRecord
 	for _, old := range s.QualityRuns {
@@ -220,6 +233,11 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		if contract, err = contract.ForRun(p, task, stage, req.tests, req.reason); err != nil {
 			return err
 		}
+		// Refuse a run that would break the task's slice record before it
+		// replaces the earlier receipt (ADR 0011).
+		if err := quality.CheckSlice(p, contract, initial.QualityRuns, task, stage, req.tests); err != nil {
+			return err
+		}
 	}
 	if err := quality.ValidateMapping(contract, policy); err != nil {
 		return err
@@ -350,6 +368,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		return nil
 	}, nil)
 	fmt.Print(quality.Summary(record))
+	if task == 0 {
+		printCheckedTasks(quality.CheckedTasks(contract, initial.QualityRuns))
+	}
 	for _, b := range quality.SuitesBeyondNamed(record) {
 		fmt.Printf("note: suite %s ran %d test(s) beyond the %d this run names; its command can read %s to run only the named tests\n", b.Suite, b.Extra, b.Named, quality.TestsEnv)
 	}

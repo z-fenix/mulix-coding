@@ -46,7 +46,16 @@ type SuiteResult struct {
 	EventDigest    string       `yaml:"events_sha256,omitempty" json:"events_sha256,omitempty"`
 }
 
-const RunRecordSchema = "mulix.run.v2"
+// RunRecordSchema marks the rules a receipt was recorded under. A v3 RED or
+// GREEN of a native task is judged by its slice (ADR 0011): every test a RED
+// names fails, and a GREEN names at least its RED's tests. Receipts recorded
+// under v2 or earlier keep the rules they were recorded under.
+const RunRecordSchema = "mulix.run.v3"
+
+// slicedReceipt reports whether r is judged by the slice rules.
+func slicedReceipt(c Contract, r RunRecord) bool {
+	return c.native != nil && r.Task != 0 && r.Schema == RunRecordSchema
+}
 
 type RunRecord struct {
 	Schema            string          `yaml:"schema,omitempty" json:"schema,omitempty"`
@@ -496,10 +505,14 @@ func outcome(c Contract, r RunRecord) error {
 		}
 		results[suite.ID] = statuses
 	}
+	var passedOnRed []string
 	for _, tc := range receiptCases(c, r) {
 		status := results[tc.Suite][tc.Test]
 		if status == "" || status == "skip" {
 			return fmt.Errorf("mandatory case %s (%s) was absent or skipped", tc.ID, tc.Test)
+		}
+		if status == "pass" && r.Stage == "red" {
+			passedOnRed = append(passedOnRed, tc.Test)
 		}
 		if status == "fail" {
 			mappedFailure = true
@@ -507,6 +520,9 @@ func outcome(c Contract, r RunRecord) error {
 				return fmt.Errorf("case %s failed", tc.ID)
 			}
 		}
+	}
+	if len(passedOnRed) > 0 && slicedReceipt(c, r) {
+		return fmt.Errorf("RED requires every named test to fail, but %s passed: a test that passes before the implementation tests existing behavior", strings.Join(passedOnRed, ", "))
 	}
 	if r.Stage == "red" && !mappedFailure {
 		return fmt.Errorf("RED requires an actually failing mapped test")
@@ -517,6 +533,7 @@ func outcome(c Contract, r RunRecord) error {
 	return nil
 }
 func Run(ctx context.Context, p Project, c Contract, policy Policy, task int, stage, scratch string) (record RunRecord, err error) {
+	record.Schema = RunRecordSchema
 	record.Task = task
 	record.Stage = stage
 	record.Started = time.Now().UTC()

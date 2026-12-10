@@ -59,6 +59,25 @@ func TestQualityProcess(t *testing.T) {
 		for _, name := range []string{"fixture#TestValue", "fixture#TestZero", "fixture#TestOther"} {
 			fmt.Printf("{\"name\":%q,\"status\":\"pass\"}\n", name)
 		}
+	case "slices":
+		// Each named test passes once value.go carries its marker; the
+		// suite runs only the named tests, or all of them at verify.
+		data, _ := os.ReadFile("value.go")
+		names := []string{"fixture#TestValue", "fixture#TestZero"}
+		if named, ok := os.LookupEnv(TestsEnv); ok {
+			names = strings.Split(named, "\n")
+		}
+		failed := false
+		for _, name := range names {
+			status := "pass"
+			if !strings.Contains(string(data), "done:"+name) {
+				status, failed = "fail", true
+			}
+			fmt.Printf("{\"name\":%q,\"status\":%q}\n", name, status)
+		}
+		if failed {
+			os.Exit(1)
+		}
 	case "fail":
 		event("fail")
 		os.Exit(1)

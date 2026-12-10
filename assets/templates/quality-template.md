@@ -86,13 +86,17 @@ tracked plus nonignored untracked files; non-Git projects scan regular files.
 Ignored application inputs and external services/dependencies are not fully
 bound: promote important inputs to tracked files and qualify externally in CI.
 
-Use `mulix test run --task N --stage red --test <suite>:<file>:<identity>`,
-then implement, then the same command with `--stage green`.
-A successful RED command exits zero because it observed the required test failure;
-the receipt retains the subprocess's actual nonzero exit. Tests, policy, spec
-and plan definitions stay stable between RED/GREEN. Keep native step progress
-in the SDD ledger; only legacy `tasks.md` normalizes checkbox-status edits.
-A task with no behavior to drive red uses `check` with a concrete `--reason`.
+Build a task one slice at a time: write a test, run `mulix test run --task N
+--stage red --test <suite>:<file>:<identity>`, implement, then run `--stage
+green` naming that test and every test the task named before. Every test a RED
+names must fail; a GREEN names every test of its RED and of the task's previous
+GREEN, and the RED's test files may not change before it. A successful RED
+command exits zero because it observed the required failures; the receipt
+retains the subprocess's actual nonzero exit. Policy, spec and plan definitions
+stay stable between a RED and its GREEN. Keep native step progress in the SDD
+ledger; only legacy `tasks.md` normalizes checkbox-status edits. A task with no
+behavior to drive red, or behavior delivered before the change was registered,
+uses `check` with a concrete `--reason`; `mulix verify` lists those tasks.
 The CLI saves task receipts only to existing state.yaml; `mulix verify` adds
 its summary to the report. Human prose cannot substitute for execution.
 
