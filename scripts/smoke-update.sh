@@ -177,6 +177,7 @@ cp "$conflict/.mulix/.installed/$rel" "$work/base-before.md"
 for n in 1 2; do
   expect_update_fail "$conflict"
   grep -q conflicted "$work/failure.log"
+  grep -q 'the local template uses a retired format' "$work/failure.log"
   cmp "$work/local-before.md" "$conflict/$rel"
   cmp "$work/base-before.md" "$conflict/.mulix/.installed/$rel"
   refute -q '^<<<<<<< incoming (mulix)' "$conflict/$rel"
@@ -192,6 +193,15 @@ assert b'<<<<<<< incoming (mulix)' in candidate.read_bytes()
 assert (candidate.parent / 'incoming.md').is_file()
 local = root / rel
 local.write_bytes(b'# Resolved by human\n' + local.read_bytes().split(b'\n', 1)[1])
+PY
+# A resolution the spec parser could not read is refused; pending stays.
+expect_update_fail "$conflict" --accept "$rel"
+grep -q 'does not have the shape mulix reads' "$work/failure.log"
+cmp "$work/base-before.md" "$conflict/.mulix/.installed/$rel"
+"$python_bin" -I - "$conflict/$rel" <<'PY'
+import pathlib, sys
+local = pathlib.Path(sys.argv[1])
+local.write_bytes(b'# Spec: Resolved by human\n' + local.read_bytes().split(b'\n', 1)[1])
 PY
 cp "$conflict/$rel" "$work/accepted.md"
 update "$conflict" --accept "$rel" > "$work/accept.log"

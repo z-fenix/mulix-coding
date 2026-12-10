@@ -10,6 +10,14 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/z-fenix/mulix-coding/internal/quality"
+)
+
+// The templates a parser reads: a project's resolution must keep their shape.
+const (
+	specTemplateRel = ".mulix/templates/spec-template.md"
+	taskTemplateRel = ".mulix/templates/issue-task-template.md"
 )
 
 func conflictContentID(base, incoming, local []byte) string {
@@ -121,7 +129,29 @@ func (r *updateRun) writeConflictCandidate(id string, merged, incoming []byte) (
 }
 
 func (r *updateRun) reportPendingConflict(rel string, p pendingUpdate) {
-	r.result.Conflicted = append(r.result.Conflicted, rel+" (candidate: "+p.Candidate+")")
+	entry := rel + " (candidate: " + p.Candidate + ")"
+	if check := templateShapeCheck(rel); check != nil {
+		// A template rewritten in a retired format cannot be merged line by
+		// line: point at the new skeleton instead of the marked-up merge.
+		if local, exists, err := readInstalledFile(r.opts.Root, rel); err == nil && exists {
+			if problems := check(local); len(problems) > 0 {
+				entry += "; the local template uses a retired format (" + strings.Join(problems, "; ") + "): start from " + path.Join(path.Dir(p.Candidate), "incoming.md") + " and carry the project's prompts into its sections"
+			}
+		}
+	}
+	r.result.Conflicted = append(r.result.Conflicted, entry)
+}
+
+// templateShapeCheck returns the structure check for a template a parser
+// reads, or nil for any other managed file.
+func templateShapeCheck(rel string) func([]byte) []string {
+	switch managedPathIdentity(rel) {
+	case managedPathIdentity(specTemplateRel):
+		return quality.SpecTemplateProblems
+	case managedPathIdentity(taskTemplateRel):
+		return quality.TaskTemplateProblems
+	}
+	return nil
 }
 
 func hasToolConflictMarkers(data []byte) bool {
@@ -154,6 +184,11 @@ func (r *updateRun) acceptanceContent(rel string, incoming managedFile) (pending
 	}
 	if hasToolConflictMarkers(local) {
 		return p, nil, fmt.Errorf("scaffold: %s still contains mulix conflict markers", rel)
+	}
+	if check := templateShapeCheck(rel); check != nil {
+		if problems := check(local); len(problems) > 0 {
+			return p, nil, fmt.Errorf("scaffold: resolved %s does not have the shape mulix reads; fix it and run --accept again (the pending update is kept): %s", rel, strings.Join(problems, "; "))
+		}
 	}
 	return p, local, nil
 }
