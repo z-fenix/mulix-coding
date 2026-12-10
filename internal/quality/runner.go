@@ -191,6 +191,7 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 	}
 	var inv karateInvocation
 	var cwd string
+	var env []string
 	var err error
 	argv := s.Command
 	if s.Format == KarateFormat {
@@ -206,6 +207,11 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 	} else {
 		cwd, err = SafeDir(p.Root, s.CWD)
 		if err != nil {
+			return fail(err)
+		}
+		// Start from the environment exec gives a command run in cwd, which
+		// on POSIX points PWD there; setting Env would otherwise drop that.
+		if env, err = suiteEnv((&exec.Cmd{Dir: cwd}).Environ(), c, s.ID, task); err != nil {
 			return fail(err)
 		}
 	}
@@ -229,6 +235,8 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 	cmd.Dir = cwd
 	if s.Format == KarateFormat {
 		cmd.Env = inv.Env
+	} else {
+		cmd.Env = env
 	}
 	cmd.WaitDelay = 2 * time.Second
 	stdoutCapture := &boundedFile{file: stdout, left: outputLimit}
@@ -301,6 +309,75 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 	}
 	return r
 }
+
+// TestsEnv is the variable through which a task run hands each suite the
+// identities of the tests it names there, one per line, exactly as the suite
+// reports them. A suite command may read it to run only those tests. Final
+// verification never sets it, so every suite runs whole.
+const TestsEnv = "MULIX_TESTS"
+
+// suiteEnv is the environment a non-Karate suite runs with: the caller's
+// without any inherited TestsEnv, plus, in a task run, the tests the run
+// names in this suite.
+func suiteEnv(environ []string, c Contract, suite string, task int) ([]string, error) {
+	env := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return name == TestsEnv || runtime.GOOS == "windows" && strings.EqualFold(name, TestsEnv)
+	})
+	if task == 0 {
+		return env, nil
+	}
+	var names []string
+	for _, tc := range c.SelectedCases(task) {
+		if tc.Suite != suite {
+			continue
+		}
+		if strings.ContainsAny(tc.Test, "\r\n") {
+			return nil, fmt.Errorf("test identity %q spans lines; %s carries one identity per line", tc.Test, TestsEnv)
+		}
+		names = append(names, tc.Test)
+	}
+	return append(env, TestsEnv+"="+strings.Join(names, "\n")), nil
+}
+
+// SuiteBreadth is a suite that ran tests a task run did not name.
+type SuiteBreadth struct {
+	Suite        string
+	Named, Extra int
+}
+
+// SuitesBeyondNamed lists the non-Karate suites of a native task run that
+// executed tests the run did not name: their command ignores TestsEnv and
+// still runs whole. The receipt is judged the same either way.
+func SuitesBeyondNamed(r RunRecord) []SuiteBreadth {
+	if r.Task == 0 || len(r.Tests) == 0 {
+		return nil
+	}
+	named := map[string]map[string]bool{}
+	for _, t := range r.Tests {
+		if named[t.Suite] == nil {
+			named[t.Suite] = map[string]bool{}
+		}
+		named[t.Suite][t.Test] = true
+	}
+	var out []SuiteBreadth
+	for _, s := range r.Suites {
+		if s.Format == KarateFormat {
+			continue
+		}
+		extra := 0
+		for _, t := range s.Tests {
+			if !named[s.ID][t.Name] {
+				extra++
+			}
+		}
+		if extra > 0 {
+			out = append(out, SuiteBreadth{Suite: s.ID, Named: len(named[s.ID]), Extra: extra})
+		}
+	}
+	return out
+}
+
 func validateStage(c Contract, task int, stage string) error {
 	if task == 0 {
 		if stage != "verify" {

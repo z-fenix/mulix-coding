@@ -8,6 +8,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,19 @@ func TestQualityProcess(t *testing.T) {
 		}
 	case "pass":
 		event("pass")
+	case "env":
+		// Record the named tests outside the project, whose files a run
+		// fingerprints, then report one test more than any run names.
+		named, set := os.LookupEnv(TestsEnv)
+		pwd := runtime.GOOS == "windows" // Windows does not use PWD
+		if here, err := os.Stat("."); err == nil {
+			there, err := os.Stat(os.Getenv("PWD"))
+			pwd = pwd || err == nil && os.SameFile(here, there)
+		}
+		_ = os.WriteFile(os.Getenv("MULIX_QUALITY_ENV_OUT"), fmt.Appendf(nil, "pwd=%v\n%v\n%s", pwd, set, named), 0600)
+		for _, name := range []string{"fixture#TestValue", "fixture#TestZero", "fixture#TestOther"} {
+			fmt.Printf("{\"name\":%q,\"status\":\"pass\"}\n", name)
+		}
 	case "fail":
 		event("fail")
 		os.Exit(1)

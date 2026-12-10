@@ -350,6 +350,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		return nil
 	}, nil)
 	fmt.Print(quality.Summary(record))
+	for _, b := range quality.SuitesBeyondNamed(record) {
+		fmt.Printf("note: suite %s ran %d test(s) beyond the %d this run names; its command can read %s to run only the named tests\n", b.Suite, b.Extra, b.Named, quality.TestsEnv)
+	}
 	if saveErr != nil {
 		return fmt.Errorf("could not persist execution evidence (previous result remains invalidated): %w", saveErr)
 	}
