@@ -9,7 +9,8 @@ import (
 )
 
 // A task run hands each suite the tests it names there, so the suite can run
-// only those; final verification hands none, so every suite runs whole.
+// only those; final verification hands none, so every suite runs whole. Either
+// way the suite's PWD names its own directory, as exec sets it by default.
 func TestTaskRunHandsSuitesTheirNamedTests(t *testing.T) {
 	p := nativeApprovalFixture(t)
 	policy := processPolicy(t, p, "env")
@@ -36,7 +37,7 @@ func TestTaskRunHandsSuitesTheirNamedTests(t *testing.T) {
 	if err != nil || !r.Success {
 		t.Fatalf("task run: %v %+v", err, r)
 	}
-	if got := received(); got != "true\nfixture#TestValue\nfixture#TestZero" {
+	if got := received(); got != "pwd=true\ntrue\nfixture#TestValue\nfixture#TestZero" {
 		t.Fatalf("the suite received %q", got)
 	}
 	if got := SuitesBeyondNamed(r); !slices.Equal(got, []SuiteBreadth{{Suite: "unit", Named: 2, Extra: 1}}) {
@@ -47,7 +48,7 @@ func TestTaskRunHandsSuitesTheirNamedTests(t *testing.T) {
 	if r, err = Run(t.Context(), p, verify, policy, 0, "verify", t.TempDir()); err != nil || !r.Success {
 		t.Fatalf("final run: %v %+v", err, r)
 	}
-	if got := received(); got != "false\n" {
+	if got := received(); got != "pwd=true\nfalse\n" {
 		t.Fatalf("final verification handed the suite %q", got)
 	}
 	if got := SuitesBeyondNamed(r); got != nil {

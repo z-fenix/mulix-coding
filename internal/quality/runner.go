@@ -209,7 +209,9 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 		if err != nil {
 			return fail(err)
 		}
-		if env, err = suiteEnv(os.Environ(), c, s.ID, task); err != nil {
+		// Start from the environment exec gives a command run in cwd, which
+		// on POSIX points PWD there; setting Env would otherwise drop that.
+		if env, err = suiteEnv((&exec.Cmd{Dir: cwd}).Environ(), c, s.ID, task); err != nil {
 			return fail(err)
 		}
 	}
