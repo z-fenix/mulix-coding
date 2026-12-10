@@ -693,6 +693,22 @@ Each suite declares an argv command, project-relative cwd, timeout and `go-json`
 or generic JSON-lines adapter. Every configured suite is mandatory at final
 verification; declare nested modules and integration suites explicitly.
 
+A task run (`mulix test run`) executes only the suites that hold the tests it
+names. In each non-Karate suite it sets `MULIX_TESTS` to the identities named
+there, one per line, exactly as the suite reports them. A suite command that
+reads the variable can run only those tests, for example:
+
+- Surefire: `-Dtest=Class#method` per identity;
+- Vitest: a test-name filter;
+- `go test`: the packages and `-run '^(TestA|TestB)$'`.
+
+A command that ignores the variable still runs whole, and the run names the
+suite and how many tests it ran beyond the named ones. `mulix verify` never
+sets the variable, so every suite runs whole there.
+
+The trade-off: a task's GREEN proves only its named tests. Regressions in the
+rest of a suite surface at `mulix verify`, which returns the change to build.
+
 - spec.md: on the native layout, the spec Issue itself (ADR 0009). Its H1
   `# Spec: <outcome>` is the Issue title; the body keeps the template's
   sections, and each acceptance criterion reads `- **AC-NNN** (US n) <observable

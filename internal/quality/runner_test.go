@@ -45,6 +45,14 @@ func TestQualityProcess(t *testing.T) {
 		}
 	case "pass":
 		event("pass")
+	case "env":
+		// Record the named tests outside the project, whose files a run
+		// fingerprints, then report one test more than any run names.
+		named, set := os.LookupEnv(TestsEnv)
+		_ = os.WriteFile(os.Getenv("MULIX_QUALITY_ENV_OUT"), fmt.Appendf(nil, "%v\n%s", set, named), 0600)
+		for _, name := range []string{"fixture#TestValue", "fixture#TestZero", "fixture#TestOther"} {
+			fmt.Printf("{\"name\":%q,\"status\":\"pass\"}\n", name)
+		}
 	case "fail":
 		event("fail")
 		os.Exit(1)

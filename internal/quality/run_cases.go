@@ -29,6 +29,9 @@ func ParseTestRef(arg string) (TestRef, error) {
 	if !ok || !ok2 || suite == "" || file == "" || strings.TrimSpace(test) == "" || strings.TrimSpace(test) != test {
 		return TestRef{}, fmt.Errorf("test %q must read suite:file:identity, e.g. unit:value_test.go:example.com/m#TestValue", arg)
 	}
+	if strings.ContainsAny(test, "\r\n") {
+		return TestRef{}, fmt.Errorf("test identity in %q spans lines; %s carries one identity per line", arg, TestsEnv)
+	}
 	return TestRef{Suite: suite, Test: test, File: file}, nil
 }
 

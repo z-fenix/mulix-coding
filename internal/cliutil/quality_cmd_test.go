@@ -438,6 +438,21 @@ func TestIssueTaskRunRegistersItsTests(t *testing.T) {
 	rejectTaskReceipt(t, 1, "different tests")
 }
 
+// A suite that ignores MULIX_TESTS still runs whole: the receipt is judged
+// the same, and the run names the suite so its command can be narrowed.
+func TestIssueTaskRunNotesSuitesBeyondItsNamedTests(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
+	out := qualityCommand(t, issueRunArgs(1, "red", "TestValue")...)
+	if !strings.Contains(out, "note: suite unit ran ") || !strings.Contains(out, " beyond the 1 this run names; its command can read MULIX_TESTS to run only the named tests\n") {
+		t.Fatalf("the run did not name the whole suite:\n%s", out)
+	}
+	if out, err := runPresetCLI(t, "test", "run", "--task", "1", "--stage", "red", "--test", "unit:value_test.go:fixture#TestValue\nfixture#TestExisting"); err == nil || !strings.Contains(err.Error(), "spans lines") {
+		t.Fatalf("a multiline identity was accepted: %v\n%s", err, out)
+	}
+}
+
 func TestLegacyTaskRunRefusesRuntimeTests(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)

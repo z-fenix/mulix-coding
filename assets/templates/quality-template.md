@@ -32,6 +32,13 @@ Formats:
   failures must exit nonzero. Send diagnostic prose to stderr. Adapt the real
   framework's result stream, not an unconditional echo or a summary string.
 
+A task run sets `MULIX_TESTS` for each non-Karate suite it runs: the identities
+it names there, one per line, as the suite reports them. Read it to run only
+those tests, e.g. Surefire `-Dtest=Class#method`, a Vitest name filter, or the
+packages plus `go test -run '^(TestA|TestB)$'`. A command that ignores it runs
+whole. `mulix verify` never sets it: every suite runs whole there, so a task's
+GREEN proves its named tests and regressions elsewhere surface at verify.
+
 ### Opt-in Karate RC1 suite
 
 ```yaml
