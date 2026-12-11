@@ -121,25 +121,42 @@ func ContractVersion(p Project, c Contract) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	policy, err := ReadProjectFile(p.Root, PolicyPath)
+	policy, err := readPolicyFiles(p.Root)
 	if err != nil {
 		return "", err
 	}
-	return Digest([]byte(p.SpecPath + "\x00" + string(spec) + "\x00" + p.TasksPath + "\x00" + string(normalizedPlan(plan)) + "\x00" + string(policy))), nil
+	version := p.SpecPath + "\x00" + string(spec) + "\x00" + p.TasksPath + "\x00" + string(normalizedPlan(plan)) + "\x00" + string(policy[0].Data)
+	// Without a PolicyDir file the digest is the one recorded before it.
+	for _, f := range policy[1:] {
+		version += "\x00" + f.Path + "\x00" + string(f.Data)
+	}
+	return Digest([]byte(version)), nil
 }
 
 // Only the earlier dependency-ordered prefix can survive a confirmed Tasks
 // revision. The receipt still identifies its original, complete input set.
+// The suites a retained receipt ran are checked with every task receipt's.
 func equivalentNativeTaskInputs(p Project, c Contract, r RunRecord, current Snapshot) bool {
-	if c.native == nil || p.AmendedContract == "" || current.Contract != p.AmendedContract || !slices.Contains(p.RetainedTasks, r.Task) || r.Snapshot.Tests != current.Tests {
+	if c.native == nil || p.AmendedContract == "" || !slices.Contains(p.RetainedTasks, r.Task) || r.Snapshot.Tests != current.Tests {
+		return false
+	}
+	if approved, err := ApprovedPlanMatches(p, c, p.AmendedContract); err != nil || !approved {
 		return false
 	}
 	i := slices.IndexFunc(c.Tasks, func(task Task) bool { return task.Number == r.Task })
 	if i < 0 {
 		return false
 	}
-	live := c.native.inputs
+	live, recorded := planInputs(c.native.inputs), planInputs(r.ArtifactInputs)
 	end := i + 2 // spec plus the exact predecessor-and-task prefix
-	return end < len(live) && end < len(r.ArtifactInputs) &&
-		slices.Equal(r.ArtifactInputs[:end], live[:end]) && r.ArtifactInputs[len(r.ArtifactInputs)-1] == live[len(live)-1]
+	return end <= len(live) && end <= len(recorded) && slices.Equal(recorded[:end], live[:end])
+}
+
+// samePlan reports whether a RED and its GREEN ran under the same spec and
+// task documents. Their suite definitions may differ (ADR 0012).
+func samePlan(c Contract, red, green RunRecord) bool {
+	if c.native == nil {
+		return red.Snapshot.Contract == green.Snapshot.Contract
+	}
+	return slices.Equal(planInputs(red.ArtifactInputs), planInputs(green.ArtifactInputs))
 }

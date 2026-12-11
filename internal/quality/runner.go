@@ -73,6 +73,8 @@ type RunRecord struct {
 	ReportDigest      string          `yaml:"report_sha256,omitempty" json:"report_sha256,omitempty"`
 	ReportDigestRule  string          `yaml:"report_digest_rule,omitempty" json:"report_digest_rule,omitempty"`
 	ArtifactInputs    []ArtifactInput `yaml:"artifact_inputs,omitempty" json:"artifact_inputs,omitempty"`
+	// SuiteInputs binds a native task run to each suite it ran (ADR 0012).
+	SuiteInputs []SuiteInput `yaml:"suite_inputs,omitempty" json:"suite_inputs,omitempty"`
 	// Native runs record what they were asked to prove: the tests a task
 	// run registered, a CHECK's reason, the final run's acceptance mapping.
 	Tests      []TestRef         `yaml:"tests,omitempty" json:"tests,omitempty"`
@@ -591,6 +593,9 @@ func Run(ctx context.Context, p Project, c Contract, policy Policy, task int, st
 	for _, suite := range policy.Suites {
 		if task != 0 && !selected[suite.ID] {
 			continue
+		}
+		if c.native != nil && task != 0 {
+			record.SuiteInputs = append(record.SuiteInputs, SuiteInput{ID: suite.ID, SHA256: suiteDigest(suite)})
 		}
 		record.Suites = append(record.Suites, executeSuite(ctx, p, c, suite, task, scratch, record.ID, record.Snapshot))
 		if err = ctx.Err(); err != nil {

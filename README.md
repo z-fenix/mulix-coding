@@ -593,7 +593,7 @@ return to Build still prevents amending the already integrated change.
 By default every task needs evidence again. For a dependency-ordered native
 plan, `--from-task N` preserves an earlier prefix only when the human confirms
 its dependencies are unaffected and the evidence still matches the same spec,
-prefix, policy, and mapped tests. The original receipts keep their original
+prefix, definitions of the suites it ran, and mapped tests. The original receipts keep their original
 run versions. A legacy combined-plan edit requalifies all affected plan tasks.
 
 ### Add, replace, withdraw or reorder tasks
@@ -693,6 +693,13 @@ Each suite declares an argv command, project-relative cwd, timeout and `go-json`
 or generic JSON-lines adapter. Every configured suite is mandatory at final
 verification; declare nested modules and integration suites explicitly.
 
+Suites may also live in `.mulix/quality.d/*.yaml`: each file holds only a
+`suites:` list, read after those of `quality.yaml` in file-name order, and
+`quality.yaml` keeps the `schema`. A suite ID names one suite across all the
+files; any other entry in that directory is refused. When concurrent changes
+each add suites, give each change or domain its own file there: branches that
+add different files merge without conflicts.
+
 A task run (`mulix test run`) executes only the suites that hold the tests it
 names. In each non-Karate suite it sets `MULIX_TESTS` to the identities named
 there, one per line, exactly as the suite reports them. A suite command that
@@ -771,8 +778,14 @@ all-skipped/missing mapped tests, malformed streams and false PASS text fail
 closed. Incomplete/failed retries supersede old successes. Corrective
 `verify-fail` and new `build-complete` cycles invalidate earlier final verification
 without erasing task provenance. Receipts in existing
-state.yaml bind physical project, change, spec/plan/policy, test files and source;
-full streams live in private system scratch, while existing reports retain
+state.yaml bind physical project, change, spec/plan, test files and source; a
+task receipt binds the definitions of the suites it ran, so a suite another
+change adds leaves it valid, and the final run binds the whole policy
+([ADR 0012](docs/adr/0012-suite-bound-receipts.md)). When a suite a task ran
+changes, take only its GREEN again: the RED stands while the task's test files
+are unchanged, and `mulix handoff` lists those tasks. A receipt recorded before
+that is matched against the policy versions in the project's Git history.
+Full streams live in private system scratch, while existing reports retain
 summaries and state retains per-test counts/identities and stream digests.
 
 Final verification also binds the report and Git revision; a later revision

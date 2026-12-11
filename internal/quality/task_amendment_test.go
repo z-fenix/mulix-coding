@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -241,7 +242,6 @@ func TestAmendmentRetainsReceiptsOnlyForUnchangedDependencyPrefix(t *testing.T) 
 	for _, tc := range []struct{ name, path, added string }{
 		{"predecessor changed", predecessor, "\nConfirm the result from the public API rather than a fixture value.\n"},
 		{"spec changed", p.SpecPath, "\nThe returned value must also remain portable.\n"},
-		{"policy changed", PolicyPath, "\n# Approved suite configuration was revised.\n"},
 		{"test input changed", "value_test.go", "\nfunc TestAnotherValue(t *testing.T) { if Value(17) != 17 { t.Fail() } }\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -258,6 +258,32 @@ func TestAmendmentRetainsReceiptsOnlyForUnchangedDependencyPrefix(t *testing.T) 
 			requireQualityError(t, err, "does not match the current native contract inputs")
 		})
 	}
+
+	// A retained receipt binds the suites it ran, not the whole policy, and
+	// an amendment approved now records its plan without the policy (ADR 0012).
+	planned := p
+	if planned.AmendedContract, err = ApprovedPlanVersion(p, amended); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("a policy edit outside its suites keeps the retention", func(t *testing.T) {
+		editQualityInput(t, p, PolicyPath, func(text string) string {
+			return text + "  - id: other\n    command: [go, test, -json, ./other/...]\n    cwd: .\n    format: go-json\n    timeout_seconds: 30\n"
+		})
+		live := mustLoadQualityContract(t, p)
+		if got, err := ValidateTaskReceipt(planned, live, records, 1); err != nil || got.ID != green.ID {
+			t.Fatalf("an added suite ended Task 1's retention: %v", err)
+		}
+	})
+	t.Run("a reconfigured suite it ran ends the receipt, not the retention", func(t *testing.T) {
+		editQualityInput(t, p, PolicyPath, func(text string) string { return strings.Replace(text, "-count=1", "-count=2", 1) })
+		live := mustLoadQualityContract(t, p)
+		_, err := ValidateTaskReceipt(planned, live, records, 1)
+		var changed *SuiteChangedError
+		if !errors.As(err, &changed) || !slices.Equal(changed.Suites, []string{"unit"}) {
+			t.Fatalf("a reconfigured suite did not name the change: %v", err)
+		}
+		requireQualityError(t, err, "take GREEN; its RED stands while the task's test files are unchanged")
+	})
 
 	t.Run("later source changes preserve history but cannot close the task", func(t *testing.T) {
 		editQualityInput(t, p, "value.go", func(text string) string { return text + "func DefaultValue() int { return Value(42) }\n" })

@@ -264,6 +264,15 @@ func printHandoff(w io.Writer, v handoffView) error {
 				fmt.Fprintf(&out, "  note: %s\n", b.Note)
 			}
 		}
+		var changed []string
+		for _, task := range v.Tasks {
+			if len(task.ChangedSuites) > 0 {
+				changed = append(changed, fmt.Sprintf("Task %d (%s)", task.ID, strings.Join(task.ChangedSuites, ", ")))
+			}
+		}
+		if len(changed) > 0 {
+			fmt.Fprintf(&out, "suites changed since their receipts: %s\n", strings.Join(changed, "; "))
+		}
 		for _, task := range v.Tasks {
 			fmt.Fprintf(&out, "Task %d: %s (%s)", task.ID, task.Status, task.Path)
 			if task.Receipt != "" {

@@ -181,17 +181,17 @@ func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
 	if err != nil {
 		return nil, c, err
 	}
-	policyData, err := ReadProjectFile(p.Root, PolicyPath)
+	policyFiles, err := readPolicyFiles(p.Root)
 	if err != nil {
-		return nil, c, fmt.Errorf("quality policy: %w", err)
+		return nil, c, err
 	}
-	policy, err := parsePolicy(p.Root, policyData)
+	policy, err := parsePolicyFiles(p.Root, policyFiles)
 	if err != nil {
 		return nil, c, err
 	}
 	if err := validateMapping(c, policy, true); err != nil {
 		return nil, c, err
 	}
-	c.native = versionNativeContract(p, spec, docs, policyData, policy)
+	c.native = versionNativeContract(p, spec, docs, policyFiles, policy)
 	return plan, c, nil
 }

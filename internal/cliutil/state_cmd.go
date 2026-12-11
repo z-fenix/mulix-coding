@@ -207,7 +207,7 @@ func newStateTransitionCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				version, err := quality.ContractVersion(p, c)
+				version, err := quality.ApprovedPlanVersion(p, c)
 				if err != nil {
 					return err
 				}

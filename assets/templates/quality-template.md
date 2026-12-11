@@ -7,6 +7,13 @@ Every configured suite is mandatory for final `mulix verify`, including suites
 not referenced by a task. Declare unit, integration and final-artifact checks
 that the project needs; an undeclared suite cannot be discovered automatically.
 
+Suites may also live in `.mulix/quality.d/*.yaml`, each file holding only a
+`suites:` list; they follow those of `quality.yaml` in file-name order, and
+`quality.yaml` keeps the `schema`. Suite IDs are unique across all the files,
+and anything else in that directory is refused. When concurrent changes each
+add suites, give each change or domain its own file there so their branches
+merge without conflicts.
+
 ```yaml
 schema: mulix.quality.v1
 suites:
@@ -92,8 +99,9 @@ green` naming that test and every test the task named before. Every test a RED
 names must fail; a GREEN names every test of its RED and of the task's previous
 GREEN, and the RED's test files may not change before it. A successful RED
 command exits zero because it observed the required failures; the receipt
-retains the subprocess's actual nonzero exit. Policy, spec and plan definitions
-stay stable between a RED and its GREEN. Keep native step progress in the SDD
+retains the subprocess's actual nonzero exit. Spec and plan definitions stay
+stable between a RED and its GREEN. A task receipt binds only the suites it ran:
+adding a suite leaves it valid, and changing one it ran needs only a new GREEN. Keep native step progress in the SDD
 ledger; only legacy `tasks.md` normalizes checkbox-status edits. A task with no
 behavior to drive red, or behavior delivered before the change was registered,
 uses `check` with a concrete `--reason`; `mulix verify` lists those tasks.

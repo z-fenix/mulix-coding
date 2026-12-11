@@ -18,6 +18,9 @@ type HandoffTask struct {
 	Status  string `json:"status"`
 	Receipt string `json:"receipt,omitempty"`
 	Note    string `json:"note,omitempty"`
+	// ChangedSuites names the suites whose definitions changed since the
+	// task's receipt ran them (ADR 0012).
+	ChangedSuites []string `json:"changed_suites,omitempty"`
 }
 
 type dependencyHint struct {
@@ -148,7 +151,10 @@ func HandoffTasks(root string, s flow.State) ([]HandoffTask, string, string, err
 			if errors.Is(err, quality.ErrTaskInputsIncomplete) {
 				row.Status = "inspect"
 			}
-			if red, ok := quality.Latest(s.QualityRuns, task.Number, "red"); quality.CompletionStage(s.QualityRuns, task) == "green" && ok && red.Success && red.Error == "" {
+			var changed *quality.SuiteChangedError
+			if errors.As(err, &changed) {
+				row.ChangedSuites = changed.Suites
+			} else if red, ok := quality.Latest(s.QualityRuns, task.Number, "red"); quality.CompletionStage(s.QualityRuns, task) == "green" && ok && red.Success && red.Error == "" {
 				row.Note += fmt.Sprintf(" Recorded RED %s; confirm its task inputs and baseline before repeating it.", red.ID)
 			}
 		}
