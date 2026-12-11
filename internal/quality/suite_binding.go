@@ -42,8 +42,8 @@ func suiteDigests(p Policy) map[string]string {
 	return out
 }
 
-func isPolicyInput(path string) bool {
-	return path == PolicyPath
+func isPolicyInput(rel string) bool {
+	return rel == PolicyPath || strings.HasPrefix(rel, PolicyDir+"/")
 }
 
 // planInputs keeps a native run's spec and task documents, dropping its
@@ -130,8 +130,8 @@ func (e *SuiteChangedError) Error() string {
 	if e.Stage == "green" {
 		again = "GREEN; its RED stands while the task's test files are unchanged"
 	}
-	return fmt.Sprintf("task %d's %s %s ran suite %s, whose definition in %s has changed since; take %s",
-		e.Task, strings.ToUpper(e.Stage), e.Run, strings.Join(e.Suites, ", "), PolicyPath, again)
+	return fmt.Sprintf("task %d's %s %s ran suite %s, whose definition in the quality policy has changed since; take %s",
+		e.Task, strings.ToUpper(e.Stage), e.Run, strings.Join(e.Suites, ", "), again)
 }
 
 // receiptSuitesCurrent checks a task receipt against the current definition

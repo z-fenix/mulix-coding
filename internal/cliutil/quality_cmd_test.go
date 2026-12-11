@@ -746,12 +746,47 @@ func TestHandoffListsTasksWhoseSuitesChanged(t *testing.T) {
 	}
 	qualityCLIFile(t, root, quality.PolicyPath, strings.Replace(issueTaskPolicy, "-count=1", "-count=2", 1)+other)
 	out := qualityCommand(t, "handoff")
-	for _, want := range []string{"suites changed since their receipts: Task 1 (unit)\n", "ran suite unit, whose definition in .mulix/quality.yaml has changed since; take GREEN; its RED stands while the task's test files are unchanged"} {
+	for _, want := range []string{"suites changed since their receipts: Task 1 (unit)\n", "ran suite unit, whose definition in the quality policy has changed since; take GREEN; its RED stands while the task's test files are unchanged"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("handoff did not name the changed suite (%q):\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "before repeating it") {
 		t.Fatalf("handoff asked to repeat the RED:\n%s", out)
+	}
+}
+
+// A suite in .mulix/quality.d runs task evidence and final verification like
+// one in quality.yaml.
+func TestQualityDirSuitesRunTaskAndFinalRuns(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
+	head, rest, _ := strings.Cut(issueTaskPolicy, "  - id: unit\n")
+	unit, final, ok := strings.Cut(rest, "  - id: final\n")
+	if !ok {
+		t.Fatal("fixture policy changed shape")
+	}
+	qualityCLIFile(t, root, quality.PolicyPath, head+"  - id: final\n"+final)
+	qualityCLIFile(t, root, quality.PolicyDir+"/unit.yaml", "suites:\n  - id: unit\n"+unit)
+	issueTaskEvidence(t, root)
+	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
+	check := mustTaskReceipt(t, 2)
+	closures := fmt.Sprintf("\n- Task 1: complete\n- Task 2: complete (receipt %s)\n", check)
+	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+closures)
+	qualityCommand(t, "state", "transition", "build-complete")
+	review := "```mulix-review\nreviewer: review fixture reference\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n"
+	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap+review)
+	qualityCommand(t, "verify")
+	if report := trackerRead(t, filepath.Join(root, s.ReportPath)); !strings.Contains(report, "- AC-001: pass (`unit` `fixture#TestValue`)\n") {
+		t.Fatalf("verify did not judge the quality.d suite's test:\n%s", report)
+	}
+	loaded, err := state.Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	final0, _ := quality.Latest(loaded.QualityRuns, 0, "verify")
+	if !slices.ContainsFunc(final0.ArtifactInputs, func(in quality.ArtifactInput) bool { return in.Path == quality.PolicyDir+"/unit.yaml" }) {
+		t.Fatalf("the final run did not bind the quality.d file: %+v", final0.ArtifactInputs)
 	}
 }

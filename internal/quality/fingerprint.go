@@ -164,7 +164,7 @@ type nativeContractVersion struct {
 	planState []byte
 }
 
-func versionNativeContract(p Project, spec []byte, docs []TaskDocument, policyData []byte, policy Policy) *nativeContractVersion {
+func versionNativeContract(p Project, spec []byte, docs []TaskDocument, policyFiles []policyFile, policy Policy) *nativeContractVersion {
 	h := sha256.New()
 	io.WriteString(h, "mulix.runtime-issues-contract.v1\x00")
 	v := &nativeContractVersion{policy: policy}
@@ -177,7 +177,9 @@ func versionNativeContract(p Project, spec []byte, docs []TaskDocument, policyDa
 		frame(d.Path, d.Markdown)
 	}
 	v.planState, _ = h.(encoding.BinaryMarshaler).MarshalBinary()
-	frame(PolicyPath, policyData)
+	for _, f := range policyFiles {
+		frame(f.Path, f.Data)
+	}
 	v.digest = hex.EncodeToString(h.Sum(nil))
 	return v
 }

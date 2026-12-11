@@ -14,8 +14,8 @@ it lists makes this a re-review.
 
 ## Test first
 
-Check `.mulix/quality.yaml` against the real test surface: every required
-unit, integration and final-artifact suite must be declared (see
+Check `.mulix/quality.yaml` and `.mulix/quality.d/` against the real tests:
+every required unit, integration and final-artifact suite must be declared (see
 `.mulix/templates/quality-template.md`). When the constitution names an
 additional gate, run its procedure and record input identities and actual
 results in the report; an unresolved required gate is a blocking finding.

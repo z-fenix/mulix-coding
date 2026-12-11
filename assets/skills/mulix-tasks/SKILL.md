@@ -7,7 +7,8 @@ description: Use when the active change is in the tasks phase, after its design 
 
 Read the confirmed spec at `spec_path` (its Implementation and Testing
 Decisions are a bounded change's design), the approved `design_path` for an
-architectural change, `.mulix/memory/constitution.md` and `.mulix/quality.yaml`.
+architectural change, `.mulix/memory/constitution.md` and `.mulix/quality.yaml`
+(with any `.mulix/quality.d/*.yaml`).
 Keep the plan inside the approved scope; the
 [shared rules](../mulix-using/references/shared-rules.md) apply throughout.
 

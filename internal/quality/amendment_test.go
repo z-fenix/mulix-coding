@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -102,7 +103,7 @@ func TestLegacyContractVersionRequiresAllAcceptanceInputs(t *testing.T) {
 			if err := os.Remove(filepath.Join(p.Root, filepath.FromSlash(rel))); err != nil {
 				t.Fatal(err)
 			}
-			if version, err := ContractVersion(p, c); version != "" || !os.IsNotExist(err) {
+			if version, err := ContractVersion(p, c); version != "" || !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("version with no %s = %q, %v; want no version and a missing-file error", artifact, version, err)
 			}
 		})

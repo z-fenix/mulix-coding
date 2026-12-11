@@ -693,6 +693,13 @@ Each suite declares an argv command, project-relative cwd, timeout and `go-json`
 or generic JSON-lines adapter. Every configured suite is mandatory at final
 verification; declare nested modules and integration suites explicitly.
 
+Suites may also live in `.mulix/quality.d/*.yaml`: each file holds only a
+`suites:` list, read after those of `quality.yaml` in file-name order, and
+`quality.yaml` keeps the `schema`. A suite ID names one suite across all the
+files; any other entry in that directory is refused. When concurrent changes
+each add suites, give each change or domain its own file there: branches that
+add different files merge without conflicts.
+
 A task run (`mulix test run`) executes only the suites that hold the tests it
 names. In each non-Karate suite it sets `MULIX_TESTS` to the identities named
 there, one per line, exactly as the suite reports them. A suite command that

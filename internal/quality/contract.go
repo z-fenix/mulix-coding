@@ -20,6 +20,11 @@ import (
 
 const PolicyPath = ".mulix/quality.yaml"
 
+// PolicyDir holds further suites, read in file-name order after those of
+// PolicyPath. Concurrent changes that each add a file there merge without
+// conflicts.
+const PolicyDir = ".mulix/quality.d"
+
 type Project struct {
 	Root, Change, SpecPath, TasksPath string
 	TasksDir, ReportPath, DesignPath  string
@@ -386,11 +391,86 @@ func executionPolicy(p Project, c Contract) (Policy, error) {
 }
 
 func LoadPolicy(root string) (Policy, error) {
+	files, err := readPolicyFiles(root)
+	if err != nil {
+		return Policy{}, err
+	}
+	return parsePolicyFiles(root, files)
+}
+
+type policyFile struct {
+	Path string
+	Data []byte
+}
+
+// readPolicyFiles reads PolicyPath, then each file in PolicyDir by name. A
+// file there that is not a regular .yaml file is refused, not skipped.
+func readPolicyFiles(root string) ([]policyFile, error) {
 	data, err := ReadProjectFile(root, PolicyPath)
 	if err != nil {
-		return Policy{}, fmt.Errorf("quality policy: %w", err)
+		return nil, fmt.Errorf("quality policy: %w", err)
 	}
-	return parsePolicy(root, data)
+	files := []policyFile{{Path: PolicyPath, Data: data}}
+	// Reading PolicyPath checked that .mulix is a directory, not a link.
+	dir := filepath.Join(root, filepath.FromSlash(PolicyDir))
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return files, nil
+	}
+	if err == nil && !info.IsDir() {
+		err = fmt.Errorf("%s is not a directory", PolicyDir)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("quality policy: %w", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("quality policy: %w", err)
+	}
+	for _, entry := range entries {
+		rel := PolicyDir + "/" + entry.Name()
+		if !entry.Type().IsRegular() || !strings.HasSuffix(entry.Name(), ".yaml") {
+			return nil, fmt.Errorf("quality policy: %s is not a regular .yaml file; %s holds only suite files", rel, PolicyDir)
+		}
+		data, err := ReadProjectFile(root, rel)
+		if err != nil {
+			return nil, fmt.Errorf("quality policy: %w", err)
+		}
+		files = append(files, policyFile{Path: rel, Data: data})
+	}
+	return files, nil
+}
+
+// parsePolicyFiles appends each PolicyDir file's suites to those of
+// PolicyPath. A suite ID names one suite across all the files.
+func parsePolicyFiles(root string, files []policyFile) (Policy, error) {
+	var p Policy
+	if err := decodeStrict(files[0].Data, &p); err != nil {
+		return p, err
+	}
+	origin := map[string]string{}
+	for _, s := range p.Suites {
+		origin[s.ID] = files[0].Path
+	}
+	for _, f := range files[1:] {
+		var more struct {
+			Suites []Suite `yaml:"suites"`
+		}
+		if err := decodeStrict(f.Data, &more); err != nil {
+			return p, fmt.Errorf("%s: %w", f.Path, err)
+		}
+		if len(more.Suites) == 0 {
+			return p, fmt.Errorf("%s defines no suites", f.Path)
+		}
+		for _, s := range more.Suites {
+			if at, ok := origin[s.ID]; ok {
+				return p, fmt.Errorf("suite %q is defined in both %s and %s", s.ID, at, f.Path)
+			}
+			origin[s.ID] = f.Path
+		}
+		p.Suites = append(p.Suites, more.Suites...)
+	}
+	return validatePolicy(root, p)
 }
 
 func parsePolicy(root string, data []byte) (Policy, error) {
@@ -398,6 +478,10 @@ func parsePolicy(root string, data []byte) (Policy, error) {
 	if err := decodeStrict(data, &p); err != nil {
 		return p, err
 	}
+	return validatePolicy(root, p)
+}
+
+func validatePolicy(root string, p Policy) (Policy, error) {
 	if p.Schema != "mulix.quality.v1" || len(p.Suites) == 0 {
 		return p, fmt.Errorf("quality policy needs schema mulix.quality.v1 and at least one suite")
 	}

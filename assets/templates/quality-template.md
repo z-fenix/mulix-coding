@@ -7,6 +7,13 @@ Every configured suite is mandatory for final `mulix verify`, including suites
 not referenced by a task. Declare unit, integration and final-artifact checks
 that the project needs; an undeclared suite cannot be discovered automatically.
 
+Suites may also live in `.mulix/quality.d/*.yaml`, each file holding only a
+`suites:` list; they follow those of `quality.yaml` in file-name order, and
+`quality.yaml` keeps the `schema`. Suite IDs are unique across all the files,
+and anything else in that directory is refused. When concurrent changes each
+add suites, give each change or domain its own file there so their branches
+merge without conflicts.
+
 ```yaml
 schema: mulix.quality.v1
 suites:

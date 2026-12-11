@@ -121,11 +121,16 @@ func ContractVersion(p Project, c Contract) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	policy, err := ReadProjectFile(p.Root, PolicyPath)
+	policy, err := readPolicyFiles(p.Root)
 	if err != nil {
 		return "", err
 	}
-	return Digest([]byte(p.SpecPath + "\x00" + string(spec) + "\x00" + p.TasksPath + "\x00" + string(normalizedPlan(plan)) + "\x00" + string(policy))), nil
+	version := p.SpecPath + "\x00" + string(spec) + "\x00" + p.TasksPath + "\x00" + string(normalizedPlan(plan)) + "\x00" + string(policy[0].Data)
+	// Without a PolicyDir file the digest is the one recorded before it.
+	for _, f := range policy[1:] {
+		version += "\x00" + f.Path + "\x00" + string(f.Data)
+	}
+	return Digest([]byte(version)), nil
 }
 
 // Only the earlier dependency-ordered prefix can survive a confirmed Tasks
