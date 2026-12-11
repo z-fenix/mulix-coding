@@ -953,7 +953,7 @@ func prepareClosure(ctx context.Context, root string, s flow.State, slot int) (c
 		// predecessors, not later tasks created by a new amendment.
 		attested := verified
 		p := s.QualityProject(root)
-		if slices.Contains(p.RetainedTasks, slot) && r.Snapshot.Contract != p.AmendedContract {
+		if slices.Contains(p.RetainedTasks, slot) && !quality.UnderApprovedPlan(r, p.AmendedContract) {
 			attested = verified[:i+1]
 		}
 		for _, snap := range attested {

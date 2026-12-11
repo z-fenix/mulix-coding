@@ -11,6 +11,11 @@ import (
 )
 
 func Output(ctx context.Context, root string, args ...string) ([]byte, error) {
+	return OutputWithInput(ctx, root, "", args...)
+}
+
+// OutputWithInput is Output with stdin, for batch commands such as cat-file.
+func OutputWithInput(ctx context.Context, root, stdin string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-pager", "-C", root}, args...)...)
@@ -22,6 +27,9 @@ func Output(ctx context.Context, root string, args ...string) ([]byte, error) {
 	}
 	// A local proof must not dereference replacement objects or fetch missing objects.
 	cmd.Env = append(cmd.Env, "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("read local Git %s: %w", args[0], err)

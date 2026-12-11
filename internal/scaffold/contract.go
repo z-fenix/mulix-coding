@@ -26,7 +26,11 @@ import (
 // 5: a native task may record several RED->GREEN slices (ADR 0011). A
 // contract-4 binary would refuse a GREEN that names more tests than its RED
 // and would accept a RED whose named tests partly pass.
-const CLIContract = 5
+//
+// 6: task receipts bind the suites they ran, not the whole quality policy,
+// and amendments record their plan without the policy (ADR 0012). A
+// contract-5 binary would judge those receipts and plans stale.
+const CLIContract = 6
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.

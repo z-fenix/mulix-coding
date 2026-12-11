@@ -67,7 +67,9 @@ func TestStructuralAmendmentGuardAcceptsOnlyTheConfirmedScope(t *testing.T) {
 			},
 		},
 		{
-			name: "retained tasks cannot inherit a reconfigured suite", wantErr: "same quality policy",
+			// Retained receipts are checked against the suites they ran
+			// (ADR 0012), so a reconfigured suite does not end the amendment.
+			name: "a reconfigured suite keeps the amendment",
 			change: func(t *testing.T, root string, _ *flow.State) {
 				writeFile(t, root, quality.PolicyPath, strings.Replace(nativeGuardPolicy, "go, test,", "go, test, -short,", 1))
 			},

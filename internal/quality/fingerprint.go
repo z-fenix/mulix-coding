@@ -3,6 +3,7 @@ package quality
 import (
 	"context"
 	"crypto/sha256"
+	"encoding"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -158,6 +159,9 @@ type nativeContractVersion struct {
 	digest string
 	inputs []ArtifactInput
 	policy Policy
+	// planState is the digest's hash state after the spec and task
+	// documents, before the policy.
+	planState []byte
 }
 
 func versionNativeContract(p Project, spec []byte, docs []TaskDocument, policyData []byte, policy Policy) *nativeContractVersion {
@@ -165,16 +169,14 @@ func versionNativeContract(p Project, spec []byte, docs []TaskDocument, policyDa
 	io.WriteString(h, "mulix.runtime-issues-contract.v1\x00")
 	v := &nativeContractVersion{policy: policy}
 	frame := func(rel string, data []byte) {
-		// Length-frame both fields: moving a file or changing any Markdown
-		// byte changes the contract, independently of the source fingerprint.
-		fmt.Fprintf(h, "%d:%s%d:", len(rel), rel, len(data))
-		h.Write(data)
+		frameInput(h, rel, data)
 		v.inputs = append(v.inputs, ArtifactInput{Path: rel, SHA256: Digest(data)})
 	}
 	frame(p.SpecPath, spec)
 	for _, d := range docs {
 		frame(d.Path, d.Markdown)
 	}
+	v.planState, _ = h.(encoding.BinaryMarshaler).MarshalBinary()
 	frame(PolicyPath, policyData)
 	v.digest = hex.EncodeToString(h.Sum(nil))
 	return v
@@ -215,6 +217,9 @@ func fingerprint(p Project, c Contract, task int, stampMissing bool) (Snapshot, 
 	if err != nil {
 		return s, err
 	}
+	// The policy is a contract input, bound suite by suite (ADR 0012); a
+	// suite another change adds is not an implementation change.
+	paths = slices.DeleteFunc(paths, isPolicyInput)
 	s.Revision = rev
 	if rev != "" {
 		ignored, err := ignoredGoInputs(context.Background(), p, c, task)

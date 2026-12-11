@@ -20,19 +20,30 @@ func Latest(records []RunRecord, task int, stage string) (RunRecord, bool) {
 	}
 	return RunRecord{}, false
 }
-func validReceipt(c Contract, r RunRecord) error {
-	return validateReceiptInputs(c, r, false)
+func validReceipt(p Project, c Contract, r RunRecord) error {
+	return validateReceiptInputs(p, c, r, false, true)
 }
 
-func validateReceiptInputs(c Contract, r RunRecord, retained bool) error {
+// validateReceiptInputs checks a receipt against the current contract. The
+// final run binds the whole contract. A native task receipt binds the spec
+// and task documents, and, when suitesCurrent, the suites it ran (ADR 0012).
+// A retained receipt attests to its approved inputs instead of the documents.
+func validateReceiptInputs(p Project, c Contract, r RunRecord, retained, suitesCurrent bool) error {
 	if !r.Success || r.Error != "" {
 		return fmt.Errorf("run %s is not successful: %s", r.ID, r.Error)
 	}
 	if err := validateStage(c, r.Task, r.Stage); err != nil {
 		return err
 	}
-	if c.native != nil && !retained && !slices.Equal(r.ArtifactInputs, c.native.inputs) {
-		return fmt.Errorf("run %s does not match the current native contract inputs", r.ID)
+	if c.native != nil && !retained {
+		if r.Task == 0 && !slices.Equal(r.ArtifactInputs, c.native.inputs) || r.Task != 0 && !slices.Equal(planInputs(r.ArtifactInputs), planInputs(c.native.inputs)) {
+			return fmt.Errorf("run %s does not match the current native contract inputs", r.ID)
+		}
+	}
+	if c.native != nil && r.Task != 0 && suitesCurrent {
+		if err := receiptSuitesCurrent(p, c, r); err != nil {
+			return err
+		}
 	}
 	return outcome(c, r)
 }
@@ -100,10 +111,11 @@ func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Ta
 		return green, fmt.Errorf("task %d lacks runner-generated %s evidence; use mulix test run", task.Number, want)
 	}
 	retained := equivalentNativeTaskInputs(p, c, green, current)
-	if err := validateReceiptInputs(c, green, retained); err != nil {
+	if err := validateReceiptInputs(p, c, green, retained, true); err != nil {
 		return green, err
 	}
-	if green.Snapshot.Project != current.Project || green.Snapshot.Change != p.Change || (!retained && green.Snapshot.Contract != current.Contract) || green.Snapshot.Karate != current.Karate {
+	// A native receipt's inputs were checked above, suite by suite.
+	if green.Snapshot.Project != current.Project || green.Snapshot.Change != p.Change || (!retained && c.native == nil && green.Snapshot.Contract != current.Contract) || green.Snapshot.Karate != current.Karate {
 		return green, fmt.Errorf("task %d evidence belongs to another project/change, contract or test runtime", task.Number)
 	}
 	if p.AmendedContract != "" && slices.Contains(p.RetainedTasks, task.Number) && green.Snapshot.Tests != current.Tests {
@@ -117,13 +129,15 @@ func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Ta
 		if !ok {
 			return green, fmt.Errorf("task %d has no actual RED run", task.Number)
 		}
-		if err := validateReceiptInputs(c, red, retained && equivalentNativeTaskInputs(p, c, red, current)); err != nil {
+		// The RED's suites may have changed since: what it proved, that its
+		// tests failed before the implementation, still holds (ADR 0012).
+		if err := validateReceiptInputs(p, c, red, retained && equivalentNativeTaskInputs(p, c, red, current), false); err != nil {
 			return green, err
 		}
 		// A sliced GREEN may name more tests than its RED, so its test
 		// inputs differ; its RED's own test files are checked instead.
 		sliced := slicedReceipt(c, red) && slicedReceipt(c, green)
-		if red.ID == green.ID || red.Finished.After(green.Started) || red.Snapshot.Project != green.Snapshot.Project || red.Snapshot.Change != green.Snapshot.Change || red.Snapshot.Contract != green.Snapshot.Contract || (!sliced && red.Snapshot.Tests != green.Snapshot.Tests) || red.Snapshot.Karate != green.Snapshot.Karate {
+		if red.ID == green.ID || red.Finished.After(green.Started) || red.Snapshot.Project != green.Snapshot.Project || red.Snapshot.Change != green.Snapshot.Change || !samePlan(c, red, green) || (!sliced && red.Snapshot.Tests != green.Snapshot.Tests) || red.Snapshot.Karate != green.Snapshot.Karate {
 			return green, fmt.Errorf("task %d needs RED before GREEN for the same project, contract, tests and runtime", task.Number)
 		}
 		if red.Snapshot.Source == green.Snapshot.Source {
@@ -292,7 +306,7 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 	if !ok {
 		return fmt.Errorf("no runner-generated verification; run mulix verify")
 	}
-	if err := validReceipt(c, r); err != nil {
+	if err := validReceipt(p, c, r); err != nil {
 		return err
 	}
 	current, err := ExecutionFingerprint(p, c, 0)

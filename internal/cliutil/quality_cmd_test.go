@@ -731,3 +731,27 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 		}
 	}
 }
+
+// Handoff names the tasks whose receipts ran a suite that has changed since;
+// a suite another change adds leaves them alone (ADR 0012).
+func TestHandoffListsTasksWhoseSuitesChanged(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
+	issueTaskEvidence(t, root)
+	other := "  - id: other\n    command: [go, test, -json, -count=1, ./other]\n    cwd: .\n    format: go-json\n    timeout_seconds: 30\n"
+	qualityCLIFile(t, root, quality.PolicyPath, issueTaskPolicy+other)
+	if out := qualityCommand(t, "handoff"); strings.Contains(out, "suites changed") || !strings.Contains(out, "Task 1: record") {
+		t.Fatalf("an added suite disturbed Task 1's receipt:\n%s", out)
+	}
+	qualityCLIFile(t, root, quality.PolicyPath, strings.Replace(issueTaskPolicy, "-count=1", "-count=2", 1)+other)
+	out := qualityCommand(t, "handoff")
+	for _, want := range []string{"suites changed since their receipts: Task 1 (unit)\n", "ran suite unit, whose definition in .mulix/quality.yaml has changed since; take GREEN; its RED stands while the task's test files are unchanged"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("handoff did not name the changed suite (%q):\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "before repeating it") {
+		t.Fatalf("handoff asked to repeat the RED:\n%s", out)
+	}
+}
