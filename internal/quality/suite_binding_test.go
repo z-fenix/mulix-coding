@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -181,5 +182,42 @@ func TestApprovedPlanSurvivesAPolicyChange(t *testing.T) {
 		if ok, _ := ApprovedPlanMatches(f.p, f.c, approved); ok {
 			t.Fatalf("plan %s matched another plan", approved)
 		}
+	}
+}
+
+// A receipt is under the approved plan when it ran that plan's spec and task
+// documents, whichever way the plan was recorded.
+func TestUnderApprovedPlanReadsBothPlanRecords(t *testing.T) {
+	f, _, green := closedTask(t)
+	now, err := ApprovedPlanVersion(f.p, f.c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !UnderApprovedPlan(green, now) || !UnderApprovedPlan(green, green.Snapshot.Contract) {
+		t.Fatal("a receipt under the approved plan was not recognized")
+	}
+	if UnderApprovedPlan(RunRecord{}, now) || UnderApprovedPlan(green, planVersionPrefix+"other") || UnderApprovedPlan(green, "other") {
+		t.Fatal("a receipt matched another plan")
+	}
+	if ok, err := ApprovedPlanMatches(f.p, f.c, ""); ok || err != nil {
+		t.Fatalf("an unrecorded plan matched: %v", err)
+	}
+	legacy := fixture(t)
+	c, err := LoadContract(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := ApprovedPlanVersion(legacy, c)
+	if ok, err2 := ApprovedPlanMatches(legacy, c, version); err != nil || err2 != nil || !ok {
+		t.Fatalf("a legacy plan did not match itself: %v %v", err, err2)
+	}
+}
+
+// Objects the history names but the repository lacks are skipped.
+func TestPolicyHistorySkipsMissingObjects(t *testing.T) {
+	f := gitSliceFixture(t)
+	blobs, err := readBlobs(f.p.Root, []string{strings.Repeat("1", 40)})
+	if err != nil || len(blobs) != 0 {
+		t.Fatalf("a missing object was read: %v %v", blobs, err)
 	}
 }
