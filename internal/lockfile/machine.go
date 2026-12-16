@@ -37,16 +37,19 @@ func MachineDir() (string, error) {
 
 // MachineLock is a held machine-wide lock.
 type MachineLock struct {
-	f *os.File
+	f      *os.File
+	holder string
 }
 
-// Release lets the next waiter run. The file stays: unlinking it could
-// create a second lock inode while another process waits on the first.
+// Release lets the next waiter run. The lock file stays: unlinking it could
+// create a second lock inode while another process waits on the first. The
+// holder note is cleared before unlocking, so it never names a past holder
+// after the next one wrote its own.
 func (l *MachineLock) Release() error {
 	if l == nil || l.f == nil {
 		return nil
 	}
-	err := errors.Join(l.f.Truncate(0), unlock(l.f), l.f.Close())
+	err := errors.Join(os.WriteFile(l.holder, nil, 0600), unlock(l.f), l.f.Close())
 	l.f = nil
 	return err
 }
@@ -71,6 +74,9 @@ func AcquireMachine(ctx context.Context, key, holder string, waiting func(curren
 	if err != nil {
 		return nil, err
 	}
+	// The holder note is a file of its own: Windows locks are mandatory, so
+	// waiters cannot read a locked byte range of the lock file itself.
+	note := filepath.Join(dir, key+".holder")
 	last := "\x00"
 	for {
 		acquired, err := tryLock(f)
@@ -79,14 +85,14 @@ func AcquireMachine(ctx context.Context, key, holder string, waiting func(curren
 			return nil, err
 		}
 		if acquired {
-			if err := writeHolder(f, holder); err != nil {
+			if err := os.WriteFile(note, []byte(holder+"\n"), 0600); err != nil {
 				_ = unlock(f)
 				f.Close()
 				return nil, err
 			}
-			return &MachineLock{f: f}, nil
+			return &MachineLock{f: f, holder: note}, nil
 		}
-		if current := readHolder(f); current != last && waiting != nil {
+		if current := readHolder(note); current != last && waiting != nil {
 			last = current
 			waiting(current)
 		}
@@ -101,18 +107,13 @@ func AcquireMachine(ctx context.Context, key, holder string, waiting func(curren
 	}
 }
 
-func writeHolder(f *os.File, holder string) error {
-	if err := f.Truncate(0); err != nil {
-		return err
+func readHolder(note string) string {
+	f, err := os.Open(note)
+	if err != nil {
+		return ""
 	}
-	if _, err := f.WriteAt([]byte(holder+"\n"), 0); err != nil {
-		return err
-	}
-	return f.Sync()
-}
-
-func readHolder(f *os.File) string {
-	data, err := io.ReadAll(io.NewSectionReader(f, 0, 4096))
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 4096))
 	if err != nil {
 		return ""
 	}
