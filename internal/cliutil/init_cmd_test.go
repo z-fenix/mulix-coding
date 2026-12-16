@@ -596,7 +596,7 @@ func TestSetupRepeatAndConflictProtection(t *testing.T) {
 	if _, err := runPresetCLI(t, args...); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, ".agents/skills/verification-before-completion/SKILL.md")
+	path := filepath.Join(root, ".agents/skills/tdd/SKILL.md")
 	if err := os.WriteFile(path, []byte("custom user skill\n"), 0644); err != nil {
 		t.Fatal(err)
 	}

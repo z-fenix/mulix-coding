@@ -442,7 +442,7 @@ func (r *updateRun) removeObsolete(rel string) (err error) {
 		if !hasBase && !(r.opts.Force && hasPending) {
 			return fmt.Errorf("scaffold: obsolete baseline missing for %s", rel)
 		}
-		if exists && !r.opts.Force && retiredExecutorPath(rel) && (string(local) != string(base) || !r.state.trustedVendor(rel, base, nil)) {
+		if exists && !r.opts.Force && retiredReleasedSuperpowersPath(rel) && (string(local) != string(base) || !r.state.trustedVendor(rel, base, nil)) {
 			return r.releaseRetiredFile(rel)
 		}
 		if !r.opts.Force && !r.state.trustedVendor(rel, base, nil) {
@@ -499,7 +499,7 @@ func (r *updateRun) removeObsolete(rel string) (err error) {
 	return nil
 }
 
-// releaseRetiredFile keeps an edited file of a retired executor skill as the
+// releaseRetiredFile keeps an edited file of a retired superpowers asset as the
 // user's own: like a retired host's file, it loses its baseline and vendor
 // record and is reported, and update still succeeds. A pending record never
 // reaches here: removeObsolete blocks it first.

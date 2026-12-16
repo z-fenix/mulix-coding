@@ -54,6 +54,7 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 		"references/review-verdict.md",         // disclosed classification rules
 		"only inside the `mulix-review` fence", // report edits stale the receipt
 		"references/runs.md",                   // disclosed run mechanics
+		"#evidence-before-claims",              // embedded verification-before-completion rule
 	)
 	const runs = "skills/mulix-verify/references/runs.md"
 	requireSkillText(t, runs, readSkillAsset(t, runs),

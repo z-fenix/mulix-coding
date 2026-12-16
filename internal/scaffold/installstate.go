@@ -227,6 +227,7 @@ func validManagedRel(rel string) bool {
 	if identity == ".mulix/templates/overrides" || strings.HasPrefix(identity, ".mulix/templates/overrides/") {
 		return false
 	}
+	// .mulix/superpowers/ stays managed so update can retire it from existing installs (ADR 0014).
 	prefixes := []string{".mulix/templates/", ".mulix/superpowers/", ".mulix/mattpocock/"}
 	// Retired hosts stay managed so update can retire their files.
 	for _, host := range append(slices.Clone(allHosts), retiredHosts...) {

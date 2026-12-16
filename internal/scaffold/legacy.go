@@ -8,10 +8,22 @@ import (
 const entrySkillName = "mulix-using"
 const retiredExporterSkill = "mulix-taskstoissues"
 
-// retiredExecutorSkills are vendored superpowers skills mulix no longer ships
-// (ADR 0010): build runs its own thin loop and archive writes the PR itself.
-// Update removes an untouched copy; an edited file stays as the user's own.
+// retiredExecutorSkills are vendored superpowers skills mulix retired in
+// ADR 0010 (executors and branch finisher).
 var retiredExecutorSkills = []string{"executing-plans", "subagent-driven-development", "finishing-a-development-branch"}
+
+// retiredRemainingSuperpowersSkills are the final superpowers skills mulix
+// retired in ADR 0014 (verification-before-completion was embedded into
+// mulix's own shared rules; the rest are no longer bundled).
+var retiredRemainingSuperpowersSkills = []string{
+	"diagnosing-superpowers",
+	"dispatching-parallel-agents",
+	"receiving-code-review",
+	"using-git-worktrees",
+	"using-superpowers",
+	"verification-before-completion",
+	"writing-skills",
+}
 
 var entryAliases = []string{"using-mulix", "mulix-using-mulix"}
 
@@ -41,12 +53,22 @@ func retiredExporterPath(rel string) string {
 	return ""
 }
 
-// retiredExecutorPath reports whether rel is a file of a retired executor
-// skill in any host's skills directory.
-func retiredExecutorPath(rel string) bool {
+// retiredReleasedSuperpowersPath reports whether rel is a retired superpowers
+// asset whose modified local copies mulix update releases rather than blocking:
+// the ADR 0010 executors, the ADR 0014 remaining superpowers skills, and
+// .mulix/superpowers/{LICENSE,VERSION}.
+func retiredReleasedSuperpowersPath(rel string) bool {
 	id := managedPathIdentity(rel)
+	if strings.HasPrefix(id, managedPathIdentity(SuperpowersDir)+"/") {
+		return true
+	}
 	for _, host := range allHosts {
 		for _, name := range retiredExecutorSkills {
+			if strings.HasPrefix(id, managedPathIdentity(path.Join(host.skillsDir(), name))+"/") {
+				return true
+			}
+		}
+		for _, name := range retiredRemainingSuperpowersSkills {
 			if strings.HasPrefix(id, managedPathIdentity(path.Join(host.skillsDir(), name))+"/") {
 				return true
 			}

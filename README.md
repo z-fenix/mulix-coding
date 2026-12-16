@@ -11,11 +11,10 @@ Code** and **Codex**:
 - **Templates, constitution, and presets** — project-owned constitution,
   spec/task/quality templates, and a layered template preset override system.
 - **Bundled skills** — thin `mulix-*` phase skills wrapping vendored
-  [Matt Pocock](#embedded-matt-pocock-skills) and
-  [superpowers](#embedded-superpowers) skills, with retained artifacts under
-  `.mulix/.runtime/` and transient output in context-scoped system scratch.
-  Every `SKILL.md` `description` is written as trigger conditions only (never
-  a process summary).
+  [Matt Pocock](#embedded-matt-pocock-skills) skills, with retained artifacts
+  under `.mulix/.runtime/` and transient output in context-scoped system
+  scratch. Every `SKILL.md` `description` is written as trigger conditions
+  only (never a process summary).
 
 For GitHub or GitLab delivery changes, use the
 [bound Issue workflow](#publish-and-synchronize-bound-issues). Markdown
@@ -118,8 +117,8 @@ Two mechanisms provide workflow control from that state:
    `docs/agents/domain.md`; without a valid registration it permits nothing extra. The check does not apply to
    other writers; use the confirmed `tracker apply` path, not another writer.
    Transient output is scoped to the resolved scratch directory:
-   `brainstorm/` in design, `verification/`, `migrations/` or `sdd/` in build/verify,
-   and `diagnosing-superpowers/` for diagnostics. `state.yaml` is CLI-owned.
+   `brainstorm/` in design, and `verification/`, `migrations/` or `sdd/` in
+   build/verify. `state.yaml` is CLI-owned.
 
 ### Enforcement boundary — not a security sandbox
 
@@ -226,37 +225,13 @@ Codex-only setups install no Claude hooks. Codex gives every shell command
 `CODEX_SESSION_ID`, the same value its hooks receive as `session_id`; mulix uses it as the session
 identity when neither `--session-id` nor `MULIX_SESSION_ID` is set.
 
-## Embedded superpowers
-
-Seven [superpowers](https://github.com/obra/superpowers) skills
-are vendored into `assets/superpowers/` (MIT; license and version
-installed to `.mulix/superpowers/`) and installed by `setup-mulix` as
-plain project skills in the host's skills directory (`.claude/skills/`
-on Claude Code, `.agents/skills/` on Codex) — whole directories,
-with their prompt templates, references, and scripts:
-`diagnosing-superpowers`, `dispatching-parallel-agents`,
-`receiving-code-review`, `using-git-worktrees`, `using-superpowers`,
-`verification-before-completion`, and `writing-skills`. mulix doesn't
-detect or require the superpowers plugin; if it's also enabled, disable
-it for mulix projects so its bootstrap and namespaced copies don't
-compete with the phase gates.
-
-`scripts/sync-superpowers.sh <superpowers-dir>` regenerates the vendored
-copy. The current source pin is `v7.0.2` at
-`22f0b463e7a5e579904dd6211a520321035526f7`; use that clean checkout for
-release verification. The script stages the generated files and checks all
-patches before replacing the embedded tree. It omits skills mulix does not
-bundle, rewrites `superpowers:<skill>` references to the unprefixed
-names, directs transient diagnosis material to system scratch through
-`mulix context show`, and fails if a bundled skill still names an omitted one.
-Each patch must match exactly once, so upstream drift fails the sync instead
-of shipping a half-rewritten copy.
-
 ## Embedded Matt Pocock skills
 
 Eleven [Matt Pocock](https://github.com/mattpocock/skills) skills are
 vendored into `assets/mattpocock/` (MIT; license and version installed to
-`.mulix/mattpocock/`) and installed beside the superpowers skills:
+`.mulix/mattpocock/`) and installed by `setup-mulix` as plain project skills
+in the host's skills directory (`.claude/skills/` on Claude Code,
+`.agents/skills/` on Codex):
 `grilling`, `domain-modeling`, `codebase-design`, `tdd`, `two-axis-review`,
 `diagnosing-bugs`, `prototype`, `research`, `pr`, `writing-for-agents` and
 `retro`. The phase skills wrap the leaf skills
@@ -293,7 +268,7 @@ future changes unless you pass `--autonomy off`; a rerun for the same target
 keeps your choice.
 
 This writes `.mulix/` (shared constitution, bundled templates, tracker
-configuration, the superpowers and Matt Pocock license/version files,
+configuration, the Matt Pocock license/version files,
 `.mulix/.runtime/.gitignore`, and the `active`-change marker once a change
 exists), the skills for the selected agent hosts, and — for Claude Code —
 merges `PreToolUse` and `SessionStart` hook entries into `.claude/settings.json`,
@@ -383,8 +358,8 @@ Skills are installed per host. Select one or more hosts when invoking `setup-mul
 | `codex` (Codex CLI) | `.agents/skills/` | `apply_patch` PreToolUse hook (after you trust the project and approve it in `/hooks`) + guards | mulix section merged into `AGENTS.md` |
 
 Every host receives the same skill set: the `mulix-*` phase skills,
-the `mulix-using` bootstrap skill, and every embedded superpowers and
-Matt Pocock skill. mulix's own skills are written per host — wherever they state
+the `mulix-using` bootstrap skill, and every embedded Matt Pocock skill.
+mulix's own skills are written per host — wherever they state
 the project skills directory they name the installing host's
 directory.
 
@@ -859,7 +834,6 @@ go -C examples/todo-cli test -count=1 ./...
 bash scripts/smoke-e2e.sh       # bounded and architectural changes in throwaway Git repositories
 bash scripts/smoke-sessions.sh  # multi-process sessions and stale-state gates
 bash scripts/smoke-update.sh    # resource update/conflict/accept; needs Python 3
-bash scripts/sync-superpowers.sh <superpowers-dir>   # re-vendor superpowers
 bash scripts/sync-mattpocock.sh <mattpocock-skills-dir>   # re-vendor Matt Pocock skills
 ```
 

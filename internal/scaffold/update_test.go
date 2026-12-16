@@ -198,25 +198,20 @@ func TestInit_RecordsBaselineForWrittenFiles(t *testing.T) {
 	}
 }
 
-func TestInit_InstallsEverySuperpowersSkillDirectory(t *testing.T) {
+func TestInit_DoesNotInstallRetiredSuperpowersBundle(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Init(InitOptions{Root: root}); err != nil {
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostCodex}}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
-	for _, rel := range []string{
-		".claude/skills/dispatching-parallel-agents/SKILL.md",
-		".claude/skills/writing-skills/render-graphs.js",
-		".claude/skills/using-superpowers/references/claude-code-tools.md",
-		".mulix/superpowers/VERSION",
-	} {
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
-			t.Errorf("expected %s to be installed: %v", rel, err)
-		}
+	if _, err := os.Stat(filepath.Join(root, ".mulix", "superpowers")); !os.IsNotExist(err) {
+		t.Errorf("retired .mulix/superpowers must not be installed: %v", err)
 	}
-	// Installed skills must not point back at the upstream plugin.
-	body := readProjectFile(t, root, ".claude/skills/using-superpowers/SKILL.md")
-	if strings.Contains(body, "superpowers:") || strings.Contains(body, ".superpowers/") {
-		t.Fatal("expected the installed skill to be rewritten for mulix")
+	for _, dir := range []string{".claude/skills", ".agents/skills"} {
+		for _, name := range retiredRemainingSuperpowersSkills {
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir), name)); !os.IsNotExist(err) {
+				t.Errorf("retired superpowers skill %s/%s must not be installed: %v", dir, name, err)
+			}
+		}
 	}
 }
 
@@ -228,12 +223,12 @@ func TestInit_ScriptsAreExecutable(t *testing.T) {
 	if _, err := Init(InitOptions{Root: root}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
-	info, err := os.Stat(filepath.Join(root, ".claude", "skills", "writing-skills", "render-graphs.js"))
+	info, err := os.Stat(filepath.Join(root, ".claude", "skills", "diagnosing-bugs", "scripts", "hitl-loop.template.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if info.Mode().Perm()&0o100 == 0 {
-		t.Fatalf("expected render-graphs.js to be executable, mode %v", info.Mode())
+		t.Fatalf("expected hitl-loop.template.sh to be executable, mode %v", info.Mode())
 	}
 }
 
@@ -266,7 +261,7 @@ func TestUpdate_RemovesUntouchedObsoleteFileKeepsModifiedOne(t *testing.T) {
 	}
 }
 
-// An upstream superpowers release deletes a file the project installed.
+// An upstream skill release deletes a file the project installed.
 // The baseline still records it, so update cleans it up with no list to
 // maintain — and leaves the rest of the skill directory alone.
 func TestUpdate_RemovesFileUpstreamNoLongerShips(t *testing.T) {
@@ -274,7 +269,7 @@ func TestUpdate_RemovesFileUpstreamNoLongerShips(t *testing.T) {
 	if _, err := Init(InitOptions{Root: root}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
-	staleRel := ".claude/skills/dispatching-parallel-agents/old-reviewer-prompt.md"
+	staleRel := ".claude/skills/tdd/old-prompt.md"
 	writeProjectFile(t, root, staleRel, "old prompt\n")
 	writeProjectFile(t, root, ".mulix/.installed/"+staleRel, "old prompt\n")
 	recordVendorForTest(t, root, staleRel, "old prompt\n")
@@ -286,7 +281,7 @@ func TestUpdate_RemovesFileUpstreamNoLongerShips(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(staleRel))); !os.IsNotExist(err) {
 		t.Fatalf("expected the upstream-deleted file to be removed, stat err = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "dispatching-parallel-agents", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "tdd", "SKILL.md")); err != nil {
 		t.Fatalf("expected the skill's shipped files to survive: %v", err)
 	}
 	for _, rel := range res.Removed {

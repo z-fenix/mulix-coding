@@ -5,8 +5,8 @@ description: Use when the active change is in the verify phase, or archive evide
 
 # Verify phase
 
-**REQUIRED SUB-SKILL:** `verification-before-completion` governs claims.
-The [shared rules](../mulix-using/references/shared-rules.md) apply throughout.
+The [shared rules](../mulix-using/references/shared-rules.md) apply throughout
+(including [evidence before claims](../mulix-using/references/shared-rules.md#evidence-before-claims)).
 
 Read the spec, the approved task files, the owning ledger and
 `.mulix/memory/constitution.md`, then run `mulix handoff`: a blocked review

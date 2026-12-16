@@ -3,6 +3,7 @@ package scaffold
 import (
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,6 +46,7 @@ func TestCrossPhaseRulesAreWrittenOnce(t *testing.T) {
 		"seam confirmation":                    "needs the human's confirmation before a test relies on it",
 		"an empty constitution is not asked":   "placeholders adds no rule; don't ask about it",
 		"old logs are not evidence":            "Old logs, handwritten results and passing claims are not evidence",
+		"evidence before claims":               "No completion, fixed, or passing claim without fresh verification evidence",
 	} {
 		var found []string
 		for p, text := range texts {
@@ -71,10 +73,12 @@ func TestCrossPhaseRulesAreWrittenOnce(t *testing.T) {
 // superpowers skills mulix no longer ships (ADR 0010, AC-012). Only the
 // human's opt-in to the parallel executor records a method.
 func TestSkillsCallNoRetiredCommandOrSkill(t *testing.T) {
+	retired := append([]string{"mulix guard", "mulix test receipt", "state set execution_method", "sdd-workspace", "progress-init", "task-done", "task-brief"},
+		slices.Concat(retiredSuperpowersSkills, retiredExecutorSkills, retiredRemainingSuperpowersSkills)...)
 	for p, text := range mulixSkillTexts(t) {
-		for _, retired := range []string{"mulix guard", "mulix test receipt", "state set execution_method", "executing-plans", "subagent-driven-development", "finishing-a-development-branch", "sdd-workspace", "progress-init", "task-done", "task-brief"} {
-			if strings.Contains(text, retired) && !(retired == "state set execution_method" && p == "skills/mulix-build/references/parallel.md") {
-				t.Errorf("%s still names %q", p, retired)
+		for _, name := range retired {
+			if strings.Contains(text, name) && !(name == "state set execution_method" && p == "skills/mulix-build/references/parallel.md") {
+				t.Errorf("%s still names %q", p, name)
 			}
 		}
 	}

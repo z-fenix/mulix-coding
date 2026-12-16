@@ -33,7 +33,7 @@ const (
 // SkillsDirPlaceholder appears in mulix's own skill bodies wherever they
 // state the project skills directory. Init and update replace it with the
 // installing host's skills directory, so an installed skill names a path
-// that actually exists in that project. The embedded superpowers skills
+// that actually exists in that project. The embedded Matt Pocock skills
 // are copied verbatim and never contain the placeholder.
 const SkillsDirPlaceholder = "{{SKILLS_DIR}}"
 

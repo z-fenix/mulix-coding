@@ -21,6 +21,23 @@ link to this page instead of restating them.
 - A constitution that is missing, empty or still the template's
   placeholders adds no rule; don't ask about it.
 
+## Evidence before claims
+
+No completion, fixed, or passing claim without fresh verification evidence.
+Before claiming any status, expressing satisfaction, committing, opening a PR,
+or closing a task:
+
+1. Identify the exact command that proves the claim and run it fresh in full
+   (never rely on an earlier run, a partial check, or a linter in place of a
+   build or test run).
+2. Read the complete output, exit code, and failure count; for a delegated
+   subagent's work, inspect the actual Git diff instead of trusting its report.
+3. State the observed status with evidence. If anything failed or did not run,
+   report that directly.
+
+Red flags that mean stop and verify first: "should pass", "probably fixed",
+"seems to work", "looks clean", or claiming success before reading output.
+
 ## What waits for the human
 
 - **Ask only what needs a human:** product behavior, scope and acceptance,
@@ -53,8 +70,8 @@ link to this page instead of restating them.
 - Temporary material goes under `mulix context show --field scratch-dir`,
   queried with the current session identity, in private directories:
   `verification/` for ad-hoc logs and build output, `brainstorm/` for
-  design companions, `migrations/` for migration material and
-  `diagnosing-superpowers/` for diagnosis. A query error stops creation.
+  design companions, and `migrations/` for migration material. A query error
+  stops creation.
 - Retained runtime output is only what guards and recovery read:
   `state.yaml`, `spec.md`, `issues/`, `report.md`, approved design files in
   `specs/`, Karate sources build authors in `tests/`, and the plan's ledger

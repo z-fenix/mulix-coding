@@ -52,7 +52,7 @@ const runtimeIgnoreHeader = "# Written by mulix init."
 const runtimeGitignore = runtimeIgnoreHeader + "\n*/" + layout.BrainstormDir + "/\n/" + layout.Shared + "/\n*/" + layout.StateFile + "\n"
 
 // Init materializes .mulix/ (templates, shared constitution, the runtime
-// directory), the phase skills plus every embedded superpowers skill into
+// directory), the phase skills plus every embedded Matt Pocock skill into
 // each selected host's project skills directory (.claude/skills/ for
 // Claude Code, .agents/skills/ for Codex), the hook entries in
 // .claude/settings.json for Claude Code or .codex/hooks.json for Codex, and

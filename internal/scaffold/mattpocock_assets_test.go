@@ -1,7 +1,6 @@
 package scaffold
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -98,9 +97,19 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 }
 
 func TestRetiredSuperpowersSkillsAreNotBundled(t *testing.T) {
-	for _, name := range append(slices.Clone(retiredSuperpowersSkills), retiredExecutorSkills...) {
-		if _, err := fs.Stat(assets.Superpowers, "superpowers/skills/"+name); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("%s should no longer be bundled: %v", name, err)
+	files, err := managedFiles([]Host{HostClaude, HostCodex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allRetired := slices.Concat(retiredSuperpowersSkills, retiredExecutorSkills, retiredRemainingSuperpowersSkills)
+	for _, f := range files {
+		if strings.HasPrefix(f.Rel, SuperpowersDir+"/") {
+			t.Errorf("retired superpowers metadata should no longer be bundled: %s", f.Rel)
+		}
+		for _, name := range allRetired {
+			if strings.Contains(f.Rel, "/"+name+"/") {
+				t.Errorf("%s should no longer be bundled: %s", name, f.Rel)
+			}
 		}
 	}
 }
@@ -212,6 +221,75 @@ func TestUpdate_RetiresExecutorSkills(t *testing.T) {
 	}
 	if len(res.Removed) != len(shipped)-2 {
 		t.Errorf("removed %v", res.Removed)
+	}
+	again, err := Update(UpdateOptions{Root: root})
+	if err != nil || again.NeedsAttention() || len(again.Retained)+len(again.Removed) != 0 {
+		t.Fatalf("a released file should no longer be managed: %+v %v", again, err)
+	}
+}
+
+// A project installed before ADR 0014 loses the remaining superpowers skills
+// and .mulix/superpowers/ on update; locally edited or unverified files stay
+// as the team's own, no longer managed, without failing the update.
+func TestUpdate_RetiresRemainingSuperpowersBundle(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostCodex}}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	var shipped []string
+	for _, rel := range []string{".mulix/superpowers/LICENSE", ".mulix/superpowers/VERSION"} {
+		writeProjectFile(t, root, rel, "old\n")
+		writeProjectFile(t, root, ".mulix/.installed/"+rel, "old\n")
+		recordVendorForTest(t, root, rel, "old\n")
+		shipped = append(shipped, rel)
+	}
+	for _, skills := range []string{".claude/skills/", ".agents/skills/"} {
+		for _, name := range retiredRemainingSuperpowersSkills {
+			rel := skills + name + "/SKILL.md"
+			writeProjectFile(t, root, rel, "old\n")
+			writeProjectFile(t, root, ".mulix/.installed/"+rel, "old\n")
+			recordVendorForTest(t, root, rel, "old\n")
+			shipped = append(shipped, rel)
+		}
+	}
+	const edited = ".claude/skills/verification-before-completion/SKILL.md"
+	writeProjectFile(t, root, edited, "old\nLocal team note.\n")
+	const unverified = ".agents/skills/using-git-worktrees/SKILL.md"
+	st, err := loadInstallState(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(st.Files, unverified)
+	if err := saveInstallState(root, st); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Update(UpdateOptions{Root: root})
+	if err != nil || res.NeedsAttention() {
+		t.Fatalf("Update: %+v %v", res, err)
+	}
+	for _, rel := range shipped {
+		_, local := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+		_, base := os.Stat(filepath.Join(root, ".mulix", ".installed", filepath.FromSlash(rel)))
+		kept := rel == edited || rel == unverified
+		if kept != (local == nil) || !os.IsNotExist(base) {
+			t.Errorf("%s: local kept=%v (want %v), baseline %v", rel, local == nil, kept, base)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, ".mulix", "superpowers")); !os.IsNotExist(err) {
+		t.Errorf("empty .mulix/superpowers directory should be removed: %v", err)
+	}
+	if got := readProjectFile(t, root, edited); got != "old\nLocal team note.\n" {
+		t.Errorf("update changed the edited file: %q", got)
+	}
+	for _, rel := range []string{edited, unverified} {
+		if !slices.ContainsFunc(res.Retained, func(r string) bool { return strings.HasPrefix(r, rel+" (retired skill") }) {
+			t.Errorf("%s should be reported as kept and no longer managed: %v", rel, res.Retained)
+		}
+	}
+	if len(res.Removed) != len(shipped)-2 {
+		t.Errorf("removed %d, want %d: %v", len(res.Removed), len(shipped)-2, res.Removed)
 	}
 	again, err := Update(UpdateOptions{Root: root})
 	if err != nil || again.NeedsAttention() || len(again.Retained)+len(again.Removed) != 0 {

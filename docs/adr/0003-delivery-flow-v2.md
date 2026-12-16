@@ -24,6 +24,6 @@ Mulix 的门禁让交付证据可追溯，但 v1 七阶段的固定停顿、重�
 ## Consequences
 
 - 精简的是交互和重复文档，不是证据链：任何变更都不能跳过 tasks 的验收标准覆盖、build 的回执、verify 的全量验收、**验收映射**与审阅，以及 archive 的合入记录。`--force` 仍然只用于恢复。
-- 内嵌的 Matt 技能以包装方式适配，不改原文；只在与宿主内置技能重名时改名。被替代的 superpowers 技能已随 v1 一起移除，见 [ADR 0007](0007-retire-workflow-v1.md)；build 和 archive 借用的执行与收尾技能由 Matt 式执行器和 `pr` 技能替代，见 [ADR 0010](0010-lighter-delivery-flow.md)。
+- 内嵌的 Matt 技能以包装方式适配，不改原文；只在与宿主内置技能重名时改名。被替代的 superpowers 技能已随 v1 一起移除，见 [ADR 0007](0007-retire-workflow-v1.md)；build 和 archive 借用的执行与收尾技能由 Matt 式执行器和 `pr` 技能替代，见 [ADR 0010](0010-lighter-delivery-flow.md)；其余 superpowers 技能已完全退役，`verification-before-completion` 的核心纪律直接内嵌进共享规则，见 [ADR 0014](0014-retire-superpowers.md)。
 
 术语见 [Mulix 术语表](../GLOSSARY.md)。
