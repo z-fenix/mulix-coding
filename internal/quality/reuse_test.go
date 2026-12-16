@@ -149,3 +149,28 @@ func TestOnlyFinalRunsReuse(t *testing.T) {
 		t.Fatalf("a named run reused results: %v %+v", err, r)
 	}
 }
+
+// A named run names every closing receipt's tests and every mapped one,
+// each once.
+func TestForNamedCollectsRegisteredAndMappedTests(t *testing.T) {
+	p := nativeApprovalFixture(t)
+	c := mustLoadQualityContract(t, p)
+	green := RunRecord{Task: 1, Stage: "green", Success: true, Tests: []TestRef{{Suite: "unit", Test: "fixture#TestValue", File: "value_test.go"}, {Suite: "unit", Test: "fixture#TestZero", File: "value_test.go"}}}
+	mapping := []AcceptanceEntry{{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestValue"}, {Criterion: "AC-001", Suite: "api", Test: "final.feature#Join"}}
+	named, err := c.ForNamed([]RunRecord{green}, mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(named.named) != 3 || named.named[2].Suite != "api" || len(named.acceptance) != 2 {
+		t.Fatalf("named tests = %+v", named.named)
+	}
+	if _, err := c.ForNamed(nil, nil); err == nil || !strings.Contains(err.Error(), "names no tests yet") {
+		t.Fatalf("an empty named run was accepted: %v", err)
+	}
+	if _, err := (Contract{}).ForNamed(nil, mapping); err == nil || !strings.Contains(err.Error(), "register their tests") {
+		t.Fatalf("a legacy contract made a named run: %v", err)
+	}
+	if !c.RegistersTests() || (Contract{}).RegistersTests() {
+		t.Fatal("RegistersTests misreports the contract kind")
+	}
+}

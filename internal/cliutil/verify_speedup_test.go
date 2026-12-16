@@ -1,12 +1,16 @@
 package cliutil
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/lockfile"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
@@ -138,5 +142,33 @@ func TestFinalRetryReusesPassedSuites(t *testing.T) {
 
 	if out := qualityCommand(t, "verify", "--fresh"); strings.Contains(out, "reused") {
 		t.Fatalf("--fresh reused a suite:\n%s", out)
+	}
+}
+
+// A second final run on the machine waits for the first and names it; it
+// reads and records nothing while it waits (ADR 0013).
+func TestFinalRunWaitsForTheMachineLock(t *testing.T) {
+	root, s := nativeVerifyFixture(t, issueTaskPolicy)
+	held, err := lockfile.AcquireMachine(context.Background(), lockfile.VerifyKey, "mulix verify of change \"other\" in /work/other (pid 1)", nil)
+	if err != nil {
+		t.Skipf("no machine lock here: %v", err)
+	}
+	defer held.Release()
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	var errOut bytes.Buffer
+	cmd := NewRootCmd()
+	cmd.SetArgs([]string{"verify"})
+	cmd.SetErr(&errOut)
+	err = cmd.ExecuteContext(ctx)
+	if err == nil || !strings.Contains(err.Error(), "verification lock") || !strings.Contains(errOut.String(), `held by mulix verify of change "other" in /work/other (pid 1)`) {
+		t.Fatalf("the second run did not wait for the holder: %v\n%s", err, errOut.String())
+	}
+	loaded, err := state.Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := quality.Latest(loaded.QualityRuns, 0, "verify"); ok {
+		t.Fatal("a run waiting for the lock recorded a final run")
 	}
 }

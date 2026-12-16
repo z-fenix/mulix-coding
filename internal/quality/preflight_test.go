@@ -63,3 +63,26 @@ func TestRunPreflightReportsAnEnvironmentFailure(t *testing.T) {
 		t.Fatalf("a failing preflight was not an environment failure: %v", err)
 	}
 }
+
+func TestRunPreflightTimesOut(t *testing.T) {
+	t.Setenv("MULIX_QUALITY_PROCESS", "1")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	slow := Policy{Preflight: &Preflight{Command: []string{exe, "-test.run=^TestQualityProcess$", "--", "sleep"}, CWD: ".", TimeoutSeconds: 1}}
+	err = RunPreflight(t.Context(), Project{Root: t.TempDir()}, slow, &out)
+	var pe *PreflightError
+	if !errors.As(err, &pe) || !strings.Contains(err.Error(), "timed out after 1s") || errors.Unwrap(err) == nil {
+		t.Fatalf("a slow preflight did not time out: %v", err)
+	}
+	escaping := Policy{Preflight: &Preflight{Command: []string{exe}, CWD: "../outside"}}
+	if err := RunPreflight(t.Context(), Project{Root: t.TempDir()}, escaping, &out); !errors.As(err, &pe) {
+		t.Fatalf("an escaping preflight cwd ran: %v", err)
+	}
+	missing := Policy{Preflight: &Preflight{Command: []string{"mulix-no-such-preflight-command"}, CWD: "."}}
+	if err := RunPreflight(t.Context(), Project{Root: t.TempDir()}, missing, &out); !errors.As(err, &pe) {
+		t.Fatalf("a missing preflight command was not an environment failure: %v", err)
+	}
+}

@@ -89,3 +89,22 @@ func TestReportStartsTheSectionInAnEmptyReport(t *testing.T) {
 		t.Fatalf("unexpected report:\n%s", got)
 	}
 }
+
+// Text someone wrote inside the section stays, above it; a block without a
+// stage line folds to an unknown result; a long failure is shortened; a
+// suite with only an error counts as failed.
+func TestReportSectionKeepsForeignTextAndFoldsOddBlocks(t *testing.T) {
+	long := strings.Repeat("环境未就绪 ", 60)
+	report := "# Report\n\n" + QualityRunsHeading + "\n\nA note inside the section.\n\n### Quality run odd\n\n- Started: 2026-12-15T01:02:03Z\n- Suite db: exit 0; passed 1, failed 0, skipped 0\n  - Error: connection refused\n" +
+		Summary(RunRecord{ID: "long", Stage: "verify", Error: long})
+	got := string(ReportWithRun([]byte(report), reportRun("new", true, SuiteResult{ID: "unit", Passed: 1})))
+	if !strings.Contains(got, "A note inside the section.\n\n"+QualityRunsHeading) {
+		t.Fatalf("foreign text inside the section was dropped or not moved above it:\n%s", got)
+	}
+	if !strings.Contains(got, "- `odd` 2026-12-15T01:02:03Z ?: ?; 1 suite(s); failed: db\n") {
+		t.Fatalf("the odd block did not fold:\n%s", got)
+	}
+	if !strings.Contains(got, "verify: fail; 0 suite(s); 环境未就绪") || !strings.Contains(got, "…\n") || strings.Contains(got, long) {
+		t.Fatalf("the long failure was not shortened:\n%s", got)
+	}
+}

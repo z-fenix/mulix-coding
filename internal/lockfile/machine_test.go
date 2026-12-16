@@ -75,3 +75,21 @@ func TestMachineDirMustBeAbsolute(t *testing.T) {
 		t.Fatalf("a relative lock directory was accepted: %v", err)
 	}
 }
+
+func TestMachineDirDefaultsToTheUserCache(t *testing.T) {
+	t.Setenv(MachineDirEnv, "")
+	dir, err := MachineDir()
+	if err != nil {
+		t.Skipf("no user cache directory here: %v", err)
+	}
+	if !strings.HasSuffix(dir, "mulix/locks") && !strings.HasSuffix(dir, `mulix\locks`) {
+		t.Fatalf("default lock directory = %q", dir)
+	}
+	if _, err := AcquireMachine(context.Background(), "Bad Key", "holder", nil); err == nil {
+		t.Fatal("an invalid key was accepted")
+	}
+	var none *MachineLock
+	if err := none.Release(); err != nil {
+		t.Fatalf("releasing no lock failed: %v", err)
+	}
+}
