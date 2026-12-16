@@ -1,20 +1,21 @@
 # mulix-coding
 
-A Go CLI that brings spec-driven development, an enforced phase state
-machine, and Matt Pocock's and superpowers' skills together for **Claude Code**
-and **Codex**. It borrows from four existing projects:
+A Go CLI for spec-driven development with an enforced phase state machine,
+guard-check gating, `PreToolUse` write hooks, and bundled skills for **Claude
+Code** and **Codex**:
 
-- **spec-kit** — the constitution and the template preset system.
-- **comet** — the phase state machine, guard-check gating, and (the core
-  enforcement mechanism) `PreToolUse` hooks that block out-of-phase
-  `Write`/`Edit` (Claude Code) and `apply_patch` (Codex) calls.
-- **superpowers** — `verification-before-completion`, `dispatching-parallel-agents`,
-  and the other bundled skills ship inside mulix, with retained artifacts
-  under `.mulix/.runtime/` and transient output in context-scoped system
-  scratch.
-- **caveman** — the discipline of writing `SKILL.md` `description` fields
-  as trigger conditions only (never a process summary, so the model can't
-  use the summary as an excuse to skip loading the real content).
+- **Phase state machine and guards** — explicit phase transitions backed by
+  guards and CLI-recorded test/review receipts, plus `PreToolUse` hooks that
+  block out-of-phase `Write`/`Edit` (Claude Code) and `apply_patch` (Codex)
+  calls.
+- **Templates, constitution, and presets** — project-owned constitution,
+  spec/task/quality templates, and a layered template preset override system.
+- **Bundled skills** — thin `mulix-*` phase skills wrapping vendored
+  [Matt Pocock](#embedded-matt-pocock-skills) and
+  [superpowers](#embedded-superpowers) skills, with retained artifacts under
+  `.mulix/.runtime/` and transient output in context-scoped system scratch.
+  Every `SKILL.md` `description` is written as trigger conditions only (never
+  a process summary).
 
 For GitHub or GitLab delivery changes, use the
 [bound Issue workflow](#publish-and-synchronize-bound-issues). Markdown
@@ -715,13 +716,13 @@ native-platform/real-host qualification still need their own controls.
 
 ## Templates
 
-Setup installs `assets/templates/*.md` in `.mulix/templates/`. The
-`spec-template.md` is the spec Issue: a `# Spec: <outcome>` title and Matt
-Pocock's to-spec sections, with acceptance criteria hung on the user stories;
-`constitution-template.md` mirrors spec-kit's format.
-`issue-task-template.md` is the bare skeleton of each `NN-short-name.md`: the
-title and Matt Pocock's to-tickets sections; `mulix-tasks` says how to fill
-them. The filename's number is the task's identity. For the first plan,
+Setup installs `assets/templates/*.md` in `.mulix/templates/`.
+`spec-template.md` defines the spec Issue (`# Spec: <outcome>` title, problem
+and solution, user stories, acceptance criteria, and implementation/testing
+decisions); `constitution-template.md` defines the project constitution; and
+`issue-task-template.md` is the bare skeleton of each `NN-short-name.md`
+(`What to build`, `Acceptance criteria`, and `Blocked by`; `mulix-tasks` says
+how to fill it). The filename's number is the task's identity. For the first plan,
 number from 1 without gaps. After a structural amendment, use the approved
 stable IDs, which may be nonconsecutive and out of numeric order. Record
 `- Task N: complete` in the owning ledger; don't change task Markdown to
@@ -753,8 +754,7 @@ A preset is a directory with a `preset.yml` manifest plus the template
 files it declares (see `internal/preset/manifest.go` for the exact
 schema). Each declared template can compose with the layer below it via
 `strategy: replace|prepend|append|wrap` (`wrap` substitutes a
-`{CORE_TEMPLATE}` placeholder), the same four strategies spec-kit's own
-preset system uses.
+`{CORE_TEMPLATE}` placeholder).
 
 ```
 mulix preset add <dir-or-https-zip-url-or-catalog-id>
