@@ -23,6 +23,16 @@ link to this page instead of restating them.
 
 ## What waits for the human
 
+- **Ask only what needs a human:** product behavior, scope and acceptance,
+  and anything hard to undo (a data migration, a public interface or
+  permission boundary, deleting what others rely on). Everything else whose
+  answer follows from the code, the ADRs, the constitution or an existing
+  convention, take your recommendation without asking and record it as a
+  ruling: under the spec's Assumptions until the spec is confirmed, then as a
+  ledger `- Ruling: <decision>; if wrong: <cost>` line. The spec and task
+  confirmations and the PR's Evidence show the rulings for the human to
+  overrule; a question whose answer would be your recommendation wastes a
+  stop.
 - Confirmations are explicit answers, recorded in state where the phase
   says so. Silence is not a yes.
 - Commits need `commit_authorized: true`. Each push, PR and merge needs its

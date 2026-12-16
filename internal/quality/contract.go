@@ -70,6 +70,9 @@ type Contract struct {
 	// tests are its Cases), the final run's acceptance mapping.
 	runReason  string
 	acceptance []AcceptanceEntry
+	// A named pre-review run's tests: the change's registered tests and
+	// mapped final scenarios (ADR 0013).
+	named []TestRef
 }
 type testMatrix struct {
 	Tasks       []Task `yaml:"tasks"`
@@ -85,9 +88,25 @@ type Suite struct {
 	Karate         *KaratePolicy `yaml:"karate,omitempty" json:"karate,omitempty"`
 }
 type Policy struct {
-	Schema string  `yaml:"schema" json:"schema"`
-	Suites []Suite `yaml:"suites" json:"suites"`
+	Schema string `yaml:"schema" json:"schema"`
+	// Preflight is declared only in quality.yaml (ADR 0013).
+	Preflight *Preflight `yaml:"preflight,omitempty" json:"preflight,omitempty"`
+	Suites    []Suite    `yaml:"suites" json:"suites"`
 }
+
+// Preflight is the project's own check that the environment a verification
+// needs is up: databases, ports, buckets, toolchains (ADR 0013). `mulix
+// verify` runs it under the machine lock, before it invalidates the previous
+// result; a failing preflight is an environment failure, not a test result,
+// and leaves the change's state untouched.
+type Preflight struct {
+	Command        []string `yaml:"command" json:"command"`
+	CWD            string   `yaml:"cwd,omitempty" json:"cwd,omitempty"`
+	TimeoutSeconds int      `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+}
+
+// DefaultPreflightTimeout bounds a preflight that declares no timeout.
+const DefaultPreflightTimeout = 120
 
 func ReadProjectFile(root, rel string) ([]byte, error) {
 	p, err := fileutil.ControlPath(root, rel, false)
@@ -484,6 +503,23 @@ func parsePolicy(root string, data []byte) (Policy, error) {
 func validatePolicy(root string, p Policy) (Policy, error) {
 	if p.Schema != "mulix.quality.v1" || len(p.Suites) == 0 {
 		return p, fmt.Errorf("quality policy needs schema mulix.quality.v1 and at least one suite")
+	}
+	if pf := p.Preflight; pf != nil {
+		if len(pf.Command) == 0 || strings.TrimSpace(pf.Command[0]) == "" {
+			return p, fmt.Errorf("quality policy preflight needs a command argv")
+		}
+		if pf.CWD == "" {
+			pf.CWD = "."
+		}
+		if _, err := SafeDir(root, pf.CWD); err != nil {
+			return p, fmt.Errorf("quality policy preflight: %w", err)
+		}
+		if pf.TimeoutSeconds < 0 || pf.TimeoutSeconds > 1800 {
+			return p, fmt.Errorf("quality policy preflight timeout must be 1..1800 seconds (0 uses %d)", DefaultPreflightTimeout)
+		}
+		if pf.TimeoutSeconds == 0 {
+			pf.TimeoutSeconds = DefaultPreflightTimeout
+		}
 	}
 	seen := map[string]bool{}
 	karate := false

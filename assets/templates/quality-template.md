@@ -14,6 +14,19 @@ and anything else in that directory is refused. When concurrent changes each
 add suites, give each change or domain its own file there so their branches
 merge without conflicts.
 
+`quality.yaml` may also declare one `preflight`: the project's own check that
+the environment the suites need is up (databases, ports, buckets, toolchains).
+`mulix verify` runs it before any suite, after waiting for the machine-wide
+verification lock that keeps one full run per machine. A failing preflight is
+not a test result: nothing is recorded and the earlier result stands. `cwd`
+defaults to `.`, the timeout to 120 seconds (maximum 1800).
+
+```yaml
+preflight:
+  command: [python3, scripts/preflight.py]
+  timeout_seconds: 60
+```
+
 ```yaml
 schema: mulix.quality.v1
 suites:
@@ -43,8 +56,10 @@ A task run sets `MULIX_TESTS` for each non-Karate suite it runs: the identities
 it names there, one per line, as the suite reports them. Read it to run only
 those tests, e.g. Surefire `-Dtest=Class#method`, a Vitest name filter, or the
 packages plus `go test -run '^(TestA|TestB)$'`. A command that ignores it runs
-whole. `mulix verify` never sets it: every suite runs whole there, so a task's
-GREEN proves its named tests and regressions elsewhere surface at verify.
+whole. `mulix verify --named` sets it the same way to every test the change
+names before the review. The final `mulix verify` never sets it: every suite
+runs whole there, so a task's GREEN proves its named tests and regressions
+elsewhere surface at the final run.
 
 ### Opt-in Karate RC1 suite
 
@@ -105,18 +120,21 @@ adding a suite leaves it valid, and changing one it ran needs only a new GREEN. 
 ledger; only legacy `tasks.md` normalizes checkbox-status edits. A task with no
 behavior to drive red, or behavior delivered before the change was registered,
 uses `check` with a concrete `--reason`; `mulix verify` lists those tasks.
-The CLI saves task receipts only to existing state.yaml; `mulix verify` adds
-its summary to the report. Human prose cannot substitute for execution.
+The CLI saves task receipts only to existing state.yaml; `mulix verify` keeps
+its runs in the report's `## Quality runs` section, the latest in full and
+each earlier one on a line. Human prose cannot substitute for execution.
 
-Final verification tests first, then reviews. The report is the native
-change's pinned `.mulix/.runtime/<change>/report.md`; a legacy change uses its
-existing `docs/changes/<change>/report.md`.
+A native change's verification runs its named tests, then reviews, then runs
+every suite once. The report is the native change's pinned
+`.mulix/.runtime/<change>/report.md`; a legacy change uses its existing
+`docs/changes/<change>/report.md` and runs step 5 in place of step 2.
 
 1. For a native change, write the acceptance mapping in the report: under
    `## Acceptance mapping`, one ``- AC-001: `suite` `test identity` `` line
    per acceptance criterion, `; ` between tests.
-2. Run `mulix verify`. It runs every mandatory suite, judges each AC by its
-   mapped tests and appends the results. A red run goes straight to
+2. Run `mulix verify --named`. It runs only the tests the task receipts
+   registered and the mapped ones, judges each AC by its mapped tests and
+   writes the results. A red run goes straight to
    `mulix state transition verify-fail`, with no review.
 3. Review the delivery independently on two axes, standards and spec, with
    the acceptance results in hand.
@@ -133,7 +151,11 @@ existing `docs/changes/<change>/report.md`.
    deferred: []
    ```
 
-5. Approved: `mulix state transition verify-pass`. Blocked:
+   Blocked: `mulix state transition verify-fail`.
+5. Approved: run `mulix verify`. It runs every mandatory suite whole. A retry
+   on unchanged inputs reruns only the suites the previous run did not pass
+   and lists the reused ones; `--fresh` reruns all.
+6. Green: `mulix state transition verify-pass`. Red:
    `mulix state transition verify-fail`.
 
 All mandatory suites and mapped cases must pass against current inputs. The

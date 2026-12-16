@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/layout"
 )
@@ -419,13 +420,28 @@ func Summary(r RunRecord) string {
 		}
 	}
 	for _, t := range r.Tests {
+		if r.Stage == NamedStage {
+			suites := map[string]bool{}
+			for _, t := range r.Tests {
+				suites[t.Suite] = true
+			}
+			fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), run through %s\n", len(r.Tests), len(suites), TestsEnv)
+			break
+		}
 		fmt.Fprintf(&b, "- Test `%s` `%s` (%s)\n", t.Suite, t.Test, t.File)
 	}
 	if r.Reason != "" {
 		fmt.Fprintf(&b, "- Reason: %s\n", r.Reason)
 	}
 	for _, s := range r.Suites {
+		if s.ReusedFrom != "" {
+			fmt.Fprintf(&b, "- Suite %s: exit %d; passed %d, failed %d, skipped %d (reused from run %s, started %s)\n", s.ID, s.ExitCode, s.Passed, s.Failed, s.Skipped, s.ReusedFrom, s.ReusedStarted.Format(time.RFC3339))
+			continue
+		}
 		fmt.Fprintf(&b, "- Suite %s: exit %d; passed %d, failed %d, skipped %d\n", s.ID, s.ExitCode, s.Passed, s.Failed, s.Skipped)
+		if s.FailedBefore != "" {
+			fmt.Fprintf(&b, "  - Unstable: failed in run %s on the same inputs\n", s.FailedBefore)
+		}
 		if s.Format == KarateFormat {
 			fmt.Fprintf(&b, "  - Karate features: %q\n  - events SHA-256: %s\n", s.FeatureFiles, s.EventDigest)
 		} else {
@@ -433,12 +449,18 @@ func Summary(r RunRecord) string {
 		}
 		fmt.Fprintf(&b, "  - stdout SHA-256: %s\n  - stderr SHA-256: %s\n", s.StdoutDigest, s.StderrDigest)
 		if s.Error != "" {
-			fmt.Fprintf(&b, "  - Error: %s\n", s.Error)
+			fmt.Fprintf(&b, "  - Error: %s\n", oneLine(s.Error))
 		}
 	}
 	if r.Error != "" {
-		fmt.Fprintf(&b, "- Failure: %s\n", r.Error)
+		fmt.Fprintf(&b, "- Failure: %s\n", oneLine(r.Error))
 	}
 	b.WriteString(acceptanceSummary(r))
 	return b.String()
+}
+
+// oneLine keeps a message on its Summary line, so the line-based report
+// section can fold the run later (ADR 0013).
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, "\r", "")), " ")
 }

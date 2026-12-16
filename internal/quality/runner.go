@@ -44,6 +44,36 @@ type SuiteResult struct {
 	KarateIdentity string       `yaml:"karate_identity,omitempty" json:"karate_identity,omitempty"`
 	KarateSources  string       `yaml:"karate_sources,omitempty" json:"karate_sources,omitempty"`
 	EventDigest    string       `yaml:"events_sha256,omitempty" json:"events_sha256,omitempty"`
+	// Definition is the digest of the suite definition this result ran
+	// under (ADR 0012's suiteDigest); a final run reuses only a result whose
+	// definition is still current (ADR 0013).
+	Definition string `yaml:"definition_sha256,omitempty" json:"definition_sha256,omitempty"`
+	// ReusedFrom names the earlier final run whose passing result on the same
+	// inputs this one carries instead of running the suite again (ADR 0013);
+	// ReusedStarted is when that run started.
+	ReusedFrom    string    `yaml:"reused_from,omitempty" json:"reused_from,omitempty"`
+	ReusedStarted time.Time `yaml:"reused_started,omitempty" json:"reused_started,omitempty"`
+	// FailedBefore names the earlier final run in which this suite failed on
+	// the same inputs it now passes on: a sign of an unstable suite.
+	FailedBefore string `yaml:"failed_before,omitempty" json:"failed_before,omitempty"`
+}
+
+// passed reports whether the suite ran and every test it ran passed.
+func (s SuiteResult) passed() bool {
+	return s.Error == "" && s.ExitCode == 0 && s.Failed == 0 && s.Passed > 0
+}
+
+// NamedStage is the stage of a pre-review run: task 0 like the final run,
+// but only the tests the change names (ADR 0013). Its receipt is input to
+// the two-axis review, never final verification.
+const NamedStage = "named"
+
+// RunOptions carries what a run may take from earlier runs.
+type RunOptions struct {
+	// Previous is the latest earlier final run. A final run on the same
+	// inputs reuses the suites it ran and passed, and marks the suites it
+	// failed that now pass (ADR 0013). Nil runs every suite.
+	Previous *RunRecord
 }
 
 // RunRecordSchema marks the rules a receipt was recorded under. A v3 RED or
@@ -323,23 +353,32 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 
 // TestsEnv is the variable through which a task run hands each suite the
 // identities of the tests it names there, one per line, exactly as the suite
-// reports them. A suite command may read it to run only those tests. Final
-// verification never sets it, so every suite runs whole.
+// reports them. A suite command may read it to run only those tests. A named
+// pre-review run sets it the same way to the change's tests (ADR 0013); the
+// final run never sets it, so every suite runs whole.
 const TestsEnv = "MULIX_TESTS"
 
 // suiteEnv is the environment a non-Karate suite runs with: the caller's
-// without any inherited TestsEnv, plus, in a task run, the tests the run
-// names in this suite.
+// without any inherited TestsEnv, plus, in a task or named run, the tests
+// the run names in this suite.
 func suiteEnv(environ []string, c Contract, suite string, task int) ([]string, error) {
 	env := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return name == TestsEnv || runtime.GOOS == "windows" && strings.EqualFold(name, TestsEnv)
 	})
-	if task == 0 {
+	var tests []TestRef
+	switch {
+	case task != 0:
+		for _, tc := range c.SelectedCases(task) {
+			tests = append(tests, TestRef{Suite: tc.Suite, Test: tc.Test})
+		}
+	case len(c.named) > 0:
+		tests = c.named
+	default:
 		return env, nil
 	}
 	var names []string
-	for _, tc := range c.SelectedCases(task) {
+	for _, tc := range tests {
 		if tc.Suite != suite {
 			continue
 		}
@@ -357,11 +396,23 @@ type SuiteBreadth struct {
 	Named, Extra int
 }
 
+// ReusedSuites lists the suites a final run carried over from the previous
+// run instead of running them again (ADR 0013).
+func ReusedSuites(r RunRecord) []string {
+	var out []string
+	for _, s := range r.Suites {
+		if s.ReusedFrom != "" {
+			out = append(out, s.ID)
+		}
+	}
+	return out
+}
+
 // SuitesBeyondNamed lists the non-Karate suites of a native task run that
 // executed tests the run did not name: their command ignores TestsEnv and
 // still runs whole. The receipt is judged the same either way.
 func SuitesBeyondNamed(r RunRecord) []SuiteBreadth {
-	if r.Task == 0 || len(r.Tests) == 0 {
+	if (r.Task == 0 && r.Stage != NamedStage) || len(r.Tests) == 0 {
 		return nil
 	}
 	named := map[string]map[string]bool{}
@@ -391,6 +442,9 @@ func SuitesBeyondNamed(r RunRecord) []SuiteBreadth {
 
 func validateStage(c Contract, task int, stage string) error {
 	if task == 0 {
+		if stage == NamedStage && c.native != nil {
+			return nil
+		}
 		if stage != "verify" {
 			return fmt.Errorf("task 0 is only valid for verification")
 		}
@@ -529,12 +583,30 @@ func outcome(c Contract, r RunRecord) error {
 	if r.Stage == "red" && !mappedFailure {
 		return fmt.Errorf("RED requires an actually failing mapped test")
 	}
+	if r.Task == 0 && r.Stage == NamedStage {
+		if len(r.Tests) == 0 {
+			return fmt.Errorf("named run %s names no tests", r.ID)
+		}
+		for _, t := range r.Tests {
+			if status := results[t.Suite][t.Test]; status != "pass" {
+				if status == "" {
+					status = "absent"
+				}
+				return fmt.Errorf("named test %s %s: %s", t.Suite, t.Test, status)
+			}
+		}
+	}
 	if c.native != nil && r.Task == 0 {
 		return acceptanceOutcome(c, r, results)
 	}
 	return nil
 }
 func Run(ctx context.Context, p Project, c Contract, policy Policy, task int, stage, scratch string) (record RunRecord, err error) {
+	return RunWith(ctx, p, c, policy, task, stage, scratch, RunOptions{})
+}
+
+// RunWith is Run with what the run may take from earlier runs.
+func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int, stage, scratch string, opts RunOptions) (record RunRecord, err error) {
 	record.Schema = RunRecordSchema
 	record.Task = task
 	record.Stage = stage
@@ -572,6 +644,10 @@ func Run(ctx context.Context, p Project, c Contract, policy Policy, task int, st
 	if c.native != nil && task != 0 && len(c.runTests(task)) == 0 {
 		return record, fmt.Errorf("a native task run names its tests; use Contract.ForRun")
 	}
+	named := task == 0 && stage == NamedStage
+	if named && len(c.named) == 0 {
+		return record, fmt.Errorf("a named run names the change's tests; use Contract.ForNamed")
+	}
 	if err = ValidateMapping(c, policy); err != nil {
 		return record, err
 	}
@@ -585,19 +661,51 @@ func Run(ctx context.Context, p Project, c Contract, policy Policy, task int, st
 		if task == 0 {
 			record.Acceptance = slices.Clone(c.acceptance)
 		}
+		if named {
+			record.Tests = slices.Clone(c.named)
+		}
 	}
 	selected := map[string]bool{}
 	for _, tc := range c.SelectedCases(task) {
 		selected[tc.Suite] = true
 	}
+	if named {
+		for _, t := range c.named {
+			selected[t.Suite] = true
+		}
+	}
+	var previous map[string]SuiteResult
+	// Only a retry reuses: after a previous final run that did not pass. A
+	// rerun after a green one runs everything again.
+	if prev := opts.Previous; task == 0 && stage == "verify" && prev != nil && prev.Task == 0 && prev.Stage == "verify" && !prev.Success &&
+		!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(p, prev.Snapshot, record.Snapshot) {
+		previous = map[string]SuiteResult{}
+		for _, s := range prev.Suites {
+			previous[s.ID] = s
+		}
+	}
 	for _, suite := range policy.Suites {
-		if task != 0 && !selected[suite.ID] {
+		if (task != 0 || named) && !selected[suite.ID] {
 			continue
 		}
 		if c.native != nil && task != 0 {
 			record.SuiteInputs = append(record.SuiteInputs, SuiteInput{ID: suite.ID, SHA256: suiteDigest(suite)})
 		}
-		record.Suites = append(record.Suites, executeSuite(ctx, p, c, suite, task, scratch, record.ID, record.Snapshot))
+		definition := suiteDigest(suite)
+		before, known := previous[suite.ID]
+		known = known && before.Definition == definition && suite.Format != KarateFormat
+		if known && before.passed() && before.ReusedFrom == "" {
+			reused := before
+			reused.ReusedFrom, reused.ReusedStarted, reused.FailedBefore = opts.Previous.ID, opts.Previous.Started, ""
+			record.Suites = append(record.Suites, reused)
+			continue
+		}
+		result := executeSuite(ctx, p, c, suite, task, scratch, record.ID, record.Snapshot)
+		result.Definition = definition
+		if known && !before.passed() && result.passed() {
+			result.FailedBefore = opts.Previous.ID
+		}
+		record.Suites = append(record.Suites, result)
 		if err = ctx.Err(); err != nil {
 			return record, err
 		}

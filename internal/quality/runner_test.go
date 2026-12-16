@@ -46,6 +46,24 @@ func TestQualityProcess(t *testing.T) {
 		}
 	case "pass":
 		event("pass")
+	case "counted-pass":
+		// Count each execution outside the project, whose files a run
+		// fingerprints.
+		f, err := os.OpenFile(os.Getenv("MULIX_QUALITY_COUNT_OUT"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err == nil {
+			_, _ = f.WriteString("ran\n")
+			_ = f.Close()
+		}
+		event("pass")
+	case "flaky":
+		// Fails the first time, passes once its marker exists.
+		marker := os.Getenv("MULIX_QUALITY_FLAKY")
+		if _, err := os.Stat(marker); err != nil {
+			_ = os.WriteFile(marker, []byte("seen\n"), 0600)
+			event("fail")
+			os.Exit(1)
+		}
+		event("pass")
 	case "env":
 		// Record the named tests outside the project, whose files a run
 		// fingerprints, then report one test more than any run names.

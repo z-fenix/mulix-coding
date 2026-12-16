@@ -21,7 +21,7 @@ type cancelAfterSuiteContext struct {
 
 func (c *cancelAfterSuiteContext) Err() error {
 	pc, _, _, _ := runtime.Caller(1)
-	if fn := runtime.FuncForPC(pc); fn != nil && strings.HasSuffix(fn.Name(), "/quality.Run") {
+	if fn := runtime.FuncForPC(pc); fn != nil && strings.HasSuffix(fn.Name(), "/quality.RunWith") {
 		c.cancel()
 	}
 	return c.Context.Err()

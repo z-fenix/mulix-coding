@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -15,6 +17,7 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/guard"
 	"github.com/z-fenix/mulix-coding/internal/layout"
+	"github.com/z-fenix/mulix-coding/internal/lockfile"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
@@ -50,11 +53,60 @@ func newTestCmd() *cobra.Command {
 
 func newVerifyCmd() *cobra.Command {
 	var change string
+	var named, fresh bool
 	cmd := &cobra.Command{Use: "verify", Short: "Run every mandatory suite and bind the delivery report to current inputs", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		return executeQuality(cmd, change, 0, "verify", qualityRequest{})
+		if named && fresh {
+			return fmt.Errorf("--fresh applies to the final run; a named run reuses nothing")
+		}
+		if named {
+			return executeQuality(cmd, change, 0, quality.NamedStage, qualityRequest{})
+		}
+		// One full run per machine (ADR 0013): concurrent runs fight over
+		// memory, databases and ports, and lose hours to failures that are
+		// not test results. The lock is taken before any input is read.
+		_, r, err := resolveCommandContext(cmd, change, sessionctx.Inspect)
+		if err != nil || r.State == nil {
+			// Report the resolution error without queueing for it.
+			return executeQuality(cmd, change, 0, "verify", qualityRequest{fresh: fresh})
+		}
+		release, err := holdVerifyLock(cmd, r.State.Change)
+		if err != nil {
+			return err
+		}
+		defer release()
+		return executeQuality(cmd, change, 0, "verify", qualityRequest{fresh: fresh})
 	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (must match effective session context)")
+	cmd.Flags().BoolVar(&named, "named", false, "before the review: run only the change's registered and mapped tests; not final verification")
+	cmd.Flags().BoolVar(&fresh, "fresh", false, "run every suite again instead of reusing those the previous run passed on the same inputs")
 	return cmd
+}
+
+// holdVerifyLock waits for the machine-wide verification lock, printing who
+// holds it while it waits, and returns its release. A platform without file
+// locks runs unqueued, with a note.
+func holdVerifyLock(cmd *cobra.Command, change string) (func(), error) {
+	where, _ := os.Getwd()
+	holder := fmt.Sprintf("mulix verify of change %q in %s (pid %d, since %s)", change, where, os.Getpid(), time.Now().UTC().Format(time.RFC3339))
+	errOut := cmd.ErrOrStderr()
+	lock, err := lockfile.AcquireMachine(cmd.Context(), lockfile.VerifyKey, holder, func(current string) {
+		if current == "" {
+			current = "another run"
+		}
+		fmt.Fprintf(errOut, "waiting for this machine's verification lock, held by %s; Ctrl-C stops waiting\n", current)
+	})
+	if errors.Is(err, lockfile.ErrUnsupported) {
+		fmt.Fprintln(errOut, "note: this platform has no file locks; verification runs unqueued")
+		return func() {}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("verification lock: %w", err)
+	}
+	return func() {
+		if err := lock.Release(); err != nil {
+			fmt.Fprintf(errOut, "warning: releasing the verification lock: %v\n", err)
+		}
+	}, nil
 }
 
 // printCheckedTasks lists the tasks that close on a CHECK, which has no RED,
@@ -79,9 +131,10 @@ func replaceRun(s *flow.State, record quality.RunRecord) {
 	s.QualityRuns = append(records, record)
 }
 
-// appendQualityReport appends a run summary and returns the report digest
-// under rule. A non-nil reviewed snapshot must still match the report.
-func appendQualityReport(root, rel, summary string, reviewed []byte, rule string) (string, error) {
+// appendQualityReport rewrites the report's quality runs section for record
+// (ADR 0013) and returns the report digest under rule. A non-nil reviewed
+// snapshot must still match the report.
+func appendQualityReport(root, rel string, record quality.RunRecord, reviewed []byte, rule string) (string, error) {
 	full, err := fileutil.ControlPath(root, rel, true)
 	if err != nil {
 		return "", err
@@ -96,7 +149,7 @@ func appendQualityReport(root, rel, summary string, reviewed []byte, rule string
 	if len(data) == 0 {
 		data = []byte("# Execution evidence\n")
 	}
-	data = append(data, summary...)
+	data = quality.ReportWithRun(data, record)
 	if err := fileutil.WriteFile(full, data, 0644); err != nil {
 		return "", err
 	}
@@ -194,6 +247,8 @@ func initLedger(root string, s flow.State, workspace string) error {
 type qualityRequest struct {
 	tests  []quality.TestRef
 	reason string
+	// fresh runs every suite of a final run again (ADR 0013).
+	fresh bool
 }
 
 func executeQuality(cmd *cobra.Command, change string, task int, stage string, req qualityRequest) error {
@@ -206,7 +261,12 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	}
 	initial := *r.State
 	want := flow.PhaseBuild
-	if stage == "verify" {
+	final := task == 0 && stage == "verify"
+	named := task == 0 && stage == quality.NamedStage
+	if named {
+		want = flow.PhaseVerify
+	}
+	if final {
 		want = flow.PhaseVerify
 		// Finishing can change the Git revision or source after verify-pass.
 		// Recheck in place without bypassing archive's current-evidence guard.
@@ -228,6 +288,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	policy, err := quality.LoadPolicy(p.Root)
 	if err != nil {
 		return err
+	}
+	if named && !contract.RegistersTests() {
+		return fmt.Errorf("verify --named needs a change whose task runs register their tests; run mulix verify")
 	}
 	if task != 0 {
 		if contract, err = contract.ForRun(p, task, stage, req.tests, req.reason); err != nil {
@@ -252,6 +315,10 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		if _, err := claimTaskWorkspace(p.Root, initial); err != nil {
 			return err
 		}
+	} else if err := quality.RunPreflight(cmd.Context(), p, policy, cmd.ErrOrStderr()); err != nil {
+		// Before the previous result is touched: an environment that is
+		// not ready is not a test result (ADR 0013).
+		return err
 	}
 	inputsMatch := func(s *flow.State) bool {
 		return s.Phase == want && !s.Archived && len(s.Amendments) == len(initial.Amendments) && s.SpecPath == p.SpecPath &&
@@ -261,12 +328,17 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	// Invalidate the old result before starting subprocesses. Interruptions and
 	// failed final writes must never leave an earlier green usable.
 	pending := quality.RunRecord{Schema: quality.RunRecordSchema, ID: "pending-" + rand.Text(), Task: task, Stage: stage, Started: time.Now().UTC(), Error: "execution started but has not completed"}
+	var opts quality.RunOptions
 	_, err = state.Update(cmd.Context(), p.Root, r.Change, func(current *flow.State) error {
 		if !inputsMatch(current) {
 			return fmt.Errorf("change phase or inputs changed before execution")
 		}
+		// The run it replaces is what it may reuse (ADR 0013).
+		if previous, ok := quality.Latest(current.QualityRuns, task, stage); ok && final && !req.fresh {
+			opts.Previous = &previous
+		}
 		replaceRun(current, pending)
-		if task == 0 {
+		if final {
 			current.VerifyResult = flow.VerifyPending
 			if p.TasksDir == "" {
 				current.ReportPath = report
@@ -282,8 +354,8 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	if task == 0 {
 		runErr = quality.ValidateTaskEvidence(p, contract, initial.QualityRuns)
 		if runErr == nil {
-			// The final suite runs before the two-axis review (ADR 0006);
-			// only keep the report from changing during the run.
+			// The review may already be recorded (ADR 0013); only keep the
+			// report from changing during the run.
 			reviewed, runErr = readReportSnapshot(p.Root, report)
 		}
 		if runErr == nil && p.TasksDir != "" {
@@ -292,14 +364,18 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 			var mapping []quality.AcceptanceEntry
 			if mapping, runErr = quality.ParseAcceptanceMap(reviewed); runErr == nil {
 				if runErr = quality.CheckAcceptanceMap(p, contract, initial.QualityRuns, mapping); runErr == nil {
-					contract = contract.WithAcceptance(mapping)
+					if named {
+						contract, runErr = contract.ForNamed(initial.QualityRuns, mapping)
+					} else {
+						contract = contract.WithAcceptance(mapping)
+					}
 				}
 			}
 		}
 	}
 	record := pending
 	if runErr == nil {
-		record, runErr = quality.Run(cmd.Context(), p, contract, policy, task, stage, path.Join(r.ScratchDir, "verification"))
+		record, runErr = quality.RunWith(cmd.Context(), p, contract, policy, task, stage, path.Join(r.ScratchDir, "verification"), opts)
 		record.Schema = quality.RunRecordSchema
 	} else {
 		record.Finished = time.Now().UTC()
@@ -346,7 +422,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		}
 		if task == 0 {
 			rule := quality.ReportDigestExcludesReview
-			digest, e := appendQualityReport(p.Root, report, quality.Summary(record), reviewed, rule)
+			digest, e := appendQualityReport(p.Root, report, record, reviewed, rule)
 			if e != nil {
 				if p.TasksDir != "" {
 					record.Success = false
@@ -358,7 +434,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 			record.ReportDigestRule = rule
 		}
 		replaceRun(current, record)
-		if task == 0 {
+		if final {
 			if record.Success {
 				current.VerifyResult = flow.VerifyPass
 			} else {
@@ -373,6 +449,12 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	}
 	for _, b := range quality.SuitesBeyondNamed(record) {
 		fmt.Printf("note: suite %s ran %d test(s) beyond the %d this run names; its command can read %s to run only the named tests\n", b.Suite, b.Extra, b.Named, quality.TestsEnv)
+	}
+	if reused := quality.ReusedSuites(record); len(reused) > 0 {
+		fmt.Printf("note: reused %d suite(s) that run %s passed on the same inputs (%s); mulix verify --fresh runs them again\n", len(reused), opts.Previous.ID, strings.Join(reused, ", "))
+	}
+	if named && saveErr == nil && runErr == nil {
+		fmt.Println("\nThe named tests pass. This is not final verification: review now, then run mulix verify.")
 	}
 	if saveErr != nil {
 		return fmt.Errorf("could not persist execution evidence (previous result remains invalidated): %w", saveErr)

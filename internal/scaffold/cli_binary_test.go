@@ -25,6 +25,9 @@ func TestMain(m *testing.M) {
 		name += ".exe"
 	}
 	sessionTestBin = filepath.Join(dir, name)
+	// Keep the machine-wide verification lock (ADR 0013) inside the run;
+	// the binaries the tests start inherit it.
+	os.Setenv("MULIX_LOCK_DIR", filepath.Join(dir, "locks"))
 	args := []string{"build"}
 	if scriptRaceEnabled {
 		args = append(args, "-race")

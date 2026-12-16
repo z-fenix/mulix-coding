@@ -65,6 +65,11 @@ blocks it.
   run `mulix state set commit_authorized true`.
 - If the plan would change approved scope or acceptance, stop for a new
   decision before publishing or advancing.
+- **More than six tasks:** say so with the breakdown and propose splitting
+  off the tasks that can merge on their own as a later change: every extra
+  task keeps the branch open longer and adds merges of the default branch
+  and full verification runs. Splitting narrows the approved scope, so a yes
+  returns to specify.
 
 ```sh
 mulix state transition tasks-complete

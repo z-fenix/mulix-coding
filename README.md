@@ -700,6 +700,13 @@ files; any other entry in that directory is refused. When concurrent changes
 each add suites, give each change or domain its own file there: branches that
 add different files merge without conflicts.
 
+`quality.yaml` may also declare one `preflight` (argv, optional `cwd` and
+`timeout_seconds`): the project's own check that the databases, ports and
+buckets the suites need are up. `mulix verify` and `mulix verify --named` run
+it before any suite; a failing preflight records nothing and leaves the
+earlier result in place, since an environment that is not ready is not a test
+result ([ADR 0013](docs/adr/0013-verify-named-run-then-review.md)).
+
 A task run (`mulix test run`) executes only the suites that hold the tests it
 names. In each non-Karate suite it sets `MULIX_TESTS` to the identities named
 there, one per line, exactly as the suite reports them. A suite command that
@@ -710,11 +717,24 @@ reads the variable can run only those tests, for example:
 - `go test`: the packages and `-run '^(TestA|TestB)$'`.
 
 A command that ignores the variable still runs whole, and the run names the
-suite and how many tests it ran beyond the named ones. `mulix verify` never
-sets the variable, so every suite runs whole there.
+suite and how many tests it ran beyond the named ones. `mulix verify --named`
+sets the variable the same way to every test the change names; the final
+`mulix verify` never sets it, so every suite runs whole there.
 
 The trade-off: a task's GREEN proves only its named tests. Regressions in the
-rest of a suite surface at `mulix verify`, which returns the change to build.
+rest of a suite surface at the final `mulix verify`, which returns the change
+to build.
+
+Verification runs in three steps (ADR 0013): `mulix verify --named` runs the
+tests the task receipts registered and the mapped ones and judges each
+criterion; the two-axis review follows; after approval, the final `mulix
+verify` runs every suite once. It holds a machine-wide lock first (in the user
+cache directory, or `MULIX_LOCK_DIR`), so only one final run uses a machine at a
+time; a second one waits and names the holder. A retry on unchanged inputs
+after a final run that did not pass reuses the suites it executed and passed,
+reruns the rest, and marks a suite that failed before and passes now as unstable;
+`--fresh` reruns everything. The report keeps these runs in its `## Quality
+runs` section: the latest in full, each earlier run on one line.
 
 - spec.md: on the native layout, the spec Issue itself (ADR 0009). Its H1
   `# Spec: <outcome>` is the Issue title; the body keeps the template's
@@ -731,7 +751,7 @@ rest of a suite surface at `mulix verify`, which returns the change to build.
   gives `--reason`. Legacy changes keep one `mulix-tests` fence in the combined
   `tasks.md`, mapping each TC to an AC/task, point, Given/When/Then, suite,
   emitted test identity and source file, covering every AC and task.
-- Native `report.md`: before `mulix verify`, an `## Acceptance mapping` section
+- Native `report.md`: before `mulix verify --named`, an `## Acceptance mapping` section
   maps each acceptance criterion to tests the task receipts registered or to
   final-only Karate scenarios, one ``- AC-001: `suite` `identity` `` line each.
   `mulix verify` judges each criterion by its mapped tests and fails, listing
@@ -759,10 +779,12 @@ mulix test run --task 1 --stage green --test unit:value_test.go:example.com/m#Te
 # A documentation task, or behavior delivered before the change was
 # registered, uses --stage check --reason; mulix verify lists those tasks.
 mulix state transition build-complete
-# Map each AC to its tests in report_path, run the suites, then obtain one
-# whole-change review, write its verdict and bind it to the reviewed content.
-mulix verify
+# Map each AC to its tests in report_path and run the change's named tests,
+# then obtain one whole-change review, write its verdict and bind it to the
+# reviewed content; then run every suite once.
+mulix verify --named
 mulix review
+mulix verify
 mulix state transition verify-pass
 # Archive asks once to push and open the PR; the merge is the human's.
 ```

@@ -99,9 +99,46 @@ func (c Contract) forReceipt(r RunRecord) Contract {
 // declared drops what a run added, leaving the contract as parsed.
 func (c Contract) declared() Contract {
 	if c.native != nil {
-		c.Cases, c.VerifyCases, c.runReason, c.acceptance = nil, nil, "", nil
+		c.Cases, c.VerifyCases, c.runReason, c.acceptance, c.named = nil, nil, "", nil, nil
 	}
 	return c
+}
+
+// RegistersTests reports whether the change's task runs name their tests
+// (a native change, ADR 0009) rather than its plan declaring them.
+func (c Contract) RegistersTests() bool { return c.native != nil }
+
+// ForNamed returns the contract of a named pre-review run (ADR 0013): every
+// test a task's closing receipt registered, and every test the acceptance
+// mapping names, each once. The mapping is attached as for the final run, so
+// the named run judges each acceptance criterion the same way.
+func (c Contract) ForNamed(records []RunRecord, mapping []AcceptanceEntry) (Contract, error) {
+	if c.native == nil {
+		return c, fmt.Errorf("a named run needs a change whose task runs register their tests")
+	}
+	run := c.WithAcceptance(mapping)
+	seen := map[[2]string]bool{}
+	add := func(t TestRef) {
+		key := [2]string{t.Suite, t.Test}
+		if !seen[key] {
+			seen[key] = true
+			run.named = append(run.named, t)
+		}
+	}
+	for _, task := range c.Tasks {
+		if r, ok := Latest(records, task.Number, CompletionStage(records, task)); ok && r.Success {
+			for _, t := range r.Tests {
+				add(t)
+			}
+		}
+	}
+	for _, e := range mapping {
+		add(TestRef{Suite: e.Suite, Test: e.Test})
+	}
+	if len(run.named) == 0 {
+		return c, fmt.Errorf("the change names no tests yet: close its tasks and write the acceptance mapping first")
+	}
+	return run, nil
 }
 
 func (c Contract) runTests(task int) []TestRef {
