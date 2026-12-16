@@ -27,17 +27,21 @@ func requireSkillText(t *testing.T, rel, body string, wants ...string) {
 	}
 }
 
-// ADR 0006: v2 verify runs the suite before the two-axis review, briefs each
-// axis to review directly, and sends blocking findings back to build.
+// ADR 0013: v2 verify runs the change's named tests, then the two-axis
+// review, then every suite once; it briefs each axis to review directly and
+// sends blocking findings back to build (ADR 0006).
 func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 	const rel = "skills/mulix-verify/SKILL.md"
 	body := readSkillAsset(t, rel)
-	mapping, run, review := strings.Index(body, "## Acceptance\nmapping"), strings.Index(body, "run `mulix verify`"), strings.Index(body, "Invoke `two-axis-review`")
-	if mapping < 0 || mapping > run {
-		t.Errorf("%s should write the acceptance mapping before running mulix verify", rel)
+	mapping, named, review, final := strings.Index(body, "## Acceptance\nmapping"), strings.Index(body, "run `mulix verify --named`"), strings.Index(body, "Invoke `two-axis-review`"), strings.Index(body, "After an approved review, run `mulix verify` once")
+	if mapping < 0 || mapping > named {
+		t.Errorf("%s should write the acceptance mapping before the named run", rel)
 	}
-	if run < 0 || review < 0 || run > review {
-		t.Errorf("%s should run mulix verify before invoking two-axis-review", rel)
+	if named < 0 || review < 0 || named > review {
+		t.Errorf("%s should run mulix verify --named before invoking two-axis-review", rel)
+	}
+	if final < 0 || final < review {
+		t.Errorf("%s should run the final mulix verify after the review", rel)
 	}
 	requireSkillText(t, rel, body,
 		"no further agents",                    // recursion guard for each axis
@@ -49,6 +53,11 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 		"revision",                             // incremental re-review start
 		"references/review-verdict.md",         // disclosed classification rules
 		"only inside the `mulix-review` fence", // report edits stale the receipt
+		"references/runs.md",                   // disclosed run mechanics
+	)
+	const runs = "skills/mulix-verify/references/runs.md"
+	requireSkillText(t, runs, readSkillAsset(t, runs),
+		"MULIX_TESTS", "**`preflight failed`** is not a test result", "verification lock", "unstable", "--fresh",
 	)
 
 	const ref = "skills/mulix-verify/references/review-verdict.md"

@@ -21,13 +21,12 @@ request before writing anything. An empty request is not a feature: ask for one.
   private scratch. Its actual result goes in the Problem Statement and the
   expected one becomes an AC; ask only what the reproduction leaves open.
 - Ask in rounds, each question with your recommendation, only about the
-  product: its behavior, scope, acceptance and test seams. Stop when none of
-  those is open; use stated defaults for the rest and record them as
-  assumptions.
-- Decide Mulix's own bookkeeping yourself and never ask it as a question: the
-  classification, glossary and ADR edits, and documentation the changed
-  behavior makes stale. List each under the spec's Assumptions; the human
-  overrules any of them at the spec confirmation.
+  product: its behavior, scope, acceptance and test seams, where the code, an
+  ADR or a convention leaves it open. Stop when none is; use stated defaults
+  for the rest and record them as assumptions.
+- Decide Mulix's own bookkeeping yourself; never ask it as a question:
+  classification, glossary and ADR edits, docs the change makes stale. List
+  each under the spec's Assumptions; the spec confirmation can overrule them.
 - Update the glossary and ADRs as terms and decisions settle; the hook permits
   the registered domain files in this phase. Add an ADR only for a decision
   that is hard to reverse, surprising without context and a real trade-off.
@@ -37,6 +36,8 @@ request before writing anything. An empty request is not a feature: ask for one.
   permission boundary, data migration or deployment contract. Otherwise
   **architectural**; when in doubt, architectural. State it, with the impact
   that decides it, under Assumptions; the transition below records it.
+- Size the change to merge in five or six tasks; for a larger request, propose
+  as a scope question which part ships first as its own change.
 - Once nothing material is open, write the spec. Don't ask separately whether
   you share an understanding: the spec confirmation below is the confirmation
   `grilling` waits for, given on the written result.

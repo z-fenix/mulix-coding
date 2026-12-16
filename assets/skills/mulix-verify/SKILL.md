@@ -12,7 +12,7 @@ Read the spec, the approved task files, the owning ledger and
 `.mulix/memory/constitution.md`, then run `mulix handoff`: a blocked review
 it lists makes this a re-review.
 
-## Test first
+## Named tests first
 
 Check `.mulix/quality.yaml` and `.mulix/quality.d/` against the real tests:
 every required unit, integration and final-artifact suite must be declared (see
@@ -23,12 +23,12 @@ results in the report; an unresolved required gate is a blocking finding.
 Write the acceptance mapping in `report_path` first: under `## Acceptance
 mapping`, one ``- AC-001: `suite` `test identity` `` line per acceptance
 criterion, `; ` between tests. Map tests the task receipts registered, or
-final-only Karate scenarios. Then run `mulix verify`: it executes every
-configured suite, judges each AC by its mapped tests and appends the results.
-An unmapped AC, or one with no passing mapped test, fails it; editing the
-mapping afterwards stales the receipt. A red run goes straight to
+final-only Karate scenarios. Then run `mulix verify --named`: it runs only the
+change's tests and judges each AC by its mapped tests; an unmapped AC, or one
+with no passing mapped test, fails it. A red run goes straight to
 `mulix state transition verify-fail`: explain the failing behavior and its
-task, and review nothing.
+task, and review nothing. [Runs](references/runs.md) covers preflight errors,
+plans that declare their tests, and retries.
 
 ## Review once, on two axes
 
@@ -41,13 +41,13 @@ task, and review nothing.
 3. Give each axis a fresh subagent that reviews directly: its own axis, no
    `two-axis-review` call, no further agents. Without subagents, run the axes
    one after the other here. Standards checks the documented standards. Spec
-   gets the acceptance results `mulix verify` appended and the tasks it lists
-   as closed by CHECK, and judges what the runner cannot: whether each test
+   gets the acceptance results the named run wrote and the tasks it lists as
+   closed by CHECK, and judges what the runner cannot: whether each test
    asserts its AC, missing or wrong behavior, behavior beyond the spec, whether
    each CHECK's reason holds, and whether each ruling in the ledger holds.
-   **Re-review:** give both axes the handoff's blocking findings and the diff
-   since its revision; they confirm each finding resolved and review only
-   that increment.
+   **Re-review:** give both axes the handoff's blocking findings, or a red
+   final run's failing suites, and the diff since the revision that block or
+   run recorded; they confirm each resolved and review only that increment.
 4. Classify each finding after you open its citation:
    [review verdict](references/review-verdict.md). Edit `report_path`
    only inside the `mulix-review` fence; any other edit stales the receipt.
@@ -67,7 +67,9 @@ task, and review nothing.
 
 ## Advance
 
-- **Approved:** `mulix state transition verify-pass`.
+- **Approved:** After an approved review, run `mulix verify` once: every
+  suite, whole. Green: `mulix state transition verify-pass`. Red: `verify-fail`;
+  after the fix, repeat the named run, the re-review and this final run.
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed
   finding in one batch, then this phase re-reviews.
 - **Blocked again on a re-review:** stop and report the findings. The human
@@ -75,5 +77,4 @@ task, and review nothing.
 
 A sync failure is not a test result. Source, tests, policy, spec, plan or Git
 revision edits after verify-pass need `mulix verify` again in archive, and
-`verify-fail` if it fails; feedback while waiting to merge follows
-`mulix-archive`'s return path.
+`verify-fail` if it fails; feedback awaiting merge follows `mulix-archive`.

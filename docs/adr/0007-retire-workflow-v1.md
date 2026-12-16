@@ -6,7 +6,7 @@
 
 - **拒绝，不迁移。** 状态文件的 `workflow` 为 v1 或缺省时，mulix 在加载时拒绝，提示用较早的 mulix 版本走完该变更，或用 `mulix new` 重新登记。v1 没有规格确认，审阅也是单轴，自动迁移会把没人确认过的内容当成已确认。
 - **保留流程版本字段。** 状态文件仍记录 `workflow`，只接受 v2。以后再有不兼容的流程修订，仍按登记时固定版本的方式处理。
-- **只有双轴审阅。** `mulix-review` 块必须带 standards 和 spec 两轴；verify 一律先测后审，验收回执的报告摘要跳过审阅块。
+- **只有双轴审阅。** `mulix-review` 块必须带 standards 和 spec 两轴；verify 一律先有测试把关再审阅（见 [ADR 0013](0013-verify-named-run-then-review.md)），验收回执的报告摘要跳过审阅块。
 - **保留单文件任务布局的读取。** 已有的单文件 v2 变更仍用 `docs/changes/<change>/tasks.md` 及其解析器走完；`mulix new` 不再新建这种布局，见 [ADR 0008](0008-new-requires-tracker-config.md)。只删除仅被 v1 文档引用的 `tasks-template.md`。
 - **update 清理退役文件。** `mulix update` 删除没改动过的退役技能和模板；本地改过的文件保留，列为受阻，由项目自己处理。superpowers 同步脚本在生成时删除这五个技能；上游不再提供其中某个技能，或保留的技能仍引用它们时，同步失败。
 
