@@ -30,7 +30,13 @@ import (
 // 6: task receipts bind the suites they ran, not the whole quality policy,
 // and amendments record their plan without the policy (ADR 0012). A
 // contract-5 binary would judge those receipts and plans stale.
-const CLIContract = 6
+//
+// 7: the quality policy may declare a preflight, change state may hold a
+// named pre-review run (task 0, stage named), and a final run may carry
+// suites reused from the previous one (ADR 0013). A contract-6 binary
+// rejects the policy key and the stage, and would read a reused suite as
+// one that ran.
+const CLIContract = 7
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.
