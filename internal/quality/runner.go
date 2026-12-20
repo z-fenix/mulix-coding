@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -346,7 +347,7 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 		}
 	}
 	if len(r.Tests) == 0 || r.Passed+r.Failed == 0 {
-		return fail(fmt.Errorf("suite %s executed no non-skipped tests", s.ID))
+		return fail(errors.New(noTestsError(s.ID)))
 	}
 	return r
 }
@@ -502,7 +503,32 @@ func validateMapping(c Contract, p Policy, native bool) error {
 	}
 	return nil
 }
+
+// noTestsError is the error of a suite whose command worked but executed
+// nothing.
+func noTestsError(suite string) string {
+	return fmt.Sprintf("suite %s executed no non-skipped tests", suite)
+}
+
+// outcome judges a receipt. A named run also lists the tests it asked for
+// that did not run, whatever else went wrong: a suite that executed nothing
+// may only have been given a mistyped name (ADR 0015).
 func outcome(c Contract, r RunRecord) error {
+	err := judge(c, r)
+	if r.Task != 0 || r.Stage != NamedStage {
+		return err
+	}
+	missing := unexecutedTests(r)
+	switch {
+	case missing == "":
+		return err
+	case err == nil:
+		return errors.New(missing)
+	}
+	return fmt.Errorf("%w; %s", err, missing)
+}
+
+func judge(c Contract, r RunRecord) error {
 	if r.ID == "" || r.Started.IsZero() || r.Finished.Before(r.Started) || len(r.Suites) == 0 {
 		return fmt.Errorf("incomplete execution receipt")
 	}
@@ -583,18 +609,8 @@ func outcome(c Contract, r RunRecord) error {
 	if r.Stage == "red" && !mappedFailure {
 		return fmt.Errorf("RED requires an actually failing mapped test")
 	}
-	if r.Task == 0 && r.Stage == NamedStage {
-		if len(r.Tests) == 0 {
-			return fmt.Errorf("named run %s names no tests", r.ID)
-		}
-		for _, t := range r.Tests {
-			if status := results[t.Suite][t.Test]; status != "pass" {
-				if status == "" {
-					status = "absent"
-				}
-				return fmt.Errorf("named test %s %s: %s", t.Suite, t.Test, status)
-			}
-		}
+	if r.Task == 0 && r.Stage == NamedStage && len(r.Tests) == 0 {
+		return fmt.Errorf("named run %s names no tests", r.ID)
 	}
 	if c.native != nil && r.Task == 0 {
 		return acceptanceOutcome(c, r, results)

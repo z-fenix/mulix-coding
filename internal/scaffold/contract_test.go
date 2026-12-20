@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -45,6 +46,32 @@ func TestCLIContract_PreContractRecordLoadsAndGainsContract(t *testing.T) {
 	}
 	if got, err := ProjectCLIContract(root); err != nil || got != CLIContract {
 		t.Fatalf("saved record: contract %d, %v; want %d", got, err, CLIContract)
+	}
+}
+
+// Contract 8 (ADR 0015): updating a contract-7 project raises its record, so
+// a contract-7 mulix refuses it instead of misreading its receipts.
+func TestCLIContract_UpdateRaisesAContract7Project(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	rel := filepath.Join(root, filepath.FromSlash(installStateRel))
+	body, err := os.ReadFile(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := fmt.Sprintf(`"cli_contract": %d`, CLIContract)
+	earlier := strings.Replace(string(body), current, `"cli_contract": 7`, 1)
+	if !strings.Contains(string(body), current) {
+		t.Fatalf("install state does not record the contract as %s:\n%s", current, body)
+	}
+	writeProjectFile(t, root, installStateRel, earlier)
+	if _, err := Update(UpdateOptions{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ProjectCLIContract(root); err != nil || got != 8 {
+		t.Fatalf("after update: contract %d, %v; want 8", got, err)
 	}
 }
 

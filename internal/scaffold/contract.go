@@ -36,7 +36,11 @@ import (
 // suites reused from the previous one (ADR 0013). A contract-6 binary
 // rejects the policy key and the stage, and would read a reused suite as
 // one that ran.
-const CLIContract = 7
+//
+// 8: an acceptance mapping may name a test no task registered, and the
+// receipt marks it (ADR 0015). A contract-7 binary rejects the mark, and the
+// mapping the installed verify skill now allows.
+const CLIContract = 8
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.

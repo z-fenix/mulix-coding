@@ -131,11 +131,14 @@ every suite once. The report is the native change's pinned
 
 1. For a native change, write the acceptance mapping in the report: under
    `## Acceptance mapping`, one ``- AC-001: `suite` `test identity` `` line
-   per acceptance criterion, `; ` between tests.
+   per acceptance criterion, `; ` between tests. Any test a suite runs may
+   prove a criterion, whether or not a task registered it.
 2. Run `mulix verify --named`. It runs only the tests the task receipts
    registered and the mapped ones, judges each AC by its mapped tests and
-   writes the results. A red run goes straight to
-   `mulix state transition verify-fail`, with no review.
+   writes the results, marking mapped tests no task registered. A mapped test
+   that is absent or skipped fails the run, which lists its criterion, suite
+   and identity; correct a wrong name and run again. Any other red run goes
+   straight to `mulix state transition verify-fail`, with no review.
 3. Review the delivery independently on two axes, standards and spec, with
    the acceptance results in hand.
 4. Record the verdict in the report's `mulix-review` fence, editing nothing

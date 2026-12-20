@@ -73,6 +73,37 @@ func TestNamedRunPrecedesReviewAndFinalRun(t *testing.T) {
 	qualityCommand(t, "state", "transition", "verify-pass")
 }
 
+// The mapping may name any test a suite runs. The named run executes it and
+// marks it as unregistered; a name that did not run fails the named run with
+// its criterion and suite (ADR 0015).
+func TestNamedRunAcceptsMappedTestsNoTaskRegistered(t *testing.T) {
+	root, s := nativeVerifyFixture(t, issueTaskPolicy)
+	mapTo := func(test string) {
+		t.Helper()
+		qualityCLIFile(t, root, s.ReportPath, "## Acceptance mapping\n\n- AC-001: `final` `"+test+"`\n\n")
+	}
+	mapTo("fixture#TestFianl")
+	rejectDeliveryCommand(t, "did not run: AC-001 `final` `fixture#TestFianl` (absent)", "verify", "--named")
+
+	mapTo("fixture#TestFinal")
+	if out := qualityCommand(t, "verify", "--named"); !strings.Contains(out, "- Named tests: 3 in 2 suite(s), run through MULIX_TESTS\n") {
+		t.Fatalf("the named run did not add the mapped test:\n%s", out)
+	}
+	const marked = "- AC-001: pass (`final` `fixture#TestFinal`, not registered by a task)\n"
+	report := trackerRead(t, filepath.Join(root, s.ReportPath))
+	if !strings.Contains(report, marked) {
+		t.Fatalf("the report does not mark the unregistered test:\n%s", report)
+	}
+
+	// The final run judges and marks it the same way, and its receipt passes.
+	qualityCLIFile(t, root, s.ReportPath, report+"\n"+fixtureReview)
+	recordFixtureReview(t)
+	if out := qualityCommand(t, "verify"); !strings.Contains(out, marked) {
+		t.Fatalf("the final run does not mark the unregistered test:\n%s", out)
+	}
+	qualityCommand(t, "state", "transition", "verify-pass")
+}
+
 func TestNamedRunNeedsVerifyPhaseAndANativeChange(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)

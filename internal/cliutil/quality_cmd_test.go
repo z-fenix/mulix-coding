@@ -640,11 +640,11 @@ func TestIssueTaskSetInvalidatesReceipt(t *testing.T) {
 	review := func(blocking string) string {
 		return "```mulix-review\nreviewer: review fixture reference\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: " + blocking + "\n```\n"
 	}
-	// The acceptance mapping is required and may name only tests a task
-	// registered, or final-only Karate scenarios.
+	// The acceptance mapping is required and may name only the spec's
+	// criteria and the policy's suites.
 	for _, tc := range []struct{ mapping, diagnostic string }{
 		{"", "## Acceptance mapping"},
-		{"## Acceptance mapping\n\n- AC-001: `final` `fixture#TestFinal`\n\n", "no task registered"},
+		{"## Acceptance mapping\n\n- AC-001: `e2e` `fixture#TestFinal`\n\n", "unknown suite e2e"},
 		{"## Acceptance mapping\n\n- AC-001: `unit` `fixture#TestValue`\n- AC-002: `unit` `fixture#TestValue`\n\n", "not an acceptance criterion"},
 		{"## Acceptance mapping\n\n- AC-001 fixture#TestValue\n\n", "- AC-NNN"},
 	} {

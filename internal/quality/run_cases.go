@@ -125,12 +125,8 @@ func (c Contract) ForNamed(records []RunRecord, mapping []AcceptanceEntry) (Cont
 			run.named = append(run.named, t)
 		}
 	}
-	for _, task := range c.Tasks {
-		if r, ok := Latest(records, task.Number, CompletionStage(records, task)); ok && r.Success {
-			for _, t := range r.Tests {
-				add(t)
-			}
-		}
+	for _, t := range registeredTests(c, records) {
+		add(t)
 	}
 	for _, e := range mapping {
 		add(TestRef{Suite: e.Suite, Test: e.Test})
@@ -139,6 +135,18 @@ func (c Contract) ForNamed(records []RunRecord, mapping []AcceptanceEntry) (Cont
 		return c, fmt.Errorf("the change names no tests yet: close its tasks and write the acceptance mapping first")
 	}
 	return run, nil
+}
+
+// registeredTests are the tests the tasks' successful closing receipts
+// registered.
+func registeredTests(c Contract, records []RunRecord) []TestRef {
+	var out []TestRef
+	for _, task := range c.Tasks {
+		if r, ok := Latest(records, task.Number, CompletionStage(records, task)); ok && r.Success {
+			out = append(out, r.Tests...)
+		}
+	}
+	return out
 }
 
 func (c Contract) runTests(task int) []TestRef {

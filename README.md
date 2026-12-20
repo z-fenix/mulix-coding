@@ -622,10 +622,13 @@ runs` section: the latest in full, each earlier run on one line.
   and the receipt keeps them; a CHECK also gives `--reason`.
 - `report.md` acceptance mapping: before `mulix verify --named`, an
   `## Acceptance mapping` section maps each acceptance criterion to tests the
-  task receipts registered or to final-only Karate scenarios, one
-  ``- AC-001: `suite` `identity` `` line each. `mulix verify` judges each
+  quality policy's suites run, one ``- AC-001: `suite` `identity` `` line each.
+  A task need not have registered them
+  ([ADR 0015](docs/adr/0015-honest-verification-evidence.md)): the report marks
+  those that none did, for the Spec axis to weigh. `mulix verify` judges each
   criterion by its mapped tests and fails, listing them, when one has no
-  passing mapped test.
+  passing mapped test; the named run also fails when a mapped test is absent or
+  skipped.
 - `report.md` review verdict: one `mulix-review` YAML fence, reviewer reference,
   `result: approved` and `blocking: []`. Review the actual intended delivery
   (including uncommitted files) and acceptance, then run `mulix review` to bind

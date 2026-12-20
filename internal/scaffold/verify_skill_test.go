@@ -46,6 +46,7 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 	requireSkillText(t, rel, body,
 		"no further agents",                    // recursion guard for each axis
 		"acceptance results",                   // Spec axis input
+		"not registered by a task",             // mapped tests the Spec axis weighs first
 		"open its citation",                    // findings are checked before they block
 		"deferred",                             // judgement calls are recorded, not blocking
 		"result: blocked",                      // blocked verdict
@@ -58,7 +59,7 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 	)
 	const runs = "skills/mulix-verify/references/runs.md"
 	requireSkillText(t, runs, readSkillAsset(t, runs),
-		"MULIX_TESTS", "**`preflight failed`** is not a test result", "verification lock", "unstable", "--fresh",
+		"MULIX_TESTS", "**`named tests that did not run`**", "**`preflight failed`** is not a test result", "verification lock", "unstable", "--fresh",
 	)
 
 	const ref = "skills/mulix-verify/references/review-verdict.md"

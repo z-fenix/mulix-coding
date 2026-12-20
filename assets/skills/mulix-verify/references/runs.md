@@ -5,6 +5,15 @@ every test a closing task receipt registered and every mapped one. It writes
 its acceptance results into the report's `## Quality runs` section and never
 counts as final verification.
 
+**Mapped tests no task registered** prove an AC like any other: an existing
+test that already asserts it needs no task run. The results mark them `not
+registered by a task`, since no RED tied them to this change.
+
+**`named tests that did not run`** lists each test a suite does not have
+(`absent`) or skipped, with its AC. Correct a wrong name in the mapping and
+repeat the named run; a test that is really missing or skipped is a
+`verify-fail`.
+
 **A plan that declares its tests** (a legacy `tasks.md` with a `mulix-tests`
 fence) has no named run: run `mulix verify` before the review instead, and
 don't run it again after approval.

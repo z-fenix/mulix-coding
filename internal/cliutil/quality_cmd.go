@@ -363,7 +363,8 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 			// it; the report digest binds it to the receipt (ADR 0009).
 			var mapping []quality.AcceptanceEntry
 			if mapping, runErr = quality.ParseAcceptanceMap(reviewed); runErr == nil {
-				if runErr = quality.CheckAcceptanceMap(p, contract, initial.QualityRuns, mapping); runErr == nil {
+				if runErr = quality.CheckAcceptanceMap(p, contract, mapping); runErr == nil {
+					mapping = contract.MarkUnregistered(initial.QualityRuns, mapping)
 					if named {
 						contract, runErr = contract.ForNamed(initial.QualityRuns, mapping)
 					} else {
