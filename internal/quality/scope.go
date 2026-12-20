@@ -157,6 +157,14 @@ func ChangeBase(ctx context.Context, root string, policy Policy) (string, error)
 	if !slices.ContainsFunc(policy.Suites, func(s Suite) bool { return s.Impact != nil }) {
 		return "", nil
 	}
+	return BaseCommit(ctx, root, policy)
+}
+
+// BaseCommit is the commit where the change left the policy's base.
+func BaseCommit(ctx context.Context, root string, policy Policy) (string, error) {
+	if policy.Base == "" {
+		return "", fmt.Errorf("%s declares no base; add base: the target branch the change is compared with, e.g. origin/main", PolicyPath)
+	}
 	target, err := gitread.Commit(ctx, root, policy.Base)
 	if err != nil {
 		return "", fmt.Errorf("quality policy base %q is not a commit in this repository; fetch it or correct base in %s: %w", policy.Base, PolicyPath, err)

@@ -40,11 +40,16 @@ so wherever you report the run.
 
 These fixes are deliveries: `verify-fail`, then build.
 
+**`failures waived`** on a suite, and the `Waived failures` list, mean tests
+failed and a human let them: the run passed with waivers, not every test did.
+[Waiving a failure](waivers.md) says when that is possible.
+
 **`quality policy base … is not a commit`** is not a test result either: fetch
 the target branch and run again; nothing was recorded.
 
 **A retry on unchanged inputs** reruns only the suites the previous final run
 did not pass. The report names each reused suite and each unstable one (failed
-before, passes now on the same inputs); carry unstable suites into the PR's
-Evidence. A selected suite also reruns when the mapping names a test its
+before, passes now on the same inputs). `Failed before … with other waivers`
+marks one too, unless it is a gate that a new waiver turned green. Carry
+unstable suites into the PR's Evidence. A selected suite also reruns when the mapping names a test its
 earlier result lacks. Add `--fresh` only when a reused result itself is in doubt.

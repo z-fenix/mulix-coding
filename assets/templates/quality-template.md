@@ -102,6 +102,27 @@ suites:
 Task and named runs set `MULIX_TESTS` as usual and need no scope line. `go-json`
 and Karate suites cannot declare `impact`.
 
+### Failures the base branch has too
+
+A test may fail in the final run although the change did not break it. With
+`base` declared, `mulix baseline run --checkout DIR` runs the final run's failing
+tests, through `MULIX_TESTS`, in a worktree of the change's base commit that you
+prepared, and counts how often each failed. A human may then let one through:
+`mulix baseline waive --test SUITE:IDENTITY --issue N --reason "..."`. The final
+run passes when every failure is waived, and lists each one. Changing the
+suite's definition voids its waivers.
+
+A waived failure must not hide the tests after it, so a suite has to run to the
+end when a test fails: no fail-fast option, such as `-failfast` or `--bail`.
+mulix cannot see a test that never ran. It refuses a waiver only where it can
+tell: an incomplete result, a killed command (exit 126 or more) or a Go package
+that panicked or exited. Karate scenarios are never waived.
+
+When there are waivers, the final run sets `MULIX_WAIVED_TESTS` for every
+non-Karate suite: the waived tests of all suites, one per line. A gate that
+depends on other suites' results, such as differential coverage, may leave them
+out. Suites keep running and reporting a waived test; don't skip it.
+
 ### Opt-in Karate RC1 suite
 
 ```yaml
@@ -203,7 +224,8 @@ every suite once. The report is the native change's pinned
 6. Green: `mulix state transition verify-pass`. Red:
    `mulix state transition verify-fail`.
 
-All mandatory suites and mapped cases must pass against current inputs. The
+All mandatory suites and mapped cases must pass against current inputs, except
+for the failures a human waived. The
 native report records the spec and task paths and SHA-256 digests actually
 run against, the checked receipt IDs, and suite results. Editing source,
 tests, spec, policy, task definitions (including file names) or the final

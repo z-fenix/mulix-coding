@@ -150,8 +150,13 @@ type State struct {
 
 	// QualityRuns are written by the test/verify commands, never state set.
 	// Reports are readable summaries; these receipts drive readiness checks.
-	QualityRuns    []quality.RunRecord `yaml:"quality_runs,omitempty"`
-	GuardOverrides []GuardOverride     `yaml:"guard_overrides,omitempty"`
+	QualityRuns []quality.RunRecord `yaml:"quality_runs,omitempty"`
+	// BaselineResults show how tests that failed in a final run came out on
+	// the change's base commit; BaselineWaivers are the failures a human let
+	// pass on them (ADR 0015). Only the baseline commands write them.
+	BaselineResults []quality.BaselineResult `yaml:"baseline_results,omitempty"`
+	BaselineWaivers []quality.BaselineWaiver `yaml:"baseline_waivers,omitempty"`
+	GuardOverrides  []GuardOverride          `yaml:"guard_overrides,omitempty"`
 
 	ArchiveConfirmation ArchiveConfirmation      `yaml:"archive_confirmation,omitempty"`
 	Archived            bool                     `yaml:"archived"`
@@ -238,7 +243,12 @@ func (s State) PlanPath() string {
 
 // QualityProject supplies the pinned inputs to every quality consumer.
 func (s State) QualityProject(root string) quality.Project {
-	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, ReportPath: s.ReportPath, DesignPath: s.DesignPath}
+	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, ReportPath: s.ReportPath, DesignPath: s.DesignPath, Waivers: s.BaselineWaivers}
+	if s.Phase == PhaseArchive {
+		// Only verify-pass checks tracking Issues, so a final run taken after
+		// it may pass on the waivers it confirmed, and on no other.
+		p.Waivers = slices.DeleteFunc(slices.Clone(p.Waivers), func(w quality.BaselineWaiver) bool { return w.IssueOpenAt.IsZero() })
+	}
 	if s.ArtifactLayout == RuntimeIssuesLayout {
 		p.TasksDir, p.SingleTask = s.PlanPath(), s.SingleTask
 	} else {

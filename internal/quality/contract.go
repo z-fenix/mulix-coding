@@ -34,6 +34,9 @@ type Project struct {
 	// SingleTask derives a native plan's one task from the spec (ADR 0010):
 	// TasksDir then holds no card.
 	SingleTask bool
+	// Waivers are the human's recorded waivers of failures the change's base
+	// commit has too (ADR 0015).
+	Waivers []BaselineWaiver
 }
 type Criterion struct {
 	ID          string `yaml:"id" json:"id"`
@@ -76,6 +79,8 @@ type Contract struct {
 	// The final run's tests that suites selecting by impact must run: those
 	// the change names there (ADR 0015).
 	included []TestRef
+	// The waivers the final run may pass on (ADR 0015).
+	waivers []BaselineWaiver
 }
 type testMatrix struct {
 	Tasks       []Task `yaml:"tasks"`

@@ -315,3 +315,67 @@ func TestChangedFilesCoversEveryKindOfChange(t *testing.T) {
 		}
 	}
 }
+
+func TestWorktreeNamesItsTopAndThePathInIt(t *testing.T) {
+	root, _ := gitWorktree(t)
+	inner := filepath.Join(root, "nested dir", "app")
+	if err := os.MkdirAll(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]string{root: "", inner: filepath.Join("nested dir", "app")} {
+		top, prefix, err := gitread.Worktree(t.Context(), dir)
+		if err != nil || prefix != want {
+			t.Fatalf("Worktree(%s) = %q, %q, %v; want prefix %q", dir, top, prefix, err, want)
+		}
+		a, errA := os.Stat(top)
+		b, errB := os.Stat(root)
+		if errA != nil || errB != nil || !os.SameFile(a, b) {
+			t.Fatalf("top = %q, want %q", top, root)
+		}
+	}
+	if _, _, err := gitread.Worktree(t.Context(), t.TempDir()); err == nil {
+		t.Fatal("a directory outside any worktree was accepted")
+	}
+}
+
+func TestUncommittedListsTheWholeWorktree(t *testing.T) {
+	root, _ := gitWorktree(t)
+	write := func(rel, data string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, rel), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".gitignore", "installed/\n")
+	for _, name := range []string{"deleted", "edited", "renamed", "clean"} {
+		write(name, name+" content\n")
+	}
+	fixtureGit(t, root, "add", "-A")
+	fixtureGit(t, root, "commit", "-qm", "files")
+	write("installed/dependency", "ignored\n")
+	inner := filepath.Join(root, "app")
+	if err := os.Mkdir(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gitread.Uncommitted(t.Context(), inner); err != nil || len(got) != 0 {
+		t.Fatalf("a clean worktree lists %q, %v", got, err)
+	}
+	write("edited", "other\n")
+	write("staged file", "new\n")
+	fixtureGit(t, root, "add", "staged file")
+	fixtureGit(t, root, "mv", "renamed", "moved")
+	write("new dir/untracked é", "new\n")
+	if err := os.Remove(filepath.Join(root, "deleted")); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"deleted", "edited", "moved", "new dir/untracked é", "renamed", "staged file"}
+	if got, err := gitread.Uncommitted(t.Context(), inner); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("uncommitted = %q, %v; want %q", got, err, want)
+	}
+	if _, err := gitread.Uncommitted(t.Context(), t.TempDir()); err == nil {
+		t.Fatal("a directory outside any worktree was accepted")
+	}
+}

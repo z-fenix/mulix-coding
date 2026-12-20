@@ -152,3 +152,38 @@ func ChangedFiles(ctx context.Context, root, commit string) ([]string, error) {
 	slices.Sort(files)
 	return slices.Compact(files), nil
 }
+
+// Worktree returns the top directory of the worktree that holds dir, and
+// dir's own path relative to it, "" at the top.
+func Worktree(ctx context.Context, dir string) (top, prefix string, err error) {
+	line := func(option string) (string, error) {
+		out, err := Output(ctx, dir, "rev-parse", option)
+		return filepath.FromSlash(strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r")), err
+	}
+	if top, err = line("--show-toplevel"); err != nil {
+		return "", "", err
+	}
+	if !filepath.IsAbs(top) {
+		return "", "", fmt.Errorf("Git did not report an absolute worktree directory")
+	}
+	prefix, err = line("--show-prefix")
+	return top, strings.TrimSuffix(prefix, string(filepath.Separator)), err
+}
+
+// Uncommitted lists, relative to its top directory, the files of dir's whole
+// worktree that differ from HEAD: staged, edited, deleted, or untracked and
+// not ignored.
+func Uncommitted(ctx context.Context, dir string) ([]string, error) {
+	out, err := Output(ctx, dir, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		if len(entry) > 3 {
+			files = append(files, entry[3:])
+		}
+	}
+	slices.Sort(files)
+	return files, nil
+}

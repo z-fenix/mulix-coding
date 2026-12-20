@@ -214,6 +214,9 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 	} else {
 		fmt.Println("Retest: every active task against the revised inputs.")
 	}
+	if n := len(s.BaselineWaivers); n > 0 {
+		fmt.Printf("Void: %d baseline waiver(s); a failure that remains needs a new decision.\n", n)
+	}
 	fmt.Printf("Retire: final verification, whole-change review and prepared integration.\ntoken: %s\n", token)
 }
 
