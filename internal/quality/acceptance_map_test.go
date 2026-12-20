@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -76,13 +77,9 @@ func TestCheckAcceptanceMap(t *testing.T) {
 	final := ".mulix/.runtime/001-x/tests/features/final/api.feature"
 	put(t, p.Root, final, "Feature: API\n")
 	c := mustLoadQualityContract(t, p)
-	records := []RunRecord{
-		{Task: 1, Stage: "red", Success: true, Tests: []TestRef{{Suite: "unit", Test: "fixture#TestRed"}}},
-		{Task: 1, Stage: "green", Success: true, Tests: []TestRef{{Suite: "unit", Test: "fixture#TestValue", File: "value_test.go"}}},
-	}
 	value := AcceptanceEntry{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestValue"}
 	scenario := AcceptanceEntry{Criterion: "AC-002", Suite: "karate", Test: final + "#Negative"}
-	if err := CheckAcceptanceMap(p, c, records, []AcceptanceEntry{value, scenario}); err != nil {
+	if err := CheckAcceptanceMap(p, c, []AcceptanceEntry{value, scenario}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -94,18 +91,94 @@ func TestCheckAcceptanceMap(t *testing.T) {
 		{"one unmapped", []AcceptanceEntry{value}, "without a mapped test: AC-002"},
 		{"unknown criterion", []AcceptanceEntry{value, scenario, {Criterion: "AC-003", Suite: "unit", Test: "fixture#TestValue"}}, "AC-003, which is not"},
 		{"unknown suite", []AcceptanceEntry{{Criterion: "AC-001", Suite: "e2e", Test: "fixture#TestValue"}, scenario}, "unknown suite e2e"},
-		{"RED-only test", []AcceptanceEntry{{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestRed"}, scenario}, "no task registered"},
-		{"task Karate feature", []AcceptanceEntry{value, {Criterion: "AC-002", Suite: "karate", Test: ".mulix/.runtime/001-x/tests/features/task-1/a.feature#X"}}, "not a final Karate scenario"},
-		{"missing final feature", []AcceptanceEntry{value, {Criterion: "AC-002", Suite: "karate", Test: ".mulix/.runtime/001-x/tests/features/final/gone.feature#X"}}, "not a final Karate scenario"},
-		{"final scenario in a Go suite", []AcceptanceEntry{value, {Criterion: "AC-002", Suite: "unit", Test: scenario.Test}}, "no task registered"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			requireQualityError(t, CheckAcceptanceMap(p, c, records, tc.entries), tc.want)
+			requireQualityError(t, CheckAcceptanceMap(p, c, tc.entries), tc.want)
 		})
 	}
-	failed := slices.Clone(records)
-	failed[1].Success = false
-	requireQualityError(t, CheckAcceptanceMap(p, c, failed, []AcceptanceEntry{value, scenario}), "no task registered")
+}
+
+// Only the tests of a task's successful closing receipt are registered; the
+// mapping marks every other one for the Spec axis (ADR 0015).
+func TestMarkUnregistered(t *testing.T) {
+	p := nativeApprovalFixture(t)
+	c := mustLoadQualityContract(t, p)
+	records := []RunRecord{
+		{Task: 1, Stage: "red", Success: true, Tests: []TestRef{{Suite: "unit", Test: "fixture#TestRed"}}},
+		{Task: 1, Stage: "green", Success: true, Tests: []TestRef{{Suite: "unit", Test: "fixture#TestValue", File: "value_test.go"}}},
+	}
+	entries := []AcceptanceEntry{
+		{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestValue"},
+		{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestRed"},
+		{Criterion: "AC-001", Suite: "api", Test: "fixture#TestValue"},
+	}
+	marks := func(records []RunRecord) (out []bool) {
+		for _, e := range c.MarkUnregistered(records, entries) {
+			out = append(out, e.Unregistered)
+		}
+		return out
+	}
+	if got := marks(records); !slices.Equal(got, []bool{false, true, true}) {
+		t.Fatalf("unregistered marks = %v", got)
+	}
+	records[1].Success = false
+	if got := marks(records); !slices.Equal(got, []bool{true, true, true}) {
+		t.Fatalf("a failed GREEN registered its tests: %v", got)
+	}
+	if entries[1].Unregistered {
+		t.Fatal("marking changed the parsed mapping")
+	}
+}
+
+// A named run executes a mapped test no task registered, judges its
+// criterion by the result and marks it in the report (ADR 0015).
+func TestNamedRunJudgesUnregisteredMappedTests(t *testing.T) {
+	p := nativeApprovalFixture(t)
+	named := func(mode string, mapping ...AcceptanceEntry) (RunRecord, error) {
+		t.Helper()
+		policy := processPolicy(t, p, mode)
+		c := mustLoadQualityContract(t, p)
+		run, err := c.ForNamed(nil, c.MarkUnregistered(nil, mapping))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Run(t.Context(), p, run, policy, 0, NamedStage, t.TempDir())
+	}
+	entry := func(test string) AcceptanceEntry {
+		return AcceptanceEntry{Criterion: "AC-001", Suite: "unit", Test: test}
+	}
+	t.Setenv("MULIX_QUALITY_ENV_OUT", filepath.Join(t.TempDir(), "env"))
+
+	r, err := named("env", entry("fixture#TestOther"))
+	if err != nil || !r.Success {
+		t.Fatalf("a mapped test no task registered did not prove its criterion: %v", err)
+	}
+	if summary := Summary(r); !strings.Contains(summary, "- AC-001: pass (`unit` `fixture#TestOther`, not registered by a task)\n") {
+		t.Fatalf("the report does not mark the unregistered test:\n%s", summary)
+	}
+
+	// One wrong name fails the run even when another mapped test passed.
+	r, err = named("env", entry("fixture#TestOther"), entry("fixture#TestGone"))
+	requireQualityError(t, err, "did not run: AC-001 `unit` `fixture#TestGone` (absent)")
+	if r.Success || strings.Contains(err.Error(), "fixture#TestOther") {
+		t.Fatalf("the failure should name only the absent test: %v", err)
+	}
+	// A suite that ran nothing still names the test it was asked for.
+	r, err = named("empty", entry("fixture#TestGone"))
+	requireQualityError(t, err, "did not run: AC-001 `unit` `fixture#TestGone` (absent)")
+	if !strings.Contains(Summary(r), "- AC-001: no passing mapped test (`unit` `fixture#TestGone` absent, not registered by a task)\n") {
+		t.Fatalf("the report hides the absent test:\n%s", Summary(r))
+	}
+	_, err = named("skip", entry("fixture#TestValue"))
+	requireQualityError(t, err, "did not run: AC-001 `unit` `fixture#TestValue` (skipped)")
+	// A suite that failed for its own reasons says nothing about the names.
+	_, err = named("malformed", entry("fixture#TestValue"))
+	requireQualityError(t, err, "invalid test JSON")
+	if strings.Contains(err.Error(), "did not run") {
+		t.Fatalf("a broken suite blamed the mapping: %v", err)
+	}
+	_, err = named("fail", entry("fixture#TestValue"))
+	requireQualityError(t, err, "suite unit failed")
 }
 
 // The final run judges each acceptance criterion by its mapped tests and
@@ -134,7 +207,7 @@ func TestFinalRunJudgesEachCriterionByItsMapping(t *testing.T) {
 	}
 	r, err = Run(t.Context(), p, c.WithAcceptance([]AcceptanceEntry{{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestGone"}}), policy, 0, "verify", t.TempDir())
 	requireQualityError(t, err, "acceptance criteria without a passing mapped test: AC-001")
-	if r.Success || !strings.Contains(Summary(r), "- AC-001: no passing mapped test\n") {
+	if r.Success || !strings.Contains(Summary(r), "- AC-001: no passing mapped test (`unit` `fixture#TestGone` absent)\n") {
 		t.Fatalf("failed judgement was not reported: %+v", r)
 	}
 	_, err = Run(t.Context(), p, c, policy, 0, "verify", t.TempDir())

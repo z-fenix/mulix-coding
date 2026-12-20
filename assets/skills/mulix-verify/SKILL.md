@@ -22,13 +22,13 @@ results in the report; an unresolved required gate is a blocking finding.
 
 Write the acceptance mapping in `report_path` first: under `## Acceptance
 mapping`, one ``- AC-001: `suite` `test identity` `` line per acceptance
-criterion, `; ` between tests. Map tests the task receipts registered, or
-final-only Karate scenarios. Then run `mulix verify --named`: it runs only the
-change's tests and judges each AC by its mapped tests; an unmapped AC, or one
-with no passing mapped test, fails it. A red run goes straight to
-`mulix state transition verify-fail`: explain the failing behavior and its
-task, and review nothing. [Runs](references/runs.md) covers preflight errors,
-plans that declare their tests, and retries.
+criterion, `; ` between tests. Map any test a suite runs, by the identity it
+reports. Then run `mulix verify --named`: it runs only the change's tests and
+judges each AC by its mapped tests; an unmapped AC, or one with no passing
+mapped test, fails it. Unless only a mapped name was wrong
+([runs](references/runs.md), also for preflight errors, declared tests and
+retries), a red run goes to `mulix state transition verify-fail`: explain the
+failing behavior and its task, and review nothing.
 
 ## Review once, on two axes
 
@@ -43,8 +43,8 @@ plans that declare their tests, and retries.
    one after the other here. Standards checks the documented standards. Spec
    gets the acceptance results the named run wrote and the tasks it lists as
    closed by CHECK, and judges what the runner cannot: whether each test
-   asserts its AC, missing or wrong behavior, behavior beyond the spec, whether
-   each CHECK's reason holds, and whether each ruling in the ledger holds.
+   asserts its AC, above all one marked `not registered by a task`; missing,
+   wrong or extra behavior; whether each CHECK reason and ledger ruling holds.
    **Re-review:** give both axes the handoff's blocking findings, or a red
    final run's failing suites, and the diff since the revision that block or
    run recorded; they confirm each resolved and review only that increment.

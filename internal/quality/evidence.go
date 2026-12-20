@@ -351,7 +351,7 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 		return fmt.Errorf("verification report changed after execution")
 	}
 	if c.native != nil {
-		if err := CheckAcceptanceMap(p, c, records, r.Acceptance); err != nil {
+		if err := CheckAcceptanceMap(p, c, r.Acceptance); err != nil {
 			return err
 		}
 	}

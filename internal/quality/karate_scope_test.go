@@ -201,9 +201,6 @@ func TestIssueTaskDocumentsAndKarateScopes(t *testing.T) {
 	if _, err := c.ForRun(p, 1, "red", []TestRef{scenario[2]}, ""); err == nil {
 		t.Fatal("task 1 ran another task's Karate feature")
 	}
-	if !finalKarateScenario(p, karateFinal+"#joined") || finalKarateScenario(p, karateA+"#保存成功") {
-		t.Fatal("only features under final/ are final-only scenarios")
-	}
 
 	t.Run("another change directory", func(t *testing.T) {
 		borrowed := p

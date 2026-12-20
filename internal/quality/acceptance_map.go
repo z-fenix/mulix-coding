@@ -2,17 +2,15 @@ package quality
 
 import (
 	"fmt"
-	"os"
 	"regexp"
+	"slices"
 	"strings"
-
-	"github.com/z-fenix/mulix-coding/internal/fileutil"
 )
 
 // The acceptance mapping (验收映射, ADR 0009) is written in the verification
 // report before `mulix verify` runs: each acceptance criterion names the
-// tests that prove it, tests a task registered during build or final-only
-// Karate scenarios. The final run judges each criterion by them.
+// tests that prove it, any the policy's suites execute (ADR 0015). The named
+// and final runs judge each criterion by them.
 
 // AcceptanceMapHeading opens the mapping section of a verification report.
 const AcceptanceMapHeading = "## Acceptance mapping"
@@ -22,6 +20,10 @@ type AcceptanceEntry struct {
 	Criterion string `yaml:"criterion" json:"criterion"`
 	Suite     string `yaml:"suite" json:"suite"`
 	Test      string `yaml:"test" json:"test"`
+	// Unregistered marks a test no task's closing receipt registered. It
+	// proves its criterion like any other; the report marks it so the Spec
+	// axis weighs whether it asserts the criterion (ADR 0015).
+	Unregistered bool `yaml:"unregistered,omitempty" json:"unregistered,omitempty"`
 }
 
 var (
@@ -96,28 +98,21 @@ func ParseAcceptanceMap(report []byte) ([]AcceptanceEntry, error) {
 }
 
 // CheckAcceptanceMap requires every acceptance criterion of the spec to be
-// mapped, and every mapped test to be one a task registered in its closing
-// receipt or a final-only Karate scenario of this change.
-func CheckAcceptanceMap(p Project, c Contract, records []RunRecord, entries []AcceptanceEntry) error {
+// mapped, and every mapped test to name a suite of the policy. Whether a
+// mapped test exists is the run's to show: it must execute and pass, whoever
+// wrote it (ADR 0015).
+func CheckAcceptanceMap(p Project, c Contract, entries []AcceptanceEntry) error {
 	policy, err := executionPolicy(p, c)
 	if err != nil {
 		return err
 	}
-	formats := map[string]string{}
+	suites := map[string]bool{}
 	for _, s := range policy.Suites {
-		formats[s.ID] = s.Format
+		suites[s.ID] = true
 	}
 	known := map[string]bool{}
 	for _, a := range c.Criteria {
 		known[a.ID] = true
-	}
-	registered := map[[2]string]bool{}
-	for _, task := range c.Tasks {
-		if r, ok := Latest(records, task.Number, CompletionStage(records, task)); ok && r.Success {
-			for _, t := range r.Tests {
-				registered[[2]string{t.Suite, t.Test}] = true
-			}
-		}
 	}
 	mapped := map[string]bool{}
 	for _, e := range entries {
@@ -125,13 +120,9 @@ func CheckAcceptanceMap(p Project, c Contract, records []RunRecord, entries []Ac
 			return fmt.Errorf("acceptance mapping names %s, which is not an acceptance criterion of the spec", e.Criterion)
 		}
 		mapped[e.Criterion] = true
-		if formats[e.Suite] == "" {
+		if !suites[e.Suite] {
 			return fmt.Errorf("acceptance mapping for %s names unknown suite %s", e.Criterion, e.Suite)
 		}
-		if registered[[2]string{e.Suite, e.Test}] || (formats[e.Suite] == KarateFormat && finalKarateScenario(p, e.Test)) {
-			continue
-		}
-		return fmt.Errorf("acceptance mapping for %s names %s %s, which no task registered and which is not a final Karate scenario", e.Criterion, e.Suite, e.Test)
 	}
 	var missing []string
 	for _, a := range c.Criteria {
@@ -145,21 +136,18 @@ func CheckAcceptanceMap(p Project, c Contract, records []RunRecord, entries []Ac
 	return nil
 }
 
-func finalKarateScenario(p Project, test string) bool {
-	i := strings.Index(test, ".feature#")
-	if i < 0 {
-		return false
+// MarkUnregistered returns the mapping with every test marked that no task's
+// closing receipt registered.
+func (c Contract) MarkUnregistered(records []RunRecord, entries []AcceptanceEntry) []AcceptanceEntry {
+	registered := map[[2]string]bool{}
+	for _, t := range registeredTests(c, records) {
+		registered[[2]string{t.Suite, t.Test}] = true
 	}
-	file := test[:i+len(".feature")]
-	if !karateCasePath(p, Case{File: file, Test: test}, true) {
-		return false
+	out := slices.Clone(entries)
+	for i, e := range out {
+		out[i].Unregistered = !registered[[2]string{e.Suite, e.Test}]
 	}
-	full, err := fileutil.ControlPath(p.Root, file, false)
-	if err != nil {
-		return false
-	}
-	info, err := os.Lstat(full)
-	return err == nil && info.Mode().IsRegular()
+	return out
 }
 
 // WithAcceptance attaches the report's mapping to the final run, whose
@@ -208,11 +196,69 @@ func suiteResults(r RunRecord) map[string]map[string]string {
 	return out
 }
 
+// resultStatus names how a test came out of a run, whether or not it ran.
+func resultStatus(results map[string]map[string]string, suite, test string) string {
+	switch status := results[suite][test]; status {
+	case "":
+		return "absent"
+	case "skip":
+		return "skipped"
+	default:
+		return status
+	}
+}
+
+// unexecutedTests lists the tests a named run asked for that did not run,
+// each with the criteria it was to prove, or "" when all ran. A suite that
+// broke is left out: its own error explains its missing results.
+func unexecutedTests(r RunRecord) string {
+	broken := map[string]bool{}
+	for _, s := range r.Suites {
+		broken[s.ID] = s.Error != "" && s.Error != noTestsError(s.ID)
+	}
+	criteria := map[[2]string][]string{}
+	for _, e := range r.Acceptance {
+		key := [2]string{e.Suite, e.Test}
+		criteria[key] = append(criteria[key], e.Criterion)
+	}
+	results := suiteResults(r)
+	var missing []string
+	for _, t := range r.Tests {
+		status := resultStatus(results, t.Suite, t.Test)
+		if broken[t.Suite] || (status != "absent" && status != "skipped") {
+			continue
+		}
+		name := fmt.Sprintf("`%s` `%s` (%s)", t.Suite, t.Test, status)
+		if proves := criteria[[2]string{t.Suite, t.Test}]; len(proves) != 0 {
+			name = strings.Join(proves, ", ") + " " + name
+		}
+		missing = append(missing, name)
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	return "named tests that did not run: " + strings.Join(missing, "; ")
+}
+
 func acceptanceSummary(r RunRecord) string {
 	if len(r.Acceptance) == 0 {
 		return ""
 	}
 	results := suiteResults(r)
+	list := func(entries []AcceptanceEntry, statuses bool) string {
+		var tests []string
+		for _, e := range entries {
+			test := fmt.Sprintf("`%s` `%s`", e.Suite, e.Test)
+			if statuses {
+				test += " " + resultStatus(results, e.Suite, e.Test)
+			}
+			if e.Unregistered {
+				test += ", not registered by a task"
+			}
+			tests = append(tests, test)
+		}
+		return strings.Join(tests, "; ")
+	}
 	var b strings.Builder
 	b.WriteString("\n#### Acceptance mapping results\n\n")
 	done := map[string]bool{}
@@ -221,16 +267,12 @@ func acceptanceSummary(r RunRecord) string {
 			continue
 		}
 		done[e.Criterion] = true
-		passing := passingTests(r, results, e.Criterion)
-		if len(passing) == 0 {
-			fmt.Fprintf(&b, "- %s: no passing mapped test\n", e.Criterion)
+		if passing := passingTests(r, results, e.Criterion); len(passing) != 0 {
+			fmt.Fprintf(&b, "- %s: pass (%s)\n", e.Criterion, list(passing, false))
 			continue
 		}
-		var tests []string
-		for _, t := range passing {
-			tests = append(tests, fmt.Sprintf("`%s` `%s`", t.Suite, t.Test))
-		}
-		fmt.Fprintf(&b, "- %s: pass (%s)\n", e.Criterion, strings.Join(tests, "; "))
+		mapped := slices.DeleteFunc(slices.Clone(r.Acceptance), func(o AcceptanceEntry) bool { return o.Criterion != e.Criterion })
+		fmt.Fprintf(&b, "- %s: no passing mapped test (%s)\n", e.Criterion, list(mapped, true))
 	}
 	return b.String()
 }
