@@ -22,6 +22,7 @@ var (
 	runStage     = regexp.MustCompile(`^- Stage: (\S+); task: (-?[0-9]+); success: (true|false)\s*$`)
 	runStarted   = regexp.MustCompile(`^- Started: (\S+)\s*$`)
 	runSuite     = regexp.MustCompile(`^- Suite (\S+): exit (-?[0-9]+); passed ([0-9]+), failed ([0-9]+), skipped ([0-9]+)( \(reused from run \S+.*\))?\s*$`)
+	runNone      = regexp.MustCompile(`^- Suite (\S+): not applicable: .*?( \(reused from run \S+, started \S+\))?\s*$`)
 	runFailure   = regexp.MustCompile(`^- Failure: (.*)$`)
 	historyLine  = regexp.MustCompile("^- `[^`]+` ")
 	unstableLine = regexp.MustCompile(`^  - Unstable: `)
@@ -165,13 +166,13 @@ func ReportWithRun(report []byte, r RunRecord) []byte {
 }
 
 // runLine condenses one run's Summary block into a history line: its ID,
-// start, stage and result, how many suites ran, which failed, how many were
-// reused and which proved unstable.
+// start, stage and result, how many suites it holds, how many of them were
+// not applicable or reused, which failed and which proved unstable.
 func runLine(block []string) string {
 	id := runHeading.FindStringSubmatch(block[0])[1]
 	stage, success, started, failure := "?", "?", "?", ""
 	var failed, unstable []string
-	suites, reused := 0, 0
+	suites, none, reused := 0, 0, 0
 	current := ""
 	for _, line := range block[1:] {
 		if m := runStage.FindStringSubmatch(line); m != nil {
@@ -187,6 +188,13 @@ func runLine(block []string) string {
 			}
 			if n, _ := strconv.Atoi(m[4]); exit != 0 || n > 0 {
 				failed = append(failed, m[1])
+			}
+		} else if m := runNone.FindStringSubmatch(line); m != nil {
+			suites++
+			none++
+			current = m[1]
+			if m[2] != "" {
+				reused++
 			}
 		} else if strings.HasPrefix(line, "  - Error: ") && current != "" {
 			if len(failed) == 0 || failed[len(failed)-1] != current {
@@ -206,6 +214,9 @@ func runLine(block []string) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "- `%s` %s %s: %s; %d suite(s)", id, started, stage, result, suites)
+	if none > 0 {
+		fmt.Fprintf(&b, ", %d not applicable", none)
+	}
 	if reused > 0 {
 		fmt.Fprintf(&b, ", %d reused", reused)
 	}
@@ -227,7 +238,7 @@ func runLine(block []string) string {
 // summaryPrefixes start the lines Summary writes under a run's heading.
 var summaryPrefixes = []string{
 	"- Stage: ", "- Started: ", "- Finished: ", "- Source: ", "- Contract: ", "- Revision: ",
-	"- Test inputs: ", "- Input ", "- Test `", "- Named tests: ", "- Reason: ", "- Suite ",
+	"- Test inputs: ", "- Base: ", "- Input ", "- Test `", "- Named tests: ", "- Reason: ", "- Suite ",
 	"- Failure: ", "- AC-", "  - ", "#### Acceptance mapping results",
 }
 

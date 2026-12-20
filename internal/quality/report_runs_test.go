@@ -74,6 +74,33 @@ func TestReportKeepsTheLatestRunInFull(t *testing.T) {
 	}
 }
 
+// A suite that tested nothing stays apart in the history line, and a failed
+// claim that nothing applies counts as a failed suite (ADR 0015).
+func TestReportHistoryCountsSuitesThatDidNotApply(t *testing.T) {
+	unit := SuiteResult{ID: "unit", Passed: 3}
+	web := SuiteResult{ID: "web", Scope: ScopeNone, ScopeReason: "no change (reused from run x) under web/"}
+	reused := web
+	reused.ID, reused.ReusedFrom, reused.ReusedStarted = "mcp", "old", time.Now()
+	recovered := web
+	recovered.FailedBefore = "new0"
+	refused := web
+	refused.Error = "suite web reports that it is not applicable, but the change touches web/app.ts"
+	report := ReportWithRun(nil, reportRun("new1", true, unit, recovered, reused))
+	report = ReportWithRun(report, reportRun("new2", false, unit, refused))
+	third := string(ReportWithRun(report, reportRun("new3", true, unit)))
+	for _, want := range []string{
+		"- `new1` 2026-12-15T01:02:03Z verify: pass; 3 suite(s), 2 not applicable, 1 reused; unstable: web\n",
+		"- `new2` 2026-12-15T01:02:03Z verify: fail; 2 suite(s); failed: web\n",
+	} {
+		if !strings.Contains(third, want) {
+			t.Fatalf("history lacks %q:\n%s", want, third)
+		}
+	}
+	if strings.Count(third, "Scope: ") != 0 || strings.Count(third, "- Suite ") != 1 {
+		t.Fatalf("earlier runs kept their detail:\n%s", third)
+	}
+}
+
 // A section followed by another heading keeps that heading after it.
 func TestReportSectionKeepsLaterSections(t *testing.T) {
 	report := "# Report\n\n" + QualityRunsHeading + "\n\n" + qualityRunsIntro + "\n" + Summary(reportRun("a", true, SuiteResult{ID: "unit", Passed: 1})) + "\n## Notes\n\nkeep me\n"

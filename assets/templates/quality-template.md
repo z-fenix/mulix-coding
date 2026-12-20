@@ -57,9 +57,50 @@ it names there, one per line, as the suite reports them. Read it to run only
 those tests, e.g. Surefire `-Dtest=Class#method`, a Vitest name filter, or the
 packages plus `go test -run '^(TestA|TestB)$'`. A command that ignores it runs
 whole. `mulix verify --named` sets it the same way to every test the change
-names before the review. The final `mulix verify` never sets it: every suite
-runs whole there, so a task's GREEN proves its named tests and regressions
-elsewhere surface at the final run.
+names before the review. The final `mulix verify` never sets it: a suite runs
+whole there unless it declares `impact`, so a task's GREEN proves its named
+tests and regressions elsewhere surface at the final run.
+
+### Suites that select tests by impact
+
+A `json` suite too slow to run whole for every change may pick its tests by
+what the change touches. It must declare so, or its report would claim more
+than it ran:
+
+```yaml
+schema: mulix.quality.v1
+base: origin/main
+suites:
+  - id: web
+    command: [python3, scripts/web_tests.py]
+    cwd: .
+    format: json
+    timeout_seconds: 900
+    impact:
+      paths: ['web/**', 'shared/**/*.ts', package.json]
+```
+
+- `base` names the target branch, as a ref this clone has. mulix compares the
+  change with the commit where it left that branch and never fetches; a base
+  it cannot read stops the final run before anything is recorded.
+- `impact.paths` lists the files the suite covers, relative to the project
+  root. `*` and `?` stay within one path segment, `**` spans any number of
+  them, and a pattern that matches a directory covers everything in it. List
+  fixtures, resources and shared code as well as the sources.
+- In the final run the suite prints exactly one scope line among its results:
+  `{"scope":"whole|selected|none","reason":"..."}`. `whole` and `selected` need
+  at least one executed test. `none` needs a reason and no test results: it is
+  reported as not applicable, never as passed. Don't print a placeholder pass.
+- mulix checks `none` itself. When a file the change touches (committed,
+  staged, edited, deleted or untracked) matches `impact.paths`, the run fails
+  and lists those files.
+- The final run sets `MULIX_INCLUDE_TESTS` for the suite: the tests the change
+  names there, registered by a task or mapped to a criterion, one per line and
+  possibly none. Run them whatever else is selected; one that is absent or
+  skipped fails the run.
+
+Task and named runs set `MULIX_TESTS` as usual and need no scope line. `go-json`
+and Karate suites cannot declare `impact`.
 
 ### Opt-in Karate RC1 suite
 
@@ -98,7 +139,8 @@ runs all task and final entries, not helpers as standalone cases. It also runs
 all other configured mandatory suites. Read the produced JSONL evidence; a zero
 exit on a dry run, empty scope, or skipped required scenario is not PASS.
 
-All suites require executed, non-skipped tests; mapped tests must be present and
+All suites require executed, non-skipped tests, except one that reports a
+checked `none` scope; mapped tests must be present and
 not skipped. Missing/malformed/duplicate results, inconsistent exit codes and
 infrastructure failures fail closed. Unmapped skips are counted and reported;
 review their reasons before delivery. stdout and stderr are separately bounded
@@ -155,8 +197,8 @@ every suite once. The report is the native change's pinned
    ```
 
    Blocked: `mulix state transition verify-fail`.
-5. Approved: run `mulix verify`. It runs every mandatory suite whole. A retry
-   on unchanged inputs reruns only the suites the previous run did not pass
+5. Approved: run `mulix verify`. It runs every mandatory suite, whole or in
+   the scope it reports. A retry on unchanged inputs reruns only the suites the previous run did not pass
    and lists the reused ones; `--fresh` reruns all.
 6. Green: `mulix state transition verify-pass`. Red:
    `mulix state transition verify-fail`.

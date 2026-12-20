@@ -329,6 +329,9 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 		if actual.ID != suite.ID || actual.CWD != suite.CWD || actual.Format != suite.Format || !slices.Equal(actual.Command, suite.Command) {
 			return fmt.Errorf("verification suite does not match current policy: %s", suite.ID)
 		}
+		if err := checkScopeRecorded(suite, actual); err != nil {
+			return err
+		}
 		if suite.Format == KarateFormat {
 			scope, err := karateInputs(p, c, suite, 0)
 			if err != nil {
@@ -419,13 +422,20 @@ func Summary(r RunRecord) string {
 			fmt.Fprintf(&b, "- Input %q: SHA-256 %s\n", input.Path, input.SHA256)
 		}
 	}
+	if r.Base != "" {
+		fmt.Fprintf(&b, "- Base: %s\n", r.Base)
+	}
 	for _, t := range r.Tests {
-		if r.Stage == NamedStage {
+		if r.Task == 0 {
 			suites := map[string]bool{}
 			for _, t := range r.Tests {
 				suites[t.Suite] = true
 			}
-			fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), run through %s\n", len(r.Tests), len(suites), TestsEnv)
+			how := "run through " + TestsEnv
+			if r.Stage != NamedStage {
+				how = "included through " + IncludeTestsEnv
+			}
+			fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), %s\n", len(r.Tests), len(suites), how)
 			break
 		}
 		fmt.Fprintf(&b, "- Test `%s` `%s` (%s)\n", t.Suite, t.Test, t.File)
@@ -434,11 +444,25 @@ func Summary(r RunRecord) string {
 		fmt.Fprintf(&b, "- Reason: %s\n", r.Reason)
 	}
 	for _, s := range r.Suites {
+		if s.notApplicable() {
+			fmt.Fprintf(&b, "- Suite %s: not applicable: %s", s.ID, s.ScopeReason)
+		} else {
+			fmt.Fprintf(&b, "- Suite %s: exit %d; passed %d, failed %d, skipped %d", s.ID, s.ExitCode, s.Passed, s.Failed, s.Skipped)
+		}
 		if s.ReusedFrom != "" {
-			fmt.Fprintf(&b, "- Suite %s: exit %d; passed %d, failed %d, skipped %d (reused from run %s, started %s)\n", s.ID, s.ExitCode, s.Passed, s.Failed, s.Skipped, s.ReusedFrom, s.ReusedStarted.Format(time.RFC3339))
+			fmt.Fprintf(&b, " (reused from run %s, started %s)", s.ReusedFrom, s.ReusedStarted.Format(time.RFC3339))
+		}
+		b.WriteString("\n")
+		if s.Scope != "" && !s.notApplicable() {
+			fmt.Fprintf(&b, "  - Scope: %s", s.Scope)
+			if s.ScopeReason != "" {
+				fmt.Fprintf(&b, ": %s", s.ScopeReason)
+			}
+			b.WriteString("\n")
+		}
+		if s.ReusedFrom != "" {
 			continue
 		}
-		fmt.Fprintf(&b, "- Suite %s: exit %d; passed %d, failed %d, skipped %d\n", s.ID, s.ExitCode, s.Passed, s.Failed, s.Skipped)
 		if s.FailedBefore != "" {
 			fmt.Fprintf(&b, "  - Unstable: failed in run %s on the same inputs\n", s.FailedBefore)
 		}

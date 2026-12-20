@@ -60,6 +60,7 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 	const runs = "skills/mulix-verify/references/runs.md"
 	requireSkillText(t, runs, readSkillAsset(t, runs),
 		"MULIX_TESTS", "**`named tests that did not run`**", "**`preflight failed`** is not a test result", "verification lock", "unstable", "--fresh",
+		"never passed", "MULIX_INCLUDE_TESTS", "`reported no scope`", "`quality policy base … is not a commit`",
 	)
 
 	const ref = "skills/mulix-verify/references/review-verdict.md"
@@ -84,5 +85,5 @@ func TestBuildSkillFixesBlockedReviewInOneBatch(t *testing.T) {
 
 func TestArchiveEvidenceListsDeferredFindings(t *testing.T) {
 	const rel = "skills/mulix-archive/SKILL.md"
-	requireSkillText(t, rel, readSkillAsset(t, rel), "`deferred` findings")
+	requireSkillText(t, rel, readSkillAsset(t, rel), "`deferred` findings", "each suite's scope")
 }

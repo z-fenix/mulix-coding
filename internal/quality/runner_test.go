@@ -77,6 +77,22 @@ func TestQualityProcess(t *testing.T) {
 		for _, name := range []string{"fixture#TestValue", "fixture#TestZero", "fixture#TestOther"} {
 			fmt.Printf("{\"name\":%q,\"status\":\"pass\"}\n", name)
 		}
+	case "print":
+		// Print what the test prepared for the suite, whose ID precedes the
+		// mode, and keep the variables the suite received.
+		suite, dir := os.Args[len(os.Args)-2], os.Getenv("MULIX_QUALITY_PRINT")
+		tests, setTests := os.LookupEnv(TestsEnv)
+		include, setInclude := os.LookupEnv(IncludeTestsEnv)
+		_ = os.WriteFile(filepath.Join(dir, suite+".env"), fmt.Appendf(nil, "tests=%v %s\ninclude=%v %s", setTests, tests, setInclude, include), 0600)
+		out, err := os.ReadFile(filepath.Join(dir, suite+".out"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		_, _ = os.Stdout.Write(out)
+		if os.Getenv("MULIX_QUALITY_PRINT_EXIT") == suite {
+			os.Exit(3)
+		}
 	case "slices":
 		// Each named test passes once value.go carries its marker; the
 		// suite runs only the named tests, or all of them at verify.

@@ -33,9 +33,9 @@ tracker, ask whether to merge locally, open a PR or keep the work.
 
 **REQUIRED SUB-SKILL:** `pr` for a PR or MR body, in the glossary's terms.
 - **Summary:** the smallest view that shows the change.
-- **Evidence:** the final verification receipt and suites from `report_path`,
-  the two-axis review record with its `deferred` findings, the ledger's rulings
-  and the task receipts that matter, as before and after runs. Nothing else.
+- **Evidence:** the final receipt and each suite's scope from `report_path`, the
+  two-axis review record with its `deferred` findings, the ledger's rulings and
+  the task receipts that matter, as before and after runs. Nothing else.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
 - **Closes:** the `Closes #N` lines from `integration prepare`, if any.
 
