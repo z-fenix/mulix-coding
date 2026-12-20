@@ -73,6 +73,9 @@ type Contract struct {
 	// A named pre-review run's tests: the change's registered tests and
 	// mapped final scenarios (ADR 0013).
 	named []TestRef
+	// The final run's tests that suites selecting by impact must run: those
+	// the change names there (ADR 0015).
+	included []TestRef
 }
 type testMatrix struct {
 	Tasks       []Task `yaml:"tasks"`
@@ -86,9 +89,14 @@ type Suite struct {
 	Format         string        `yaml:"format" json:"format"`
 	TimeoutSeconds int           `yaml:"timeout_seconds" json:"timeout_seconds"`
 	Karate         *KaratePolicy `yaml:"karate,omitempty" json:"karate,omitempty"`
+	// Impact marks a suite that selects its tests by the change (ADR 0015).
+	Impact *Impact `yaml:"impact,omitempty" json:"impact,omitempty"`
 }
 type Policy struct {
 	Schema string `yaml:"schema" json:"schema"`
+	// Base names the target branch, e.g. origin/main; the change is compared
+	// with the commit where it left that branch (ADR 0015).
+	Base string `yaml:"base,omitempty" json:"base,omitempty"`
 	// Preflight is declared only in quality.yaml (ADR 0013).
 	Preflight *Preflight `yaml:"preflight,omitempty" json:"preflight,omitempty"`
 	Suites    []Suite    `yaml:"suites" json:"suites"`
@@ -521,6 +529,9 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 			pf.TimeoutSeconds = DefaultPreflightTimeout
 		}
 	}
+	if strings.HasPrefix(p.Base, "-") || strings.ContainsAny(p.Base, " \t\r\n") {
+		return p, fmt.Errorf("quality policy base %q must name the target branch, e.g. origin/main", p.Base)
+	}
 	seen := map[string]bool{}
 	karate := false
 	for i := range p.Suites {
@@ -529,6 +540,17 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 			return p, fmt.Errorf("invalid suite %q: use Go/JSON argv or a typed Karate version and SHA-256", s.ID)
 		}
 		seen[s.ID] = true
+		if s.Impact != nil {
+			if s.Format != "json" {
+				return p, fmt.Errorf("suite %s declares impact, but only a json suite can report its scope", s.ID)
+			}
+			if err := s.Impact.validate(); err != nil {
+				return p, fmt.Errorf("suite %s: %w", s.ID, err)
+			}
+			if p.Base == "" {
+				return p, fmt.Errorf("suite %s declares impact, so %s needs base: the target branch the change is compared with, e.g. origin/main", s.ID, PolicyPath)
+			}
+		}
 		if s.Format == KarateFormat {
 			if karate {
 				return p, fmt.Errorf("only one Karate suite may own the change's tests directory")

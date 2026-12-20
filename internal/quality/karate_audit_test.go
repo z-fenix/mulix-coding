@@ -83,7 +83,7 @@ func TestKarateStagedSourcesCanBeCheckedAgainstPreRunSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := executeSuite(t.Context(), p, c, suite, 1, t.TempDir(), "stale", before); got.ExitCode != -1 || !strings.Contains(got.Error, "pre-run snapshot") {
+	if got := executeSuite(t.Context(), p, c, suite, 1, "green", t.TempDir(), "stale", before); got.ExitCode != -1 || !strings.Contains(got.Error, "pre-run snapshot") {
 		t.Fatalf("staged source drift did not stop the JVM launch: %+v", got)
 	}
 	put(t, p.Root, karateHelper, "fixture\n")

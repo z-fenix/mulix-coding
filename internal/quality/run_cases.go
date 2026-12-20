@@ -99,7 +99,7 @@ func (c Contract) forReceipt(r RunRecord) Contract {
 // declared drops what a run added, leaving the contract as parsed.
 func (c Contract) declared() Contract {
 	if c.native != nil {
-		c.Cases, c.VerifyCases, c.runReason, c.acceptance, c.named = nil, nil, "", nil, nil
+		c.Cases, c.VerifyCases, c.runReason, c.acceptance, c.named, c.included = nil, nil, "", nil, nil, nil
 	}
 	return c
 }
@@ -117,12 +117,23 @@ func (c Contract) ForNamed(records []RunRecord, mapping []AcceptanceEntry) (Cont
 		return c, fmt.Errorf("a named run needs a change whose task runs register their tests")
 	}
 	run := c.WithAcceptance(mapping)
+	run.named = changeTests(c, records, mapping)
+	if len(run.named) == 0 {
+		return c, fmt.Errorf("the change names no tests yet: close its tasks and write the acceptance mapping first")
+	}
+	return run, nil
+}
+
+// changeTests are the tests the change names, each once: those its tasks
+// registered, then those only the mapping adds.
+func changeTests(c Contract, records []RunRecord, mapping []AcceptanceEntry) []TestRef {
+	var out []TestRef
 	seen := map[[2]string]bool{}
 	add := func(t TestRef) {
 		key := [2]string{t.Suite, t.Test}
 		if !seen[key] {
 			seen[key] = true
-			run.named = append(run.named, t)
+			out = append(out, t)
 		}
 	}
 	for _, t := range registeredTests(c, records) {
@@ -131,10 +142,7 @@ func (c Contract) ForNamed(records []RunRecord, mapping []AcceptanceEntry) (Cont
 	for _, e := range mapping {
 		add(TestRef{Suite: e.Suite, Test: e.Test})
 	}
-	if len(run.named) == 0 {
-		return c, fmt.Errorf("the change names no tests yet: close its tasks and write the acceptance mapping first")
-	}
-	return run, nil
+	return out
 }
 
 // registeredTests are the tests the tasks' successful closing receipts

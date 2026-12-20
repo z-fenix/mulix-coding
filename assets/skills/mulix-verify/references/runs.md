@@ -26,7 +26,25 @@ recorded. Fix the environment and run again; never `verify-fail` for it.
 verification lock and prints who holds it. Let it wait; don't start a second
 run or kill the holder.
 
+**A suite's scope** is how much of itself it ran in the final run. One that
+declares `impact` in the quality policy reports it: `whole`, `selected`, or not
+applicable with a reason. **Not applicable means untested, never passed**; say
+so wherever you report the run.
+- `not applicable, but the change touches its impact paths`: the suite selected
+  nothing although the listed files are its own. Fix the suite's selection, or
+  an impact path that is too wide; don't reword the reason.
+- `reported no scope`: the suite's command lacks the scope line that
+  `.mulix/templates/quality-template.md` describes.
+- `named tests that did not run` in a final run: the suite ignored
+  `MULIX_INCLUDE_TESTS`, which names the change's tests it must run.
+
+These fixes are deliveries: `verify-fail`, then build.
+
+**`quality policy base … is not a commit`** is not a test result either: fetch
+the target branch and run again; nothing was recorded.
+
 **A retry on unchanged inputs** reruns only the suites the previous final run
 did not pass. The report names each reused suite and each unstable one (failed
 before, passes now on the same inputs); carry unstable suites into the PR's
-Evidence. Add `--fresh` only when a reused result itself is in doubt.
+Evidence. A selected suite also reruns when the mapping names a test its
+earlier result lacks. Add `--fresh` only when a reused result itself is in doubt.

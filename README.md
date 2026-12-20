@@ -590,7 +590,19 @@ reads the variable can run only those tests, for example:
 A command that ignores the variable still runs whole, and the run names the
 suite and how many tests it ran beyond the named ones. `mulix verify --named`
 sets the variable the same way to every test the change names; the final
-`mulix verify` never sets it, so every suite runs whole there.
+`mulix verify` never sets it, so a suite runs whole there unless it selects by
+impact.
+
+A JSON suite may select its tests by the change's impact
+([ADR 0015](docs/adr/0015-honest-verification-evidence.md)). It then declares
+`impact.paths`, the files it covers, and `quality.yaml` declares `base`, the
+target branch. In the final run such a suite prints one
+`{"scope":"whole|selected|none","reason":"..."}` line. `none` is reported as not
+applicable, with its reason, and never as passed; mulix compares the change with
+its merge base itself and fails the run, listing the files, when it touches a
+path the suite covers. The final run hands these suites the change's named tests
+in `MULIX_INCLUDE_TESTS`, and fails when one of them does not run. A suite
+without `impact` is taken to run whole.
 
 The trade-off: a task's GREEN proves only its named tests. Regressions in the
 rest of a suite surface at the final `mulix verify`, which returns the change
@@ -599,13 +611,14 @@ to build.
 Verification runs in three steps (ADR 0013): `mulix verify --named` runs the
 tests the task receipts registered and the mapped ones and judges each
 criterion; the two-axis review follows; after approval, the final `mulix
-verify` runs every suite once. It holds a machine-wide lock first (in the user
-cache directory, or `MULIX_LOCK_DIR`), so only one final run uses a machine at a
-time; a second one waits and names the holder. A retry on unchanged inputs
-after a final run that did not pass reuses the suites it executed and passed,
-reruns the rest, and marks a suite that failed before and passes now as unstable;
-`--fresh` reruns everything. The report keeps these runs in its `## Quality
-runs` section: the latest in full, each earlier run on one line.
+verify` runs every suite once, whole or in the scope it reports. It holds a
+machine-wide lock first (in the user cache directory, or `MULIX_LOCK_DIR`), so
+only one final run uses a machine at a time; a second one waits and names the
+holder. A retry on unchanged inputs after a final run that did not pass reuses
+the suites it executed and passed, reruns the rest, and marks a suite that
+failed before and passes now as unstable; `--fresh` reruns everything. The
+report keeps these runs in its `## Quality runs` section: the latest in full,
+each earlier run on one line.
 
 - `spec.md`: the spec Issue itself
   ([ADR 0009](docs/adr/0009-matt-shaped-issues-and-acceptance-mapping.md)). Its H1

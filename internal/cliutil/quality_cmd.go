@@ -315,10 +315,18 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		if _, err := claimTaskWorkspace(p.Root, initial); err != nil {
 			return err
 		}
-	} else if err := quality.RunPreflight(cmd.Context(), p, policy, cmd.ErrOrStderr()); err != nil {
+	} else {
 		// Before the previous result is touched: an environment that is
-		// not ready is not a test result (ADR 0013).
-		return err
+		// not ready is not a test result (ADR 0013), nor is a target branch
+		// this clone does not have.
+		if final {
+			if _, err := quality.ChangeBase(cmd.Context(), p.Root, policy); err != nil {
+				return err
+			}
+		}
+		if err := quality.RunPreflight(cmd.Context(), p, policy, cmd.ErrOrStderr()); err != nil {
+			return err
+		}
 	}
 	inputsMatch := func(s *flow.State) bool {
 		return s.Phase == want && !s.Archived && len(s.Amendments) == len(initial.Amendments) && s.SpecPath == p.SpecPath &&
@@ -368,7 +376,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 					if named {
 						contract, runErr = contract.ForNamed(initial.QualityRuns, mapping)
 					} else {
-						contract = contract.WithAcceptance(mapping)
+						contract = contract.ForFinal(initial.QualityRuns, mapping)
 					}
 				}
 			}
@@ -452,7 +460,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		fmt.Printf("note: suite %s ran %d test(s) beyond the %d this run names; its command can read %s to run only the named tests\n", b.Suite, b.Extra, b.Named, quality.TestsEnv)
 	}
 	if reused := quality.ReusedSuites(record); len(reused) > 0 {
-		fmt.Printf("note: reused %d suite(s) that run %s passed on the same inputs (%s); mulix verify --fresh runs them again\n", len(reused), opts.Previous.ID, strings.Join(reused, ", "))
+		fmt.Printf("note: reused %d suite(s) from run %s on the same inputs (%s); mulix verify --fresh runs them again\n", len(reused), opts.Previous.ID, strings.Join(reused, ", "))
 	}
 	if named && saveErr == nil && runErr == nil {
 		fmt.Println("\nThe named tests pass. This is not final verification: review now, then run mulix verify.")

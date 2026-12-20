@@ -58,13 +58,13 @@ func TestTaskRunHandsSuitesTheirNamedTests(t *testing.T) {
 
 func TestSuiteEnvRefusesAMultilineIdentity(t *testing.T) {
 	c := Contract{Cases: []Case{{ID: "TC-001", Task: 1, Suite: "unit", Test: "fixture#TestValue\nfixture#TestZero"}}}
-	if _, err := suiteEnv(nil, c, "unit", 1); err == nil || !strings.Contains(err.Error(), "spans lines") {
+	if _, err := suiteEnv(nil, c, Suite{ID: "unit"}, 1, "green"); err == nil || !strings.Contains(err.Error(), "spans lines") {
 		t.Fatalf("a multiline identity was handed on: %v", err)
 	}
 	if _, err := ParseTestRef("unit:value_test.go:fixture#TestValue\nfixture#TestZero"); err == nil || !strings.Contains(err.Error(), "spans lines") {
 		t.Fatalf("a multiline --test was accepted: %v", err)
 	}
-	env, err := suiteEnv([]string{"PATH=/bin", TestsEnv + "=stale"}, Contract{}, "unit", 0)
+	env, err := suiteEnv([]string{"PATH=/bin", TestsEnv + "=stale"}, Contract{}, Suite{ID: "unit"}, 0, "verify")
 	if err != nil || !slices.Equal(env, []string{"PATH=/bin"}) {
 		t.Fatalf("final verification env = %q, %v", env, err)
 	}

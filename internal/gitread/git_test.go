@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -237,6 +238,80 @@ func TestIsOIDRequiresFullNonzeroLowercaseHex(t *testing.T) {
 	} {
 		if got := gitread.IsOID(tc.value); got != tc.want {
 			t.Errorf("IsOID(%q) = %v, want %v", tc.value, got, tc.want)
+		}
+	}
+}
+
+func TestMergeBaseIsWhereTheBranchesParted(t *testing.T) {
+	root, base := gitWorktree(t)
+	fixtureGit(t, root, "switch", "-qc", "change")
+	fixtureGit(t, root, "commit", "-qm", "change", "--allow-empty")
+	change := fixtureGit(t, root, "rev-parse", "HEAD")
+	fixtureGit(t, root, "switch", "-q", "main")
+	fixtureGit(t, root, "commit", "-qm", "main moved on", "--allow-empty")
+	main := fixtureGit(t, root, "rev-parse", "HEAD")
+	if got, err := gitread.MergeBase(t.Context(), root, change, main); got != base || err != nil {
+		t.Fatalf("MergeBase = %q, %v; want %s", got, err, base)
+	}
+	unrelated := fixtureGit(t, root, "commit-tree", fixtureGit(t, root, "rev-parse", "HEAD^{tree}"), "-m", "unrelated root")
+	if got, err := gitread.MergeBase(t.Context(), root, change, unrelated); got != "" || err == nil || !strings.Contains(err.Error(), "no common") {
+		t.Fatalf("MergeBase of unrelated commits = %q, %v", got, err)
+	}
+	for _, pair := range [][2]string{{"main", change}, {change, "HEAD"}, {change, strings.Repeat("f", 40)}} {
+		if got, err := gitread.MergeBase(t.Context(), root, pair[0], pair[1]); got != "" || err == nil {
+			t.Errorf("MergeBase(%q, %q) = %q, %v; want an error", pair[0], pair[1], got, err)
+		}
+	}
+}
+
+func TestChangedFilesCoversEveryKindOfChange(t *testing.T) {
+	root, _ := gitWorktree(t)
+	write := func(rel, text string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rel := range []string{"app/same.txt", "app/committed.txt", "app/edited.txt", "app/deleted.txt", "app/before.txt", "app/reverted.txt", "other/edited.txt"} {
+		write(rel, rel+"\n")
+	}
+	write(".gitignore", "*.log\n")
+	fixtureGit(t, root, "add", "-A")
+	fixtureGit(t, root, "commit", "-qm", "files")
+	base := fixtureGit(t, root, "rev-parse", "HEAD")
+	// Settings of the user's own must not hide or rename anything.
+	fixtureGit(t, root, "config", "diff.renames", "copies")
+	fixtureGit(t, root, "config", "diff.relative", "false")
+	fixtureGit(t, root, "config", "core.quotePath", "true")
+
+	write("app/committed.txt", "changed\n")
+	write("app/reverted.txt", "changed\n")
+	fixtureGit(t, root, "mv", "app/before.txt", "app/after.txt")
+	fixtureGit(t, root, "commit", "-qam", "change")
+	write("app/reverted.txt", "app/reverted.txt\n")
+	write("app/edited.txt", "changed\n")
+	write("other/edited.txt", "changed\n")
+	write("app/staged.txt", "new\n")
+	fixtureGit(t, root, "add", "app/staged.txt")
+	fixtureGit(t, root, "rm", "-q", "app/deleted.txt")
+	write("app/未跟踪 file.txt", "new\n")
+	write("app/build.log", "ignored\n")
+
+	want := []string{"after.txt", "before.txt", "committed.txt", "deleted.txt", "edited.txt", "staged.txt", "未跟踪 file.txt"}
+	got, err := gitread.ChangedFiles(t.Context(), filepath.Join(root, "app"), base)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("ChangedFiles in app = %q, %v; want %q", got, err, want)
+	}
+	if got, err = gitread.ChangedFiles(t.Context(), root, base); err != nil || len(got) != len(want)+1 || !slices.Contains(got, "other/edited.txt") || !slices.Contains(got, "app/未跟踪 file.txt") {
+		t.Fatalf("ChangedFiles = %q, %v", got, err)
+	}
+	for _, commit := range []string{"HEAD", strings.Repeat("f", 40)} {
+		if got, err := gitread.ChangedFiles(t.Context(), root, commit); got != nil || err == nil {
+			t.Errorf("ChangedFiles(%q) = %q, %v; want an error", commit, got, err)
 		}
 	}
 }

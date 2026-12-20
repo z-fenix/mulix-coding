@@ -57,11 +57,16 @@ type SuiteResult struct {
 	// FailedBefore names the earlier final run in which this suite failed on
 	// the same inputs it now passes on: a sign of an unstable suite.
 	FailedBefore string `yaml:"failed_before,omitempty" json:"failed_before,omitempty"`
+	// Scope and ScopeReason are what a suite that selects by impact said it
+	// covered in the final run (ADR 0015); empty for a suite that runs whole.
+	Scope       string `yaml:"scope,omitempty" json:"scope,omitempty"`
+	ScopeReason string `yaml:"scope_reason,omitempty" json:"scope_reason,omitempty"`
 }
 
-// passed reports whether the suite ran and every test it ran passed.
+// passed reports whether nothing in the suite's result fails the run: every
+// test it ran passed, or it had none to run and said why.
 func (s SuiteResult) passed() bool {
-	return s.Error == "" && s.ExitCode == 0 && s.Failed == 0 && s.Passed > 0
+	return s.Error == "" && s.ExitCode == 0 && s.Failed == 0 && (s.Passed > 0 || s.Scope == ScopeNone)
 }
 
 // NamedStage is the stage of a pre-review run: task 0 like the final run,
@@ -106,8 +111,12 @@ type RunRecord struct {
 	ArtifactInputs    []ArtifactInput `yaml:"artifact_inputs,omitempty" json:"artifact_inputs,omitempty"`
 	// SuiteInputs binds a native task run to each suite it ran (ADR 0012).
 	SuiteInputs []SuiteInput `yaml:"suite_inputs,omitempty" json:"suite_inputs,omitempty"`
+	// Base is the commit a final run compared the change with, when a suite
+	// selects by impact (ADR 0015).
+	Base string `yaml:"base,omitempty" json:"base,omitempty"`
 	// Native runs record what they were asked to prove: the tests a task
-	// run registered, a CHECK's reason, the final run's acceptance mapping.
+	// run registered, a CHECK's reason, the final run's acceptance mapping
+	// and the tests its selected suites had to include.
 	Tests      []TestRef         `yaml:"tests,omitempty" json:"tests,omitempty"`
 	Reason     string            `yaml:"reason,omitempty" json:"reason,omitempty"`
 	Acceptance []AcceptanceEntry `yaml:"acceptance,omitempty" json:"acceptance,omitempty"`
@@ -137,7 +146,10 @@ func (w *boundedFile) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func parseResults(data []byte, format string) ([]TestResult, error) {
+// parseResults reads a suite's output: its test results, and the scope line a
+// JSON suite that selects by impact prints among them.
+func parseResults(data []byte, format string) ([]TestResult, *suiteScope, error) {
+	var scope *suiteScope
 	scanner := bufio.NewScanner(strings.NewReader(string(data)))
 	scanner.Buffer(make([]byte, 4096), 4<<20)
 	results := map[string]string{}
@@ -153,14 +165,14 @@ func parseResults(data []byte, format string) ([]TestResult, error) {
 		if format == "go-json" {
 			var e struct{ Action, Package, Test, Output string }
 			if err := json.Unmarshal(line, &e); err != nil {
-				return nil, fmt.Errorf("invalid go test JSON: %w", err)
+				return nil, nil, fmt.Errorf("invalid go test JSON: %w", err)
 			}
 			if e.Action == "" || e.Package == "" {
-				return nil, fmt.Errorf("incomplete go test event")
+				return nil, nil, fmt.Errorf("incomplete go test event")
 			}
 			if e.Test == "" {
 				if strings.Contains(e.Output, "\t(cached)") {
-					return nil, fmt.Errorf("cached test results are not fresh execution; configure go test -count=1")
+					return nil, nil, fmt.Errorf("cached test results are not fresh execution; configure go test -count=1")
 				}
 				if e.Action == "fail" {
 					failedPackages[e.Package] = true
@@ -171,7 +183,7 @@ func parseResults(data []byte, format string) ([]TestResult, error) {
 			switch e.Action {
 			case "run":
 				if started[name] {
-					return nil, fmt.Errorf("duplicate test start %s (disable repeated runs)", name)
+					return nil, nil, fmt.Errorf("duplicate test start %s (disable repeated runs)", name)
 				}
 				started[name] = true
 				continue
@@ -181,32 +193,45 @@ func parseResults(data []byte, format string) ([]TestResult, error) {
 					failedTestPackages[e.Package] = true
 				}
 				if !started[name] {
-					return nil, fmt.Errorf("test %s finished without a run event", name)
+					return nil, nil, fmt.Errorf("test %s finished without a run event", name)
 				}
 			default:
 				continue
 			}
 		} else {
-			var e TestResult
+			var e struct {
+				TestResult
+				Scope json.RawMessage `json:"scope"`
+			}
 			if err := json.Unmarshal(line, &e); err != nil {
-				return nil, fmt.Errorf("invalid test JSON: %w", err)
+				return nil, nil, fmt.Errorf("invalid test JSON: %w", err)
+			}
+			if e.Name == "" && e.Status == "" && e.Scope != nil {
+				if scope != nil {
+					return nil, nil, fmt.Errorf("the suite reports its scope more than once")
+				}
+				var err error
+				if scope, err = parseScope(line); err != nil {
+					return nil, nil, err
+				}
+				continue
 			}
 			name = e.Name
 			status = e.Status
 		}
 		if name == "" || (status != "pass" && status != "fail" && status != "skip") {
-			return nil, fmt.Errorf("invalid test result identity/status")
+			return nil, nil, fmt.Errorf("invalid test result identity/status")
 		}
 		if _, ok := results[name]; ok {
-			return nil, fmt.Errorf("duplicate test result %s (disable cached/repeated runs)", name)
+			return nil, nil, fmt.Errorf("duplicate test result %s (disable cached/repeated runs)", name)
 		}
 		if len(results) >= 20000 {
-			return nil, fmt.Errorf("too many test results in one suite")
+			return nil, nil, fmt.Errorf("too many test results in one suite")
 		}
 		results[name] = status
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []TestResult
 	for name, status := range results {
@@ -214,18 +239,18 @@ func parseResults(data []byte, format string) ([]TestResult, error) {
 	}
 	for pkg := range failedPackages {
 		if !failedTestPackages[pkg] {
-			return nil, fmt.Errorf("package/build failure without an executed failing test: %s", pkg)
+			return nil, nil, fmt.Errorf("package/build failure without an executed failing test: %s", pkg)
 		}
 	}
 	for name := range started {
 		if _, ok := results[name]; !ok {
-			return nil, fmt.Errorf("test %s did not finish", name)
+			return nil, nil, fmt.Errorf("test %s did not finish", name)
 		}
 	}
 	slices.SortFunc(out, func(a, b TestResult) int { return strings.Compare(a.Name, b.Name) })
-	return out, nil
+	return out, scope, nil
 }
-func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int, scratch, runID string, snapshot Snapshot) SuiteResult {
+func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int, stage, scratch, runID string, snapshot Snapshot) SuiteResult {
 	r := SuiteResult{ID: s.ID, Command: append([]string(nil), s.Command...), CWD: s.CWD, Format: s.Format, ExitCode: -1}
 	fail := func(err error) SuiteResult { r.Error = err.Error(); return r }
 	if err := os.MkdirAll(scratch, 0700); err != nil {
@@ -253,7 +278,7 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 		}
 		// Start from the environment exec gives a command run in cwd, which
 		// on POSIX points PWD there; setting Env would otherwise drop that.
-		if env, err = suiteEnv((&exec.Cmd{Dir: cwd}).Environ(), c, s.ID, task); err != nil {
+		if env, err = suiteEnv((&exec.Cmd{Dir: cwd}).Environ(), c, s, task, stage); err != nil {
 			return fail(err)
 		}
 	}
@@ -321,6 +346,7 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 	}
 	r.StdoutDigest = Digest(out)
 	r.StderrDigest = Digest(errOut)
+	var scope *suiteScope
 	if s.Format == KarateFormat {
 		// Keep raw output in private scratch; HTTP traces can contain input data.
 		r.Tests, r.EventDigest, err = readKarateEvents(p, inv)
@@ -331,7 +357,7 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 			excerpt = excerpt[len(excerpt)-4096:]
 		}
 		r.Output = string(excerpt)
-		r.Tests, err = parseResults(out, s.Format)
+		r.Tests, scope, err = parseResults(out, s.Format)
 	}
 	if err != nil {
 		return fail(err)
@@ -346,7 +372,10 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 			r.Skipped++
 		}
 	}
-	if len(r.Tests) == 0 || r.Passed+r.Failed == 0 {
+	if err := r.takeScope(s, scope, finalRun(task, stage)); err != nil {
+		return fail(err)
+	}
+	if r.Scope != ScopeNone && r.Passed+r.Failed == 0 {
 		return fail(errors.New(noTestsError(s.ID)))
 	}
 	return r
@@ -355,40 +384,52 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 // TestsEnv is the variable through which a task run hands each suite the
 // identities of the tests it names there, one per line, exactly as the suite
 // reports them. A suite command may read it to run only those tests. A named
-// pre-review run sets it the same way to the change's tests (ADR 0013); the
-// final run never sets it, so every suite runs whole.
+// pre-review run sets it the same way to the change's tests (ADR 0013). The
+// final run never sets it: a suite runs whole there, or selects by impact and
+// reads IncludeTestsEnv.
 const TestsEnv = "MULIX_TESTS"
 
+// finalRun reports whether a run is final verification, not a task's or the
+// named one.
+func finalRun(task int, stage string) bool { return task == 0 && stage == "verify" }
+
 // suiteEnv is the environment a non-Karate suite runs with: the caller's
-// without any inherited TestsEnv, plus, in a task or named run, the tests
-// the run names in this suite.
-func suiteEnv(environ []string, c Contract, suite string, task int) ([]string, error) {
+// without any inherited TestsEnv or IncludeTestsEnv, plus, in a task or named
+// run, the tests the run names in this suite, and in the final run the tests
+// a suite that selects by impact must include.
+func suiteEnv(environ []string, c Contract, s Suite, task int, stage string) ([]string, error) {
 	env := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return name == TestsEnv || runtime.GOOS == "windows" && strings.EqualFold(name, TestsEnv)
+		return slices.ContainsFunc([]string{TestsEnv, IncludeTestsEnv}, func(own string) bool {
+			return name == own || runtime.GOOS == "windows" && strings.EqualFold(name, own)
+		})
 	})
+	variable := TestsEnv
 	var tests []TestRef
 	switch {
+	case finalRun(task, stage):
+		if s.Impact == nil {
+			return env, nil
+		}
+		variable, tests = IncludeTestsEnv, c.includedTests(s.ID)
 	case task != 0:
 		for _, tc := range c.SelectedCases(task) {
 			tests = append(tests, TestRef{Suite: tc.Suite, Test: tc.Test})
 		}
-	case len(c.named) > 0:
-		tests = c.named
 	default:
-		return env, nil
+		tests = c.named
 	}
 	var names []string
 	for _, tc := range tests {
-		if tc.Suite != suite {
+		if tc.Suite != s.ID {
 			continue
 		}
 		if strings.ContainsAny(tc.Test, "\r\n") {
-			return nil, fmt.Errorf("test identity %q spans lines; %s carries one identity per line", tc.Test, TestsEnv)
+			return nil, fmt.Errorf("test identity %q spans lines; %s carries one identity per line", tc.Test, variable)
 		}
 		names = append(names, tc.Test)
 	}
-	return append(env, TestsEnv+"="+strings.Join(names, "\n")), nil
+	return append(env, variable+"="+strings.Join(names, "\n")), nil
 }
 
 // SuiteBreadth is a suite that ran tests a task run did not name.
@@ -398,11 +439,16 @@ type SuiteBreadth struct {
 }
 
 // ReusedSuites lists the suites a final run carried over from the previous
-// run instead of running them again (ADR 0013).
+// run instead of running them again (ADR 0013), marking those that tested
+// nothing.
 func ReusedSuites(r RunRecord) []string {
 	var out []string
 	for _, s := range r.Suites {
-		if s.ReusedFrom != "" {
+		switch {
+		case s.ReusedFrom == "":
+		case s.notApplicable():
+			out = append(out, s.ID+" (not applicable)")
+		default:
 			out = append(out, s.ID)
 		}
 	}
@@ -510,12 +556,12 @@ func noTestsError(suite string) string {
 	return fmt.Sprintf("suite %s executed no non-skipped tests", suite)
 }
 
-// outcome judges a receipt. A named run also lists the tests it asked for
-// that did not run, whatever else went wrong: a suite that executed nothing
-// may only have been given a mistyped name (ADR 0015).
+// outcome judges a receipt. A named or final run also lists the tests it
+// asked for that did not run, whatever else went wrong: a suite that executed
+// nothing may only have been given a mistyped name (ADR 0015).
 func outcome(c Contract, r RunRecord) error {
 	err := judge(c, r)
-	if r.Task != 0 || r.Stage != NamedStage {
+	if r.Task != 0 {
 		return err
 	}
 	missing := unexecutedTests(r)
@@ -575,8 +621,23 @@ func judge(c Contract, r RunRecord) error {
 				return fmt.Errorf("invalid test status")
 			}
 		}
-		if passed+failed == 0 || passed != suite.Passed || failed != suite.Failed || skipped != suite.Skipped {
-			return fmt.Errorf("suite %s has no tests or inconsistent counts", suite.ID)
+		switch suite.Scope {
+		case ScopeNone:
+			if !concrete(suite.ScopeReason) || len(suite.Tests) != 0 {
+				return fmt.Errorf("suite %s is not applicable only with a reason and without test results", suite.ID)
+			}
+		case "", ScopeWhole, ScopeSelected:
+			if passed+failed == 0 {
+				return fmt.Errorf("suite %s has no executed tests", suite.ID)
+			}
+		default:
+			return fmt.Errorf("suite %s has an unknown scope %q", suite.ID, suite.Scope)
+		}
+		if suite.Scope != "" && !finalRun(r.Task, r.Stage) {
+			return fmt.Errorf("suite %s has a scope outside a final run", suite.ID)
+		}
+		if passed != suite.Passed || failed != suite.Failed || skipped != suite.Skipped {
+			return fmt.Errorf("suite %s has inconsistent counts", suite.ID)
 		}
 		if r.Stage == "red" {
 			if (suite.ExitCode == 0 && failed > 0) || (suite.ExitCode != 0 && failed == 0) || suite.ExitCode < 0 {
@@ -680,6 +741,22 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 		if named {
 			record.Tests = slices.Clone(c.named)
 		}
+		if finalRun(task, stage) {
+			record.Tests = slices.Clone(c.included)
+		}
+	}
+	// What the change touched since it left the target branch is read before
+	// any suite runs; the snapshot comparison below covers the rest of the run.
+	var changed []string
+	if finalRun(task, stage) {
+		if record.Base, err = ChangeBase(ctx, p.Root, policy); err != nil {
+			return record, err
+		}
+		if record.Base != "" {
+			if changed, err = changedFiles(ctx, p, record.Base); err != nil {
+				return record, err
+			}
+		}
 	}
 	selected := map[string]bool{}
 	for _, tc := range c.SelectedCases(task) {
@@ -693,7 +770,7 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 	var previous map[string]SuiteResult
 	// Only a retry reuses: after a previous final run that did not pass. A
 	// rerun after a green one runs everything again.
-	if prev := opts.Previous; task == 0 && stage == "verify" && prev != nil && prev.Task == 0 && prev.Stage == "verify" && !prev.Success &&
+	if prev := opts.Previous; finalRun(task, stage) && prev != nil && prev.Task == 0 && prev.Stage == "verify" && !prev.Success &&
 		!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(p, prev.Snapshot, record.Snapshot) {
 		previous = map[string]SuiteResult{}
 		for _, s := range prev.Suites {
@@ -710,14 +787,24 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 		definition := suiteDigest(suite)
 		before, known := previous[suite.ID]
 		known = known && before.Definition == definition && suite.Format != KarateFormat
-		if known && before.passed() && before.ReusedFrom == "" {
+		var touched []string
+		if suite.Impact != nil {
+			touched = suite.Impact.touched(changed)
+		}
+		// A selection is reused only if it still covers the change and the
+		// tests named since: the mapping and the base can move on their own.
+		covered := suite.Impact == nil || before.ranAll(c.includedTests(suite.ID)) && (before.Scope != ScopeNone || len(touched) == 0)
+		if known && before.passed() && before.ReusedFrom == "" && covered {
 			reused := before
 			reused.ReusedFrom, reused.ReusedStarted, reused.FailedBefore = opts.Previous.ID, opts.Previous.Started, ""
 			record.Suites = append(record.Suites, reused)
 			continue
 		}
-		result := executeSuite(ctx, p, c, suite, task, scratch, record.ID, record.Snapshot)
+		result := executeSuite(ctx, p, c, suite, task, stage, scratch, record.ID, record.Snapshot)
 		result.Definition = definition
+		if result.Error == "" && result.Scope == ScopeNone && len(touched) != 0 {
+			result.Error = fmt.Sprintf("suite %s reports that it is not applicable, but the change touches its impact paths: %s", suite.ID, listFiles(touched))
+		}
 		if known && !before.passed() && result.passed() {
 			result.FailedBefore = opts.Previous.ID
 		}

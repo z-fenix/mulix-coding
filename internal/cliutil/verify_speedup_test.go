@@ -160,7 +160,7 @@ func TestFinalRetryReusesPassedSuites(t *testing.T) {
 
 	t.Setenv("MULIX_FIXTURE_FINAL", "pass")
 	out := qualityCommand(t, "verify")
-	if !strings.Contains(out, "note: reused 1 suite(s) that run ") || !strings.Contains(out, "(unit); mulix verify --fresh runs them again") || !strings.Contains(out, "  - Unstable: failed in run ") {
+	if !strings.Contains(out, "note: reused 1 suite(s) from run ") || !strings.Contains(out, " on the same inputs (unit); mulix verify --fresh runs them again") || !strings.Contains(out, "  - Unstable: failed in run ") {
 		t.Fatalf("the retry did not reuse unit and name final unstable:\n%s", out)
 	}
 	report := trackerRead(t, filepath.Join(root, s.ReportPath))

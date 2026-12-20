@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -105,4 +106,49 @@ func IsAncestor(ctx context.Context, root, ancestor, descendant string) (bool, e
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// MergeBase returns the commit two histories last had in common.
+func MergeBase(ctx context.Context, root, a, b string) (string, error) {
+	if !IsOID(a) || !IsOID(b) {
+		return "", fmt.Errorf("a merge base requires exact commit object IDs")
+	}
+	out, err := Output(ctx, root, "merge-base", a, b)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", fmt.Errorf("the commits have no common history in this clone")
+	}
+	if err != nil {
+		return "", err
+	}
+	oid := strings.TrimSpace(string(out))
+	if !IsOID(oid) {
+		return "", fmt.Errorf("Git did not return an exact commit object ID")
+	}
+	return oid, nil
+}
+
+// ChangedFiles lists, relative to root and sorted, every file under root that
+// differs from commit: committed since, staged, edited, deleted, or untracked
+// and not ignored. A moved file counts under both its names.
+func ChangedFiles(ctx context.Context, root, commit string) ([]string, error) {
+	if !IsOID(commit) {
+		return nil, fmt.Errorf("changed files require an exact commit object ID")
+	}
+	tracked, err := Output(ctx, root, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "--relative", commit, "--")
+	if err != nil {
+		return nil, err
+	}
+	untracked, err := Output(ctx, root, "ls-files", "--others", "--exclude-standard", "-z", "--", ".")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for path := range strings.SplitSeq(string(tracked)+string(untracked), "\x00") {
+		if path != "" {
+			files = append(files, path)
+		}
+	}
+	slices.Sort(files)
+	return slices.Compact(files), nil
 }

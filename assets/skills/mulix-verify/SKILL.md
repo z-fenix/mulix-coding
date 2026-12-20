@@ -68,8 +68,8 @@ failing behavior and its task, and review nothing.
 ## Advance
 
 - **Approved:** After an approved review, run `mulix verify` once: every
-  suite, whole. Green: `mulix state transition verify-pass`. Red: `verify-fail`;
-  after the fix, repeat the named run, the re-review and this final run.
+  suite, in [its scope](references/runs.md). Green: `mulix state transition
+  verify-pass`. Red: `verify-fail`; once fixed, repeat from the named run.
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed
   finding in one batch, then this phase re-reviews.
 - **Blocked again on a re-review:** stop and report the findings. The human
