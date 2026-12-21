@@ -10,9 +10,12 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
+// deliveryGit runs Git in a fixture repository. Automatic maintenance is off
+// here and in the other fixture helpers: a commit would leave it repacking in
+// the background while the test uses, then removes, the repository.
 func deliveryGit(t *testing.T, root string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=Mulix Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=" + os.DevNull}, args...)...)
+	cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=Mulix Fixture", "-c", "user.email=fixture@example.invalid", "-c", "maintenance.auto=false", "-c", "core.hooksPath=" + os.DevNull}, args...)...)
 	cmd.Env = append(cmd.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_ALLOW_PROTOCOL=")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

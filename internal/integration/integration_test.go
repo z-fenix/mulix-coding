@@ -18,7 +18,7 @@ const deliveryRef = "refs/heads/" + deliveryBranch
 // Fixture construction uses Git directly, not the integration or gitread helpers.
 func git(t *testing.T, root string, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...)
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", root, "-c", "maintenance.auto=false"}, args...)...)
 	for _, entry := range cmd.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		if !strings.HasPrefix(strings.ToUpper(key), "GIT_") {

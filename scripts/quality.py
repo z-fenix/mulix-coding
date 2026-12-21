@@ -65,7 +65,9 @@ def check_stability(before, after, bundle_before, bundle_after):
 
 def native_env(target):
     os_name, arch = target.split("_")
-    env = dict(os.environ, GOOS=os_name, GOARCH=arch, GOFLAGS="", GOENV="off", GOWORK="off", GOTOOLCHAIN="local", CGO_ENABLED="1" if os_name == "linux" else "0", PYTHON=sys.executable)
+    # A fixture's commit must not leave Git repacking the scratch repository in
+    # the background while its test uses and removes it.
+    env = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false", GOOS=os_name, GOARCH=arch, GOFLAGS="", GOENV="off", GOWORK="off", GOTOOLCHAIN="local", CGO_ENABLED="1" if os_name == "linux" else "0", PYTHON=sys.executable)
     if os_name == "darwin":
         # Historical test fixtures may compare the spelling of the child cwd
         # to their scratch argument. Give both candidate and baseline a
