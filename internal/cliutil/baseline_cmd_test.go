@@ -47,20 +47,19 @@ func legacySuite(t *testing.T, checkout string) (policy string, change, base fun
 	return policy, print(out), print(out + ".base")
 }
 
-// A failure the base has too, waived by a human with an open tracking Issue,
-// gets the change through verify-pass, the PR and archive, and every record
-// on the way names it (AC-009, AC-010, AC-012).
-func TestWaivedBaselineFailureReachesArchive(t *testing.T) {
-	checkout := filepath.Join(t.TempDir(), "base")
-	policy, change, base := legacySuite(t, checkout)
-	f := fakeTrackerProject(t)
+// reviewedForgeChange is a change on a GitHub tracker under policy, in
+// verify with its review recorded, on a branch off main. Main holds one commit
+// and a worktree of it, checkout.
+func reviewedForgeChange(t *testing.T, policy, checkout string) (f trackerFixture, commit func(message string)) {
+	t.Helper()
+	f = fakeTrackerProject(t)
 	root := f.root
 	qualityCLIFile(t, root, "go.mod", "module fixture\n\ngo 1.27.0\n")
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int { return 0 }\n")
 	qualityCLIFile(t, root, "value_test.go", "package fixture\nimport \"testing\"\nfunc TestValue(t *testing.T) { if Value()!=2 { t.Fatal(\"Value must equal two\") } }\n")
 	deliveryGit(t, root, "init", "-q", "-b", "main")
 	deliveryGit(t, root, "config", "core.autocrlf", "false")
-	commit := func(message string) {
+	commit = func(message string) {
 		t.Helper()
 		deliveryGit(t, root, "add", "-A")
 		deliveryGit(t, root, "commit", "-q", "--allow-empty", "-m", message)
@@ -68,7 +67,6 @@ func TestWaivedBaselineFailureReachesArchive(t *testing.T) {
 	qualityCommand(t, "_setup", "--host", "claude", "--tracker", "github", "--hostname", "tracker.example.test", "--project", "team/project")
 	qualityCLIFile(t, root, quality.PolicyPath, policy)
 	commit("base")
-	baseCommit := deliveryGit(t, root, "rev-parse", "HEAD")
 	deliveryGit(t, root, "worktree", "add", "-q", "--detach", checkout)
 
 	qualityCommand(t, "new", "Deliver value", "--global")
@@ -85,12 +83,25 @@ func TestWaivedBaselineFailureReachesArchive(t *testing.T) {
 	qualityCommand(t, "state", "transition", "design-skipped")
 	qualityCommand(t, "state", "transition", "tasks-complete", "--single-task")
 	rejectDeliveryCommand(t, "belong to an active verify phase", "baseline", "run", "--checkout", checkout)
+	rejectDeliveryCommand(t, "the full backstop runs once the change merged", "regression", "run", "--checkout", checkout)
 	issueTaskEvidence(t, root)
 	qualityCLIFile(t, root, ".mulix/.runtime/"+id+"/sdd/issues/progress.md", "# SDD progress — plan: "+f.s.TasksDir+"\n- Task 1: complete\n")
 	commit("value returns two")
 	qualityCommand(t, "state", "transition", "build-complete")
 	qualityCLIFile(t, root, f.s.ReportPath, "# Delivery review\n\n"+issueAcceptanceMap+"\n"+fixtureReview)
 	qualityCommand(t, "review")
+	return f, commit
+}
+
+// A failure the base has too, waived by a human with an open tracking Issue,
+// gets the change through verify-pass, the PR and archive, and every record
+// on the way names it (AC-009, AC-010, AC-012).
+func TestWaivedBaselineFailureReachesArchive(t *testing.T) {
+	checkout := filepath.Join(t.TempDir(), "base")
+	policy, change, base := legacySuite(t, checkout)
+	f, commit := reviewedForgeChange(t, policy, checkout)
+	root := f.root
+	baseCommit := deliveryGit(t, root, "rev-parse", "main")
 	reportText := func() string { return trackerRead(t, filepath.Join(root, f.s.ReportPath)) }
 
 	waive := func(issue string) []string {
@@ -174,7 +185,8 @@ func TestWaivedBaselineFailureReachesArchive(t *testing.T) {
 	if show := qualityCommand(t, "state", "show"); !strings.Contains(show, "verify_result: pass with 1 waived failure(s) (failures: 0)\nbaseline_waivers: 1\n  - "+seen+reason+" (used by final run ") {
 		t.Fatalf("state show does not list the waiver:\n%s", show)
 	}
-	rejectDeliveryCommand(t, "belong to an active verify phase", waive("77")...)
+	rejectDeliveryCommand(t, "in archive only the full backstop's failures can be waived", waive("77")...)
+	rejectDeliveryCommand(t, "declares no regression command", "baseline", "run", "--checkout", checkout)
 
 	// The PR and archive work as usual, also once the old failure's Issue is
 	// closed.

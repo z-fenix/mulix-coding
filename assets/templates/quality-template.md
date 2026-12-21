@@ -102,6 +102,9 @@ suites:
 Task and named runs set `MULIX_TESTS` as usual and need no scope line. `go-json`
 and Karate suites cannot declare `impact`.
 
+A policy with an `impact` suite must also declare `regression`, the full
+backstop below: the final run no longer runs every test.
+
 ### Failures the base branch has too
 
 A test may fail in the final run although the change did not break it. With
@@ -122,6 +125,37 @@ When there are waivers, the final run sets `MULIX_WAIVED_TESTS` for every
 non-Karate suite: the waived tests of all suites, one per line. A gate that
 depends on other suites' results, such as differential coverage, may leave them
 out. Suites keep running and reporting a waived test; don't skip it.
+
+### Full backstop
+
+Once a change merged, something must run every test on the target branch, and
+archive checks that it passed. Declare what does, one or both:
+
+```yaml
+regression:
+  workflow: ci.yml                       # a file in .github/workflows
+  command: [python3, scripts/all_tests.py]
+  cwd: .
+  timeout_seconds: 7200                  # 1..14400, default 3600
+```
+
+- `workflow`: mulix asks GitHub, for a change merged on GitHub, for a run of
+  this workflow on the target branch since the merge, at the merge result or a
+  later commit. Only `success` counts; archive names a run that failed, was
+  cancelled, is still running or did not start (no job ran a step). Pull request
+  runs never count. Its failures cannot be waived.
+- `command`: `mulix regression run --checkout DIR` runs it in a clean worktree
+  of the target branch at the merge result or later. It prints JSON results like
+  a `json` suite, gets no `MULIX_TESTS` and must report `whole` if it prints a
+  scope line. It needs `base`. The result is kept on this machine (user cache
+  directory, or `MULIX_REGRESSION_DIR`) by repository, commit and command, so
+  one run serves every change that commit contains.
+- A failure of the command that the target branch had before the merge may be
+  waived as above: `mulix baseline run --checkout DIR` in a worktree of the
+  target before the merge, then `mulix baseline waive --test
+  regression:IDENTITY ...`. Archive checks that each waiver's Issue is open.
+
+A changed command, `cwd` or timeout needs a new result and voids its waivers.
 
 ### Opt-in Karate RC1 suite
 

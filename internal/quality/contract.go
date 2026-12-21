@@ -96,6 +96,8 @@ type Suite struct {
 	Karate         *KaratePolicy `yaml:"karate,omitempty" json:"karate,omitempty"`
 	// Impact marks a suite that selects its tests by the change (ADR 0015).
 	Impact *Impact `yaml:"impact,omitempty" json:"impact,omitempty"`
+	// regression marks the regression command run as a suite.
+	regression bool
 }
 type Policy struct {
 	Schema string `yaml:"schema" json:"schema"`
@@ -104,7 +106,10 @@ type Policy struct {
 	Base string `yaml:"base,omitempty" json:"base,omitempty"`
 	// Preflight is declared only in quality.yaml (ADR 0013).
 	Preflight *Preflight `yaml:"preflight,omitempty" json:"preflight,omitempty"`
-	Suites    []Suite    `yaml:"suites" json:"suites"`
+	// Regression is the full backstop a change needs before it archives,
+	// when its final run need not run every test (ADR 0015).
+	Regression *Regression `yaml:"regression,omitempty" json:"regression,omitempty"`
+	Suites     []Suite     `yaml:"suites" json:"suites"`
 }
 
 // Preflight is the project's own check that the environment a verification
@@ -537,6 +542,11 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 	if strings.HasPrefix(p.Base, "-") || strings.ContainsAny(p.Base, " \t\r\n") {
 		return p, fmt.Errorf("quality policy base %q must name the target branch, e.g. origin/main", p.Base)
 	}
+	if p.Regression != nil {
+		if err := p.Regression.validate(root, p.Base); err != nil {
+			return p, err
+		}
+	}
 	seen := map[string]bool{}
 	karate := false
 	for i := range p.Suites {
@@ -554,6 +564,11 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 			}
 			if p.Base == "" {
 				return p, fmt.Errorf("suite %s declares impact, so %s needs base: the target branch the change is compared with, e.g. origin/main", s.ID, PolicyPath)
+			}
+			// Selected suites leave tests out of the final run, so something
+			// else must run them all before the change archives.
+			if p.Regression == nil {
+				return p, fmt.Errorf("suite %s declares impact, so the final run need not run every test; %s needs regression: the GitHub workflow, the local command or both that run every test once the change merged", s.ID, PolicyPath)
 			}
 		}
 		if s.Format == KarateFormat {

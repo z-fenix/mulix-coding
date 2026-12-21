@@ -416,41 +416,12 @@ func RunBaseline(ctx context.Context, p Project, c Contract, policy Policy, reco
 		if len(tests) == 0 {
 			continue
 		}
-		c.named = tests
-		results := make([]BaselineResult, len(tests))
-		for i, t := range tests {
-			results[i] = BaselineResult{Suite: t.Suite, Test: t.Test, Definition: suiteDigest(suite), Commit: run.Commit}
+		results, unusable, err := repeatTests(ctx, base, c, suite, tests, run.Commit, repeat, scratch, id, log)
+		if err != nil {
+			return run, err
 		}
-		unusable, why := 0, ""
-		for n := range repeat {
-			fmt.Fprintf(log, "baseline: suite %s, run %d of %d\n", suite.ID, n+1, repeat)
-			r := executeSuite(ctx, base, c, suite, 0, baselineStage, scratch, fmt.Sprintf("%s-%d", id, n+1), Snapshot{})
-			if err := ctx.Err(); err != nil {
-				return run, err
-			}
-			if reason := r.unusable(); reason != "" {
-				unusable, why = unusable+1, reason
-				continue
-			}
-			statuses := suiteResults(RunRecord{Suites: []SuiteResult{r}})[suite.ID]
-			for i, t := range tests {
-				switch statuses[t.Test] {
-				case "fail":
-					results[i].Failed++
-					results[i].Total++
-				case "pass":
-					results[i].Total++
-				}
-			}
-		}
-		if unusable > 0 {
-			run.Unusable = append(run.Unusable, fmt.Sprintf("suite %s gave no usable result in %d of %d run(s): %s", suite.ID, unusable, repeat, oneLine(why)))
-		}
-		if unusable == repeat {
-			continue
-		}
-		for i := range results {
-			results[i].At = time.Now().UTC()
+		if unusable != "" {
+			run.Unusable = append(run.Unusable, unusable)
 		}
 		run.Results = append(run.Results, results...)
 	}
@@ -458,6 +429,51 @@ func RunBaseline(ctx context.Context, p Project, c Contract, policy Policy, reco
 		return run, fmt.Errorf("check the checkout after the baseline run: %w; nothing was recorded", err)
 	}
 	return run, nil
+}
+
+// repeatTests runs suite repeat times in base, a checkout of commit, with
+// tests named in it, and counts how each came out. A run that gives no usable
+// result counts for nothing: unusable says how many did and why, and when all
+// did there are no results.
+func repeatTests(ctx context.Context, base Project, c Contract, suite Suite, tests []TestRef, commit string, repeat int, scratch, id string, log io.Writer) ([]BaselineResult, string, error) {
+	c.named = tests
+	results := make([]BaselineResult, len(tests))
+	for i, t := range tests {
+		results[i] = BaselineResult{Suite: t.Suite, Test: t.Test, Definition: suiteDigest(suite), Commit: commit}
+	}
+	unusable, why := 0, ""
+	for n := range repeat {
+		fmt.Fprintf(log, "baseline: suite %s, run %d of %d\n", suite.ID, n+1, repeat)
+		r := executeSuite(ctx, base, c, suite, 0, baselineStage, scratch, fmt.Sprintf("%s-%d", id, n+1), Snapshot{})
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		if reason := r.unusable(); reason != "" {
+			unusable, why = unusable+1, reason
+			continue
+		}
+		statuses := suiteResults(RunRecord{Suites: []SuiteResult{r}})[suite.ID]
+		for i, t := range tests {
+			switch statuses[t.Test] {
+			case "fail":
+				results[i].Failed++
+				results[i].Total++
+			case "pass":
+				results[i].Total++
+			}
+		}
+	}
+	note := ""
+	if unusable > 0 {
+		note = fmt.Sprintf("suite %s gave no usable result in %d of %d run(s): %s", suite.ID, unusable, repeat, oneLine(why))
+	}
+	if unusable == repeat {
+		return nil, note, nil
+	}
+	for i := range results {
+		results[i].At = time.Now().UTC()
+	}
+	return results, note, nil
 }
 
 // unusable names why a suite's result on the base says nothing about its
@@ -480,37 +496,50 @@ func (s SuiteResult) unusable() string {
 // baselineCheckout checks that dir is a clean checkout of commit in the same
 // repository, and returns the project's directory in it.
 func baselineCheckout(ctx context.Context, root, dir, commit string) (string, error) {
+	project, _, err := worktreeAt(ctx, root, dir, "git worktree add --detach DIR "+commit, func(head string) error {
+		if head != commit {
+			return fmt.Errorf("it is at %s, not at the change's base commit; run git -C DIR switch --detach %s", head, commit)
+		}
+		return nil
+	})
+	return project, err
+}
+
+// worktreeAt checks that dir is a clean worktree of root's repository whose
+// HEAD at accepts, and returns the project's directory in it and that HEAD.
+// prepare is the command that makes one.
+func worktreeAt(ctx context.Context, root, dir, prepare string, at func(head string) error) (string, string, error) {
 	repository, err := gitread.Repository(ctx, root)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	_, prefix, err := gitread.Worktree(ctx, root)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if dir, err = filepath.Abs(dir); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if other, err := gitread.Repository(ctx, dir); err != nil || other != repository {
-		return "", fmt.Errorf("%s is not a worktree of this repository; prepare one with git worktree add --detach DIR %s", dir, commit)
+		return "", "", fmt.Errorf("%s is not a worktree of this repository; prepare one with %s", dir, prepare)
 	}
 	head, err := gitread.Commit(ctx, dir, "HEAD")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if head != commit {
-		return "", fmt.Errorf("%s is at %s, not at the change's base commit; run git -C DIR switch --detach %s", dir, head, commit)
+	if err := at(head); err != nil {
+		return "", "", fmt.Errorf("%s: %w", dir, err)
 	}
 	dirty, err := gitread.Uncommitted(ctx, dir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if len(dirty) > 0 {
-		return "", fmt.Errorf("%s has uncommitted changes: %s; remove or ignore them, since a baseline run would test them too", dir, listFiles(dirty))
+		return "", "", fmt.Errorf("%s has uncommitted changes: %s; remove or ignore them, since the run would test them too", dir, listFiles(dirty))
 	}
 	top, _, err := gitread.Worktree(ctx, dir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return filepath.Join(top, prefix), nil
+	return filepath.Join(top, prefix), head, nil
 }

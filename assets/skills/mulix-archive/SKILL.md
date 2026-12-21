@@ -47,13 +47,10 @@ merge whose result differs from the tested revision. Older pending work may use
 ## Archive
 
 On a PR or MR route the human's merge is the archive choice: once the forge
-reports it merged, archive. A local merge needs the human's explicit choice
-first, recorded with `mulix state set archive_confirmation confirmed`.
-
-```sh
-mulix state transition archived
-```
-
+reports it merged, run `mulix state transition archived`. A local merge needs
+the human's explicit choice first: `mulix state set archive_confirmation
+confirmed`. With `regression` in `quality.yaml`, archive also needs the
+[full backstop](references/regression.md): every test passing after the merge.
 Stay unarchived if any evidence is missing, stale or names another target;
 there is no forced archive. Afterwards, suggest the human run `/retro`.
 

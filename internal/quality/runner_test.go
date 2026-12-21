@@ -105,8 +105,16 @@ func TestQualityProcess(t *testing.T) {
 		if base, err := os.Stat(os.Getenv("MULIX_QUALITY_CHECKOUT")); err == nil && os.SameFile(here, base) {
 			tree = "base"
 		}
+		if merged, err := os.Stat(os.Getenv("MULIX_QUALITY_MERGED")); err == nil && os.SameFile(here, merged) {
+			tree = "merged"
+		}
 		if f, err := os.OpenFile(filepath.Join(dir, suite+"."+tree+".env"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
-			fmt.Fprintf(f, "tests=%q waived=%q\n", os.Getenv(TestsEnv), os.Getenv(WaivedTestsEnv))
+			if suite == RegressionSuiteID {
+				_, listed := os.LookupEnv(TestsEnv)
+				fmt.Fprintf(f, "tests=%q listed=%v\n", os.Getenv(TestsEnv), listed)
+			} else {
+				fmt.Fprintf(f, "tests=%q waived=%q\n", os.Getenv(TestsEnv), os.Getenv(WaivedTestsEnv))
+			}
 			_ = f.Close()
 		}
 		file := filepath.Join(dir, suite+"."+tree)

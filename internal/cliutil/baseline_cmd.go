@@ -68,9 +68,11 @@ nor removes it. Runs on the same commit add up.`,
 	return cmd
 }
 
+// requireBaselinePhase admits the two phases with failures to waive: verify,
+// for the final run's, and archive, for the full backstop's (ADR 0015).
 func requireBaselinePhase(s flow.State) error {
-	if s.Phase != flow.PhaseVerify || s.Archived {
-		return fmt.Errorf("baseline runs and waivers belong to an active verify phase, which verify-pass then checks; this change is in %s", s.Phase)
+	if s.Phase != flow.PhaseVerify && s.Phase != flow.PhaseArchive || s.Archived {
+		return fmt.Errorf("baseline runs and waivers belong to an active verify phase, for the final run, or an archive phase, for the full backstop; this change is in %s", s.Phase)
 	}
 	return nil
 }
@@ -88,6 +90,9 @@ func executeBaseline(cmd *cobra.Command, change, checkout string, repeat int) er
 	if err := requireBaselinePhase(initial); err != nil {
 		return err
 	}
+	if initial.Phase == flow.PhaseArchive {
+		return executeRegressionBaseline(cmd, store, r, checkout, repeat)
+	}
 	contract, policy, mapping, err := baselineInputs(root, initial)
 	if err != nil {
 		return err
@@ -98,8 +103,8 @@ func executeBaseline(cmd *cobra.Command, change, checkout string, repeat int) er
 		return err
 	}
 	updated, err := state.Update(cmd.Context(), root, r.Change, func(s *flow.State) error {
-		if err := requireBaselinePhase(*s); err != nil {
-			return err
+		if s.Phase != flow.PhaseVerify || s.Archived {
+			return fmt.Errorf("the change left verify during the baseline run; nothing was recorded")
 		}
 		if len(s.Amendments) != len(initial.Amendments) {
 			return fmt.Errorf("the change was amended during the baseline run; nothing was recorded")
@@ -190,6 +195,10 @@ is amended. Run mulix verify afterwards.`,
 				if err != nil {
 					return err
 				}
+				if s.Phase == flow.PhaseArchive {
+					waiver, err = newRegressionWaiver(cmd.Context(), store.Root(), s, test, number, reason)
+					return err
+				}
 				contract, policy, mapping, err := baselineInputs(store.Root(), *s)
 				if err != nil {
 					return err
@@ -207,6 +216,10 @@ is amended. Run mulix verify afterwards.`,
 			}, nil)
 			if err != nil {
 				return err
+			}
+			if waiver.Baseline.Suite == quality.RegressionSuiteID && r.Phase == flow.PhaseArchive {
+				fmt.Printf("recorded waiver for %s: %s\nRun mulix state transition archived: it accepts the full backstop on the waiver and checks that %s is open.\n", r.Change, waiver, waiver.IssueRef())
+				return nil
 			}
 			fmt.Printf("recorded waiver for %s: %s\nRun mulix verify: it passes on the waiver and reports it. verify-pass checks that %s is open.\n", r.Change, waiver, waiver.IssueRef())
 			return nil

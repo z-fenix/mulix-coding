@@ -86,6 +86,9 @@ func init() {
 		_, _ = os.Stdout.Write(response)
 		os.Exit(0)
 	}
+	if !gitlab && len(args) == 4 && fakeWorkflow(dir, args[1]) {
+		os.Exit(0)
+	}
 	file := filepath.Join(dir, "issues.json")
 	data, err := os.ReadFile(file)
 	var issues []fakeHostedIssue
@@ -272,6 +275,39 @@ func init() {
 		}
 	}
 	os.Exit(1)
+}
+
+// fakeWorkflow answers what archive asks about the ci.yml workflow: its runs
+// from runs.json, how commits relate from compare.json, which maps a commit to
+// its status after the merge result, and a run's jobs from jobs-ID.json.
+func fakeWorkflow(dir, endpoint string) bool {
+	const repo = "repos/team/project/"
+	read := func(name, missing string) []byte {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return []byte(missing)
+		}
+		return data
+	}
+	switch rest, _ := strings.CutPrefix(endpoint, repo); {
+	case strings.HasPrefix(rest, "actions/workflows/ci.yml/runs?"):
+		_, _ = os.Stdout.Write(read("runs.json", `{"workflow_runs":[]}`))
+	case strings.HasPrefix(rest, "compare/"):
+		var statuses map[string]string
+		_ = json.Unmarshal(read("compare.json", "{}"), &statuses)
+		_, head, _ := strings.Cut(strings.TrimSuffix(rest, "?per_page=1"), "...")
+		status, ok := statuses[head]
+		if !ok {
+			os.Exit(1)
+		}
+		fmt.Printf(`{"status":%q}`, status)
+	case strings.HasPrefix(rest, "actions/runs/") && strings.HasSuffix(rest, "/jobs?per_page=100"):
+		id := strings.TrimSuffix(strings.TrimPrefix(rest, "actions/runs/"), "/jobs?per_page=100")
+		_, _ = os.Stdout.Write(read("jobs-"+id+".json", `{"jobs":[{"steps":[{"name":"Set up job"}]}]}`))
+	default:
+		return false
+	}
+	return true
 }
 
 type fakeLinkStore struct {

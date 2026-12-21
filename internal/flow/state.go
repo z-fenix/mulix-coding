@@ -156,7 +156,14 @@ type State struct {
 	// pass on them (ADR 0015). Only the baseline commands write them.
 	BaselineResults []quality.BaselineResult `yaml:"baseline_results,omitempty"`
 	BaselineWaivers []quality.BaselineWaiver `yaml:"baseline_waivers,omitempty"`
-	GuardOverrides  []GuardOverride          `yaml:"guard_overrides,omitempty"`
+	// RegressionBaseline and RegressionWaivers do the same, in archive, for
+	// the full backstop's failures on the target branch after the merge.
+	RegressionBaseline []quality.BaselineResult `yaml:"regression_baseline,omitempty"`
+	RegressionWaivers  []quality.BaselineWaiver `yaml:"regression_waivers,omitempty"`
+	// Regression is the full backstop archive accepted, when the quality
+	// policy declares one (ADR 0015).
+	Regression     *quality.RegressionEvidence `yaml:"regression,omitempty"`
+	GuardOverrides []GuardOverride             `yaml:"guard_overrides,omitempty"`
 
 	ArchiveConfirmation ArchiveConfirmation      `yaml:"archive_confirmation,omitempty"`
 	Archived            bool                     `yaml:"archived"`
@@ -216,6 +223,8 @@ func (s *State) RememberIntegrationPreparation() {
 // receipt slice because flow.Apply is a pure copy operation.
 func (s *State) invalidateVerification() {
 	s.VerifyResult = VerifyPending
+	// They concern a merge result the change will no longer have.
+	s.RegressionBaseline, s.RegressionWaivers = nil, nil
 	if s.Integration != nil {
 		s.RememberIntegrationPreparation()
 		s.Integration = &integration.State{Target: s.Integration.Target}
