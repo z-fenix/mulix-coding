@@ -56,10 +56,9 @@ A task run sets `MULIX_TESTS` for each non-Karate suite it runs: the identities
 it names there, one per line, as the suite reports them. Read it to run only
 those tests, e.g. Surefire `-Dtest=Class#method`, a Vitest name filter, or the
 packages plus `go test -run '^(TestA|TestB)$'`. A command that ignores it runs
-whole. `mulix verify --named` sets it the same way to every test the change
-names before the review. The final `mulix verify` never sets it: a suite runs
-whole there unless it declares `impact`, so a task's GREEN proves its named
-tests and regressions elsewhere surface at the final run.
+whole. `mulix verify` never sets it: a suite runs whole there unless it declares
+`impact`, so a task's GREEN proves its named tests and regressions elsewhere
+surface at the final run.
 
 ### Suites that select tests by impact
 
@@ -99,7 +98,7 @@ suites:
   possibly none. Run them whatever else is selected; one that is absent or
   skipped fails the run.
 
-Task and named runs set `MULIX_TESTS` as usual and need no scope line. `go-json`
+Task runs set `MULIX_TESTS` as usual and need no scope line. `go-json`
 and Karate suites cannot declare `impact`.
 
 A policy with an `impact` suite must also declare `regression`, the full
@@ -221,23 +220,19 @@ The CLI saves task receipts only to existing state.yaml; `mulix verify` keeps
 its runs in the report's `## Quality runs` section, the latest in full and
 each earlier one on a line. Human prose cannot substitute for execution.
 
-A native change's verification runs its named tests, then reviews, then runs
+A native change's verification maps its criteria to tests, reviews, then runs
 every suite once. The report is the native change's pinned
 `.mulix/.runtime/<change>/report.md`; a legacy change uses its existing
-`docs/changes/<change>/report.md` and runs step 5 in place of step 2.
+`docs/changes/<change>/report.md` and runs step 5 before step 3.
 
 1. For a native change, write the acceptance mapping in the report: under
    `## Acceptance mapping`, one ``- AC-001: `suite` `test identity` `` line
    per acceptance criterion, `; ` between tests. Any test a suite runs may
    prove a criterion, whether or not a task registered it.
-2. Run `mulix verify --named`. It runs only the tests the task receipts
-   registered and the mapped ones, judges each AC by its mapped tests and
-   writes the results, marking mapped tests no task registered. A mapped test
-   that is absent or skipped fails the run, which lists its criterion, suite
-   and identity; correct a wrong name and run again. Any other red run goes
-   straight to `mulix state transition verify-fail`, with no review.
+2. Run `mulix handoff`. It prints the mapping, marks the tests no task
+   registered and lists the tasks closed by CHECK, without running a test.
 3. Review the delivery independently on two axes, standards and spec, with
-   the acceptance results in hand.
+   that list in hand.
 4. Record the verdict in the report's `mulix-review` fence, editing nothing
    else in the report, then run `mulix review`:
 
@@ -255,7 +250,10 @@ every suite once. The report is the native change's pinned
    re-review: mulix waits for a human's choice, recorded with
    `mulix review --decide fix|waive --reason "..."` or `mulix amend`.
 5. Approved: run `mulix verify`. It runs every mandatory suite, whole or in
-   the scope it reports. A retry on unchanged inputs reruns only the suites the previous run did not pass
+   the scope it reports, and judges each AC by its mapped tests. A mapped test
+   that is absent or skipped fails the run, which lists its criterion, suite,
+   identity and the closest names the suite has; after correcting a wrong name,
+   run again. A retry on unchanged inputs reruns only the suites the previous run did not pass
    and lists the reused ones; `--fresh` reruns all.
 6. Green: `mulix state transition verify-pass`. Red:
    `mulix state transition verify-fail`.

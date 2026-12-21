@@ -10,26 +10,24 @@ The [shared rules](../mulix-using/references/shared-rules.md) apply throughout
 
 Read the spec, the approved task files, the owning ledger and
 `.mulix/memory/constitution.md`, then run `mulix handoff`: a blocked review
-it lists makes this a re-review. A change with `light: true` has no named run
-and may have to stop and upgrade: follow
+it lists makes this a re-review. A change with `light: true` has no task
+receipts and may have to stop and upgrade: follow
 [light changes](../mulix-using/references/light.md#verify) along with this page.
 
-## Named tests first
+## Map the acceptance criteria
 
 Check `.mulix/quality.yaml` and `.mulix/quality.d/` against the real tests:
 every required unit, integration and final-artifact suite must be declared (see
 `.mulix/templates/quality-template.md`). When the constitution names an
 additional gate, run its procedure and record its inputs and actual results.
 
-Write the acceptance mapping in `report_path` first: under `## Acceptance
-mapping`, one ``- AC-001: `suite` `test identity` `` line per acceptance
-criterion, `; ` between tests. Map any test a suite runs, by the identity it
-reports. Then run `mulix verify --named`: it runs only the change's tests and
-judges each AC by its mapped tests; an unmapped AC, or one with no passing
-mapped test, fails it. Unless only a mapped name was wrong
-([runs](references/runs.md), also for preflight errors, declared tests and
-retries), a red run goes to `verify-fail`: explain the failing behavior and its
-task, and review nothing.
+Write the acceptance mapping in `report_path`: under `## Acceptance mapping`,
+one ``- AC-001: `suite` `test identity` `` line per acceptance criterion, `; `
+between tests. Map any test a suite runs; copy its identity from a receipt or
+the suite's own output. Run `mulix handoff` again: it lists the mapping, marks
+each test no task registered, and lists the tasks closed by CHECK. The mapping
+is ready when no `report:` note is left. No suite runs before the review, except
+for a [plan that declares its tests](references/runs.md).
 
 ## Review once, on two axes
 
@@ -40,11 +38,11 @@ task, and review nothing.
    outside this change, stop and ask; never stage, commit, stash or switch.
 3. Give each axis a fresh subagent that reviews directly: its own axis, no
    `two-axis-review` call, no further agents. Without subagents, run the axes
-   one after the other here. Spec gets the acceptance results the named run
-   wrote and the tasks it lists as closed by CHECK, and judges what the runner
-   cannot: whether each test asserts its AC, above all one marked
-   `not registered by a task`; missing, wrong or extra behavior; whether each
-   CHECK reason and ledger ruling holds.
+   one after the other here. Spec gets the mapping and the CHECK tasks as
+   `mulix handoff` lists them, and judges what the runner cannot: whether each
+   test asserts its AC, above all one marked `not registered by a task`;
+   missing, wrong or extra behavior; whether each CHECK reason and ledger
+   ruling holds.
    **Re-review:** give both axes the handoff's blocking findings, or a red
    final run's failing suites, and the diff since the revision that block or
    run recorded; they confirm each resolved and review only that increment.
@@ -67,9 +65,10 @@ task, and review nothing.
 ## Advance
 
 - **Approved:** After an approved review, run `mulix verify` once: every
-  suite, in its scope. Green: `mulix state transition verify-pass`. Red:
-  [record the cause](references/runs.md), then `verify-fail`; once fixed, repeat
-  from the named run. If only tests the change did not break are red, [take the
+  suite, in its scope, and every mapped test. Green: `mulix state transition
+  verify-pass`. Red: [record the cause](references/runs.md), then correct a
+  wrong mapped name and run again, or `verify-fail`; once fixed, re-review that
+  increment first. If only tests the change did not break are red, [take the
   baseline record, then ask](references/waivers.md): only a human may waive one.
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed
   finding in one batch, then this phase re-reviews.

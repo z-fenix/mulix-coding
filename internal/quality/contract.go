@@ -78,8 +78,7 @@ type Contract struct {
 	// tests are its Cases), the final run's acceptance mapping.
 	runReason  string
 	acceptance []AcceptanceEntry
-	// A named pre-review run's tests: the change's registered tests and
-	// mapped final scenarios (ADR 0013).
+	// The tests a baseline run repeats (ADR 0015).
 	named []TestRef
 	// The final run's tests that suites selecting by impact must run: those
 	// the change names there (ADR 0015).

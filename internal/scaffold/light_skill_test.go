@@ -102,7 +102,6 @@ func TestLightVerifyReviewsEveryMappedTestThenRunsOnce(t *testing.T) {
 		}
 		last = at
 	}
-	requireSkillText(t, lightPage, section, "Skip `mulix verify --named`")
 }
 
 // The PR is where the human first sees a light change's criteria (AC-018).

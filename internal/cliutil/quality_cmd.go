@@ -53,14 +53,8 @@ func newTestCmd() *cobra.Command {
 
 func newVerifyCmd() *cobra.Command {
 	var change string
-	var named, fresh bool
+	var fresh bool
 	cmd := &cobra.Command{Use: "verify", Short: "Run every mandatory suite and bind the delivery report to current inputs", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		if named && fresh {
-			return fmt.Errorf("--fresh applies to the final run; a named run reuses nothing")
-		}
-		if named {
-			return executeQuality(cmd, change, 0, quality.NamedStage, qualityRequest{})
-		}
 		// One full run per machine (ADR 0013): concurrent runs fight over
 		// memory, databases and ports, and lose hours to failures that are
 		// not test results. The lock is taken before any input is read.
@@ -77,7 +71,6 @@ func newVerifyCmd() *cobra.Command {
 		return executeQuality(cmd, change, 0, "verify", qualityRequest{fresh: fresh})
 	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (must match effective session context)")
-	cmd.Flags().BoolVar(&named, "named", false, "before the review: run only the change's registered and mapped tests; not final verification")
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "run every suite again instead of reusing those the previous run passed on the same inputs")
 	return cmd
 }
@@ -262,10 +255,6 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	initial := *r.State
 	want := flow.PhaseBuild
 	final := task == 0 && stage == "verify"
-	named := task == 0 && stage == quality.NamedStage
-	if named {
-		want = flow.PhaseVerify
-	}
 	if final {
 		want = flow.PhaseVerify
 		// Finishing can change the Git revision or source after verify-pass.
@@ -288,9 +277,6 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	policy, err := quality.LoadPolicy(p.Root)
 	if err != nil {
 		return err
-	}
-	if named && !contract.RegistersTests() {
-		return fmt.Errorf("verify --named needs a change whose task runs register their tests; run mulix verify")
 	}
 	if task != 0 {
 		if contract, err = contract.ForRun(p, task, stage, req.tests, req.reason); err != nil {
@@ -373,11 +359,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 			if mapping, runErr = quality.ParseAcceptanceMap(reviewed); runErr == nil {
 				if runErr = quality.CheckAcceptanceMap(p, contract, mapping); runErr == nil {
 					mapping = contract.MarkUnregistered(initial.QualityRuns, mapping)
-					if named {
-						contract, runErr = contract.ForNamed(initial.QualityRuns, mapping)
-					} else {
-						contract = contract.ForFinal(initial.QualityRuns, mapping)
-					}
+					contract = contract.ForFinal(initial.QualityRuns, mapping)
 				}
 			}
 		}
@@ -464,9 +446,6 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	}
 	if reused := quality.ReusedSuites(record); len(reused) > 0 {
 		fmt.Printf("note: reused %d suite(s) from run %s on the same inputs (%s); mulix verify --fresh runs them again\n", len(reused), opts.Previous.ID, strings.Join(reused, ", "))
-	}
-	if named && saveErr == nil && runErr == nil {
-		fmt.Println("\nThe named tests pass. This is not final verification: review now, then run mulix verify.")
 	}
 	if saveErr != nil {
 		return fmt.Errorf("could not persist execution evidence (previous result remains invalidated): %w", saveErr)

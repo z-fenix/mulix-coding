@@ -130,26 +130,23 @@ func TestMarkUnregistered(t *testing.T) {
 	}
 }
 
-// A named run executes a mapped test no task registered, judges its
-// criterion by the result and marks it in the report (ADR 0015).
-func TestNamedRunJudgesUnregisteredMappedTests(t *testing.T) {
+// The final run executes a mapped test no task registered, judges its
+// criterion by the result and marks it in the report (ADR 0015). Every mapped
+// test must run (ADR 0017).
+func TestFinalRunJudgesUnregisteredMappedTests(t *testing.T) {
 	p := nativeApprovalFixture(t)
-	named := func(mode string, mapping ...AcceptanceEntry) (RunRecord, error) {
+	final := func(mode string, mapping ...AcceptanceEntry) (RunRecord, error) {
 		t.Helper()
 		policy := processPolicy(t, p, mode)
 		c := mustLoadQualityContract(t, p)
-		run, err := c.ForNamed(nil, c.MarkUnregistered(nil, mapping))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return Run(t.Context(), p, run, policy, 0, NamedStage, t.TempDir())
+		return Run(t.Context(), p, c.ForFinal(nil, c.MarkUnregistered(nil, mapping)), policy, 0, "verify", t.TempDir())
 	}
 	entry := func(test string) AcceptanceEntry {
 		return AcceptanceEntry{Criterion: "AC-001", Suite: "unit", Test: test}
 	}
 	t.Setenv("MULIX_QUALITY_ENV_OUT", filepath.Join(t.TempDir(), "env"))
 
-	r, err := named("env", entry("fixture#TestOther"))
+	r, err := final("env", entry("fixture#TestOther"))
 	if err != nil || !r.Success {
 		t.Fatalf("a mapped test no task registered did not prove its criterion: %v", err)
 	}
@@ -157,27 +154,31 @@ func TestNamedRunJudgesUnregisteredMappedTests(t *testing.T) {
 		t.Fatalf("the report does not mark the unregistered test:\n%s", summary)
 	}
 
-	// One wrong name fails the run even when another mapped test passed.
-	r, err = named("env", entry("fixture#TestOther"), entry("fixture#TestGone"))
-	requireQualityError(t, err, "did not run: AC-001 `unit` `fixture#TestGone` (absent)")
+	// One wrong name fails the run even when another mapped test passed, and
+	// the failure names the closest test the suite has.
+	r, err = final("env", entry("fixture#TestOther"), entry("fixture#TestVlaue"))
+	requireQualityError(t, err, "did not run: AC-001 `unit` `fixture#TestVlaue` (absent), closest: `fixture#TestValue`")
 	if r.Success || strings.Contains(err.Error(), "fixture#TestOther") {
 		t.Fatalf("the failure should name only the absent test: %v", err)
 	}
+	if _, err = final("env", entry("fixture#TestSomethingElseEntirely")); err == nil || strings.Contains(err.Error(), "closest") {
+		t.Fatalf("a test the suite has nothing like was explained away: %v", err)
+	}
 	// A suite that ran nothing still names the test it was asked for.
-	r, err = named("empty", entry("fixture#TestGone"))
+	r, err = final("empty", entry("fixture#TestGone"))
 	requireQualityError(t, err, "did not run: AC-001 `unit` `fixture#TestGone` (absent)")
 	if !strings.Contains(Summary(r), "- AC-001: no passing mapped test (`unit` `fixture#TestGone` absent, not registered by a task)\n") {
 		t.Fatalf("the report hides the absent test:\n%s", Summary(r))
 	}
-	_, err = named("skip", entry("fixture#TestValue"))
+	_, err = final("skip", entry("fixture#TestValue"))
 	requireQualityError(t, err, "did not run: AC-001 `unit` `fixture#TestValue` (skipped)")
 	// A suite that failed for its own reasons says nothing about the names.
-	_, err = named("malformed", entry("fixture#TestValue"))
+	_, err = final("malformed", entry("fixture#TestValue"))
 	requireQualityError(t, err, "invalid test JSON")
 	if strings.Contains(err.Error(), "did not run") {
 		t.Fatalf("a broken suite blamed the mapping: %v", err)
 	}
-	_, err = named("fail", entry("fixture#TestValue"))
+	_, err = final("fail", entry("fixture#TestValue"))
 	requireQualityError(t, err, "suite unit failed")
 }
 
@@ -195,8 +196,9 @@ func TestFinalRunJudgesEachCriterionByItsMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	value := AcceptanceEntry{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestValue"}
-	r, err := Run(t.Context(), p, c.WithAcceptance([]AcceptanceEntry{{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestGone"}, value}), policy, 0, "verify", t.TempDir())
-	if err != nil || !r.Success || len(r.Acceptance) != 2 {
+	gone := AcceptanceEntry{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestGone"}
+	r, err := Run(t.Context(), p, c.WithAcceptance([]AcceptanceEntry{value}), policy, 0, "verify", t.TempDir())
+	if err != nil || !r.Success || len(r.Acceptance) != 1 {
 		t.Fatalf("final run with a passing mapped test: %v %+v", err, r)
 	}
 	if summary := Summary(r); !strings.Contains(summary, "#### Acceptance mapping results\n\n- AC-001: pass (`unit` `fixture#TestValue`)\n") {
@@ -205,7 +207,14 @@ func TestFinalRunJudgesEachCriterionByItsMapping(t *testing.T) {
 	if err := outcome(c, r); err != nil {
 		t.Fatalf("the receipt does not carry its own judgement: %v", err)
 	}
-	r, err = Run(t.Context(), p, c.WithAcceptance([]AcceptanceEntry{{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestGone"}}), policy, 0, "verify", t.TempDir())
+	// An earlier mulix passed a final run although one of a criterion's mapped
+	// tests never ran; that receipt keeps its judgement (ADR 0017).
+	earlier := r
+	earlier.Acceptance = []AcceptanceEntry{gone, value}
+	if err := outcome(c, earlier); err != nil {
+		t.Fatalf("an earlier receipt was judged by the new rule: %v", err)
+	}
+	r, err = Run(t.Context(), p, c.WithAcceptance([]AcceptanceEntry{gone}), policy, 0, "verify", t.TempDir())
 	requireQualityError(t, err, "acceptance criteria without a passing mapped test: AC-001")
 	if r.Success || !strings.Contains(Summary(r), "- AC-001: no passing mapped test (`unit` `fixture#TestGone` absent)\n") {
 		t.Fatalf("failed judgement was not reported: %+v", r)

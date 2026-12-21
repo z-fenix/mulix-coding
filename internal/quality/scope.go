@@ -120,7 +120,7 @@ func parseScope(line []byte) (*suiteScope, error) {
 }
 
 // takeScope records the scope a suite reported. Only the final run needs it:
-// a task or named run already says which tests it asked for.
+// a task run already says which tests it asked for.
 func (r *SuiteResult) takeScope(s Suite, reported *suiteScope, final bool) error {
 	switch {
 	case s.Impact == nil && reported != nil:

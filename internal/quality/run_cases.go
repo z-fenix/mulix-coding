@@ -104,26 +104,6 @@ func (c Contract) declared() Contract {
 	return c
 }
 
-// RegistersTests reports whether the change's task runs name their tests
-// (a native change, ADR 0009) rather than its plan declaring them.
-func (c Contract) RegistersTests() bool { return c.native != nil }
-
-// ForNamed returns the contract of a named pre-review run (ADR 0013): every
-// test a task's closing receipt registered, and every test the acceptance
-// mapping names, each once. The mapping is attached as for the final run, so
-// the named run judges each acceptance criterion the same way.
-func (c Contract) ForNamed(records []RunRecord, mapping []AcceptanceEntry) (Contract, error) {
-	if c.native == nil {
-		return c, fmt.Errorf("a named run needs a change whose task runs register their tests")
-	}
-	run := c.WithAcceptance(mapping)
-	run.named = changeTests(c, records, mapping)
-	if len(run.named) == 0 {
-		return c, fmt.Errorf("the change names no tests yet: close its tasks and write the acceptance mapping first")
-	}
-	return run, nil
-}
-
 // changeTests are the tests the change names, each once: those its tasks
 // registered, then those only the mapping adds.
 func changeTests(c Contract, records []RunRecord, mapping []AcceptanceEntry) []TestRef {
