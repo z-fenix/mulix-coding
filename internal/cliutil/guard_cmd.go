@@ -48,7 +48,11 @@ tracker sync check and guards itself, and refuses when they fail.`, Args: cobra.
 			}
 		}
 		if report.Passed() && event == flow.EventArchived {
-			if _, err := readArchiveEvidence(cmd.Context(), store.Root(), s); err != nil {
+			proof, err := readArchiveEvidence(cmd.Context(), store.Root(), s)
+			if err != nil {
+				return err
+			}
+			if _, err := checkRegression(cmd.Context(), store.Root(), s, proof.ResultOID, proof.MergedAt); err != nil {
 				return err
 			}
 			if err := recheckTrackerInputs(store.Root(), s, verified); err != nil {

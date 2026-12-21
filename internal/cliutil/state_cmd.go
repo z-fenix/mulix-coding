@@ -76,6 +76,18 @@ func newStateShowCmd() *cobra.Command {
 		}
 		fmt.Printf("archived:      %v\n", s.Archived)
 		showIntegration(s.Integration)
+		if s.Regression != nil {
+			fmt.Printf("regression:    %s\n", s.Regression)
+			for _, w := range s.Regression.Waivers {
+				fmt.Printf("  - waived: %s\n", w)
+			}
+		}
+		if len(s.RegressionWaivers) > 0 && !s.Archived {
+			fmt.Printf("regression_waivers: %d (of the full backstop's failures; archive checks them)\n", len(s.RegressionWaivers))
+			for _, w := range s.RegressionWaivers {
+				fmt.Printf("  - %s\n", w)
+			}
+		}
 		if s.ReviewApproval != nil {
 			fmt.Printf("review_approval: recorded (contract %s; the verdict is in the report; validity checked at the guard)\n", s.ReviewApproval.Subject.Contract)
 		} else if !s.Archived {
@@ -189,9 +201,17 @@ func newStateTransitionCmd() *cobra.Command {
 				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
 					return fmt.Errorf("tracker sync for %s: %w", event, err)
 				}
+				backstop, err := checkRegression(cmd.Context(), store.Root(), *s, proof.ResultOID, proof.MergedAt)
+				if err != nil {
+					return err
+				}
+				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
+					return fmt.Errorf("tracker sync for %s: %w", event, err)
+				}
 				updated := *s.Integration
 				updated.Evidence = proof
 				s.Integration = &updated
+				s.Regression = backstop
 			}
 			printGuardReport(report)
 			if !report.Passed() && !force {

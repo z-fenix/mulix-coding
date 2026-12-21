@@ -548,7 +548,9 @@ or touches Git refs or the forge.
 
 A PR or MR the forge reports merged is the archive choice: run
 `mulix state transition archived`. A local merge needs the human's explicit
-choice first: `mulix state set archive_confirmation confirmed`.
+choice first: `mulix state set archive_confirmation confirmed`. A project whose
+quality policy declares `regression` also needs its full backstop to pass on the
+merge result (see [Verifiable acceptance](#verifiable-acceptance)).
 Failures leave the change unarchived. Keeping work or opening a PR is not a
 release or a deploy. Implementation-only feedback while waiting uses
 `mulix state transition archive-feedback --reason "..."` to return the same
@@ -624,6 +626,33 @@ state show` and the PR's Evidence list every waived test with its base commit,
 counts, Issue and reason. A change to the suite's definition or an amendment
 voids the waiver. The final run hands the waived tests to the suites in
 `MULIX_WAIVED_TESTS`, so a gate such as differential coverage can leave them out.
+
+A project with an impact suite must declare `regression`, the **full
+backstop**: what runs every test once the change merged. Archive requires it to
+have passed on the merge result or a later commit of the target branch, and
+names what it saw otherwise. Either source is enough:
+
+- `workflow: ci.yml`: a GitHub Actions workflow. mulix reads its runs on the
+  target branch from GitHub (never a pull request's) and needs one that
+  succeeded; one that failed, was cancelled, is still running or did not start
+  (no job ran a step) holds archive up.
+- `command: [...]`: run it yourself in a clean worktree of the target branch at
+  the merge result or later; mulix never fetches.
+
+```sh
+git fetch origin && git worktree add --detach ../after-merge origin/main
+mulix regression run --checkout ../after-merge
+mulix state transition archived
+```
+
+The result stays on this machine (user cache directory, or
+`MULIX_REGRESSION_DIR`), so one run serves every change merged into that commit.
+A failure of the command that the target branch had before the merge may be
+waived as above, in archive: `mulix baseline run` in a worktree of the commit
+before the merge, then `mulix baseline waive --test regression:IDENTITY ...`.
+Archive checks each waiver's Issue is open and keeps the evidence it used in
+state. A failure the change caused is fixed in a new change; archive this one
+once the fix merged and the full backstop passes.
 
 The trade-off: a task's GREEN proves only its named tests. Regressions in the
 rest of a suite surface at the final `mulix verify`, which returns the change

@@ -108,6 +108,34 @@ func IsAncestor(ctx context.Context, root, ancestor, descendant string) (bool, e
 	return err == nil, err
 }
 
+// FirstParentAncestor reports whether commit is a strict ancestor of tip on
+// tip's first-parent history: the commits a branch was at, not the ones it
+// merged.
+func FirstParentAncestor(ctx context.Context, root, commit, tip string) (bool, error) {
+	if !IsOID(commit) || !IsOID(tip) {
+		return false, fmt.Errorf("first-parent history requires exact commit object IDs")
+	}
+	out, err := Output(ctx, root, "rev-list", "--first-parent", tip, "^"+commit, "--")
+	if err != nil {
+		return false, err
+	}
+	walked := strings.Fields(string(out))
+	if len(walked) == 0 {
+		return false, nil // commit is tip or contains it
+	}
+	// The walk stops at the first commit commit has: commit itself, when it
+	// lies on the first-parent line.
+	parent, err := Output(ctx, root, "rev-parse", "--verify", "--end-of-options", walked[len(walked)-1]+"^1^{commit}")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return false, nil // a root commit
+	}
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(string(parent)) == commit, nil
+}
+
 // MergeBase returns the commit two histories last had in common.
 func MergeBase(ctx context.Context, root, a, b string) (string, error) {
 	if !IsOID(a) || !IsOID(b) {

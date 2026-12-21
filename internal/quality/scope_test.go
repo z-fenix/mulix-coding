@@ -58,7 +58,7 @@ func (f *scopeFixture) setPolicy(base string, paths ...string) {
 	}
 	web := suite("web")
 	web.Impact = &Impact{Paths: paths}
-	f.policy = Policy{Schema: "mulix.quality.v1", Base: base, Suites: []Suite{suite("unit"), web}}
+	f.policy = Policy{Schema: "mulix.quality.v1", Base: base, Regression: &Regression{Workflow: "ci.yml"}, Suites: []Suite{suite("unit"), web}}
 	data, err := yaml.Marshal(f.policy)
 	if err != nil {
 		f.t.Fatal(err)
@@ -109,7 +109,7 @@ func requireRunError(t *testing.T, r RunRecord, err error, want ...string) {
 
 func TestPolicyDeclaresImpact(t *testing.T) {
 	const suites = "suites:\n  - id: web\n    command: [web-tests]\n    cwd: .\n    format: json\n"
-	const head = "schema: mulix.quality.v1\n"
+	const head = "schema: mulix.quality.v1\nregression:\n  workflow: ci.yml\n"
 	p := fixture(t)
 	put(t, p.Root, PolicyPath, head+"base: origin/main\n"+suites+"    impact:\n      paths: ['web/**', shared, '**/*.css']\n")
 	policy, err := LoadPolicy(p.Root)
@@ -125,6 +125,7 @@ func TestPolicyDeclaresImpact(t *testing.T) {
 	impact := func(paths string) string { return suites + "    impact:\n      paths: " + paths + "\n" }
 	for name, tc := range map[string]struct{ policy, want string }{
 		"no base":          {head + impact("['web/**']"), "needs base"},
+		"no regression":    {"schema: mulix.quality.v1\nbase: origin/main\n" + impact("['web/**']"), "final run need not run every test; .mulix/quality.yaml needs regression"},
 		"option as base":   {head + "base: --all\n" + impact("['web/**']"), "base"},
 		"spaced base":      {head + "base: origin main\n" + impact("['web/**']"), "base"},
 		"go-json":          {head + "base: origin/main\n" + strings.Replace(impact("['web/**']"), "format: json", "format: go-json", 1), "only a json suite"},

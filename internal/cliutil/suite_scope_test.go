@@ -22,9 +22,11 @@ func TestScopedSuiteProcess(t *testing.T) {
 	if path == "" || os.Args[len(os.Args)-1] != "web-suite" {
 		return
 	}
-	if base, err := os.Stat(os.Getenv("MULIX_FIXTURE_BASE")); err == nil {
-		if here, err := os.Stat("."); err == nil && os.SameFile(here, base) {
-			path += ".base"
+	for tree, dir := range map[string]string{".base": os.Getenv("MULIX_FIXTURE_BASE"), ".regression": os.Getenv("MULIX_FIXTURE_REGRESSION")} {
+		if there, err := os.Stat(dir); err == nil {
+			if here, err := os.Stat("."); err == nil && os.SameFile(here, there) {
+				path += tree
+			}
 		}
 	}
 	out, err := os.ReadFile(path)
@@ -62,7 +64,7 @@ func scopedVerifyFixture(t *testing.T) (root string, s flow.State, git func(args
 			t.Fatal(err)
 		}
 	}
-	policy := strings.Replace(issueTaskPolicy, "suites:\n", "base: main\nsuites:\n", 1)
+	policy := strings.Replace(issueTaskPolicy, "suites:\n", "base: main\nregression:\n  workflow: ci.yml\nsuites:\n", 1)
 	policy = policy[:strings.Index(policy, "  - id: final\n")] +
 		fmt.Sprintf("  - id: web\n    command: [%q, '-test.run=^TestScopedSuiteProcess$', --, web-suite]\n    cwd: .\n    format: json\n    timeout_seconds: 60\n    impact:\n      paths: ['web/**']\n", exe)
 	root, s = nativeVerifyFixture(t, policy, func(root string) {

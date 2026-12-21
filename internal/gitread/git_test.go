@@ -3,6 +3,7 @@ package gitread_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -377,5 +378,45 @@ func TestUncommittedListsTheWholeWorktree(t *testing.T) {
 	}
 	if _, err := gitread.Uncommitted(t.Context(), t.TempDir()); err == nil {
 		t.Fatal("a directory outside any worktree was accepted")
+	}
+}
+
+func TestFirstParentAncestorFollowsTheBranchItself(t *testing.T) {
+	root, base := gitWorktree(t)
+	tree := fixtureGit(t, root, "rev-parse", "HEAD^{tree}")
+	n := 0
+	commit := func(parents ...string) string {
+		n++
+		args := []string{"commit-tree", tree, "-m", fmt.Sprint("fixture ", n)}
+		for _, p := range parents {
+			args = append(args, "-p", p)
+		}
+		return fixtureGit(t, root, args...)
+	}
+	side := commit(base)
+	moved := commit(base)
+	merge := commit(moved, side)
+	tip := commit(merge)
+	for _, tc := range []struct {
+		name, commit, tip string
+		want              bool
+	}{
+		{"the first parent", moved, merge, true},
+		{"further back", base, tip, true},
+		{"the merge", merge, tip, true},
+		{"the merged side", side, merge, false},
+		{"the tip itself", tip, tip, false},
+		{"a later commit", tip, merge, false},
+		{"another history", commit(), tip, false},
+	} {
+		if got, err := gitread.FirstParentAncestor(t.Context(), root, tc.commit, tc.tip); got != tc.want || err != nil {
+			t.Errorf("%s: FirstParentAncestor = %v, %v; want %v", tc.name, got, err, tc.want)
+		}
+	}
+	if _, err := gitread.FirstParentAncestor(t.Context(), root, "HEAD", tip); err == nil {
+		t.Error("a symbolic commit was accepted")
+	}
+	if _, err := gitread.FirstParentAncestor(t.Context(), root, base, strings.Repeat("f", 40)); err == nil {
+		t.Error("a missing tip was accepted")
 	}
 }

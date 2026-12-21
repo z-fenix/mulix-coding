@@ -408,7 +408,13 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 			r.Skipped++
 		}
 	}
-	if err := r.takeScope(s, scope, finalRun(task, stage)); err != nil {
+	if s.regression {
+		// The full backstop runs whole; a baseline run of its failures may
+		// say it selected them.
+		if scope != nil && stage == regressionStage && scope.Scope != ScopeWhole {
+			return fail(fmt.Errorf("the regression command reported scope %s; it must run every test", scope.Scope))
+		}
+	} else if err := r.takeScope(s, scope, finalRun(task, stage)); err != nil {
 		return fail(err)
 	}
 	if r.Scope != ScopeNone && r.Passed+r.Failed == 0 {
@@ -471,6 +477,8 @@ func suiteEnv(environ []string, c Contract, s Suite, task int, stage string) ([]
 			return env, nil
 		}
 		variable, tests = IncludeTestsEnv, c.includedTests(s.ID)
+	case stage == regressionStage:
+		return env, nil
 	case task != 0:
 		for _, tc := range c.SelectedCases(task) {
 			tests = append(tests, TestRef{Suite: tc.Suite, Test: tc.Test})

@@ -53,5 +53,7 @@ unused.
 the tests in `MULIX_WAIVED_TESTS`; see `.mulix/templates/quality-template.md`.
 
 **In archive**, only the waivers `verify-pass` confirmed still count. Any other
-failure of this kind goes back through `verify-fail`: waivers belong to the
-verify phase.
+failure of the final run goes back through `verify-fail`. Archive waives only
+the local full backstop's failures, against the target branch before the merge:
+see the archive skill's
+[full backstop](../../mulix-archive/references/regression.md).
