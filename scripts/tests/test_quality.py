@@ -220,6 +220,16 @@ class NativeContextTest(unittest.TestCase):
                 self.assertIn("-count=1", runner.command)
                 self.assertIn("-coverprofile=root.cover", runner.command)
 
+    def test_candidate_and_baseline_fixtures_commit_without_background_maintenance(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = dict(self.n.native_env("darwin_amd64"), GIT_TRACE="1")
+            subprocess.run(["git", "init", "-q", root], check=True, env=env, capture_output=True)
+            commit = subprocess.run(["git", "-C", root, "-c", "user.name=P1 fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "--allow-empty", "-m", "fixture"], check=True, env=env, capture_output=True, text=True)
+            self.assertIn("commit", commit.stderr)
+            self.assertNotIn("maintenance run", commit.stderr)
+
     def test_darwin_coverage_baseline_receives_physical_scratch_root(self):
         import os
         from unittest import mock

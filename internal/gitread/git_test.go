@@ -17,7 +17,7 @@ import (
 // Run fixture commands without gitread so expected OIDs and paths are independent.
 func fixtureGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "maintenance.auto=false"}, args...)...)
 	for _, entry := range cmd.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		if !strings.HasPrefix(strings.ToUpper(key), "GIT_") {

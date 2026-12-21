@@ -75,7 +75,7 @@ func cliProject(t *testing.T, host Host) string {
 		t.Fatal(err)
 	}
 	cliRun(t, root, "git", "init", "-q")
-	cliRun(t, root, "git", "-c", "user.name=ledger", "-c", "user.email=ledger@example.com", "commit", "-q", "--allow-empty", "-m", "init")
+	cliRun(t, root, "git", "-c", "user.name=ledger", "-c", "user.email=ledger@example.com", "-c", "maintenance.auto=false", "commit", "-q", "--allow-empty", "-m", "init")
 	return root
 }
 

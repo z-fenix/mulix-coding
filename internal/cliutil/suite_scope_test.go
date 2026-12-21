@@ -70,7 +70,7 @@ func scopedVerifyFixture(t *testing.T) (root string, s flow.State, git func(args
 	root, s = nativeVerifyFixture(t, policy, func(root string) {
 		git = func(args ...string) {
 			t.Helper()
-			cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=Mulix Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.autocrlf=false"}, args...)...)
+			cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=Mulix Fixture", "-c", "user.email=fixture@example.invalid", "-c", "maintenance.auto=false", "-c", "core.autocrlf=false"}, args...)...)
 			cmd.Env = append(cmd.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("git %v: %v\n%s", args, err, out)
