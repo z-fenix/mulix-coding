@@ -1,6 +1,9 @@
 package flow
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestApply_LegalTransitionAdvancesPhase(t *testing.T) {
 	s := New("add-login", "feat/add-login")
@@ -99,10 +102,9 @@ func TestFind_UnknownEventFromPhase(t *testing.T) {
 	}
 }
 
-func TestNextEvents_SpecifyLeadsToDesignOrTasks(t *testing.T) {
-	events := NextEvents(PhaseSpecify)
-	if len(events) != 2 || events[0] != EventSpecComplete || events[1] != EventDesignSkipped {
-		t.Fatalf("expected [spec-complete design-skipped] from specify, got %v", events)
+func TestNextEvents_SpecifyLeadsToDesignTasksOrBuild(t *testing.T) {
+	if events := NextEvents(PhaseSpecify); !slices.Equal(events, []Event{EventSpecComplete, EventDesignSkipped, EventLightReady}) {
+		t.Fatalf("expected [spec-complete design-skipped light-ready] from specify, got %v", events)
 	}
 }
 
@@ -175,6 +177,7 @@ func TestExecutionDefaultsFromTheTrack(t *testing.T) {
 		want     ExecutionMethod
 	}{
 		{"", "", ""},
+		{TrackLight, "", ExecInline},
 		{TrackBounded, "", ExecInline},
 		{TrackArchitectural, "", ExecSubagentDriven},
 		{TrackBounded, ExecParallel, ExecParallel},

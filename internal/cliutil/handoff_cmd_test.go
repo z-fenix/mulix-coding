@@ -13,9 +13,13 @@ import (
 )
 
 type handoffFixtureView struct {
-	Change    string `json:"change"`
-	NextTask  int    `json:"next_task"`
-	LocalOnly bool   `json:"local_only"`
+	Change    string   `json:"change"`
+	NextTask  int      `json:"next_task"`
+	LocalOnly bool     `json:"local_only"`
+	Light     bool     `json:"light"`
+	Plan      string   `json:"plan"`
+	Next      string   `json:"next"`
+	Blockers  []string `json:"blockers"`
 	Tasks     []struct {
 		ID      int    `json:"id"`
 		Path    string `json:"path"`

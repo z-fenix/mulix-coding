@@ -196,8 +196,14 @@ func validateArtifacts(root string, s flow.State) error {
 	if err := set.Validate(); err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
-	if s.SingleTask && (s.ArtifactLayout != flow.RuntimeIssuesLayout || s.DesignTrack != flow.TrackBounded || set != nil) {
-		return fmt.Errorf("state: single_task needs a bounded %s change without a task order", flow.RuntimeIssuesLayout)
+	if s.SingleTask && (s.ArtifactLayout != flow.RuntimeIssuesLayout || (s.DesignTrack != flow.TrackBounded && !s.Light()) || set != nil) {
+		return fmt.Errorf("state: single_task needs a bounded or light %s change without a task order", flow.RuntimeIssuesLayout)
+	}
+	if s.DesignTrack == flow.TrackLight && !s.SingleTask && s.Phase != flow.PhaseSpecify {
+		return fmt.Errorf("state: a light change's one task is its spec; it leaves specify by light-ready")
+	}
+	if s.Light() && (len(s.Amendments) != 0 || (s.Tracker != nil && len(s.Tracker.Issues) != 0)) {
+		return fmt.Errorf("state: a light change has no amendment and binds no Issue")
 	}
 	switch s.ArtifactLayout {
 	case "":

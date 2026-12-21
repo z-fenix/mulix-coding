@@ -34,6 +34,9 @@ type Project struct {
 	// SingleTask derives a native plan's one task from the spec (ADR 0010):
 	// TasksDir then holds no card.
 	SingleTask bool
+	// Light is a single-task plan that takes no task receipts and whose spec
+	// has the light shape (ADR 0016).
+	Light bool
 	// Waivers are the human's recorded waivers of failures the change's base
 	// commit has too (ADR 0015).
 	Waivers []BaselineWaiver
@@ -69,6 +72,8 @@ type Contract struct {
 	// Native contracts retain the exact version actually parsed. Receipts
 	// must not bind a newer on-disk version to an older case selection.
 	native *nativeContractVersion
+	// light marks a light change's contract: its tests have no receipts.
+	light bool
 	// A native run adds what it was asked to prove: a task run's reason (its
 	// tests are its Cases), the final run's acceptance mapping.
 	runReason  string
@@ -215,7 +220,10 @@ func ValidateSpec(p Project) ([]Criterion, error) {
 }
 
 func validateSpecFor(p Project, data []byte) ([]Criterion, error) {
-	if p.TasksDir != "" {
+	switch {
+	case p.Light:
+		return validateLightSpec(data)
+	case p.TasksDir != "":
 		return validateNativeSpec(data)
 	}
 	return validateLegacySpec(data)

@@ -252,6 +252,13 @@ func TestNativeStateRejectsInvalidMetadata(t *testing.T) {
 		{"wrong spec", func(s *flow.State) { s.SpecPath = "other/spec.md" }},
 		{"wrong report", func(s *flow.State) { s.ReportPath = "other/report.md" }},
 		{"legacy tasks", func(s *flow.State) { s.TasksPath = "tasks.md" }},
+		{"light without its one task", func(s *flow.State) { s.DesignTrack, s.Phase = flow.TrackLight, flow.PhaseBuild }},
+		{"amended light", func(s *flow.State) { *s = s.AsLight(); s.Amendments = []flow.Amendment{{}} }},
+		{"light with an Issue", func(s *flow.State) {
+			*s = s.AsLight()
+			s.Tracker.Target.ProjectID = "42"
+			s.Tracker.Issues = map[int]tracker.IssueBinding{0: {Path: s.SpecPath, DraftDigest: strings.Repeat("a", 64), PublishDigest: strings.Repeat("b", 64)}}
+		}},
 		{"tracker without layout", func(s *flow.State) { s.ArtifactLayout = "" }},
 	}
 	for _, tc := range cases {

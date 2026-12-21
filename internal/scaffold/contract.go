@@ -44,7 +44,12 @@ import (
 // and the policy's regression and the full backstop's records in the state,
 // so it cannot archive a change without one, and the rounds and the human's
 // decision in a blocked review, so it cannot go on without that decision.
-const CLIContract = 8
+//
+// 9: change state may record the light track, whose changes have no task
+// receipts and no Issue (ADR 0016). A contract-8 binary rejects such a state,
+// lacks the light-ready event the installed specify skill uses, and would
+// demand the receipts.
+const CLIContract = 9
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.

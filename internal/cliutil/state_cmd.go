@@ -50,7 +50,9 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("tasks_path:    %s\n", s.TasksPath)
 		fmt.Printf("design:        track=%s approved=%v path=%s\n", s.DesignTrack, s.DesignApproved, s.DesignPath)
 		fmt.Printf("spec_approved: %v\n", s.SpecApproved)
-		if s.SingleTask {
+		if s.Light() {
+			fmt.Println("light:         true (the spec is the whole plan: no confirmation, Issue or task receipts)")
+		} else if s.SingleTask {
 			fmt.Println("single_task:   true (the spec is Task 1; its Issue is the ticket)")
 		}
 		if s.ExecutionMethod == "" && s.Execution() != "" {
@@ -352,7 +354,7 @@ func newStateSetFieldCmd() *cobra.Command {
 	var change string
 	cmd := &cobra.Command{
 		Use: "set <field> <value>", Short: "Set an allowed artifact-path or flag field without changing phase",
-		Long: "Set spec_path, tasks_path, report_path, design_track, design_path, design_approved, execution_method, spec_approved (specify only), commit_authorized (tasks or build only) or archive_confirmation. The specify exits record design_track, and execution_method defaults to the track's (inline for bounded, subagent-driven for architectural). mulix verify records verify_result. Use transition to advance phases.",
+		Long: "Set spec_path, tasks_path, report_path, design_track, design_path, design_approved, execution_method, spec_approved (specify only), commit_authorized (tasks or build only) or archive_confirmation. The specify exits record design_track, and execution_method defaults to the track's (inline for light and bounded, subagent-driven for architectural). mulix verify records verify_result. Use transition to advance phases.",
 		Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
@@ -391,13 +393,20 @@ func setField(s *flow.State, field, value string) error {
 	case "report_path":
 		s.ReportPath = value
 	case "design_track":
-		if !flow.DesignTrack(value).Valid() {
-			return fmt.Errorf("design_track must be one of %v, got %q", flow.DesignTracks, value)
+		track := flow.DesignTrack(value)
+		if track == flow.TrackLight {
+			return fmt.Errorf("mulix state transition light-ready records the light track, once the spec qualifies")
 		}
-		if flow.DesignTrack(value) == flow.TrackBounded && !s.CanDowngradeTrack() {
+		if !track.Valid() {
+			return fmt.Errorf("design_track must be %s or %s, got %q", flow.TrackBounded, flow.TrackArchitectural, value)
+		}
+		if s.Light() {
+			return fmt.Errorf("a light change moves up through mulix amend specify, so that the human confirms its full spec")
+		}
+		if track == flow.TrackBounded && !s.CanDowngradeTrack() {
 			return fmt.Errorf("the design track only moves up: a confirmed or amended architectural change stays architectural")
 		}
-		s.DesignTrack = flow.DesignTrack(value)
+		s.DesignTrack = track
 	case "design_path":
 		s.DesignPath = value
 	case "spec_approved":

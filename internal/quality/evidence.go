@@ -48,7 +48,13 @@ func validateReceiptInputs(p Project, c Contract, r RunRecord, retained, suitesC
 	}
 	return outcome(c, r)
 }
+
+// ValidateTaskEvidence requires every task's closing receipt. A light change
+// takes none (ADR 0016): its final run and review are its evidence.
 func ValidateTaskEvidence(p Project, c Contract, records []RunRecord) error {
+	if p.Light {
+		return nil
+	}
 	for _, task := range c.Tasks {
 		if _, err := taskEvidence(p, c, records, task, false); err != nil {
 			return err

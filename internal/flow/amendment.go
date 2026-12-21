@@ -43,6 +43,9 @@ func (s State) CheckAmendmentTarget(to Phase) error {
 	if to != PhaseSpecify && to != PhaseDesign && to != PhaseTasks {
 		return fmt.Errorf("amend to specify, design, or tasks; use the existing build recovery for implementation-only feedback")
 	}
+	if s.Light() && to != PhaseSpecify {
+		return fmt.Errorf("a light change has no confirmed spec to plan from; amend to specify, then leave it as bounded or architectural")
+	}
 	if !IsBefore(to, s.Phase) {
 		return fmt.Errorf("an amendment must return to an earlier phase (current %s, requested %s)", s.Phase, to)
 	}

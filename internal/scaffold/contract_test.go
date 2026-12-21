@@ -49,9 +49,9 @@ func TestCLIContract_PreContractRecordLoadsAndGainsContract(t *testing.T) {
 	}
 }
 
-// Contract 8 (ADR 0015): updating a contract-7 project raises its record, so
-// a contract-7 mulix refuses it instead of misreading its receipts.
-func TestCLIContract_UpdateRaisesAContract7Project(t *testing.T) {
+// Contract 9 (ADR 0016): updating a contract-8 project raises its record, so
+// a contract-8 mulix refuses it instead of misreading a light change.
+func TestCLIContract_UpdateRaisesAContract8Project(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Init(InitOptions{Root: root}); err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestCLIContract_UpdateRaisesAContract7Project(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := fmt.Sprintf(`"cli_contract": %d`, CLIContract)
-	earlier := strings.Replace(string(body), current, `"cli_contract": 7`, 1)
+	earlier := strings.Replace(string(body), current, `"cli_contract": 8`, 1)
 	if !strings.Contains(string(body), current) {
 		t.Fatalf("install state does not record the contract as %s:\n%s", current, body)
 	}
@@ -70,8 +70,8 @@ func TestCLIContract_UpdateRaisesAContract7Project(t *testing.T) {
 	if _, err := Update(UpdateOptions{Root: root}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ProjectCLIContract(root); err != nil || got != 8 {
-		t.Fatalf("after update: contract %d, %v; want 8", got, err)
+	if got, err := ProjectCLIContract(root); err != nil || got != 9 {
+		t.Fatalf("after update: contract %d, %v; want 9", got, err)
 	}
 }
 
