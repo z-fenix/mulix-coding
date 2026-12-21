@@ -42,7 +42,10 @@ def run(argv, cwd):
                               stderr=subprocess.DEVNULL, timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+    if done.returncode != 0:
+        return None
+    # A report may be committed with CRLF.
+    return done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 def git(repo, *args):

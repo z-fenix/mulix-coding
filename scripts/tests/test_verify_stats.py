@@ -95,7 +95,7 @@ class Repository:
         for name, text in files.items():
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, "utf-8")
+            path.write_text(text, "utf-8", newline="\n")
         self.git("add", "-A")
         self.git("commit", "-qm", "work", days=days)
 
@@ -190,6 +190,12 @@ class VerifyStatsTest(unittest.TestCase):
             "their causes change 1, not recorded 1",
             "failed by the change 1 of 3 (33%), or more: some causes are not recorded",
         )
+
+    def test_reads_a_report_committed_with_crlf(self):
+        repo = Repository(self.root, "shop")
+        repo.git("config", "core.autocrlf", "false")
+        repo.merge("change-a", 2, (CURRENT + BLOCKED).replace("\n", "\r\n"))
+        self.assertLines(self.count(repo.root, "--no-prs"), "their causes change 1, environment 1", "blocked verdicts merged 1 with 2 finding(s)", "suite api median 61.5s, longest 61.5s, 1 run(s)")
 
     def test_counts_code_prs_without_a_report_across_repositories(self):
         shop, web = Repository(self.root, "shop"), Repository(self.root, "web")
