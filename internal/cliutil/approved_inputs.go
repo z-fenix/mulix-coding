@@ -22,6 +22,8 @@ func recordApprovedInputs(root string, s *flow.State, event flow.Event) error {
 	case flow.EventDesignApproved:
 		p.TasksPath, p.TasksDir = "", ""
 	case flow.EventTasksComplete:
+	case flow.EventLightReady:
+		p = s.AsLight().QualityProject(root)
 	default:
 		return nil
 	}
@@ -39,7 +41,7 @@ func recordApprovedInputs(root string, s *flow.State, event flow.Event) error {
 	if event == flow.EventDesignApproved || event == flow.EventTasksComplete {
 		approved.Design = current.Design
 	}
-	if event == flow.EventTasksComplete {
+	if event == flow.EventTasksComplete || event == flow.EventLightReady {
 		approved.PlanPath, approved.Tasks, approved.Policy = current.PlanPath, current.Tasks, current.Policy
 	}
 	s.ApprovedInputs = &approved

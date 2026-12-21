@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -34,12 +35,15 @@ const (
 type DesignTrack string
 
 const (
+	// TrackLight is a bounded change of one task and few criteria that keeps
+	// only the four floors (ADR 0016): no task receipts and no Issues.
+	TrackLight         DesignTrack = "light"
 	TrackBounded       DesignTrack = "bounded"
 	TrackArchitectural DesignTrack = "architectural"
 )
 
-// DesignTracks lists every valid track.
-var DesignTracks = []DesignTrack{TrackBounded, TrackArchitectural}
+// DesignTracks lists every valid track, lowest first: a change only moves up.
+var DesignTracks = []DesignTrack{TrackLight, TrackBounded, TrackArchitectural}
 
 // Valid reports whether t is a known track.
 func (t DesignTrack) Valid() bool {
@@ -64,14 +68,14 @@ const (
 )
 
 // Execution is the method build uses: the recorded choice, or the track's
-// default (ADR 0010): inline for a bounded change, a fresh subagent per task
-// for an architectural one. Parallel is only ever chosen explicitly.
+// default (ADR 0010): inline for a light or bounded change, a fresh subagent
+// per task for an architectural one. Parallel is only ever chosen explicitly.
 func (s State) Execution() ExecutionMethod {
 	if s.ExecutionMethod != "" {
 		return s.ExecutionMethod
 	}
 	switch s.DesignTrack {
-	case TrackBounded:
+	case TrackLight, TrackBounded:
 		return ExecInline
 	case TrackArchitectural:
 		return ExecSubagentDriven
@@ -121,8 +125,9 @@ type State struct {
 	DesignApproved bool        `yaml:"design_approved,omitempty"`
 	// SingleTask marks a bounded change whose one task is its spec (ADR
 	// 0010): tasks-complete --single-task records it, the task directory
-	// holds no card and the tracker binds no task Issue. An amendment clears
-	// it, so the tasks phase plans again.
+	// holds no card and the tracker binds no task Issue. light-ready records
+	// it for every light change. An amendment clears it, so the tasks phase
+	// plans again.
 	SingleTask bool `yaml:"single_task,omitempty"`
 
 	// ExecutionMethod is the human's choice, at the start of the build
@@ -262,6 +267,36 @@ func (s State) PlanPath() string {
 	return s.TasksPath
 }
 
+// Light reports whether the change is delivered as a light one (ADR 0016). An
+// amended light change is not: it keeps the track only until it leaves
+// specify again as bounded or architectural.
+func (s State) Light() bool {
+	return s.DesignTrack == TrackLight && s.SingleTask
+}
+
+// AsLight returns s classified light, its spec being its one task.
+func (s State) AsLight() State {
+	s.DesignTrack, s.SingleTask = TrackLight, true
+	return s
+}
+
+// CheckLight reports why s may no longer be classified light: the track only
+// moves up, and a published spec or an amendment belongs to the full flow.
+func (s State) CheckLight() error {
+	const exits = "leave specify by design-skipped (bounded) or spec-complete (architectural)"
+	switch {
+	case s.ArtifactLayout != RuntimeIssuesLayout:
+		return fmt.Errorf("a light change needs the %s layout; %s", RuntimeIssuesLayout, exits)
+	case len(s.Amendments) != 0:
+		return fmt.Errorf("an amended change is no longer light; %s", exits)
+	case s.DesignTrack != "":
+		return fmt.Errorf("this change is already classified %s, and the classification only moves up; %s", s.DesignTrack, exits)
+	case s.Tracker != nil && len(s.Tracker.Issues) != 0:
+		return fmt.Errorf("a light change has no Issue, but this one's spec is published; %s", exits)
+	}
+	return nil
+}
+
 // QualityProject supplies the pinned inputs to every quality consumer.
 func (s State) QualityProject(root string) quality.Project {
 	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, ReportPath: s.ReportPath, DesignPath: s.DesignPath, Waivers: s.BaselineWaivers}
@@ -271,7 +306,7 @@ func (s State) QualityProject(root string) quality.Project {
 		p.Waivers = slices.DeleteFunc(slices.Clone(p.Waivers), func(w quality.BaselineWaiver) bool { return w.IssueOpenAt.IsZero() })
 	}
 	if s.ArtifactLayout == RuntimeIssuesLayout {
-		p.TasksDir, p.SingleTask = s.PlanPath(), s.SingleTask
+		p.TasksDir, p.SingleTask, p.Light = s.PlanPath(), s.SingleTask, s.Light()
 	} else {
 		p.TasksPath = s.PlanPath()
 	}

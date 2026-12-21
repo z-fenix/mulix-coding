@@ -189,6 +189,8 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 			keep += "; tracker publish tasks then closes their Issues as not planned"
 		}
 		fmt.Printf("Active task order: %s\nNew task IDs: %v\nRetire task IDs: %v (%s)\n", formatTaskOrder(a.TaskSet.Order), added, retired, keep)
+	} else if s.Light() {
+		fmt.Println("Upgrade: write the full spec for the human to confirm, then plan its tasks; behavior already written closes by CHECK.")
 	} else if s.SingleTask {
 		fmt.Println("Replan: the spec was the one task; write the task cards, numbered from 1.")
 	} else {
@@ -197,7 +199,9 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 	if a.To == flow.PhaseDesign && s.DesignTrack == flow.TrackBounded {
 		fmt.Println("Reclassify: bounded -> architectural (the design track only moves up)")
 	}
-	if a.To == flow.PhaseSpecify && s.DesignTrack != "" {
+	if s.Light() {
+		fmt.Println("Reclassify: light -> bounded or architectural (the design track only moves up)")
+	} else if a.To == flow.PhaseSpecify && s.DesignTrack != "" {
 		fmt.Printf("Reconfirm: the revised spec; the design track stays %s\n", s.DesignTrack)
 	}
 	if a.To == flow.PhaseSpecify || a.To == flow.PhaseDesign {

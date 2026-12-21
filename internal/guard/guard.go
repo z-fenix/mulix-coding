@@ -79,6 +79,7 @@ var checksByName = map[string]checkFunc{
 	"amendment-current":             checkAmendmentReadiness,
 	"spec-approved":                 checkSpecApproved,
 	"design-track-bounded":          checkBoundedTrack,
+	"light-change-allowed":          checkLightChange,
 }
 
 // Run executes the legal transition's declared checks. Illegal events and
@@ -229,6 +230,10 @@ func checkExecutionMethodChosen(_ string, s flow.State) Result {
 // owning plan's ledger. Native identity names the entire task directory.
 func checkPlanTasksComplete(root string, s flow.State) Result {
 	const name = "plan-tasks-complete"
+	if s.Light() {
+		// A light change keeps no ledger (ADR 0016).
+		return Result{Name: name, Pass: true}
+	}
 	tasks, ws, res := loadPlanAndWorkspace(root, s, name)
 	if !res.Pass {
 		return res
@@ -453,4 +458,24 @@ func checkBoundedTrack(_ string, s flow.State) Result {
 		return Result{Name: name, Pass: true}
 	}
 	return Result{Name: name, Next: "This change is architectural and the design track only moves up; take spec-complete to design."}
+}
+
+// checkLightChange admits a change to light-ready (ADR 0016): it was never
+// classified, published or amended, its spec has the light shape with few
+// criteria, and the quality policy holds. Whether its impact is really
+// bounded is the review's to judge. A refused change takes another exit, so
+// recovery cannot force this one.
+func checkLightChange(root string, s flow.State) Result {
+	const name = "light-change-allowed"
+	r := qualityResult(name, s.CheckLight())
+	if r.Pass {
+		r = checkAcceptanceCriteria(root, s.AsLight())
+		r.Name = name
+	}
+	if r.Pass {
+		_, err := quality.LoadContract(s.AsLight().QualityProject(root))
+		r = qualityResult(name, err)
+	}
+	r.BlocksRecovery = !r.Pass
+	return r
 }

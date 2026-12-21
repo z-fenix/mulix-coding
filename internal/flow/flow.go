@@ -67,7 +67,10 @@ const (
 	EventSpecComplete Event = "spec-complete"
 	// EventDesignSkipped leaves specify for tasks: a bounded change's
 	// confirmed spec is its short design.
-	EventDesignSkipped   Event = "design-skipped"
+	EventDesignSkipped Event = "design-skipped"
+	// EventLightReady leaves specify for build: a light change, whose spec is
+	// its one task and needs no confirmation of its own (ADR 0016).
+	EventLightReady      Event = "light-ready"
 	EventDesignApproved  Event = "design-approved"
 	EventTasksComplete   Event = "tasks-complete"
 	EventBuildComplete   Event = "build-complete"
@@ -93,7 +96,7 @@ type Transition struct {
 
 // Table is the full set of legal transitions. Specify asks before it
 // writes, so a confirmed spec leaves for design (architectural) or straight
-// for tasks (bounded).
+// for tasks (bounded); a light change's leaves for build.
 var Table = []Transition{
 	{
 		Event:     EventSpecComplete,
@@ -113,6 +116,15 @@ var Table = []Transition{
 		GuardRefs: []string{"acceptance-criteria-present", "spec-approved", "design-track-bounded", "amendment-current"},
 		Effect: func(s *State) {
 			s.DesignTrack = TrackBounded
+		},
+	},
+	{
+		Event:     EventLightReady,
+		From:      PhaseSpecify,
+		To:        PhaseBuild,
+		GuardRefs: []string{"light-change-allowed"},
+		Effect: func(s *State) {
+			*s = s.AsLight()
 		},
 	},
 	{

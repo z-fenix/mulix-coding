@@ -137,8 +137,12 @@ func CheckAcceptanceMap(p Project, c Contract, entries []AcceptanceEntry) error 
 }
 
 // MarkUnregistered returns the mapping with every test marked that no task's
-// closing receipt registered.
+// closing receipt registered. A light change has no receipts (ADR 0016), so a
+// mark on each of its tests would say nothing.
 func (c Contract) MarkUnregistered(records []RunRecord, entries []AcceptanceEntry) []AcceptanceEntry {
+	if c.light {
+		return entries
+	}
 	registered := map[[2]string]bool{}
 	for _, t := range registeredTests(c, records) {
 		registered[[2]string{t.Suite, t.Test}] = true

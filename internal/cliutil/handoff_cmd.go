@@ -54,6 +54,9 @@ type handoffView struct {
 	NextTask         int                 `json:"next_task,omitempty"`
 	Blockers         []string            `json:"blockers,omitempty"`
 	Tasks            []guard.HandoffTask `json:"tasks,omitempty"`
+	// Light marks a light change: the spec is its whole plan, so it lists no
+	// tasks, ledger or receipts (ADR 0016).
+	Light bool `json:"light,omitempty"`
 	// Ready is the frontier: every task whose blockers have verified
 	// completion and that has not started closing. Parallel execution
 	// dispatches from it.
@@ -98,6 +101,9 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 	}
 	v.Archived, v.Spec, v.Design, v.DesignApproved = s.Archived, s.SpecPath, s.DesignPath, s.DesignApproved
 	v.Plan, v.Report = s.PlanPath(), s.ReportPath
+	if s.Light() {
+		v.Light, v.Plan = true, ""
+	}
 	if s.Archived {
 		v.Next = "Archived change: read historical evidence only."
 		return v
@@ -145,8 +151,13 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 			return v
 		}
 		v.Next = "Active task evidence and closure agree locally. Advance with mulix state transition build-complete; it runs the guard itself."
+		fix := "under the tasks that own them, and take their receipts before build-complete"
+		if v.Light {
+			v.Next = "Build the spec's criteria test-first with the project's own test commands, then run mulix state transition build-complete."
+			fix = "test-first, then run mulix state transition build-complete"
+		}
 		if b := v.ReviewBlocked; b != nil && b.Status == "unfixed" && !b.record.Waived() {
-			v.Next = fmt.Sprintf("Fix the %s from the blocked review in one batch, under the tasks that own them, and take their receipts before build-complete.", blockingCount(b))
+			v.Next = fmt.Sprintf("Fix the %s from the blocked review in one batch, %s.", blockingCount(b), fix)
 		}
 	case flow.PhaseVerify:
 		appendLocalBlockers(&v, root, s, flow.EventVerifyPass)
@@ -245,6 +256,9 @@ func printHandoff(w io.Writer, v handoffView) error {
 			} else {
 				fmt.Fprintln(&out, "commits: not authorized; ask once before committing task work")
 			}
+		}
+		if v.Light {
+			fmt.Fprintln(&out, "light change: the spec is the whole plan; no Issue, task receipts or ledger")
 		}
 		for _, field := range []struct{ name, path string }{{"spec", v.Spec}, {"design", v.Design}, {"plan", v.Plan}, {"ledger", v.Ledger}, {"report", v.Report}} {
 			if field.path != "" {

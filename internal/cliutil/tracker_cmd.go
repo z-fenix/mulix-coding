@@ -406,6 +406,9 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 	if s.Archived {
 		return publicationPlan{}, fmt.Errorf("archived changes cannot be published")
 	}
+	if s.Light() {
+		return publicationPlan{}, fmt.Errorf("a light change publishes no Issue: its PR lists the acceptance criteria")
+	}
 	if scope == "" {
 		switch s.Phase {
 		case flow.PhaseSpecify:
@@ -731,10 +734,21 @@ func checkWorkflowTarget(ctx context.Context, c tracker.Client, target tracker.T
 	return nil
 }
 
+// verifiedTarget is the change's tracker project with its verified ID. A
+// publication verifies a project setup left pending; a light change publishes
+// nothing, so it is verified when first needed.
+func verifiedTarget(ctx context.Context, s flow.State) (tracker.Target, error) {
+	if s.Tracker.Target.ProjectID != "" || !s.Light() {
+		return s.Tracker.Target, nil
+	}
+	return (tracker.Client{}).Probe(ctx, s.Tracker.Target)
+}
+
 // checkTrackerSync is the same read-only check used by guard and by a
 // transition holding the owning change lock. It cannot be overridden.
 func checkTrackerSync(ctx context.Context, root string, s flow.State, event flow.Event) ([]verifiedTrackerSnapshot, error) {
-	if s.ArtifactLayout != flow.RuntimeIssuesLayout {
+	if s.ArtifactLayout != flow.RuntimeIssuesLayout || s.Light() {
+		// A light change has no Issue to compare (ADR 0016).
 		return nil, nil
 	}
 	var requireTasks bool

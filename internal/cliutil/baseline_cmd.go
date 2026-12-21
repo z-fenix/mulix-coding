@@ -307,7 +307,11 @@ func checkIssueOpen(ctx context.Context, root string, s flow.State, issue string
 	if localIssues(s) {
 		return checkLocalIssue(root, issue)
 	}
-	found, err := (tracker.Client{}).Get(ctx, s.Tracker.Target, issue)
+	target, err := verifiedTarget(ctx, s)
+	var found tracker.Issue
+	if err == nil {
+		found, err = (tracker.Client{}).Get(ctx, target, issue)
+	}
 	const replace = "waive the test again with the right --issue and run mulix verify"
 	if err != nil {
 		return fmt.Errorf("cannot read Issue #%s: %w; retry if the tracker was out of reach, or %s", issue, err, replace)

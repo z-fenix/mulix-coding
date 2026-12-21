@@ -21,7 +21,7 @@
   - 分级照旧只升不降，顺序是轻量、有界、架构型。
   - specify 新增出口事件 `light-ready`，记下分级并直接进入 build。CLI 核对验收标准的条数，影响条件由审阅核对。
 - **规格写短，默认不停。**
-  - 只写 `Problem Statement`、`Acceptance criteria`、`Testing Decisions` 和 `### Assumptions`。验收标准不挂用户故事。
+  - 只写 `Problem Statement`、`Acceptance criteria`、`Testing Decisions` 和 `Assumptions` 四个二级标题。验收标准不挂用户故事。
   - 产品行为有疑问时才问，问了就等答复。没有疑问就不单独确认规格，验收标准列进 PR，由人合入时一并确认。
 - **不发布 Issue。** 规格留在变更的 runtime 记录里。需求本来就来自某个 Issue 的，由 PR 关闭它。审阅记入 `deferred` 的发现照旧在归档时汇总成一个 `needs-triage` 的 Issue，`## Parent` 写 PR。
 - **照做 TDD，不留任务回执。** build 按 `tdd` 一次一个**切片**，用项目自己的测试命令。`build-complete` 和 `verify-pass` 不要求任务回执和 ledger。

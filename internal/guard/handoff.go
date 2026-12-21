@@ -68,7 +68,8 @@ func taskDependencies(md string) map[int]dependencyHint {
 }
 
 // HandoffTasks inspects only local inputs. "Complete" means the owning
-// ledger and qualifying task provenance agree; it does not qualify a change.
+// ledger and qualifying task provenance agree; it does not qualify a change. A
+// light change has no tasks to list.
 func HandoffTasks(root string, s flow.State) ([]HandoffTask, string, string, error) {
 	if err := CheckAmendment(root, s); err != nil {
 		return nil, "", "", err
@@ -77,6 +78,10 @@ func HandoffTasks(root string, s flow.State) ([]HandoffTask, string, string, err
 	c, err := quality.LoadContract(p)
 	if err != nil {
 		return nil, "", "", err
+	}
+	if p.Light {
+		// The spec is the whole plan, and no receipt or ledger tracks it.
+		return nil, "", "", nil
 	}
 	hints := map[int]dependencyHint{}
 	paths := map[int]string{}

@@ -69,6 +69,15 @@ func runCloseAll(cmd *cobra.Command, change string, dryRun bool, expect string) 
 		if err != nil {
 			return err
 		}
+		if s.Light() && (plan.Triage == nil || plan.Triage.Number != "") {
+			fmt.Fprint(cmd.OutOrStdout(), "Nothing to write: a light change has no Issue to close")
+			if plan.Triage == nil {
+				fmt.Fprintln(cmd.OutOrStdout(), ", and its review deferred no findings.")
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), ", and follow-up Issue #%s already exists.\n", plan.Triage.Number)
+			}
+			return nil
+		}
 		intent := plan
 		intent.Steps = slices.Clone(plan.Steps)
 		for i := range intent.Steps {
@@ -99,12 +108,15 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 	if s.Phase != flow.PhaseArchive || !s.Archived {
 		return archivePlan{}, fmt.Errorf("closing every Issue requires an already archived change")
 	}
+	if s.Integration == nil || s.Integration.Evidence == nil {
+		return archivePlan{}, fmt.Errorf("the archive has no integration record to report")
+	}
+	if s.Light() {
+		return prepareLightTimeline(ctx, root, s)
+	}
 	b, c := s.Tracker, tracker.Client{}
 	if !b.Issues[0].Published() {
 		return archivePlan{}, fmt.Errorf("spec has no verified Issue binding")
-	}
-	if s.Integration == nil || s.Integration.Evidence == nil {
-		return archivePlan{}, fmt.Errorf("the archive has no integration record to report")
 	}
 	set := s.TaskSet()
 	var slots []int
@@ -125,7 +137,8 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 		return archivePlan{}, fmt.Errorf("reading the review's deferred findings: %w", err)
 	}
 	if len(review.Deferred) != 0 {
-		if plan.Triage, err = planTriage(ctx, c, s, review.Deferred); err != nil {
+		outcome := strings.TrimPrefix(b.Issues[0].Title, "Spec: ")
+		if plan.Triage, err = planTriage(ctx, c, b.Target, b.EventMarker("triage"), specReference(s), outcome, review.Deferred); err != nil {
 			return archivePlan{}, err
 		}
 	}
@@ -171,11 +184,39 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 	return plan, nil
 }
 
-// planTriage finds the change's needs-triage Issue, or drafts it.
-func planTriage(ctx context.Context, c tracker.Client, s flow.State, deferred []quality.DeferredFinding) (*archiveTriage, error) {
-	b := s.Tracker
-	marker := b.EventMarker("triage")
-	found, err := c.Find(ctx, b.Target, marker)
+// prepareLightTimeline plans the one Issue a light change may need: the
+// follow-up for its review's deferred findings, whose parent is the request
+// that delivered it (ADR 0016). The change has no Issue to close.
+func prepareLightTimeline(ctx context.Context, root string, s flow.State) (archivePlan, error) {
+	plan := archivePlan{Change: s.Change, Key: s.Tracker.RemoteKey, Phase: s.Phase, Target: s.Tracker.Target, Landed: landedLine(s)}
+	review, err := quality.CurrentReviewVerdict(s.QualityProject(root))
+	if err != nil {
+		return archivePlan{}, fmt.Errorf("reading the review's deferred findings: %w", err)
+	}
+	if len(review.Deferred) == 0 {
+		return plan, nil
+	}
+	spec, err := quality.ReadProjectFile(root, s.SpecPath)
+	if err != nil {
+		return archivePlan{}, err
+	}
+	title, _, _, _ := quality.SplitTitle(string(spec))
+	outcome := strings.TrimPrefix(title, "Spec: ")
+	parent := requestReference(s)
+	if parent == "" {
+		parent = "landed in " + s.Integration.Evidence.ResultOID
+	}
+	if plan.Target, err = verifiedTarget(ctx, s); err != nil {
+		return archivePlan{}, err
+	}
+	plan.Triage, err = planTriage(ctx, tracker.Client{}, plan.Target, s.Tracker.EventMarker("triage"), outcome+", "+parent, outcome, review.Deferred)
+	return plan, err
+}
+
+// planTriage finds the change's needs-triage Issue by its marker, or drafts it
+// under parent.
+func planTriage(ctx context.Context, c tracker.Client, target tracker.Target, marker, parent, outcome string, deferred []quality.DeferredFinding) (*archiveTriage, error) {
+	found, err := c.Find(ctx, target, marker)
 	if err != nil {
 		return nil, err
 	}
@@ -185,17 +226,15 @@ func planTriage(ctx context.Context, c tracker.Client, s flow.State, deferred []
 	if len(found) == 1 {
 		return &archiveTriage{Number: found[0].Number}, nil
 	}
-	ok, err := c.HasLabel(ctx, b.Target, TriageLabel)
+	ok, err := c.HasLabel(ctx, target, TriageLabel)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, fmt.Errorf("the tracker project has no %q label for the review's deferred findings; rerun setup-mulix with the user's authorization to create it", TriageLabel)
 	}
-	spec := specReference(s)
-	outcome := strings.TrimPrefix(b.Issues[0].Title, "Spec: ")
 	var body strings.Builder
-	fmt.Fprintf(&body, "%s\n\n## %s\n\n%s\n\n## What to triage\n\nThe review approved this change with these findings deferred or waived:\n\n", marker, quality.ParentSection, spec)
+	fmt.Fprintf(&body, "%s\n\n## %s\n\n%s\n\n## What to triage\n\nThe review approved this change with these findings deferred or waived:\n\n", marker, quality.ParentSection, parent)
 	for _, d := range deferred {
 		fmt.Fprintf(&body, "- **%s**: %s", d.Axis, d.Finding)
 		if d.Waiver != "" {
@@ -219,10 +258,19 @@ func specReference(s flow.State) string {
 // landedLine records where the change landed: the merge result and, for a
 // forge target, its request.
 func landedLine(s flow.State) string {
+	line := "Landed in " + s.Integration.Evidence.ResultOID
+	if request := requestReference(s); request != "" {
+		line += " (" + request + ")"
+	}
+	return line + "."
+}
+
+// requestReference names the change's PR or MR as its Issues refer to it, or
+// is empty for a local merge.
+func requestReference(s flow.State) string {
 	in := s.Integration
-	line := "Landed in " + in.Evidence.ResultOID
 	if in.Target.Forge == nil || in.Request == nil {
-		return line + "."
+		return ""
 	}
 	forge, ref, kind := *in.Target.Forge, "#"+in.Request.Number, "PR"
 	if forge.Kind == "gitlab" {
@@ -232,7 +280,7 @@ func landedLine(s flow.State) string {
 	if forge.Kind != issues.Kind || !strings.EqualFold(forge.Host, issues.Host) || !strings.EqualFold(forge.Project, issues.Project) {
 		ref = forge.Project + ref
 	}
-	return line + " (" + kind + " " + ref + ")."
+	return kind + " " + ref
 }
 
 // summary is the spec Issue's archive comment: where the change and each
@@ -290,6 +338,10 @@ func (p archivePlan) preview(out io.Writer) {
 		if step.Close {
 			fmt.Fprintf(out, "Close %s Issue #%s (ID %s)\n", name, step.Issue.Number, step.Issue.ID)
 		}
+	}
+	if len(p.Steps) == 0 {
+		fmt.Fprintln(out, "Eligibility: change already archived locally; it has no Issue to close.")
+		return
 	}
 	fmt.Fprintln(out, "Eligibility: change already archived locally; tasks before the spec, the summary before the spec closes.")
 }
