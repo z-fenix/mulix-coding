@@ -385,7 +385,7 @@ func TestFinalRunIncludesTheChangesTests(t *testing.T) {
 	}
 }
 
-func TestTaskAndNamedRunsNeedNoScope(t *testing.T) {
+func TestTaskRunsNeedNoScope(t *testing.T) {
 	const app = `{"name":"web#App","status":"pass"}` + "\n"
 	f := newScopeFixture(t)
 	put(t, f.p.Root, "web/app.ts", "export const app = 2\n")
@@ -401,16 +401,6 @@ func TestTaskAndNamedRunsNeedNoScope(t *testing.T) {
 			r, err := Run(t.Context(), f.p, run, f.policy, 1, "green", t.TempDir())
 			if err != nil || suiteByID(t, r, "web").Scope != "" || r.Base != "" {
 				t.Fatalf("task run: %v %+v", err, r)
-			}
-			if got := f.received("web"); got != "tests=true web#App\ninclude=false " {
-				t.Fatalf("web received %q", got)
-			}
-			named, err := c.ForNamed([]RunRecord{r}, []AcceptanceEntry{{Criterion: "AC-001", Suite: "web", Test: "web#App"}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if r, err = Run(t.Context(), f.p, named, f.policy, 0, NamedStage, t.TempDir()); err != nil || suiteByID(t, r, "web").Scope != "" {
-				t.Fatalf("named run: %v %+v", err, r)
 			}
 			if got := f.received("web"); got != "tests=true web#App\ninclude=false " {
 				t.Fatalf("web received %q", got)

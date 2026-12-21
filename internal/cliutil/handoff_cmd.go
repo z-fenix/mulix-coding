@@ -64,6 +64,11 @@ type handoffView struct {
 	// ReviewBlocked is listed until an approval replaces it or the change
 	// is archived.
 	ReviewBlocked *handoffBlockedReview `json:"review_blocked,omitempty"`
+	// Acceptance and CheckedTasks are the Spec axis's input in verify: the
+	// report's acceptance mapping, with the tests no task registered marked,
+	// and the tasks that closed without a RED (ADR 0017). No test ran for it.
+	Acceptance   []quality.AcceptanceEntry `json:"acceptance,omitempty"`
+	CheckedTasks []quality.CheckedTask     `json:"checked_tasks,omitempty"`
 }
 
 func newHandoffCmd() *cobra.Command {
@@ -161,6 +166,9 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 		}
 	case flow.PhaseVerify:
 		appendLocalBlockers(&v, root, s, flow.EventVerifyPass)
+		if err := readAcceptance(&v, root, s); err != nil {
+			v.Blockers = append(v.Blockers, "report: "+err.Error())
+		}
 		v.Next = "Check current review and final test evidence through the normal Verify phase."
 		nextAfterBlockedReview(&v)
 	case flow.PhaseArchive:
@@ -171,6 +179,30 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 		v.Next = fmt.Sprintf("Resume %s from the recorded inputs; mulix state transition runs the phase's guard itself.", s.Phase)
 	}
 	return v
+}
+
+// readAcceptance lists what the review weighs before any final run. A change
+// whose plan declares its tests has no mapping.
+func readAcceptance(v *handoffView, root string, s flow.State) error {
+	p := s.QualityProject(root)
+	if p.TasksDir == "" {
+		return nil
+	}
+	c, err := quality.LoadContract(p)
+	if err != nil {
+		return err
+	}
+	v.CheckedTasks = quality.CheckedTasks(c, s.QualityRuns)
+	report, err := quality.ReadProjectFile(root, s.ReportPath)
+	if err != nil {
+		return fmt.Errorf("the report cannot be read yet: %w", err)
+	}
+	mapping, err := quality.ParseAcceptanceMap(report)
+	if err != nil {
+		return err
+	}
+	v.Acceptance = c.MarkUnregistered(s.QualityRuns, mapping)
+	return quality.CheckAcceptanceMap(p, c, mapping)
 }
 
 func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
@@ -321,6 +353,22 @@ func printHandoff(w io.Writer, v handoffView) error {
 			if task.Note != "" {
 				fmt.Fprintf(&out, "  %s\n", task.Note)
 			}
+		}
+	}
+	if len(v.Acceptance) > 0 {
+		fmt.Fprintln(&out, "acceptance mapping, as the report has it; no test was run for this list:")
+		for _, e := range v.Acceptance {
+			fmt.Fprintf(&out, "  - %s: `%s` `%s`", e.Criterion, e.Suite, e.Test)
+			if e.Unregistered {
+				fmt.Fprint(&out, " (not registered by a task)")
+			}
+			fmt.Fprintln(&out)
+		}
+	}
+	if len(v.CheckedTasks) > 0 {
+		fmt.Fprintln(&out, "tasks closed by CHECK, without a RED; weigh each reason:")
+		for _, c := range v.CheckedTasks {
+			fmt.Fprintf(&out, "  - Task %d: CHECK %s: %s\n", c.Task, c.ID, c.Reason)
 		}
 	}
 	for _, blocker := range v.Blockers {

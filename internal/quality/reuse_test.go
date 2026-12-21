@@ -130,7 +130,7 @@ func TestFinalRunReusesSuitesPassedOnTheSameInputs(t *testing.T) {
 	}
 }
 
-// Task runs and named runs never reuse; neither does a pending record.
+// Neither a task run nor a pending record is reused.
 func TestOnlyFinalRunsReuse(t *testing.T) {
 	p := nativeApprovalFixture(t)
 	policy, steadyRuns := reusePolicy(t, p)
@@ -141,36 +141,11 @@ func TestOnlyFinalRunsReuse(t *testing.T) {
 	if r, _ := RunWith(t.Context(), p, c, policy, 0, "verify", t.TempDir(), RunOptions{Previous: &pending}); len(ReusedSuites(r)) != 0 || steadyRuns() != 2 {
 		t.Fatalf("a pending record was reused: %+v", r)
 	}
-	named, err := c.ForNamed(nil, c.acceptance)
+	task, err := c.ForRun(p, 1, "check", []TestRef{{Suite: "steady", Test: "fixture#TestValue", File: "value_test.go"}}, "the behavior predates the change")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := RunWith(t.Context(), p, named, policy, 0, NamedStage, t.TempDir(), RunOptions{Previous: &first}); err != nil || len(ReusedSuites(r)) != 0 || steadyRuns() != 3 {
-		t.Fatalf("a named run reused results: %v %+v", err, r)
-	}
-}
-
-// A named run names every closing receipt's tests and every mapped one,
-// each once.
-func TestForNamedCollectsRegisteredAndMappedTests(t *testing.T) {
-	p := nativeApprovalFixture(t)
-	c := mustLoadQualityContract(t, p)
-	green := RunRecord{Task: 1, Stage: "green", Success: true, Tests: []TestRef{{Suite: "unit", Test: "fixture#TestValue", File: "value_test.go"}, {Suite: "unit", Test: "fixture#TestZero", File: "value_test.go"}}}
-	mapping := []AcceptanceEntry{{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestValue"}, {Criterion: "AC-001", Suite: "api", Test: "final.feature#Join"}}
-	named, err := c.ForNamed([]RunRecord{green}, mapping)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(named.named) != 3 || named.named[2].Suite != "api" || len(named.acceptance) != 2 {
-		t.Fatalf("named tests = %+v", named.named)
-	}
-	if _, err := c.ForNamed(nil, nil); err == nil || !strings.Contains(err.Error(), "names no tests yet") {
-		t.Fatalf("an empty named run was accepted: %v", err)
-	}
-	if _, err := (Contract{}).ForNamed(nil, mapping); err == nil || !strings.Contains(err.Error(), "register their tests") {
-		t.Fatalf("a legacy contract made a named run: %v", err)
-	}
-	if !c.RegistersTests() || (Contract{}).RegistersTests() {
-		t.Fatal("RegistersTests misreports the contract kind")
+	if r, err := RunWith(t.Context(), p, task, policy, 1, "check", t.TempDir(), RunOptions{Previous: &first}); err != nil || len(ReusedSuites(r)) != 0 || steadyRuns() != 3 {
+		t.Fatalf("a task run reused results: %v %+v", err, r)
 	}
 }

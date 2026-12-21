@@ -210,7 +210,7 @@ func TestLightAutonomousChangeWaitsForTheHumanTwice(t *testing.T) {
 		t.Errorf("the walk ran mulix verify %d times, want once", n)
 	}
 	for _, call := range calls {
-		for _, dropped := range []string{"tracker publish", "state set", "test run", "verify --named"} {
+		for _, dropped := range []string{"tracker publish", "state set", "test run"} {
 			if strings.HasPrefix(call, dropped) {
 				t.Errorf("a light change should not need %q", call)
 			}

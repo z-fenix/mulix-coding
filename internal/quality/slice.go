@@ -77,8 +77,9 @@ func testList(tests []TestRef) string {
 
 // CheckedTask is a task that closes on a CHECK, which has no RED.
 type CheckedTask struct {
-	Task       int
-	ID, Reason string
+	Task   int    `json:"task"`
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
 }
 
 // CheckedTasks lists the tasks that close on a CHECK, with the reason each

@@ -47,8 +47,7 @@ test commands and no receipts.
 1. Check the whole diff since the branch's starting commit against the three
    conditions. If one no longer holds, [upgrade](#upgrade).
 2. Write the acceptance mapping, copying each identity from the project's own
-   test output. Skip `mulix verify --named`: the final run judges every AC by
-   its mapped tests.
+   test output.
 3. Run the two-axis review. No RED vouches for these tests, so the Spec axis
    gets the mapping and opens **every** mapped test: does it assert the AC, and
    would it fail without the behavior? It also checks the three conditions

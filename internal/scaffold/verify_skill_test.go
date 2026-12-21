@@ -27,42 +27,44 @@ func requireSkillText(t *testing.T, rel, body string, wants ...string) {
 	}
 }
 
-// ADR 0013: v2 verify runs the change's named tests, then the two-axis
-// review, then every suite once; it briefs each axis to review directly and
-// sends blocking findings back to build (ADR 0006).
-func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
+// ADR 0017: verify maps the criteria, reviews on two axes, then runs every
+// suite once; it briefs each axis to review directly and sends blocking
+// findings back to build (ADR 0006).
+func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) {
 	const rel = "skills/mulix-verify/SKILL.md"
 	body := readSkillAsset(t, rel)
-	mapping, named, review, final := strings.Index(body, "## Acceptance\nmapping"), strings.Index(body, "run `mulix verify --named`"), strings.Index(body, "Invoke `two-axis-review`"), strings.Index(body, "After an approved review, run `mulix verify` once")
-	if mapping < 0 || mapping > named {
-		t.Errorf("%s should write the acceptance mapping before the named run", rel)
+	mapping, list, review, final := strings.Index(body, "Write the acceptance mapping"), strings.Index(body, "Run `mulix handoff` again"), strings.Index(body, "Invoke `two-axis-review`"), strings.Index(body, "After an approved review, run `mulix verify` once")
+	if mapping < 0 || mapping > list {
+		t.Errorf("%s should write the acceptance mapping before listing it", rel)
 	}
-	if named < 0 || review < 0 || named > review {
-		t.Errorf("%s should run mulix verify --named before invoking two-axis-review", rel)
+	if list < 0 || review < 0 || list > review {
+		t.Errorf("%s should list the mapping before invoking two-axis-review", rel)
 	}
 	if final < 0 || final < review {
 		t.Errorf("%s should run the final mulix verify after the review", rel)
 	}
 	requireSkillText(t, rel, body,
-		"no further agents",                    // recursion guard for each axis
-		"acceptance results",                   // Spec axis input
-		"not registered by a task",             // mapped tests the Spec axis weighs first
-		"open its citation",                    // findings are checked before they block
-		"deferred",                             // judgement calls are recorded, not blocking
-		"result: blocked",                      // blocked verdict
-		"verify-fail",                          // back to build
-		"revision",                             // incremental re-review start
-		"references/review-verdict.md",         // disclosed classification rules
-		"only inside the `mulix-review` fence", // report edits stale the receipt
-		"references/runs.md",                   // disclosed run mechanics
-		"only a human may waive",               // baseline waivers (ADR 0015)
-		"Only a human may choose",              // after a second blocked review
-		"references/waivers.md",                // the record before the question
-		"#evidence-before-claims",              // embedded verification-before-completion rule
+		"no further agents",                          // recursion guard for each axis
+		"Spec gets the mapping and the CHECK tasks",  // Spec axis input
+		"No suite runs before the review",            // no named run (ADR 0017)
+		"suite, in its scope, and every mapped test", // the check the named run made
+		"not registered by a task",                   // mapped tests the Spec axis weighs first
+		"open its citation",                          // findings are checked before they block
+		"deferred",                                   // judgement calls are recorded, not blocking
+		"result: blocked",                            // blocked verdict
+		"verify-fail",                                // back to build
+		"revision",                                   // incremental re-review start
+		"references/review-verdict.md",               // disclosed classification rules
+		"only inside the `mulix-review` fence",       // report edits stale the receipt
+		"references/runs.md",                         // disclosed run mechanics
+		"only a human may waive",                     // baseline waivers (ADR 0015)
+		"Only a human may choose",                    // after a second blocked review
+		"references/waivers.md",                      // the record before the question
+		"#evidence-before-claims",                    // embedded verification-before-completion rule
 	)
 	const runs = "skills/mulix-verify/references/runs.md"
 	requireSkillText(t, runs, readSkillAsset(t, runs),
-		"MULIX_TESTS", "**`named tests that did not run`**", "**`preflight failed`** is not a test result", "verification lock", "unstable", "--fresh",
+		"the closest names the suite did run", "the review stays\napproved and the suites that passed are reused", "**`named tests that did not run`**", "**`preflight failed`** is not a test result", "verification lock", "unstable", "--fresh",
 		"never passed", "MULIX_INCLUDE_TESTS", "`reported no scope`", "`quality policy base … is not a commit`",
 	)
 

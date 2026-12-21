@@ -39,84 +39,97 @@ func nativeVerifyFixture(t *testing.T, policy string, prepare ...func(root strin
 	return root, s
 }
 
-// The named run goes before the review: it runs only the change's tests,
-// leaves the verify result alone, and the review it informs stays bound
-// through the final run that follows (ADR 0013).
-func TestNamedRunPrecedesReviewAndFinalRun(t *testing.T) {
+// The review comes before any run: handoff gives it the mapping, marks the
+// tests no task registered and the tasks closed by CHECK, and runs nothing
+// (ADR 0017). The approval then stays bound through the one final run.
+func TestReviewPrecedesTheOneFinalRun(t *testing.T) {
 	root, s := nativeVerifyFixture(t, issueTaskPolicy)
-	out := qualityCommand(t, "verify", "--named")
-	if !strings.Contains(out, "- Named tests: 2 in 1 suite(s), run through MULIX_TESTS\n") || !strings.Contains(out, "not final verification: review now, then run mulix verify") {
-		t.Fatalf("the named run did not report its scope:\n%s", out)
+	qualityCLIFile(t, root, s.ReportPath, "## Acceptance mapping\n\n- AC-001: `unit` `fixture#TestValue`; `final` `fixture#TestFinal`\n\n")
+	out := qualityCommand(t, "handoff")
+	for _, want := range []string{
+		"no test was run for this list:\n  - AC-001: `unit` `fixture#TestValue`\n  - AC-001: `final` `fixture#TestFinal` (not registered by a task)\n",
+		"tasks closed by CHECK, without a RED; weigh each reason:\n  - Task 2: CHECK ",
+		": " + issueCheckReason + "\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("handoff should print %q:\n%s", want, out)
+		}
 	}
 	loaded, err := state.Load(root, s.Change)
 	if err != nil {
 		t.Fatal(err)
 	}
-	named, ok := quality.Latest(loaded.QualityRuns, 0, quality.NamedStage)
-	if !ok || !named.Success || len(named.Suites) != 1 || named.Suites[0].ID != "unit" || loaded.VerifyResult == flow.VerifyPass {
-		t.Fatalf("the named run should pass on the unit suite alone and leave verification pending: %+v / %s", named, loaded.VerifyResult)
+	if _, ok := quality.Latest(loaded.QualityRuns, 0, "verify"); ok || loaded.VerifyResult == flow.VerifyPass {
+		t.Fatal("handoff recorded a run")
 	}
-	if _, ok := quality.Latest(loaded.QualityRuns, 0, "verify"); ok {
-		t.Fatal("the named run recorded a final run")
-	}
-	rejectDeliveryCommand(t, "verification-evidence-current", "state", "transition", "verify-pass")
 
-	// Review, then the one final run; the review stays current through it.
 	report := trackerRead(t, filepath.Join(root, s.ReportPath))
-	qualityCLIFile(t, root, s.ReportPath, strings.Replace(report, quality.QualityRunsHeading, fixtureReview+"\n"+quality.QualityRunsHeading, 1))
-	recordFixtureReview(t)
-	qualityCommand(t, "verify")
-	report = trackerRead(t, filepath.Join(root, s.ReportPath))
-	if strings.Count(report, "### Quality run ") != 1 || !strings.Contains(report, " named: pass; 1 suite(s)\n") || strings.Count(report, "mulix-review") != 1 {
-		t.Fatalf("the report should hold the final run in full and the named run on one line:\n%s", report)
-	}
-	qualityCommand(t, "state", "transition", "verify-pass")
-}
-
-// The mapping may name any test a suite runs. The named run executes it and
-// marks it as unregistered; a name that did not run fails the named run with
-// its criterion and suite (ADR 0015).
-func TestNamedRunAcceptsMappedTestsNoTaskRegistered(t *testing.T) {
-	root, s := nativeVerifyFixture(t, issueTaskPolicy)
-	mapTo := func(test string) {
-		t.Helper()
-		qualityCLIFile(t, root, s.ReportPath, "## Acceptance mapping\n\n- AC-001: `final` `"+test+"`\n\n")
-	}
-	mapTo("fixture#TestFianl")
-	rejectDeliveryCommand(t, "did not run: AC-001 `final` `fixture#TestFianl` (absent)", "verify", "--named")
-
-	mapTo("fixture#TestFinal")
-	if out := qualityCommand(t, "verify", "--named"); !strings.Contains(out, "- Named tests: 3 in 2 suite(s), run through MULIX_TESTS\n") {
-		t.Fatalf("the named run did not add the mapped test:\n%s", out)
-	}
-	const marked = "- AC-001: pass (`final` `fixture#TestFinal`, not registered by a task)\n"
-	report := trackerRead(t, filepath.Join(root, s.ReportPath))
-	if !strings.Contains(report, marked) {
-		t.Fatalf("the report does not mark the unregistered test:\n%s", report)
-	}
-
-	// The final run judges and marks it the same way, and its receipt passes.
 	qualityCLIFile(t, root, s.ReportPath, report+"\n"+fixtureReview)
 	recordFixtureReview(t)
+	const marked = "- AC-001: pass (`unit` `fixture#TestValue`; `final` `fixture#TestFinal`, not registered by a task)\n"
 	if out := qualityCommand(t, "verify"); !strings.Contains(out, marked) {
 		t.Fatalf("the final run does not mark the unregistered test:\n%s", out)
 	}
 	qualityCommand(t, "state", "transition", "verify-pass")
 }
 
-func TestNamedRunNeedsVerifyPhaseAndANativeChange(t *testing.T) {
-	root := chdirTemp(t)
-	initMulixRoot(t, root)
-	setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
-	rejectDeliveryCommand(t, "runs only in active verify phase", "verify", "--named")
-	rejectDeliveryCommand(t, "--fresh applies to the final run", "verify", "--named", "--fresh")
+func TestHandoffReportsAMappingItCannotUse(t *testing.T) {
+	root, s := nativeVerifyFixture(t, issueTaskPolicy)
+	for report, want := range map[string]string{
+		"# Report\n": "Note: report: the verification report needs exactly one \"## Acceptance mapping\" section\n",
+		"## Acceptance mapping\n\n- AC-001: `e2e` `fixture#TestValue`\n": "Note: report: acceptance mapping for AC-001 names unknown suite e2e\n",
+	} {
+		qualityCLIFile(t, root, s.ReportPath, report)
+		if out := qualityCommand(t, "handoff"); !strings.Contains(out, want) {
+			t.Errorf("handoff should print %q:\n%s", want, out)
+		}
+	}
+}
 
-	legacy := chdirTemp(t)
-	initMulixRoot(t, legacy)
-	setupQualityCLI(t, legacy, "quality")
-	realTaskEvidence(t, legacy)
-	qualityCommand(t, "state", "transition", "build-complete")
-	rejectDeliveryCommand(t, "register their tests", "verify", "--named")
+// A wrong name in the mapping fails the final run with the closest real one.
+// Correcting it keeps the approval and reruns no suite that passed (ADR 0017).
+func TestCorrectedMappingKeepsApprovalAndPassedSuites(t *testing.T) {
+	root, s := nativeVerifyFixture(t, issueTaskPolicy)
+	mapTo := func(test string) {
+		t.Helper()
+		qualityCLIFile(t, root, s.ReportPath, "## Acceptance mapping\n\n- AC-001: `unit` `fixture#TestValue`; `final` `"+test+"`\n\n"+fixtureReview)
+	}
+	mapTo("fixture#TestFianl")
+	recordFixtureReview(t)
+	rejectDeliveryCommand(t, "did not run: AC-001 `final` `fixture#TestFianl` (absent), closest: `fixture#TestFinal`", "verify")
+
+	mapTo("fixture#TestFinal")
+	if out := qualityCommand(t, "verify"); !strings.Contains(out, "note: reused 2 suite(s) from run ") {
+		t.Fatalf("correcting a name ran the suites again:\n%s", out)
+	}
+	qualityCommand(t, "state", "transition", "verify-pass")
+}
+
+// A change verified by an earlier mulix keeps its named receipt; nothing reads
+// it, and it does not stand in for the final run (ADR 0017).
+func TestEarlierNamedReceiptIsKeptAndIgnored(t *testing.T) {
+	root, s := nativeVerifyFixture(t, issueTaskPolicy)
+	rejectDeliveryCommand(t, "unknown flag: --named", "verify", "--named")
+	_, err := state.Update(t.Context(), root, s.Change, func(s *flow.State) error {
+		s.QualityRuns = append(s.QualityRuns, quality.RunRecord{Schema: quality.RunRecordSchema, ID: "named-by-0.7.0", Stage: "named", Started: time.Now().UTC(), Finished: time.Now().UTC(), Success: true, Tests: []quality.TestRef{{Suite: "unit", Test: "fixture#TestValue"}}})
+		return nil
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := trackerRead(t, filepath.Join(root, s.ReportPath))
+	qualityCLIFile(t, root, s.ReportPath, report+fixtureReview)
+	recordFixtureReview(t)
+	rejectDeliveryCommand(t, "verification-evidence-current", "state", "transition", "verify-pass")
+	qualityCommand(t, "verify")
+	qualityCommand(t, "state", "transition", "verify-pass")
+	loaded, err := state.Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := quality.Latest(loaded.QualityRuns, 0, "named"); !ok || r.ID != "named-by-0.7.0" || loaded.Phase != flow.PhaseArchive {
+		t.Fatalf("the earlier receipt was lost or stopped the change: %+v, phase %s", r, loaded.Phase)
+	}
 }
 
 // A failing preflight is an environment failure: no suite runs and the
@@ -140,7 +153,6 @@ func TestFailingPreflightLeavesStateUntouched(t *testing.T) {
 	if after := snapshot(); after != before || !strings.HasPrefix(before, "pass ") {
 		t.Fatalf("a failing preflight changed the change's state: %s -> %s", before, after)
 	}
-	rejectDeliveryCommand(t, "preflight failed", "verify", "--named")
 	passing := strings.Replace(failing, "[go, help, no-such-topic-for-mulix]", "[go, env, GOOS]", 1)
 	qualityCLIFile(t, root, quality.PolicyPath, passing)
 	qualityCommand(t, "verify")

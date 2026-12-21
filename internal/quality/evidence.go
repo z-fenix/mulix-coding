@@ -440,11 +440,7 @@ func Summary(r RunRecord) string {
 			for _, t := range r.Tests {
 				suites[t.Suite] = true
 			}
-			how := "run through " + TestsEnv
-			if r.Stage != NamedStage {
-				how = "included through " + IncludeTestsEnv
-			}
-			fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), %s\n", len(r.Tests), len(suites), how)
+			fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), included through %s\n", len(r.Tests), len(suites), IncludeTestsEnv)
 			break
 		}
 		fmt.Fprintf(&b, "- Test `%s` `%s` (%s)\n", t.Suite, t.Test, t.File)

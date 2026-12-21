@@ -45,7 +45,7 @@ specify → [design] → tasks → build → verify → archive
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
 | tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded change one task delivers writes no card (`tasks-complete --single-task`: the spec is Task 1 and its Issue the ticket); a bounded local plan self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir`, none for a single task |
 | build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd`, RED and GREEN through `mulix test run`, one ledger line, a commit; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and the `sdd/issues/` ledger |
-| verify  | acceptance mapping and `mulix verify --named`, then one `two-axis-review` (Standards, and Spec judged on each AC's result), then one final full-suite `mulix verify`; a human may waive a failure the base commit has too, and decides how the change goes on when a re-review blocks again | `report_path` and current verification receipt |
+| verify  | acceptance mapping, then one `two-axis-review` (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, and decides how the change goes on when a re-review blocks again | `report_path` and current verification receipt |
 | archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
 
 A **bounded** change (no change to a public interface, permission boundary,
@@ -591,8 +591,7 @@ add different files merge without conflicts.
 
 `quality.yaml` may also declare one `preflight` (argv, optional `cwd` and
 `timeout_seconds`): the project's own check that the databases, ports and
-buckets the suites need are up. `mulix verify` and `mulix verify --named` run
-it before any suite; a failing preflight records nothing and leaves the
+buckets the suites need are up. `mulix verify` runs it before any suite; a failing preflight records nothing and leaves the
 earlier result in place, since an environment that is not ready is not a test
 result ([ADR 0013](docs/adr/0013-verify-named-run-then-review.md)).
 
@@ -606,10 +605,8 @@ reads the variable can run only those tests, for example:
 - `go test`: the packages and `-run '^(TestA|TestB)$'`.
 
 A command that ignores the variable still runs whole, and the run names the
-suite and how many tests it ran beyond the named ones. `mulix verify --named`
-sets the variable the same way to every test the change names; the final
-`mulix verify` never sets it, so a suite runs whole there unless it selects by
-impact.
+suite and how many tests it ran beyond the named ones. The final `mulix verify`
+never sets it, so a suite runs whole there unless it selects by impact.
 
 A JSON suite may select its tests by the change's impact
 ([ADR 0015](docs/adr/0015-honest-verification-evidence.md)). It then declares
@@ -674,10 +671,12 @@ The trade-off: a task's GREEN proves only its named tests. Regressions in the
 rest of a suite surface at the final `mulix verify`, which returns the change
 to build.
 
-Verification runs in three steps (ADR 0013): `mulix verify --named` runs the
-tests the task receipts registered and the mapped ones and judges each
-criterion; the two-axis review follows; after approval, the final `mulix
-verify` runs every suite once, whole or in the scope it reports. It holds a
+Verification runs its suites once
+([ADR 0013](docs/adr/0013-verify-named-run-then-review.md),
+[ADR 0017](docs/adr/0017-owed-suites.md)): the report maps each criterion to its
+tests, the two-axis review weighs that mapping, which `mulix handoff` lists with
+the tests no task registered, and after approval `mulix verify` runs every
+suite, whole or in the scope it reports, and judges each criterion. It holds a
 machine-wide lock first (in the user cache directory, or `MULIX_LOCK_DIR`), so
 only one final run uses a machine at a time; a second one waits and names the
 holder. A retry on unchanged inputs after a final run that did not pass reuses
@@ -699,15 +698,15 @@ each earlier run on one line.
   from the spec, and a criterion no active task delivers. Tasks declare no
   tests: each `mulix test run` names its tests as `--test suite:file:identity`
   and the receipt keeps them; a CHECK also gives `--reason`.
-- `report.md` acceptance mapping: before `mulix verify --named`, an
+- `report.md` acceptance mapping: before the review, an
   `## Acceptance mapping` section maps each acceptance criterion to tests the
   quality policy's suites run, one ``- AC-001: `suite` `identity` `` line each.
   A task need not have registered them
   ([ADR 0015](docs/adr/0015-honest-verification-evidence.md)): the report marks
   those that none did, for the Spec axis to weigh. `mulix verify` judges each
   criterion by its mapped tests and fails, listing them, when one has no
-  passing mapped test; the named run also fails when a mapped test is absent or
-  skipped.
+  passing mapped test, and when a mapped test is absent or skipped: it then
+  names the closest tests the suite has.
 - `report.md` review verdict: one `mulix-review` YAML fence, reviewer reference,
   `result: approved` and `blocking: []`. Review the actual intended delivery
   (including uncommitted files) and acceptance, then run `mulix review` to bind
@@ -741,10 +740,10 @@ mulix test run --task 1 --stage green --test unit:value_test.go:example.com/m#Te
 # A documentation task, or behavior delivered before the change was
 # registered, uses --stage check --reason; mulix verify lists those tasks.
 mulix state transition build-complete
-# Map each AC to its tests in report_path and run the change's named tests,
+# Map each AC to its tests in report_path and let handoff list the mapping,
 # then obtain one whole-change review, write its verdict and bind it to the
 # reviewed content; then run every suite once.
-mulix verify --named
+mulix handoff
 mulix review
 mulix verify
 mulix state transition verify-pass

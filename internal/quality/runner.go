@@ -76,11 +76,6 @@ func (s SuiteResult) passed() bool {
 	return s.Error == "" && s.ExitCode == 0 && s.Failed == 0 && (s.Passed > 0 || s.Scope == ScopeNone)
 }
 
-// NamedStage is the stage of a pre-review run: task 0 like the final run,
-// but only the tests the change names (ADR 0013). Its receipt is input to
-// the two-axis review, never final verification.
-const NamedStage = "named"
-
 // RunOptions carries what a run may take from earlier runs.
 type RunOptions struct {
 	// Previous is the latest earlier final run. A final run on the same
@@ -425,14 +420,12 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 
 // TestsEnv is the variable through which a task run hands each suite the
 // identities of the tests it names there, one per line, exactly as the suite
-// reports them. A suite command may read it to run only those tests. A named
-// pre-review run sets it the same way to the change's tests (ADR 0013). The
-// final run never sets it: a suite runs whole there, or selects by impact and
-// reads IncludeTestsEnv.
+// reports them. A suite command may read it to run only those tests. The final
+// run never sets it: a suite runs whole there, or selects by impact and reads
+// IncludeTestsEnv.
 const TestsEnv = "MULIX_TESTS"
 
-// finalRun reports whether a run is final verification, not a task's or the
-// named one.
+// finalRun reports whether a run is final verification, not a task's.
 func finalRun(task int, stage string) bool { return task == 0 && stage == "verify" }
 
 // withoutTestLists drops the variables mulix hands suites from an inherited
@@ -457,8 +450,8 @@ func testsVariable(variable string, tests []string) (string, error) {
 }
 
 // suiteEnv is the environment a non-Karate suite runs with: the caller's
-// without any inherited test list, plus, in a task, named or baseline run, the
-// tests the run names in this suite, and in the final run the waived tests of
+// without any inherited test list, plus, in a task or baseline run, the tests
+// the run names in this suite, and in the final run the waived tests of
 // every suite and those a suite that selects by impact must include.
 func suiteEnv(environ []string, c Contract, s Suite, task int, stage string) ([]string, error) {
 	env := withoutTestLists(environ)
@@ -526,7 +519,7 @@ func ReusedSuites(r RunRecord) []string {
 // executed tests the run did not name: their command ignores TestsEnv and
 // still runs whole. The receipt is judged the same either way.
 func SuitesBeyondNamed(r RunRecord) []SuiteBreadth {
-	if (r.Task == 0 && r.Stage != NamedStage) || len(r.Tests) == 0 {
+	if r.Task == 0 || len(r.Tests) == 0 {
 		return nil
 	}
 	named := map[string]map[string]bool{}
@@ -556,9 +549,6 @@ func SuitesBeyondNamed(r RunRecord) []SuiteBreadth {
 
 func validateStage(c Contract, task int, stage string) error {
 	if task == 0 {
-		if stage == NamedStage && c.native != nil {
-			return nil
-		}
 		if stage != "verify" {
 			return fmt.Errorf("task 0 is only valid for verification")
 		}
@@ -623,15 +613,30 @@ func noTestsError(suite string) string {
 	return fmt.Sprintf("suite %s executed no non-skipped tests", suite)
 }
 
-// outcome judges a receipt. A named or final run also lists the tests it
-// asked for that did not run, whatever else went wrong: a suite that executed
-// nothing may only have been given a mistyped name (ADR 0015).
-func outcome(c Contract, r RunRecord) error {
+// outcome judges a receipt. A final run also lists the tests it asked for
+// that did not run, whatever else went wrong: a suite that executed nothing
+// may only have been given a mistyped name (ADR 0015).
+func outcome(c Contract, r RunRecord) error { return outcomeOf(c, r, r.Tests) }
+
+// freshOutcome judges the run just taken. In a final run every mapped test
+// must have run, not only one per criterion: a name nothing executed proves
+// nothing (ADR 0017). Receipts of earlier binaries are not judged by it again.
+func freshOutcome(c Contract, r RunRecord) error {
+	asked := slices.Clone(r.Tests)
+	for _, e := range r.Acceptance {
+		if ref := (TestRef{Suite: e.Suite, Test: e.Test}); !slices.ContainsFunc(asked, func(t TestRef) bool { return t.Suite == ref.Suite && t.Test == ref.Test }) {
+			asked = append(asked, ref)
+		}
+	}
+	return outcomeOf(c, r, asked)
+}
+
+func outcomeOf(c Contract, r RunRecord, asked []TestRef) error {
 	err := judge(c, r)
 	if r.Task != 0 {
 		return err
 	}
-	missing := unexecutedTests(r)
+	missing := unexecutedTests(r, asked)
 	switch {
 	case missing == "":
 		return err
@@ -745,9 +750,6 @@ func judge(c Contract, r RunRecord) error {
 	if r.Stage == "red" && !mappedFailure {
 		return fmt.Errorf("RED requires an actually failing mapped test")
 	}
-	if r.Task == 0 && r.Stage == NamedStage && len(r.Tests) == 0 {
-		return fmt.Errorf("named run %s names no tests", r.ID)
-	}
 	if c.native != nil && r.Task == 0 {
 		return acceptanceOutcome(c, r, results)
 	}
@@ -802,10 +804,6 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 	if c.native != nil && task != 0 && len(c.runTests(task)) == 0 {
 		return record, fmt.Errorf("a native task run names its tests; use Contract.ForRun")
 	}
-	named := task == 0 && stage == NamedStage
-	if named && len(c.named) == 0 {
-		return record, fmt.Errorf("a named run names the change's tests; use Contract.ForNamed")
-	}
 	if err = ValidateMapping(c, policy); err != nil {
 		return record, err
 	}
@@ -818,9 +816,6 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 		record.Tests, record.Reason = c.runTests(task), c.runReason
 		if task == 0 {
 			record.Acceptance = slices.Clone(c.acceptance)
-		}
-		if named {
-			record.Tests = slices.Clone(c.named)
 		}
 		if finalRun(task, stage) {
 			record.Tests = slices.Clone(c.included)
@@ -844,11 +839,6 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 	for _, tc := range c.SelectedCases(task) {
 		selected[tc.Suite] = true
 	}
-	if named {
-		for _, t := range c.named {
-			selected[t.Suite] = true
-		}
-	}
 	var previous map[string]SuiteResult
 	waiversChanged := false
 	// Only a retry reuses: after a previous final run that did not pass, or
@@ -865,7 +855,7 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 		}
 	}
 	for _, suite := range policy.Suites {
-		if (task != 0 || named) && !selected[suite.ID] {
+		if task != 0 && !selected[suite.ID] {
 			continue
 		}
 		if c.native != nil && task != 0 {
@@ -909,7 +899,7 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 		return record, fmt.Errorf("inputs changed during test execution; no successful evidence recorded")
 	}
 	record.Finished = time.Now().UTC()
-	if err = outcome(c, record); err != nil {
+	if err = freshOutcome(c, record); err != nil {
 		return record, err
 	}
 	if err = ctx.Err(); err != nil {

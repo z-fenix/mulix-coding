@@ -9,8 +9,8 @@ import (
 
 // The acceptance mapping (验收映射, ADR 0009) is written in the verification
 // report before `mulix verify` runs: each acceptance criterion names the
-// tests that prove it, any the policy's suites execute (ADR 0015). The named
-// and final runs judge each criterion by them.
+// tests that prove it, any the policy's suites execute (ADR 0015). The final
+// run judges each criterion by them.
 
 // AcceptanceMapHeading opens the mapping section of a verification report.
 const AcceptanceMapHeading = "## Acceptance mapping"
@@ -212,13 +212,16 @@ func resultStatus(results map[string]map[string]string, suite, test string) stri
 	}
 }
 
-// unexecutedTests lists the tests a named run asked for that did not run,
-// each with the criteria it was to prove, or "" when all ran. A suite that
-// broke is left out: its own error explains its missing results.
-func unexecutedTests(r RunRecord) string {
+// unexecutedTests lists the asked tests that did not run, each with the
+// criteria it was to prove and, when absent, the names closest to it in its
+// suite, or "" when all ran. A suite that broke is left out: its own error
+// explains its missing results.
+func unexecutedTests(r RunRecord, asked []TestRef) string {
 	broken := map[string]bool{}
+	ran := map[string][]TestResult{}
 	for _, s := range r.Suites {
 		broken[s.ID] = s.Error != "" && s.Error != noTestsError(s.ID)
+		ran[s.ID] = s.Tests
 	}
 	criteria := map[[2]string][]string{}
 	for _, e := range r.Acceptance {
@@ -227,7 +230,7 @@ func unexecutedTests(r RunRecord) string {
 	}
 	results := suiteResults(r)
 	var missing []string
-	for _, t := range r.Tests {
+	for _, t := range asked {
 		status := resultStatus(results, t.Suite, t.Test)
 		if broken[t.Suite] || (status != "absent" && status != "skipped") {
 			continue
@@ -235,6 +238,11 @@ func unexecutedTests(r RunRecord) string {
 		name := fmt.Sprintf("`%s` `%s` (%s)", t.Suite, t.Test, status)
 		if proves := criteria[[2]string{t.Suite, t.Test}]; len(proves) != 0 {
 			name = strings.Join(proves, ", ") + " " + name
+		}
+		if status == "absent" {
+			if near := closestTests(t.Test, ran[t.Suite]); len(near) > 0 {
+				name += ", closest: `" + strings.Join(near, "`, `") + "`"
+			}
 		}
 		missing = append(missing, name)
 	}

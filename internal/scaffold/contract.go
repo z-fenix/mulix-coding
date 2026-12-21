@@ -49,7 +49,11 @@ import (
 // receipts and no Issue (ADR 0016). A contract-8 binary rejects such a state,
 // lacks the light-ready event the installed specify skill uses, and would
 // demand the receipts.
-const CLIContract = 9
+//
+// 10: verify has no named run (ADR 0017): the installed skill reviews first
+// and reads the mapping from mulix handoff. A contract-9 binary prints no
+// such list, and accepts a mapped test that never ran.
+const CLIContract = 10
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.
