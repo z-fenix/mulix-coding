@@ -26,6 +26,19 @@ recorded. Fix the environment and run again; never `verify-fail` for it.
 verification lock and prints who holds it. Let it wait; don't start a second
 run or kill the holder.
 
+**A failed final run** gets its cause recorded before you run anything again:
+one line under `## Final run failures` in `report_path`, a section of your own
+outside `## Quality runs`, which later runs rewrite.
+``- `<run ID>`: change: <evidence>`` names one of:
+- `change`: this change broke it.
+- `existing`: it fails, or comes and goes, without this change too.
+- `environment`: the machine, a service or the test setup, not the code.
+- `unknown`: say what you checked.
+
+When suites failed for different causes, name each suite's. mulix keeps the
+line and checks nothing. Never add one after a green run: that edit stales its
+receipt.
+
 **A suite's scope** is how much of itself it ran in the final run. One that
 declares `impact` in the quality policy reports it: `whole`, `selected`, or not
 applicable with a reason. **Not applicable means untested, never passed**; say
