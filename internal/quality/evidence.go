@@ -467,6 +467,9 @@ func Summary(r RunRecord) string {
 		if s.failuresWaived(r.Waivers) {
 			b.WriteString("; failures waived")
 		}
+		if s.Seconds > 0 {
+			fmt.Fprintf(&b, "; took %.1fs", s.Seconds)
+		}
 		if s.ReusedFrom != "" {
 			fmt.Fprintf(&b, " (reused from run %s, started %s)", s.ReusedFrom, s.ReusedStarted.Format(time.RFC3339))
 		}

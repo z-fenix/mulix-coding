@@ -147,7 +147,7 @@ func TestWaivedBaselineFailureReachesArchive(t *testing.T) {
 	// when forced. A missing or closed one does not let the failure through.
 	qualityCommand(t, waive("77")...)
 	out := qualityCommand(t, "verify")
-	if !strings.Contains(out, "- Suite legacy: exit 1; passed 1, failed 1, skipped 0; failures waived (reused from run ") {
+	if !strings.Contains(out, "- Suite legacy: exit 1; passed 1, failed 1, skipped 0; failures waived; took ") || !strings.Contains(out, "s (reused from run ") {
 		t.Fatalf("the run hides its failure:\n%s", out)
 	}
 	blocked := func(want string, command ...string) {

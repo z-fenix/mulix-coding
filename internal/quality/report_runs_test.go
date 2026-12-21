@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -15,13 +16,18 @@ func reportRun(id string, success bool, suites ...SuiteResult) RunRecord {
 	return r
 }
 
+// withoutTimes drops how long each suite took, which no two runs share.
+func withoutTimes(summary string) string {
+	return regexp.MustCompile(`; took [0-9]+\.[0-9]s`).ReplaceAllString(summary, "")
+}
+
 const reviewFence = "```mulix-review\nreviewer: r\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\ndeferred: []\n```\n"
 
 // The runner owns one section: the latest run in full, each earlier run on
 // one line. Legacy appended blocks fold into lines; a review fence and text
 // written after a block survive the rewrite (ADR 0013).
 func TestReportKeepsTheLatestRunInFull(t *testing.T) {
-	passing := SuiteResult{ID: "unit", Passed: 3}
+	passing := SuiteResult{ID: "unit", Passed: 3, Seconds: 12.3}
 	failing := SuiteResult{ID: "api", ExitCode: 1, Passed: 1, Failed: 2}
 	broken := SuiteResult{ID: "db", ExitCode: -1, Error: "connection refused"}
 	legacy := "# Report\n\n## Acceptance mapping\n\n- AC-001: `unit` `fixture#TestValue`\n" +
@@ -64,6 +70,9 @@ func TestReportKeepsTheLatestRunInFull(t *testing.T) {
 	if strings.Count(twice, QualityRunsHeading) != 1 || strings.Count(twice, "mulix-review") != 1 || strings.Count(twice, "- `old1`") != 1 {
 		t.Fatalf("the section or its history was duplicated:\n%s", twice)
 	}
+	if !strings.Contains(twice, "- Suite unit: exit 0; passed 3, failed 0, skipped 0; took 12.3s (reused from run new1, started ") || !strings.Contains(twice, "- Suite api: exit 0; passed 3, failed 0, skipped 0\n") {
+		t.Fatalf("the latest run says nothing of its suites' times:\n%s", twice)
+	}
 	third := string(ReportWithRun([]byte(twice), reportRun("new3", true, passing)))
 	if !strings.Contains(third, "- `new2` 2026-12-15T01:02:03Z verify: pass; 2 suite(s), 1 reused; unstable: api\n") {
 		t.Fatalf("the history line lost reuse or instability:\n%s", third)
@@ -79,6 +88,7 @@ func TestReportKeepsTheLatestRunInFull(t *testing.T) {
 func TestReportHistoryCountsSuitesThatDidNotApply(t *testing.T) {
 	unit := SuiteResult{ID: "unit", Passed: 3}
 	web := SuiteResult{ID: "web", Scope: ScopeNone, ScopeReason: "no change (reused from run x) under web/"}
+	web.Seconds = 0.4
 	reused := web
 	reused.ID, reused.ReusedFrom, reused.ReusedStarted = "mcp", "old", time.Now()
 	recovered := web

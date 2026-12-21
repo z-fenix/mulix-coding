@@ -76,7 +76,7 @@ func TestLightSpecifyLeavesWithoutAStop(t *testing.T) {
 // change that outgrew its conditions (AC-019).
 func TestLightBuildAndVerifyStopToUpgrade(t *testing.T) {
 	requireSkillText(t, lightPage, lightSection(t, "Build"),
-		"`tdd`", "the project's own test commands instead of `mulix test run`", "Dropping or weakening one", "ask the human first",
+		"`tdd`", "[update the documents](../../mulix-build/SKILL.md#advance)", "the project's own test commands instead of `mulix test run`", "Dropping or weakening one", "ask the human first",
 	)
 	texts := mulixSkillTexts(t)
 	requireSkillText(t, "mulix-build", texts["skills/mulix-build/SKILL.md"], "stop to [upgrade]", "as soon as it outgrows a condition")

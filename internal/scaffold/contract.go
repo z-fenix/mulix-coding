@@ -55,7 +55,8 @@ import (
 // such list, and accepts a mapped test that never ran. A suite may declare its
 // own preflight, and the state may hold the decision to owe one and what paid
 // it after the merge. A contract-9 binary rejects both, and would archive
-// without the owed suite if it did not.
+// without the owed suite if it did not. It also rejects the time each suite
+// took in a receipt.
 const CLIContract = 10
 
 // ContractError reports a project set up for a later CLI contract than this

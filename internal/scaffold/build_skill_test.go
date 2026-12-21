@@ -35,6 +35,17 @@ func TestBuildSkillKeepsMainPathShort(t *testing.T) {
 	}
 }
 
+// A behavior's documents change with it, before the change leaves build (ADR
+// 0017): the review no longer sends every outdated one back.
+func TestBuildSkillUpdatesDocumentsBeforeItAdvances(t *testing.T) {
+	const rel = "skills/mulix-build/SKILL.md"
+	body := mulixSkillTexts(t)[rel]
+	requireSkillText(t, rel, body, "every command, field, default and term this change altered", "Fix each document it made wrong or incomplete", "`- Docs: <files, or none and why>` to the ledger")
+	if docs, leave := strings.Index(body, "**Update the documents.**"), strings.Index(body, "`mulix state transition build-complete`"); docs < 0 || leave < docs {
+		t.Errorf("%s should update the documents before build-complete", rel)
+	}
+}
+
 // The verify skill keeps only its main path and records both axes.
 func TestVerifySkillKeepsMainPathShort(t *testing.T) {
 	body, err := fs.ReadFile(assets.Skills, "skills/mulix-verify/SKILL.md")

@@ -37,10 +37,14 @@ An AC may become more precise or be joined by another while the conditions
 hold; say so under Assumptions. Dropping or weakening one changes what the
 request asked for: ask the human first.
 
-Done when every AC has a passing test that asserts it, committed when commits
-are authorized. A blocked review is still one batch for one fresh implementer,
-as [review fix](../../mulix-build/references/review-fix.md) says, with the same
-test commands and no receipts.
+Then [update the documents](../../mulix-build/SKILL.md#advance) this change made
+wrong or incomplete; name them, or say why there are none, under Assumptions.
+
+Done when every AC has a passing test that asserts it and every such document is
+right, committed when commits are authorized. A blocked review is still one
+batch for one fresh implementer, as
+[review fix](../../mulix-build/references/review-fix.md) says, with the same test
+commands and no receipts.
 
 ## Verify
 

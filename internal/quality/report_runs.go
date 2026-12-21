@@ -21,7 +21,7 @@ var (
 	runHeading   = regexp.MustCompile(`^### Quality run (\S+)\s*$`)
 	runStage     = regexp.MustCompile(`^- Stage: (\S+); task: (-?[0-9]+); success: (true|false)\s*$`)
 	runStarted   = regexp.MustCompile(`^- Started: (\S+)\s*$`)
-	runSuite     = regexp.MustCompile(`^- Suite (\S+): exit (-?[0-9]+); passed ([0-9]+), failed ([0-9]+), skipped ([0-9]+)(; failures waived)?( \(reused from run \S+.*\))?\s*$`)
+	runSuite     = regexp.MustCompile(`^- Suite (\S+): exit (-?[0-9]+); passed ([0-9]+), failed ([0-9]+), skipped ([0-9]+)(; failures waived)?(?:; took [0-9.]+s)?( \(reused from run \S+.*\))?\s*$`)
 	runNone      = regexp.MustCompile(`^- Suite (\S+): not applicable: .*?( \(reused from run \S+, started \S+\))?\s*$`)
 	runOwed      = regexp.MustCompile(`^- Suite (\S+): owed, not run: `)
 	runWaived    = regexp.MustCompile(`^- Waived failures: ([0-9]+);`)

@@ -241,7 +241,7 @@ func TestFinalRunPassesOnWaivedFailures(t *testing.T) {
 	if legacy.ReusedFrom != second.ID || gate.ReusedFrom != "" || gate.FailedBefore != second.ID || !gate.WaiversChanged || first.Waivers != nil {
 		t.Fatalf("the retry should reuse legacy and run the gate, which may be unstable: %+v, %+v", legacy, gate)
 	}
-	summary := Summary(third)
+	summary := withoutTimes(Summary(third))
 	for _, want := range []string{
 		"- Suite legacy: exit 1; passed 1, failed 2, skipped 0; failures waived (reused from run " + second.ID,
 		"  - Failed before: in run " + second.ID + " on the same inputs, with other waivers; unstable unless a waiver explains it\n",
