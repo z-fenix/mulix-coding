@@ -42,7 +42,8 @@ import (
 // mapping the installed verify skill now allows. It also rejects the baseline
 // records and waivers in the state, and would fail a run that passed on them,
 // and the policy's regression and the full backstop's records in the state,
-// so it cannot archive a change without one.
+// so it cannot archive a change without one, and the rounds and the human's
+// decision in a blocked review, so it cannot go on without that decision.
 const CLIContract = 8
 
 // ContractError reports a project set up for a later CLI contract than this

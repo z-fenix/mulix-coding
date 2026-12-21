@@ -18,8 +18,21 @@ import (
 // is the content at recording time, and the remote tracker is checked at the
 // next transition, not here.
 func newReviewCmd() *cobra.Command {
-	var change string
-	cmd := &cobra.Command{Use: "review", Short: "Record the report's actual review verdict on the current delivery content", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	var change, decide, reason string
+	cmd := &cobra.Command{Use: "review", Short: "Record the report's actual review verdict on the current delivery content", Long: `Record the report's actual review verdict on the current delivery content.
+
+A first blocked review returns to build. When a re-review still blocks, mulix
+neither returns to build nor records an approval until a human decided how the
+change goes on; record that decision, never your own, with --decide:
+
+  fix    one more fix round; a review that blocks after it stops again
+  waive  the findings are accepted: move each one to the report's deferred
+         list with a waiver that gives the reason, then record the approval
+
+The third choice is an amendment, which mulix amend records.`, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if decide == "" && (cmd.Flags().Changed("decide") || cmd.Flags().Changed("reason")) {
+			return fmt.Errorf("--decide takes fix or waive, and --reason goes with it")
+		}
 		store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 		if err != nil {
 			return err
@@ -27,8 +40,12 @@ func newReviewCmd() *cobra.Command {
 		if err := requireChange(r); err != nil {
 			return err
 		}
+		if decide != "" {
+			return decideReview(cmd, store, r, decide, reason)
+		}
 		root := store.Root()
 		var verdict quality.ReviewVerdict
+		var block *quality.ReviewBlock
 		_, err = state.Update(cmd.Context(), root, r.Change, func(s *flow.State) error {
 			subject, err := reviewSubject(root, *s)
 			if err != nil {
@@ -37,15 +54,20 @@ func newReviewCmd() *cobra.Command {
 			if verdict, err = quality.CurrentReviewVerdict(s.QualityProject(root)); err != nil {
 				return err
 			}
-			s.RetireReviewApproval()
 			now := time.Now().UTC()
 			if verdict.Result == quality.ReviewBlocked {
+				s.RetireReviewApproval()
 				// The commit is where the incremental re-review starts; a
 				// project outside Git records none.
 				revision, _ := gitread.Commit(cmd.Context(), root, "HEAD")
-				s.ReviewBlocked = &quality.ReviewBlock{Subject: subject, Verdict: verdict.Digest(), Revision: revision, At: now}
+				block = quality.NextReviewBlock(s.ReviewBlocked, subject, verdict.Digest(), revision, now)
+				s.ReviewBlocked = block
 				return nil
 			}
+			if err := s.ReviewBlocked.CheckApproval(subject, verdict); err != nil {
+				return err
+			}
+			s.RetireReviewApproval()
 			s.ReviewBlocked = nil
 			s.ReviewApproval = &quality.ReviewApproval{Subject: subject, Verdict: verdict.Digest(), At: now}
 			return nil
@@ -54,20 +76,84 @@ func newReviewCmd() *cobra.Command {
 			return err
 		}
 		if verdict.Result == quality.ReviewBlocked {
-			fmt.Printf("recorded blocked review for %s by %q with %d blocking findings; no tests were run. Return to build with mulix state transition verify-fail.\n", r.Change, verdict.Reviewer, len(verdict.Blocking))
+			fmt.Printf("recorded blocked review for %s by %q with %d blocking findings, round %d; no tests were run.", r.Change, verdict.Reviewer, len(verdict.Blocking), block.Rounds())
+			if err := block.CheckDecided(); err != nil {
+				fmt.Printf("\nStop: %v.\n", err)
+				return nil
+			}
+			fmt.Println(" " + nextOnDecision(block))
 			return nil
 		}
 		fmt.Printf("recorded content-bound review for %s by %q; no tests were run\n", r.Change, verdict.Reviewer)
 		return nil
 	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (defaults to effective context)")
+	cmd.Flags().StringVar(&decide, "decide", "", "record the human's choice about a review that blocked again: fix or waive")
+	cmd.Flags().StringVar(&reason, "reason", "", "with --decide: why the human chose it")
 	return cmd
+}
+
+// decideReview records the human's choice about a review that blocked again
+// (ADR 0015).
+func decideReview(cmd *cobra.Command, store *sessionctx.Store, r sessionctx.Resolved, choice, reason string) error {
+	var block *quality.ReviewBlock
+	_, err := state.Update(cmd.Context(), store.Root(), r.Change, func(s *flow.State) error {
+		if err := requireReviewPhase(*s); err != nil {
+			return err
+		}
+		var err error
+		if block, err = s.ReviewBlocked.Decide(s.QualityProject(store.Root()), choice, reason, time.Now().UTC()); err != nil {
+			return err
+		}
+		s.ReviewBlocked = block
+		return nil
+	}, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("recorded the human's decision on round %d of the review of %s: %s\n%s\n", block.Rounds(), r.Change, describeDecision(*block.Decision), nextOnDecision(block))
+	for _, f := range block.Decision.Waived {
+		fmt.Printf("- %s\n", f)
+	}
+	return nil
+}
+
+func describeDecision(d quality.ReviewDecision) string {
+	return fmt.Sprintf("%s, because %q", d.Choice, d.Reason)
+}
+
+// describeRounds says how often in a row the review blocked, and whether that
+// waits for a human.
+func describeRounds(b *quality.ReviewBlock) string {
+	switch {
+	case b.Amended:
+		return "0 (an amendment since then started the count over)"
+	case b.AwaitsDecision():
+		return fmt.Sprintf("%d (awaits the human's decision)", b.Rounds())
+	}
+	return fmt.Sprint(b.Rounds())
+}
+
+// nextOnDecision says how the change goes on from a blocked review that
+// awaits no decision.
+func nextOnDecision(b *quality.ReviewBlock) string {
+	if b.Waived() {
+		return "Move each waived finding, word for word, from blocking to deferred with a waiver that gives the human's reason, approve both axes and run mulix review."
+	}
+	return "Return to build with mulix state transition verify-fail."
+}
+
+func requireReviewPhase(s flow.State) error {
+	if s.Archived || (s.Phase != flow.PhaseVerify && s.Phase != flow.PhaseArchive) {
+		return fmt.Errorf("review recording requires an unarchived change in verify or archive")
+	}
+	return nil
 }
 
 func reviewSubject(root string, s flow.State) (quality.ReviewSubject, error) {
 	var subject quality.ReviewSubject
-	if s.Archived || (s.Phase != flow.PhaseVerify && s.Phase != flow.PhaseArchive) {
-		return subject, fmt.Errorf("review recording requires an unarchived change in verify or archive")
+	if err := requireReviewPhase(s); err != nil {
+		return subject, err
 	}
 	if err := guard.CheckAmendment(root, s); err != nil {
 		return subject, err

@@ -48,7 +48,24 @@ refuses a blocked verdict without a blocked axis or without cited findings.
 ## Waivers and the second round
 
 Only the human waives. A waived blocking finding moves to `deferred` with a
-`waiver:` line that gives the human's reason. A re-review that still finds
-blocking findings is a **second blocked review**: record it, then stop
-instead of returning to build, report the findings, and let the human choose
-another fix round, a waiver, or an amendment.
+`waiver:` line that gives the human's reason.
+
+A re-review that still finds blocking findings is a **second blocked review**.
+Record it with `mulix review`, which counts the rounds. mulix then refuses
+`verify-fail`, also after a red final run or as a recovery, and any approval,
+until a human decided. Report the findings, ask, and record the human's answer,
+never your own, also in an autonomous change:
+
+- **Another fix round:** `mulix review --decide fix --reason "<their reason>"`,
+  then `verify-fail`. It covers one round: a re-review that blocks after it
+  stops again. When the human accepts some findings and wants the others fixed,
+  choose this, and move the accepted ones to `deferred` in the next review.
+- **A waiver:** `mulix review --decide waive --reason "<their reason>"`. Then
+  move every blocking finding, word for word, to `deferred`, each with a
+  `waiver:` that contains that reason, approve both axes and run `mulix review`.
+- **An amendment:** `mulix amend`, when the spec, design or tasks are what is
+  wrong. The rounds start over.
+
+Decide while the report still holds the recorded blocked verdict: the decision
+answers those findings. `mulix handoff` and `mulix state show` list the round,
+the decision and its reason.

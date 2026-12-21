@@ -251,7 +251,9 @@ every suite once. The report is the native change's pinned
    deferred: []
    ```
 
-   Blocked: `mulix state transition verify-fail`.
+   Blocked: `mulix state transition verify-fail`. Blocked again on a
+   re-review: mulix waits for a human's choice, recorded with
+   `mulix review --decide fix|waive --reason "..."` or `mulix amend`.
 5. Approved: run `mulix verify`. It runs every mandatory suite, whole or in
    the scope it reports. A retry on unchanged inputs reruns only the suites the previous run did not pass
    and lists the reused ones; `--fresh` reruns all.

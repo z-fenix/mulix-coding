@@ -45,7 +45,7 @@ specify → [design] → tasks → build → verify → archive
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
 | tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded change one task delivers writes no card (`tasks-complete --single-task`: the spec is Task 1 and its Issue the ticket); a bounded local plan self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir`, none for a single task |
 | build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd`, RED and GREEN through `mulix test run`, one ledger line, a commit; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and the `sdd/issues/` ledger |
-| verify  | acceptance mapping and `mulix verify --named`, then one `two-axis-review` (Standards, and Spec judged on each AC's result), then one final full-suite `mulix verify`; a human may waive a failure the base commit has too | `report_path` and current verification receipt |
+| verify  | acceptance mapping and `mulix verify --named`, then one `two-axis-review` (Standards, and Spec judged on each AC's result), then one final full-suite `mulix verify`; a human may waive a failure the base commit has too, and decides how the change goes on when a re-review blocks again | `report_path` and current verification receipt |
 | archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
 
 A **bounded** change (no change to a public interface, permission boundary,
@@ -697,6 +697,16 @@ each earlier run on one line.
   (including uncommitted files) and acceptance, then run `mulix review` to bind
   the report's verdict to that content; state keeps only the binding. A report
   alone cannot qualify a change.
+- A `result: blocked` verdict returns the change to build. When a re-review of
+  other content blocks again, mulix refuses `verify-fail` (`--force` included)
+  and any approval until a human decided
+  ([ADR 0015](docs/adr/0015-honest-verification-evidence.md)):
+  `mulix review --decide fix --reason "..."` allows one more fix round;
+  `mulix review --decide waive --reason "..."` accepts the findings, which the
+  report then lists under `deferred`, each with that reason as its `waiver`;
+  `mulix amend` revises the approved inputs. An approval or an amendment starts
+  the count over. `mulix state show` and `mulix handoff` list the round and the
+  decision.
 - Review is bound to contents and acceptance, not to a Git SHA. A commit-only
   change permits review reuse but still requires current execution evidence.
   Rerunning tests cannot approve changed content. Review recording is not

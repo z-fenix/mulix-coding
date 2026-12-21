@@ -145,7 +145,8 @@ type State struct {
 	ReviewHistory  []quality.ReviewApproval `yaml:"review_history,omitempty"`
 	// ReviewBlocked is the latest two-axis review that found blocking
 	// findings (ADR 0006). It lets verify-fail return to build and stays
-	// through the fix until an approval replaces it.
+	// through the fix until an approval replaces it. It counts its rounds,
+	// and holds the human's decision from the second on (ADR 0015).
 	ReviewBlocked *quality.ReviewBlock `yaml:"review_blocked,omitempty"`
 
 	// QualityRuns are written by the test/verify commands, never state set.
@@ -209,6 +210,17 @@ func (s *State) RetireReviewApproval() {
 		s.ReviewHistory = append(slices.Clone(s.ReviewHistory), *s.ReviewApproval)
 		s.ReviewApproval = nil
 	}
+}
+
+// useReviewDecision marks that the change returns to build on the human's
+// decision about a blocked review, if there is one: it covers one fix round.
+func (s *State) useReviewDecision() {
+	if s.ReviewBlocked == nil || s.ReviewBlocked.Decision == nil {
+		return
+	}
+	b, d := *s.ReviewBlocked, *s.ReviewBlocked.Decision
+	d.Used = true
+	b.Decision, s.ReviewBlocked = &d, &b
 }
 
 func (s *State) RememberIntegrationPreparation() {

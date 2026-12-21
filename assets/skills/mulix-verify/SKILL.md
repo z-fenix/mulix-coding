@@ -73,8 +73,8 @@ failing behavior and its task, and review nothing.
   ask](references/waivers.md): only a human may waive a failing test.
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed
   finding in one batch, then this phase re-reviews.
-- **Blocked again on a re-review:** stop and report the findings. The human
-  chooses another fix round, a waiver, or an amendment.
+- **Blocked again on a re-review:** mulix stops here. Only a human may choose
+  [how it goes on](references/review-verdict.md#waivers-and-the-second-round).
 
 A sync failure is not a test result. After verify-pass, an edit or new revision
 needs `mulix verify` again (red: `verify-fail`); feedback follows `mulix-archive`.
