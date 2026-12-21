@@ -87,6 +87,46 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 	)
 }
 
+// Only a spec gap, a standards breach with an effect, or an unresolved
+// constitution gate blocks; every other breach is deferred (ADR 0016).
+func TestReviewBlocksOnlyOnSpecGapsAndHarmfulBreaches(t *testing.T) {
+	texts := mulixSkillTexts(t)
+	const ref = "skills/mulix-verify/references/review-verdict.md"
+	requireSkillText(t, ref, texts[ref],
+		"A spec requirement is missing or implemented wrongly",
+		"affects behavior, data, security, performance or an architecture boundary",
+		"A gate the constitution requires is unresolved",
+		"Every other breach of a documented standard",
+		"Don't fix it after an approval",
+	)
+	if strings.Contains(texts[ref], "the diff breaks a documented project standard (cite the file and rule), or") {
+		t.Errorf("%s still blocks on every documented standard", ref)
+	}
+
+	// A blocked review's batch takes the deferred breaches along.
+	const fix = "skills/mulix-build/references/review-fix.md"
+	requireSkillText(t, fix, texts[fix],
+		"every `deferred` breach of a documented standard", "in the same batch", "Leave the judgement calls",
+		"no blocking finding, there is no batch",
+	)
+
+	// A rule deferred twice is one a static check should hold.
+	const archive = "skills/mulix-archive/SKILL.md"
+	requireSkillText(t, archive, texts[archive], "propose a static check", "deferred for the second time")
+}
+
+// A failed final run gets its cause in the report, outside the section the
+// runner rewrites and before the next run (ADR 0016).
+func TestFailedFinalRunRecordsItsCause(t *testing.T) {
+	texts := mulixSkillTexts(t)
+	const rel = "skills/mulix-verify/SKILL.md"
+	requireSkillText(t, rel, texts[rel], "Red: [record the cause](references/runs.md)")
+	const runs = "skills/mulix-verify/references/runs.md"
+	requireSkillText(t, runs, texts[runs],
+		"`## Final run failures`", "`change`", "`existing`", "`environment`", "`unknown`", "before you run anything again",
+	)
+}
+
 // The fix for a blocked review is one batch under the owning Task IDs.
 func TestBuildSkillFixesBlockedReviewInOneBatch(t *testing.T) {
 	const rel = "skills/mulix-build/SKILL.md"

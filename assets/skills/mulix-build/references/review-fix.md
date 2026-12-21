@@ -6,6 +6,11 @@ verify then re-reviews only the changes since that revision. From the second
 round on it also gives the human's decision: follow its reason, since a review
 that blocks after this round stops for the human again.
 
+The report's `mulix-review` fence also lists `deferred` findings. Fix every
+`deferred` breach of a documented standard, the ones that cite a file and rule,
+in the same batch. Leave the judgement calls and the waived findings. With no
+blocking finding, there is no batch: this change doesn't touch them.
+
 ## One implementer
 
 Give the whole batch to one fresh implementer, whatever `execution_method`

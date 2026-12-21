@@ -52,7 +52,9 @@ the human's explicit choice first: `mulix state set archive_confirmation
 confirmed`. With `regression` in `quality.yaml`, archive also needs the
 [full backstop](references/regression.md): every test passing after the merge.
 Stay unarchived if any evidence is missing, stale or names another target;
-there is no forced archive. Afterwards, suggest the human run `/retro`.
+there is no forced archive. Afterwards, suggest the human run `/retro`, and
+propose a static check for each standard deferred for the second time: look it
+up in earlier `needs-triage` Issues, or earlier reports with a local tracker.
 
 ## Feedback before integration
 

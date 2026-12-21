@@ -67,10 +67,10 @@ failing behavior and its task, and review nothing.
 ## Advance
 
 - **Approved:** After an approved review, run `mulix verify` once: every
-  suite, in [its scope](references/runs.md). Green: `mulix state transition
-  verify-pass`. Red: `verify-fail`; once fixed, repeat from the named run. If
-  only tests the change did not break are red, [take the baseline record, then
-  ask](references/waivers.md): only a human may waive a failing test.
+  suite, in its scope. Green: `mulix state transition verify-pass`. Red:
+  [record the cause](references/runs.md), then `verify-fail`; once fixed, repeat
+  from the named run. If only tests the change did not break are red, [take the
+  baseline record, then ask](references/waivers.md): only a human may waive one.
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed
   finding in one batch, then this phase re-reviews.
 - **Blocked again on a re-review:** mulix stops here. Only a human may choose

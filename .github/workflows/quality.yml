@@ -1,9 +1,9 @@
 name: P1 quality
 
+# Releases only: a version tag, a manual run, and the nightly run. Branches are
+# tested locally before they merge.
 on:
-  pull_request:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
   schedule:

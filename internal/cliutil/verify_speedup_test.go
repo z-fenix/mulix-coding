@@ -157,6 +157,9 @@ func TestFinalRetryReusesPassedSuites(t *testing.T) {
 		qualityCLIFile(t, root, "value_test.go", strings.Replace(trackerRead(t, filepath.Join(root, "value_test.go")), "func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal(\"Composed result must be three\") } }\n", "", 1))
 	})
 	rejectDeliveryCommand(t, "suite final failed", "verify")
+	// The agent records why it failed; mulix keeps the line and checks nothing.
+	const cause = "## Final run failures\n\n- `run-1`: environment: the final suite's service was down\n"
+	qualityCLIFile(t, root, s.ReportPath, trackerRead(t, filepath.Join(root, s.ReportPath))+"\n"+cause)
 
 	t.Setenv("MULIX_FIXTURE_FINAL", "pass")
 	out := qualityCommand(t, "verify")
@@ -164,6 +167,9 @@ func TestFinalRetryReusesPassedSuites(t *testing.T) {
 		t.Fatalf("the retry did not reuse unit and name final unstable:\n%s", out)
 	}
 	report := trackerRead(t, filepath.Join(root, s.ReportPath))
+	if strings.Count(report, cause) != 1 {
+		t.Fatalf("the retry lost the recorded cause of the failed run:\n%s", report)
+	}
 	if !strings.Contains(report, " verify: fail; 2 suite(s); failed: final\n") || !strings.Contains(report, "(reused from run ") {
 		t.Fatalf("the report hides the retry:\n%s", report)
 	}
