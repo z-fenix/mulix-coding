@@ -965,6 +965,9 @@ It records real exits and raw logs, tests installation/upgrades in private
 prefixes, and rejects unapproved skips or stale source/artifact evidence.
 The pinned-tool six-platform native CI workflow ends in **P1 required**.
 
+`scripts/verify_stats.py` counts how verification went in repositories that use
+mulix; see [docs/verification/verify-stats.md](docs/verification/verify-stats.md).
+
 ## Build, install, release
 
 The native developer build needs Bash, Git and Go. The release/installer
