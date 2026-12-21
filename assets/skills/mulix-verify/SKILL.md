@@ -10,15 +10,16 @@ The [shared rules](../mulix-using/references/shared-rules.md) apply throughout
 
 Read the spec, the approved task files, the owning ledger and
 `.mulix/memory/constitution.md`, then run `mulix handoff`: a blocked review
-it lists makes this a re-review.
+it lists makes this a re-review. A change with `light: true` has no named run
+and may have to stop and upgrade: follow
+[light changes](../mulix-using/references/light.md#verify) along with this page.
 
 ## Named tests first
 
 Check `.mulix/quality.yaml` and `.mulix/quality.d/` against the real tests:
 every required unit, integration and final-artifact suite must be declared (see
 `.mulix/templates/quality-template.md`). When the constitution names an
-additional gate, run its procedure and record input identities and actual
-results in the report; an unresolved required gate is a blocking finding.
+additional gate, run its procedure and record its inputs and actual results.
 
 Write the acceptance mapping in `report_path` first: under `## Acceptance
 mapping`, one ``- AC-001: `suite` `test identity` `` line per acceptance
@@ -27,8 +28,8 @@ reports. Then run `mulix verify --named`: it runs only the change's tests and
 judges each AC by its mapped tests; an unmapped AC, or one with no passing
 mapped test, fails it. Unless only a mapped name was wrong
 ([runs](references/runs.md), also for preflight errors, declared tests and
-retries), a red run goes to `mulix state transition verify-fail`: explain the
-failing behavior and its task, and review nothing.
+retries), a red run goes to `verify-fail`: explain the failing behavior and its
+task, and review nothing.
 
 ## Review once, on two axes
 
@@ -39,11 +40,11 @@ failing behavior and its task, and review nothing.
    outside this change, stop and ask; never stage, commit, stash or switch.
 3. Give each axis a fresh subagent that reviews directly: its own axis, no
    `two-axis-review` call, no further agents. Without subagents, run the axes
-   one after the other here. Standards checks the documented standards. Spec
-   gets the acceptance results the named run wrote and the tasks it lists as
-   closed by CHECK, and judges what the runner cannot: whether each test
-   asserts its AC, above all one marked `not registered by a task`; missing,
-   wrong or extra behavior; whether each CHECK reason and ledger ruling holds.
+   one after the other here. Spec gets the acceptance results the named run
+   wrote and the tasks it lists as closed by CHECK, and judges what the runner
+   cannot: whether each test asserts its AC, above all one marked
+   `not registered by a task`; missing, wrong or extra behavior; whether each
+   CHECK reason and ledger ruling holds.
    **Re-review:** give both axes the handoff's blocking findings, or a red
    final run's failing suites, and the diff since the revision that block or
    run recorded; they confirm each resolved and review only that increment.
@@ -60,8 +61,7 @@ failing behavior and its task, and review nothing.
    blocking: []
    deferred: []
    ```
-5. Run `mulix review`. It records the report's `result: approved` or
-   `result: blocked` against the current content. If the delivery changed
+5. Run `mulix review`, for `result: blocked` too. If the delivery changed
    since the review, review the change instead of recording.
 
 ## Advance

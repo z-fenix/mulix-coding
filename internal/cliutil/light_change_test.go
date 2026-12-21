@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,6 +157,71 @@ func TestLightChangeDeliversWithoutReceiptsOrIssues(t *testing.T) {
 	}
 }
 
+// An autonomous light change with no product question waits for the human only
+// to push and open the PR, and to merge it (AC-016). The walk runs the
+// commands the skills' light path prescribes, in their order, and counts them.
+func TestLightAutonomousChangeWaitsForTheHumanTwice(t *testing.T) {
+	c := newLightChange(t, issueTaskPolicy)
+	root := c.root
+	var calls, stops []string
+	mulix := func(args ...string) string {
+		t.Helper()
+		calls = append(calls, strings.Join(args, " "))
+		return qualityCommand(t, args...)
+	}
+	human := func(stop string) { stops = append(stops, stop) }
+
+	// Specify wrote the short spec; it leaves for build at once.
+	if show := mulix("state", "show"); !strings.Contains(show, "autonomous:    true") {
+		t.Fatalf("a GitHub project's new change should be autonomous:\n%s", show)
+	}
+	mulix("state", "transition", "light-ready")
+
+	// Build: tdd with the project's own test command.
+	mulix("handoff")
+	c.build()
+	mulix("state", "transition", "build-complete")
+
+	// Verify: map, review, run once.
+	mulix("handoff")
+	qualityCLIFile(t, root, c.s.ReportPath, "# Delivery review\n\n"+issueAcceptanceMap+"\n"+fixtureReview)
+	mulix("review")
+	mulix("verify")
+	mulix("state", "transition", "verify-pass")
+
+	// Archive: one question covers the target, the push and the PR.
+	target := []string{"integration", "target", "github", "main", "--host", "tracker.example.test", "--project", "team/project"}
+	preview := mulix(append(target, "--dry-run")...)
+	human("push and open the PR")
+	mulix(append(target, "--expect", flowToken.FindStringSubmatch(preview)[1])...)
+	c.commit("the change's record")
+	mulix("integration", "prepare")
+	c.pull("open", "null")
+	mulix("integration", "link", "5")
+	human("merge the PR")
+	c.pull("closed", `"2026-12-21T03:00:00Z"`)
+	mulix("state", "transition", "archived")
+	mulix("tracker", "close", "all", "--change", c.s.Change, "--dry-run")
+
+	if want := []string{"push and open the PR", "merge the PR"}; !slices.Equal(stops, want) {
+		t.Errorf("human stops = %q, want %q", stops, want)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(calls), func(call string) bool { return call != "verify" })); n != 1 {
+		t.Errorf("the walk ran mulix verify %d times, want once", n)
+	}
+	for _, call := range calls {
+		for _, dropped := range []string{"tracker publish", "state set", "test run", "verify --named"} {
+			if strings.HasPrefix(call, dropped) {
+				t.Errorf("a light change should not need %q", call)
+			}
+		}
+	}
+	if !c.load().Archived || len(c.remote()) != 0 {
+		t.Errorf("the change should archive without an Issue: %+v", c.remote())
+	}
+	t.Logf("AC-016 walk: %d human stops, %d mulix calls", len(stops), len(calls))
+}
+
 // Only a small change nothing has classified yet leaves specify as light, and
 // a refusal names the reason and the exits that remain. --force can't skip it.
 func TestLightReadyRefusesAChangeThatIsNotSmall(t *testing.T) {
@@ -205,6 +271,14 @@ func TestLightChangeUpgradesWithoutRewritingItsCode(t *testing.T) {
 	qualityCommand(t, "state", "transition", "light-ready")
 	c.build()
 	rejectDeliveryCommand(t, "a light change has no confirmed spec to plan from", "amend", "tasks", "--reason", "two tasks", "--dry-run")
+	// The spec may already hold what broke the condition: a sixth criterion
+	// stops the build, not the way out.
+	var six strings.Builder
+	for i := range quality.MaxLightCriteria + 1 {
+		fmt.Fprintf(&six, "- **AC-%03d** Value returns exactly two.\n", i+1)
+	}
+	qualityCLIFile(t, c.root, c.s.SpecPath, strings.Replace(lightSpec, "- **AC-001** Value returns exactly two.\n", six.String(), 1))
+	rejectDeliveryCommand(t, "at most 5 acceptance criteria, this spec has 6", "state", "transition", "build-complete")
 	amend := []string{"amend", "specify", "--reason", "another caller depends on it"}
 	preview := qualityCommand(t, append(amend, "--dry-run")...)
 	for _, want := range []string{"Reclassify: light -> bounded or architectural", "Upgrade: write the full spec for the human to confirm"} {

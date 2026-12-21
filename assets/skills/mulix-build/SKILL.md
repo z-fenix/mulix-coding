@@ -16,6 +16,11 @@ task and Issue commands. A task with a current receipt and ledger closure is
 done; one reported as `record` has a current receipt: close it, don't rerun
 it.
 
+**Light change** (`light: true`): it has no tasks or ledger. Follow
+[light changes](../mulix-using/references/light.md#build) in place of the next
+two sections, and stop to [upgrade](../mulix-using/references/light.md#upgrade)
+it as soon as it outgrows a condition.
+
 If state shows `commit_authorized: false`, ask the human once whether you may
 commit each completed task on this change's branch. On a clear yes run
 `mulix state set commit_authorized true`; otherwise leave work uncommitted.

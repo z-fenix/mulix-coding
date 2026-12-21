@@ -31,7 +31,8 @@ tracker, ask whether to merge locally, open a PR or keep the work.
 
 ## Write the PR body
 
-**REQUIRED SUB-SKILL:** `pr` for a PR or MR body, in the glossary's terms.
+**REQUIRED SUB-SKILL:** `pr` for a PR or MR body, in the glossary's terms. A
+light change [lists its ACs too](../mulix-using/references/light.md#pull-request).
 - **Summary:** the smallest view that shows the change.
 - **Evidence:** from `report_path`, the final receipt, each suite's scope and
   each waived failure's full line; the review's `deferred` findings, the ledger's

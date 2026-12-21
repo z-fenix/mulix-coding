@@ -46,10 +46,10 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
   answer follows from the code, the ADRs, the constitution or an existing
   convention, take your recommendation without asking and record it as a
   ruling: under the spec's Assumptions until the spec is confirmed, then as a
-  ledger `- Ruling: <decision>; if wrong: <cost>` line. The spec and task
-  confirmations and the PR's Evidence show the rulings for the human to
-  overrule; a question whose answer would be your recommendation wastes a
-  stop.
+  ledger `- Ruling: <decision>; if wrong: <cost>` line (in a light change, under
+  Assumptions throughout). The spec and task confirmations and the PR's
+  Evidence show the rulings for the human to overrule; a question whose answer
+  would be your recommendation wastes a stop.
 - Confirmations are explicit answers, recorded in state where the phase
   says so. Silence is not a yes.
 - Commits need `commit_authorized: true`. Each push, PR and merge needs its
@@ -61,7 +61,8 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
   for the human.
 - A test seam that neither the spec's Testing Decisions nor a confirmed
   task card names needs the human's confirmation before a test relies on
-  it. A change to acceptance goes back to specify.
+  it. A change to acceptance goes back to specify, except as
+  [light changes](light.md#build) allow.
 - A sub-skill never commits, publishes or moves on by itself: the phase
   skill decides, and the next phase's skill takes over after its gate.
 

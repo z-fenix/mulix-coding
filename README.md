@@ -51,20 +51,35 @@ specify → [design] → tasks → build → verify → archive
 A **bounded** change (no change to a public interface, permission boundary,
 data migration or deployment contract) leaves specify by `design-skipped`: its
 confirmed spec is the short design. An **architectural** change leaves by
-`spec-complete` into design. The classification only moves up. The phase
-skills wrap the embedded Matt Pocock skills and replace their hand-offs. Rules
-every phase shares (transitions run their own guards, what waits for you,
-autonomy, tokens and drift, scratch) are written once, in `mulix-using`'s
-[shared rules](assets/skills/mulix-using/references/shared-rules.md).
+`spec-complete` into design. The classification only moves up.
+
+A **light** change is a bounded one that one task delivers under at most five
+acceptance criteria ([ADR 0016](docs/adr/0016-light-changes.md)). Its short
+spec (problem, acceptance criteria, testing decisions, assumptions) leaves by
+`light-ready` straight for build, with no confirmation unless a product question
+is open. It publishes no Issue and takes no task receipts; verify maps the
+criteria, reviews once on both axes and runs every suite once. In an autonomous
+project it waits for you twice: to push and open the PR, which lists the
+criteria and their results, and to merge it. A change that outgrows the class
+goes back with `mulix amend specify` and continues as bounded or architectural.
+Pure documentation, and chores that touch no product code, may ship without a
+registered change; everything else is at least light.
+
+The phase skills wrap the embedded Matt Pocock skills and replace their
+hand-offs. Rules every phase shares (transitions run their own guards, what
+waits for you, autonomy, tokens and drift, scratch) are written once, in
+`mulix-using`'s [shared
+rules](assets/skills/mulix-using/references/shared-rules.md).
 
 On a GitHub or GitLab tracker, setup turns **autonomy** on unless you pass
 `--autonomy off`, and `mulix new` pins it into each new change
 ([ADR 0005](docs/adr/0005-autonomous-tracker-delivery.md)). An autonomous
 change still asks you to confirm its spec, its task breakdown and any revised
-Issue body, but then the agent publishes, synchronizes and closes its Issues
-and commits each task locally without asking again. Pushing, opening a PR and
-merging always need you; receipts, gate snapshots and integration evidence are
-unchanged. `mulix state show` reports `autonomous:`.
+Issue body (a light change has none of these), but then the agent publishes,
+synchronizes and closes its Issues and commits each task locally without
+asking again. Pushing, opening a PR and merging always need you; receipts,
+gate snapshots and integration evidence are unchanged. `mulix state show`
+reports `autonomous:`.
 
 ### Layout
 
@@ -407,7 +422,8 @@ Receipts, integration records, and override records are not settable through
 `state set`.
 
 Settable fields: `design_track` (`bounded|architectural`, only upward; the
-`spec-complete` and `design-skipped` transitions record it), `design_path`,
+`spec-complete` and `design-skipped` transitions record it, and only
+`light-ready` records `light`), `design_path`,
 `design_approved`, `execution_method` (`subagent-driven|inline|parallel`; by
 default the track picks inline or subagent-driven, and only your request for
 `parallel` changes it), `archive_confirmation`
@@ -770,7 +786,8 @@ native-platform/real-host qualification still need their own controls.
 Setup installs `assets/templates/*.md` in `.mulix/templates/`.
 `spec-template.md` defines the spec Issue (`# Spec: <outcome>` title, problem
 and solution, user stories, acceptance criteria, and implementation/testing
-decisions); `constitution-template.md` defines the project constitution; and
+decisions); `light-spec-template.md` is the short spec of a light change;
+`constitution-template.md` defines the project constitution; and
 `issue-task-template.md` is the bare skeleton of each `NN-short-name.md`
 (`What to build`, `Acceptance criteria`, and `Blocked by`; `mulix-tasks` says
 how to fill it). The filename's number is the task's identity. For the first plan,
@@ -854,7 +871,8 @@ project. Markdown changes need no tracker options or network access.
    blindly retries creation. A bounded change one task delivers skips this
    step: `mulix state transition tasks-complete --single-task` makes the spec
    Task 1 and its Issue the only ticket. `mulix amend tasks` plans it again
-   with cards if it must be split.
+   with cards if it must be split. A light change publishes neither the spec
+   nor a task.
 
 The spec and every task Issue are created with the `ready-for-agent` label,
 and archive's follow-up Issue for deferred review findings with

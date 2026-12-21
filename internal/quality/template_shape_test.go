@@ -16,6 +16,7 @@ const retiredTaskTemplate = "## Task 1: [交付的可观察行为]\n\n<!-- 每�
 func TestShippedTemplatesHaveTheParsedShape(t *testing.T) {
 	for name, check := range map[string]func([]byte) []string{
 		"spec-template.md":       SpecTemplateProblems,
+		"light-spec-template.md": LightSpecTemplateProblems,
 		"issue-task-template.md": TaskTemplateProblems,
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "assets", "templates", name))
@@ -39,6 +40,25 @@ func TestTemplateProblemsNameRetiredWriting(t *testing.T) {
 	for _, want := range []string{"must open with its H1 title", "a retired `## Task 1: [交付的可观察行为]` heading", "template comments", "a retired `mulix-tests` fence", "sections must be, in order: What to build, Acceptance criteria, Blocked by", "Blocked by needs"} {
 		if !strings.Contains(task, want) {
 			t.Errorf("task problems lack %q:\n%s", want, task)
+		}
+	}
+}
+
+// Neither spec template passes for the other: a spec written from the wrong one
+// would only fail at the phase's exit.
+func TestSpecTemplatesAreNotInterchangeable(t *testing.T) {
+	light := "# Spec: [结果]\n\n## Problem Statement\n\n[谁受影响]\n\n## Acceptance criteria\n\n- **AC-001** [可观察结果]\n\n## Testing Decisions\n\n- **[Seam]**: [层级]\n\n## Assumptions\n\n- [默认值]\n"
+	if problems := LightSpecTemplateProblems([]byte(light)); problems != nil {
+		t.Errorf("a project's light skeleton was refused: %q", problems)
+	}
+	if SpecTemplateProblems([]byte(light)) == nil {
+		t.Error("a light skeleton passed for the full spec")
+	}
+	bad := strings.Replace(light, "- **AC-001** [", "- **AC-001** (US 1) [", 1)
+	got := strings.Join(LightSpecTemplateProblems([]byte(bad)), "\n")
+	for _, want := range []string{"without a user story", "Acceptance criteria needs a `- **AC-001** …` line"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("light spec problems lack %q:\n%s", want, got)
 		}
 	}
 }
