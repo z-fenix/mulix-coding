@@ -47,7 +47,9 @@ current commit/run context and a complete native matrix.
 
 ## Mandatory checks
 
-Every PR/main push/tag/manual/scheduled qualification runs:
+CI runs for a release only: a version tag, a manual run, and the nightly run. A
+branch is tested locally before it merges, and pushing it or `main` starts
+nothing. Every qualification runs:
 
 - Root and nested example full tests, `-count=1 -json`; both modules' `go vet`.
 - Linux root and example race. The separately built scaffold CLI also has
@@ -57,7 +59,9 @@ Every PR/main push/tag/manual/scheduled qualification runs:
   scopes must execute nonzero tests independently, with no failed/error/skipped/
   expected-failure/unexpected-success results. The compatibility scope checks a
   retired project adapter; it does not install that adapter in new projects.
-- Coverage versus the actual same-platform base revision in a private clone.
+- Coverage versus a same-platform base revision in a private clone. A tag has no
+  previous revision, so its base is the policy's `default_base_revision`; compare
+  with `main` locally before a merge (`scripts/quality.py native --base-ref`).
   Linux amd64 also has a fixed floor from observed baseline data. Fractions are
   compared exactly; repeated `-coverpkg` blocks are merged before counting.
 - Owned shell syntax and Git whitespace checks.
@@ -198,7 +202,7 @@ successful jobs plus a complete latest-attempt native report set for this
 run/commit/candidate manifest hash. Old PASS reports cannot cover a latest
 FAIL, omitted target or changed candidate. If bundles are rebuilt on rerun,
 rerun all targets against those new bytes. The optional extended job is
-mandatory for schedule/manual events and deliberately unscheduled on PR/push.
+mandatory for schedule/manual events and deliberately unscheduled on a tag.
 
 No workflow publishes a GitHub release or installs to a real project. For a
 release, publish the exact qualified bundle, not another source rebuild, and
@@ -206,6 +210,9 @@ archive the manifest/matrix/native reports and raw evidence with it. Actions
 artifacts here expire after seven days; they are not a long-term certificate.
 
 ## Required-check activation (separate authorization)
+
+While the workflow has no `pull_request` trigger, don't require `P1 required` on
+the default branch: the check would never report and every PR would hang.
 
 A YAML file does **not** enable branch protection. A repository owner must
 first run and inspect the workflow, then make `P1 required` an enforced check
