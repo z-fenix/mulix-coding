@@ -52,7 +52,10 @@ import (
 //
 // 10: verify has no named run (ADR 0017): the installed skill reviews first
 // and reads the mapping from mulix handoff. A contract-9 binary prints no
-// such list, and accepts a mapped test that never ran.
+// such list, and accepts a mapped test that never ran. A suite may declare its
+// own preflight, and the state may hold the decision to owe one and what paid
+// it after the merge. A contract-9 binary rejects both, and would archive
+// without the owed suite if it did not.
 const CLIContract = 10
 
 // ContractError reports a project set up for a later CLI contract than this

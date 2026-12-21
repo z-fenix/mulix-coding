@@ -27,6 +27,9 @@ preflight:
   timeout_seconds: 60
 ```
 
+It is for what every suite needs. A suite that needs more than each machine has
+declares its own; see "Suites whose environment may be missing" below.
+
 ```yaml
 schema: mulix.quality.v1
 suites:
@@ -103,6 +106,41 @@ and Karate suites cannot declare `impact`.
 
 A policy with an `impact` suite must also declare `regression`, the full
 backstop below: the final run no longer runs every test.
+
+### Suites whose environment may be missing
+
+A suite that needs a service, a browser or data some machines lack declares its
+own `preflight`, with the same fields as the project's. The policy then needs
+`base`:
+
+```yaml
+schema: mulix.quality.v1
+base: origin/main
+suites:
+  - id: stack
+    command: [python3, scripts/stack_tests.py]
+    cwd: .
+    format: json
+    timeout_seconds: 1800
+    preflight:
+      command: [python3, scripts/stack_ready.py]
+```
+
+- `mulix verify` tries every suite's preflight before it runs any suite. Exit 0
+  only when the suite's tests can run: a check that passes too easily turns a
+  missing environment into test failures, and those cannot be owed.
+- When one fails, nothing runs and nothing is recorded. A human may then let the
+  change owe the suite: `mulix owed accept --suite stack --reason "..."`. The
+  final run passes without it and reports it as not run.
+- After the merge, `mulix owed run --checkout DIR` runs the owed suites, whole,
+  in a clean worktree of the target branch. Archive waits until each passed. The
+  full backstop below pays for a suite that also declares `impact`.
+- Every criterion still needs a test that passed before the merge, so an owed
+  suite cannot be the only one that proves it. Karate suites cannot declare a
+  preflight: their scenarios belong to the change itself.
+
+Adding or changing a preflight keeps task receipts and voids the decision to owe
+that suite.
 
 ### Failures the base branch has too
 

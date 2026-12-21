@@ -64,6 +64,8 @@ type handoffView struct {
 	// ReviewBlocked is listed until an approval replaces it or the change
 	// is archived.
 	ReviewBlocked *handoffBlockedReview `json:"review_blocked,omitempty"`
+	// Owed lists the suites the change has to pass after its merge.
+	Owed []string `json:"owed,omitempty"`
 	// Acceptance and CheckedTasks are the Spec axis's input in verify: the
 	// report's acceptance mapping, with the tests no task registered marked,
 	// and the tasks that closed without a RED (ADR 0017). No test ran for it.
@@ -114,6 +116,9 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 		return v
 	}
 	v.ReviewBlocked = readBlockedReview(root, s)
+	for _, o := range unpaidSuites(s) {
+		v.Owed = append(v.Owed, describeOwed(root, s, o))
+	}
 	switch s.Phase {
 	case flow.PhaseBuild:
 		rows, ledger, note, err := guard.HandoffTasks(root, s)
@@ -369,6 +374,12 @@ func printHandoff(w io.Writer, v handoffView) error {
 		fmt.Fprintln(&out, "tasks closed by CHECK, without a RED; weigh each reason:")
 		for _, c := range v.CheckedTasks {
 			fmt.Fprintf(&out, "  - Task %d: CHECK %s: %s\n", c.Task, c.ID, c.Reason)
+		}
+	}
+	if len(v.Owed) > 0 {
+		fmt.Fprintln(&out, "owed suites; the change archives once they passed after its merge:")
+		for _, o := range v.Owed {
+			fmt.Fprintf(&out, "  - %s\n", o)
 		}
 	}
 	for _, blocker := range v.Blockers {

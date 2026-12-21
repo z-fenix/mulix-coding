@@ -70,6 +70,7 @@ for a [plan that declares its tests](references/runs.md).
   wrong mapped name and run again, or `verify-fail`; once fixed, re-review that
   increment first. If only tests the change did not break are red, [take the
   baseline record, then ask](references/waivers.md): only a human may waive one.
+  `preflight failed: suite …`: only a human may [owe it](references/owed.md).
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed
   finding in one batch, then this phase re-reviews.
 - **Blocked again on a re-review:** mulix stops here. Only a human may choose

@@ -32,13 +32,27 @@ func newMergedChange(t *testing.T, regression string) mergedChange {
 	policy = strings.Replace(policy, "base: main\n", "base: main\nregression:\n"+regression, 1)
 	t.Setenv(quality.RegressionDirEnv, t.TempDir())
 	f, commit := reviewedForgeChange(t, policy, m.checkout)
-	root := f.root
 	change(legacyPasses)
 	qualityCommand(t, "verify")
+	m.f, m.base = f, base
+	m.deliver(t, commit)
+	out := os.Getenv("MULIX_FIXTURE_WEB") + ".regression"
+	m.regression = func(lines ...string) {
+		t.Helper()
+		qualityCLIFile(t, filepath.Dir(out), filepath.Base(out), strings.Join(lines, "\n")+"\n")
+	}
+	return m
+}
+
+// deliver takes the verified change through its PR and the merge, and returns
+// what integration prepare printed.
+func (m *mergedChange) deliver(t *testing.T, commit func(string)) string {
+	t.Helper()
+	f, root := m.f, m.f.root
 	qualityCommand(t, "state", "transition", "verify-pass")
 	recordDeliveryTarget(t, "github", "main", "--host", "tracker.example.test", "--project", "team/project")
 	commit("the change's record")
-	qualityCommand(t, "integration", "prepare")
+	prepared := qualityCommand(t, "integration", "prepare")
 	m.candidate, m.before = deliveryGit(t, root, "rev-parse", "HEAD"), deliveryGit(t, root, "rev-parse", "main")
 	pull := func(status string, merged bool, mergedAt, result string) {
 		qualityCLIFile(t, f.fake, "pull.json", fmt.Sprintf(`{"id":700,"number":5,"state":%q,"merged":%t,"merged_at":%s,"merge_commit_sha":%q,"head":{"sha":%q},"base":{"ref":"main","repo":{"id":42,"full_name":"team/project"}}}`, status, merged, mergedAt, result, m.candidate))
@@ -49,13 +63,7 @@ func newMergedChange(t *testing.T, regression string) mergedChange {
 	m.merged = deliveryGit(t, root, "commit-tree", m.candidate+"^{tree}", "-p", m.before, "-p", m.candidate, "-m", "Merge pull request #5")
 	deliveryGit(t, root, "update-ref", "refs/heads/main", m.merged)
 	pull("closed", true, `"2026-12-20T03:00:00Z"`, m.merged)
-	out := os.Getenv("MULIX_FIXTURE_WEB") + ".regression"
-	m.f, m.base = f, base
-	m.regression = func(lines ...string) {
-		t.Helper()
-		qualityCLIFile(t, filepath.Dir(out), filepath.Base(out), strings.Join(lines, "\n")+"\n")
-	}
-	return m
+	return prepared
 }
 
 // archiveBlocked requires archive to refuse, naming each want, and to leave

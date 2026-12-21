@@ -23,6 +23,7 @@ var (
 	runStarted   = regexp.MustCompile(`^- Started: (\S+)\s*$`)
 	runSuite     = regexp.MustCompile(`^- Suite (\S+): exit (-?[0-9]+); passed ([0-9]+), failed ([0-9]+), skipped ([0-9]+)(; failures waived)?( \(reused from run \S+.*\))?\s*$`)
 	runNone      = regexp.MustCompile(`^- Suite (\S+): not applicable: .*?( \(reused from run \S+, started \S+\))?\s*$`)
+	runOwed      = regexp.MustCompile(`^- Suite (\S+): owed, not run: `)
 	runWaived    = regexp.MustCompile(`^- Waived failures: ([0-9]+);`)
 	runFailure   = regexp.MustCompile(`^- Failure: (.*)$`)
 	historyLine  = regexp.MustCompile("^- `[^`]+` ")
@@ -168,13 +169,14 @@ func ReportWithRun(report []byte, r RunRecord) []byte {
 
 // runLine condenses one run's Summary block into a history line: its ID,
 // start, stage and result, how many suites it holds, how many of them were
-// not applicable or reused, how many failures were waived, which suites
+// not applicable, reused or owed, how many failures were waived, which suites
 // failed and which proved unstable.
 func runLine(block []string) string {
 	id := runHeading.FindStringSubmatch(block[0])[1]
 	stage, success, started, failure, waived := "?", "?", "?", "", ""
 	var failed, unstable []string
 	suites, none, reused := 0, 0, 0
+	var owed []string
 	current := ""
 	for _, line := range block[1:] {
 		if m := runStage.FindStringSubmatch(line); m != nil {
@@ -198,6 +200,10 @@ func runLine(block []string) string {
 			if m[2] != "" {
 				reused++
 			}
+		} else if m := runOwed.FindStringSubmatch(line); m != nil {
+			suites++
+			current = m[1]
+			owed = append(owed, m[1])
 		} else if strings.HasPrefix(line, "  - Error: ") && current != "" {
 			if len(failed) == 0 || failed[len(failed)-1] != current {
 				failed = append(failed, current)
@@ -223,6 +229,9 @@ func runLine(block []string) string {
 	}
 	if reused > 0 {
 		fmt.Fprintf(&b, ", %d reused", reused)
+	}
+	if len(owed) > 0 {
+		fmt.Fprintf(&b, ", %d owed and not run (%s)", len(owed), strings.Join(owed, ", "))
 	}
 	if waived != "" {
 		fmt.Fprintf(&b, ", %s failure(s) waived", waived)

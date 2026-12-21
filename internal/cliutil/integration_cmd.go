@@ -103,9 +103,9 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 	var adopt bool
 	cmd := &cobra.Command{Use: "prepare", Short: "Pin the current verified, committed candidate and print the request's Closes lines", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
-		var closes []string
+		var closes, unrun []string
 		err := updateIntegration(cmd, *change, func(root string, s *flow.State) error {
-			closes = closingLines(*s)
+			closes, unrun = closingLines(*s), unrunBeforeMerge(*s)
 			if s.Integration == nil {
 				return fmt.Errorf("confirm an integration target first")
 			}
@@ -160,6 +160,9 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 		})
 		if err == nil {
 			printClosingLines(cmd.OutOrStdout(), closes)
+			if len(unrun) > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "Tell whoever merges, in the request body if there is one:\n%s\n", strings.Join(unrun, "\n"))
+			}
 		}
 		return err
 	}}

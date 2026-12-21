@@ -75,9 +75,10 @@ func (s *State) BeginAmendment(a Amendment) {
 	}
 	s.Amendments = append(s.Amendments, a)
 	s.QualityRuns = live
-	// A human waived failures of the plan this replaces. The retired final
-	// run keeps the waivers it used.
+	// A human waived failures and let suites be owed for the plan this
+	// replaces. The retired final run keeps the decisions it used.
 	s.BaselineWaivers = nil
+	s.OwedSuites = nil
 	// Every amendment returns to tasks or earlier, where the plan is made again.
 	s.SingleTask = false
 	s.RetireReviewApproval()

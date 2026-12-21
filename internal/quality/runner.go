@@ -68,6 +68,9 @@ type SuiteResult struct {
 	// covered in the final run (ADR 0015); empty for a suite that runs whole.
 	Scope       string `yaml:"scope,omitempty" json:"scope,omitempty"`
 	ScopeReason string `yaml:"scope_reason,omitempty" json:"scope_reason,omitempty"`
+	// Owed marks a suite the final run left out because its environment is
+	// missing and a human let the change owe it (ADR 0017). It has no result.
+	Owed *OwedSuite `yaml:"owed,omitempty" json:"owed,omitempty"`
 }
 
 // passed reports whether nothing in the suite's result fails the run: every
@@ -470,7 +473,7 @@ func suiteEnv(environ []string, c Contract, s Suite, task int, stage string) ([]
 			return env, nil
 		}
 		variable, tests = IncludeTestsEnv, c.includedTests(s.ID)
-	case stage == regressionStage:
+	case stage == regressionStage || stage == owedStage:
 		return env, nil
 	case task != 0:
 		for _, tc := range c.SelectedCases(task) {
@@ -661,6 +664,16 @@ func judge(c Contract, r RunRecord) error {
 	results := map[string]map[string]string{}
 	mappedFailure := false
 	for _, suite := range r.Suites {
+		if suite.Owed != nil {
+			if err := checkOwedResult(r, suite); err != nil {
+				return err
+			}
+			if _, ok := results[suite.ID]; ok {
+				return fmt.Errorf("duplicate suite receipt %s", suite.ID)
+			}
+			results[suite.ID] = map[string]string{}
+			continue
+		}
 		if suite.Error != "" {
 			return fmt.Errorf("%s: %s", suite.ID, suite.Error)
 		}
@@ -863,7 +876,7 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 		}
 		definition := suiteDigest(suite)
 		before, known := previous[suite.ID]
-		known = known && before.Definition == definition && suite.Format != KarateFormat
+		known = known && before.Definition == definition && suite.Format != KarateFormat && before.Owed == nil
 		var touched []string
 		if suite.Impact != nil {
 			touched = suite.Impact.touched(changed)
@@ -876,6 +889,10 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 			reused.ReusedFrom, reused.ReusedStarted = opts.Previous.ID, opts.Previous.Started
 			reused.FailedBefore, reused.WaiversChanged = "", false
 			record.Suites = append(record.Suites, reused)
+			continue
+		}
+		if owed := c.owes(suite.ID); owed != nil && finalRun(task, stage) {
+			record.Suites = append(record.Suites, owedResult(suite, *owed))
 			continue
 		}
 		result := executeSuite(ctx, p, c, suite, task, stage, scratch, record.ID, record.Snapshot)

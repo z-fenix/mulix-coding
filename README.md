@@ -45,8 +45,8 @@ specify → [design] → tasks → build → verify → archive
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
 | tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded change one task delivers writes no card (`tasks-complete --single-task`: the spec is Task 1 and its Issue the ticket); a bounded local plan self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir`, none for a single task |
 | build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd`, RED and GREEN through `mulix test run`, one ledger line, a commit; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and the `sdd/issues/` ledger |
-| verify  | acceptance mapping, then one `two-axis-review` (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, and decides how the change goes on when a re-review blocks again | `report_path` and current verification receipt |
-| archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
+| verify  | acceptance mapping, then one `two-axis-review` (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when a re-review blocks again | `report_path` and current verification receipt |
+| archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, pass each owed suite after it, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
 
 A **bounded** change (no change to a public interface, permission boundary,
 data migration or deployment contract) leaves specify by `design-skipped`: its
@@ -591,9 +591,35 @@ add different files merge without conflicts.
 
 `quality.yaml` may also declare one `preflight` (argv, optional `cwd` and
 `timeout_seconds`): the project's own check that the databases, ports and
-buckets the suites need are up. `mulix verify` runs it before any suite; a failing preflight records nothing and leaves the
-earlier result in place, since an environment that is not ready is not a test
-result ([ADR 0013](docs/adr/0013-verify-named-run-then-review.md)).
+buckets the suites need are up. `mulix verify` runs it before any suite; a
+failing preflight records nothing and leaves the earlier result in place, since
+an environment that is not ready is not a test result
+([ADR 0013](docs/adr/0013-verify-named-run-then-review.md)).
+
+A suite whose environment some machines lack declares a `preflight` of its own,
+and `quality.yaml` then needs `base`
+([ADR 0017](docs/adr/0017-owed-suites.md)). `mulix verify` tries those before
+any suite. When one fails, a human may let the change merge first and owe the
+suite:
+
+```sh
+# Record the human's decision, then verify without the suite
+mulix owed accept --suite stack --reason "no container runtime on this machine"
+mulix verify
+# After the merge, where the environment is up
+git fetch origin && git worktree add --detach ../after-merge origin/main
+mulix owed run --checkout ../after-merge
+mulix state transition archived
+```
+
+`owed accept` refuses a suite whose preflight passes, one that ran and failed on
+the same content, and one that alone would prove a criterion. The report and
+`mulix integration prepare` name each suite that did not run. Archive requires
+each to have passed on the merge result or a later commit of the target branch,
+with no waiver and no `--force`; `mulix status` and each new session list what
+is still owed. The full backstop below pays for a suite that also declares
+`impact`. The decision ends when the suite runs, when its definition or
+preflight changes, or with an amendment.
 
 A task run (`mulix test run`) executes only the suites that hold the tests it
 names. In each non-Karate suite it sets `MULIX_TESTS` to the identities named

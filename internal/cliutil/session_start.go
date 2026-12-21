@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/hook"
 	"github.com/z-fenix/mulix-coding/internal/scaffold"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
+	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
 func newSessionStartCmd() *cobra.Command {
@@ -78,6 +80,7 @@ func runSessionStart(ctx context.Context, processCWD, envFile string, payload []
 					} else {
 						text += fmt.Sprintf(" Current mode=%s change=%s phase=%s source=%s. Invoke mulix-using and recheck selection with mulix context show; this startup snapshot is not a cached change.", r.Mode, r.Change, r.Phase, r.Source)
 					}
+					text += owedReminder(store.Root())
 				} else {
 					fmt.Fprintf(diagnostics, "mulix session context: %v\n", err)
 				}
@@ -93,6 +96,37 @@ func runSessionStart(ctx context.Context, processCWD, envFile string, payload []
 	_, err = fmt.Fprintln(out, string(data))
 	return err
 }
+
+// owedReminder names the changes that still owe a suite, or is empty: nothing
+// else brings a merged change back to mind (ADR 0017). mulix status reports a
+// state it cannot read.
+func owedReminder(root string) string {
+	changes, _ := state.List(root)
+	var owing []string
+	for _, id := range changes {
+		// Most states owe nothing; look before parsing one in full.
+		data, err := os.ReadFile(state.PathFor(root, id))
+		if err != nil || !bytes.Contains(data, []byte("\nowed_suites:")) {
+			continue
+		}
+		s, err := state.Load(root, id)
+		if err != nil {
+			continue
+		}
+		var suites []string
+		for _, o := range unpaidSuites(s) {
+			suites = append(suites, o.Suite)
+		}
+		if len(suites) > 0 {
+			owing = append(owing, fmt.Sprintf("%s (phase %s) owes %s", id, s.Phase, strings.Join(suites, ", ")))
+		}
+	}
+	if len(owing) == 0 {
+		return ""
+	}
+	return " Suites that have not run yet: " + strings.Join(owing, "; ") + ". Tell the user: each change archives only once they passed after its merge; mulix status says how."
+}
+
 func appendSessionEnv(path, line string) (err error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
