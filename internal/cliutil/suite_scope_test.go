@@ -14,12 +14,18 @@ import (
 )
 
 // TestScopedSuiteProcess is the fixture's web suite: it prints what the test
-// put in MULIX_FIXTURE_WEB. Run as a test it does nothing, and does not skip:
+// put in MULIX_FIXTURE_WEB, or in MULIX_FIXTURE_WEB.base when it runs in the
+// checkout MULIX_FIXTURE_BASE names, and fails if a test does. Run as a test it does nothing, and does not skip:
 // CI refuses a skip that its policy does not list.
 func TestScopedSuiteProcess(t *testing.T) {
 	path := os.Getenv("MULIX_FIXTURE_WEB")
 	if path == "" || os.Args[len(os.Args)-1] != "web-suite" {
 		return
+	}
+	if base, err := os.Stat(os.Getenv("MULIX_FIXTURE_BASE")); err == nil {
+		if here, err := os.Stat("."); err == nil && os.SameFile(here, base) {
+			path += ".base"
+		}
 	}
 	out, err := os.ReadFile(path)
 	if err != nil {
@@ -30,6 +36,9 @@ func TestScopedSuiteProcess(t *testing.T) {
 		out = []byte(strings.ReplaceAll(string(out), "$INCLUDED", want))
 	}
 	_, _ = os.Stdout.Write(out)
+	if strings.Contains(string(out), `"status":"fail"`) {
+		os.Exit(1)
+	}
 	os.Exit(0)
 }
 

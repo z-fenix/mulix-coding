@@ -342,6 +342,9 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 			}
 		}
 	}
+	if err := r.checkWaivers(waiversInForce(c, policy, records, r.Acceptance, p.Waivers)); err != nil {
+		return err
+	}
 	data, err := ReadProjectFile(p.Root, report)
 	if err != nil {
 		return err
@@ -449,6 +452,9 @@ func Summary(r RunRecord) string {
 		} else {
 			fmt.Fprintf(&b, "- Suite %s: exit %d; passed %d, failed %d, skipped %d", s.ID, s.ExitCode, s.Passed, s.Failed, s.Skipped)
 		}
+		if s.failuresWaived(r.Waivers) {
+			b.WriteString("; failures waived")
+		}
 		if s.ReusedFrom != "" {
 			fmt.Fprintf(&b, " (reused from run %s, started %s)", s.ReusedFrom, s.ReusedStarted.Format(time.RFC3339))
 		}
@@ -463,7 +469,9 @@ func Summary(r RunRecord) string {
 		if s.ReusedFrom != "" {
 			continue
 		}
-		if s.FailedBefore != "" {
+		if s.FailedBefore != "" && s.WaiversChanged {
+			fmt.Fprintf(&b, "  - Failed before: in run %s on the same inputs, with other waivers; unstable unless a waiver explains it\n", s.FailedBefore)
+		} else if s.FailedBefore != "" {
 			fmt.Fprintf(&b, "  - Unstable: failed in run %s on the same inputs\n", s.FailedBefore)
 		}
 		if s.Format == KarateFormat {
@@ -476,6 +484,7 @@ func Summary(r RunRecord) string {
 			fmt.Fprintf(&b, "  - Error: %s\n", oneLine(s.Error))
 		}
 	}
+	b.WriteString(waiverSummary(r))
 	if r.Error != "" {
 		fmt.Fprintf(&b, "- Failure: %s\n", oneLine(r.Error))
 	}

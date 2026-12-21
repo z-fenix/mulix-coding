@@ -21,8 +21,9 @@ var (
 	runHeading   = regexp.MustCompile(`^### Quality run (\S+)\s*$`)
 	runStage     = regexp.MustCompile(`^- Stage: (\S+); task: (-?[0-9]+); success: (true|false)\s*$`)
 	runStarted   = regexp.MustCompile(`^- Started: (\S+)\s*$`)
-	runSuite     = regexp.MustCompile(`^- Suite (\S+): exit (-?[0-9]+); passed ([0-9]+), failed ([0-9]+), skipped ([0-9]+)( \(reused from run \S+.*\))?\s*$`)
+	runSuite     = regexp.MustCompile(`^- Suite (\S+): exit (-?[0-9]+); passed ([0-9]+), failed ([0-9]+), skipped ([0-9]+)(; failures waived)?( \(reused from run \S+.*\))?\s*$`)
 	runNone      = regexp.MustCompile(`^- Suite (\S+): not applicable: .*?( \(reused from run \S+, started \S+\))?\s*$`)
+	runWaived    = regexp.MustCompile(`^- Waived failures: ([0-9]+);`)
 	runFailure   = regexp.MustCompile(`^- Failure: (.*)$`)
 	historyLine  = regexp.MustCompile("^- `[^`]+` ")
 	unstableLine = regexp.MustCompile(`^  - Unstable: `)
@@ -167,10 +168,11 @@ func ReportWithRun(report []byte, r RunRecord) []byte {
 
 // runLine condenses one run's Summary block into a history line: its ID,
 // start, stage and result, how many suites it holds, how many of them were
-// not applicable or reused, which failed and which proved unstable.
+// not applicable or reused, how many failures were waived, which suites
+// failed and which proved unstable.
 func runLine(block []string) string {
 	id := runHeading.FindStringSubmatch(block[0])[1]
-	stage, success, started, failure := "?", "?", "?", ""
+	stage, success, started, failure, waived := "?", "?", "?", "", ""
 	var failed, unstable []string
 	suites, none, reused := 0, 0, 0
 	current := ""
@@ -183,10 +185,10 @@ func runLine(block []string) string {
 			suites++
 			current = m[1]
 			exit, _ := strconv.Atoi(m[2])
-			if m[6] != "" {
+			if m[7] != "" {
 				reused++
 			}
-			if n, _ := strconv.Atoi(m[4]); exit != 0 || n > 0 {
+			if n, _ := strconv.Atoi(m[4]); (exit != 0 || n > 0) && m[6] == "" {
 				failed = append(failed, m[1])
 			}
 		} else if m := runNone.FindStringSubmatch(line); m != nil {
@@ -202,6 +204,8 @@ func runLine(block []string) string {
 			}
 		} else if unstableLine.MatchString(line) && current != "" {
 			unstable = append(unstable, current)
+		} else if m := runWaived.FindStringSubmatch(line); m != nil {
+			waived = m[1]
 		} else if m := runFailure.FindStringSubmatch(line); m != nil {
 			failure = m[1]
 		}
@@ -219,6 +223,9 @@ func runLine(block []string) string {
 	}
 	if reused > 0 {
 		fmt.Fprintf(&b, ", %d reused", reused)
+	}
+	if waived != "" {
+		fmt.Fprintf(&b, ", %s failure(s) waived", waived)
 	}
 	if len(failed) > 0 {
 		fmt.Fprintf(&b, "; failed: %s", strings.Join(failed, ", "))
@@ -239,7 +246,7 @@ func runLine(block []string) string {
 var summaryPrefixes = []string{
 	"- Stage: ", "- Started: ", "- Finished: ", "- Source: ", "- Contract: ", "- Revision: ",
 	"- Test inputs: ", "- Base: ", "- Input ", "- Test `", "- Named tests: ", "- Reason: ", "- Suite ",
-	"- Failure: ", "- AC-", "  - ", "#### Acceptance mapping results",
+	"- Waived failures: ", "- Unused waivers: ", "- Failure: ", "- AC-", "  - ", "#### Acceptance mapping results",
 }
 
 // summaryLine reports whether line is one Summary writes, so folding a run

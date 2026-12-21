@@ -44,6 +44,7 @@ func NewRootCmd() *cobra.Command {
 		newAmendmentCmd(),
 		newReviewCmd(),
 		newVerifyCmd(),
+		newBaselineCmd(),
 	)
 	return root
 }

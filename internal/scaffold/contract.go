@@ -39,7 +39,8 @@ import (
 //
 // 8: an acceptance mapping may name a test no task registered, and the
 // receipt marks it (ADR 0015). A contract-7 binary rejects the mark, and the
-// mapping the installed verify skill now allows.
+// mapping the installed verify skill now allows. It also rejects the baseline
+// records and waivers in the state, and would fail a run that passed on them.
 const CLIContract = 8
 
 // ContractError reports a project set up for a later CLI contract than this

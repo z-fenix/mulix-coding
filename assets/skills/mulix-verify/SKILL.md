@@ -34,10 +34,9 @@ failing behavior and its task, and review nothing.
 
 1. Leave the delivery unchanged from here until step 5 records the verdict.
 2. Invoke `two-axis-review` with the branch's recorded starting commit as the
-   fixed point and the spec plus task files as the spec source. It reviews
-   every change since that commit, uncommitted and untracked files included.
-   If that diff holds work outside this change, stop and ask; never stage,
-   commit, stash or switch branches to narrow it.
+   fixed point and the spec plus task files as the spec source. It reviews all
+   changes since, uncommitted and untracked files included. If they hold work
+   outside this change, stop and ask; never stage, commit, stash or switch.
 3. Give each axis a fresh subagent that reviews directly: its own axis, no
    `two-axis-review` call, no further agents. Without subagents, run the axes
    one after the other here. Standards checks the documented standards. Spec
@@ -69,12 +68,13 @@ failing behavior and its task, and review nothing.
 
 - **Approved:** After an approved review, run `mulix verify` once: every
   suite, in [its scope](references/runs.md). Green: `mulix state transition
-  verify-pass`. Red: `verify-fail`; once fixed, repeat from the named run.
+  verify-pass`. Red: `verify-fail`; once fixed, repeat from the named run. If
+  only tests the change did not break are red, [take the baseline record, then
+  ask](references/waivers.md): only a human may waive a failing test.
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed
   finding in one batch, then this phase re-reviews.
 - **Blocked again on a re-review:** stop and report the findings. The human
   chooses another fix round, a waiver, or an amendment.
 
-A sync failure is not a test result. Source, tests, policy, spec, plan or Git
-revision edits after verify-pass need `mulix verify` again in archive, and
-`verify-fail` if it fails; feedback awaiting merge follows `mulix-archive`.
+A sync failure is not a test result. After verify-pass, an edit or new revision
+needs `mulix verify` again (red: `verify-fail`); feedback follows `mulix-archive`.

@@ -99,7 +99,7 @@ func (c Contract) forReceipt(r RunRecord) Contract {
 // declared drops what a run added, leaving the contract as parsed.
 func (c Contract) declared() Contract {
 	if c.native != nil {
-		c.Cases, c.VerifyCases, c.runReason, c.acceptance, c.named, c.included = nil, nil, "", nil, nil, nil
+		c.Cases, c.VerifyCases, c.runReason, c.acceptance, c.named, c.included, c.waivers = nil, nil, "", nil, nil, nil, nil
 	}
 	return c
 }

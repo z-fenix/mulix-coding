@@ -45,7 +45,7 @@ specify → [design] → tasks → build → verify → archive
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
 | tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded change one task delivers writes no card (`tasks-complete --single-task`: the spec is Task 1 and its Issue the ticket); a bounded local plan self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir`, none for a single task |
 | build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd`, RED and GREEN through `mulix test run`, one ledger line, a commit; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and the `sdd/issues/` ledger |
-| verify  | acceptance mapping and `mulix verify --named`, then one `two-axis-review` (Standards, and Spec judged on each AC's result), then one final full-suite `mulix verify` | `report_path` and current verification receipt |
+| verify  | acceptance mapping and `mulix verify --named`, then one `two-axis-review` (Standards, and Spec judged on each AC's result), then one final full-suite `mulix verify`; a human may waive a failure the base commit has too | `report_path` and current verification receipt |
 | archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
 
 A **bounded** change (no change to a public interface, permission boundary,
@@ -603,6 +603,27 @@ its merge base itself and fails the run, listing the files, when it touches a
 path the suite covers. The final run hands these suites the change's named tests
 in `MULIX_INCLUDE_TESTS`, and fails when one of them does not run. A suite
 without `impact` is taken to run whole.
+
+A test that also fails on the target branch need not hold a change up. Prepare a
+worktree of the commit where the change left `base`, then:
+
+```sh
+# Run the final run's failing tests there, and count how often each fails
+mulix baseline run --checkout ../base-checkout --repeat 5
+# Record the human's decision about one of them, then verify again
+mulix baseline waive --test legacy:old#Calendar --issue 77 --reason "fails on main since the calendar change"
+mulix verify
+```
+
+Only a human waives a failure, and only of a test that failed on the base
+commit and is neither mapped to a criterion nor registered by a task. The final
+run passes when waived tests are all that failed; a suite that broke, was killed
+or stopped early still fails. `verify-pass` requires each waiver's Issue to be
+open (a local Markdown change names a project file instead). The report, `mulix
+state show` and the PR's Evidence list every waived test with its base commit,
+counts, Issue and reason. A change to the suite's definition or an amendment
+voids the waiver. The final run hands the waived tests to the suites in
+`MULIX_WAIVED_TESTS`, so a gate such as differential coverage can leave them out.
 
 The trade-off: a task's GREEN proves only its named tests. Regressions in the
 rest of a suite surface at the final `mulix verify`, which returns the change

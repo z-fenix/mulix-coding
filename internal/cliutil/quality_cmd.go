@@ -69,7 +69,7 @@ func newVerifyCmd() *cobra.Command {
 			// Report the resolution error without queueing for it.
 			return executeQuality(cmd, change, 0, "verify", qualityRequest{fresh: fresh})
 		}
-		release, err := holdVerifyLock(cmd, r.State.Change)
+		release, err := holdVerifyLock(cmd, "mulix verify", r.State.Change)
 		if err != nil {
 			return err
 		}
@@ -85,9 +85,9 @@ func newVerifyCmd() *cobra.Command {
 // holdVerifyLock waits for the machine-wide verification lock, printing who
 // holds it while it waits, and returns its release. A platform without file
 // locks runs unqueued, with a note.
-func holdVerifyLock(cmd *cobra.Command, change string) (func(), error) {
+func holdVerifyLock(cmd *cobra.Command, command, change string) (func(), error) {
 	where, _ := os.Getwd()
-	holder := fmt.Sprintf("mulix verify of change %q in %s (pid %d, since %s)", change, where, os.Getpid(), time.Now().UTC().Format(time.RFC3339))
+	holder := fmt.Sprintf("%s of change %q in %s (pid %d, since %s)", command, change, where, os.Getpid(), time.Now().UTC().Format(time.RFC3339))
 	errOut := cmd.ErrOrStderr()
 	lock, err := lockfile.AcquireMachine(cmd.Context(), lockfile.VerifyKey, holder, func(current string) {
 		if current == "" {
@@ -360,6 +360,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	var runErr error
 	var reviewed []byte
 	if task == 0 {
+		var mapping []quality.AcceptanceEntry
 		runErr = quality.ValidateTaskEvidence(p, contract, initial.QualityRuns)
 		if runErr == nil {
 			// The review may already be recorded (ADR 0013); only keep the
@@ -369,7 +370,6 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		if runErr == nil && p.TasksDir != "" {
 			// The acceptance mapping is written before the run and judged by
 			// it; the report digest binds it to the receipt (ADR 0009).
-			var mapping []quality.AcceptanceEntry
 			if mapping, runErr = quality.ParseAcceptanceMap(reviewed); runErr == nil {
 				if runErr = quality.CheckAcceptanceMap(p, contract, mapping); runErr == nil {
 					mapping = contract.MarkUnregistered(initial.QualityRuns, mapping)
@@ -380,6 +380,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 					}
 				}
 			}
+		}
+		if final && runErr == nil {
+			contract = contract.WithWaivers(policy, initial.QualityRuns, mapping, p.Waivers)
 		}
 	}
 	record := pending

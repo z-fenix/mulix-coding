@@ -55,6 +55,8 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 		"references/review-verdict.md",         // disclosed classification rules
 		"only inside the `mulix-review` fence", // report edits stale the receipt
 		"references/runs.md",                   // disclosed run mechanics
+		"only a human may waive",               // baseline waivers (ADR 0015)
+		"references/waivers.md",                // the record before the question
 		"#evidence-before-claims",              // embedded verification-before-completion rule
 	)
 	const runs = "skills/mulix-verify/references/runs.md"
@@ -62,6 +64,17 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 		"MULIX_TESTS", "**`named tests that did not run`**", "**`preflight failed`** is not a test result", "verification lock", "unstable", "--fresh",
 		"never passed", "MULIX_INCLUDE_TESTS", "`reported no scope`", "`quality policy base … is not a commit`",
 	)
+
+	// Waiving takes the baseline record before the question, and never reads
+	// as a full pass (ADR 0015).
+	const waivers = "skills/mulix-verify/references/waivers.md"
+	text := readSkillAsset(t, waivers)
+	requireSkillText(t, waivers, text,
+		"Only a human waives", "also in an autonomous change", "--issue N", "Never report it as all tests passing", "MULIX_WAIVED_TESTS",
+	)
+	if record, ask := strings.Index(text, "`mulix baseline run --checkout DIR`"), strings.Index(text, "Ask the human"); record < 0 || ask < record {
+		t.Errorf("%s should take the baseline record before asking the human", waivers)
+	}
 
 	const ref = "skills/mulix-verify/references/review-verdict.md"
 	verdict := readSkillAsset(t, ref)
@@ -85,5 +98,5 @@ func TestBuildSkillFixesBlockedReviewInOneBatch(t *testing.T) {
 
 func TestArchiveEvidenceListsDeferredFindings(t *testing.T) {
 	const rel = "skills/mulix-archive/SKILL.md"
-	requireSkillText(t, rel, readSkillAsset(t, rel), "`deferred` findings", "each suite's scope")
+	requireSkillText(t, rel, readSkillAsset(t, rel), "`deferred` findings", "each suite's scope", "waived failure")
 }

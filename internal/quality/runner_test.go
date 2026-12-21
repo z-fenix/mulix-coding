@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +94,44 @@ func TestQualityProcess(t *testing.T) {
 		if os.Getenv("MULIX_QUALITY_PRINT_EXIT") == suite {
 			os.Exit(3)
 		}
+	case "trees":
+		// Act as the suite whose ID precedes the mode: print what the test
+		// prepared for it in the base checkout or in the change, and log the
+		// variables it received there. Executions are divided by "---"; the
+		// last one repeats. A leading "exit N" line sets the exit code, which
+		// otherwise follows the results.
+		suite, dir, tree := os.Args[len(os.Args)-2], os.Getenv("MULIX_QUALITY_PRINT"), "change"
+		here, _ := os.Stat(".")
+		if base, err := os.Stat(os.Getenv("MULIX_QUALITY_CHECKOUT")); err == nil && os.SameFile(here, base) {
+			tree = "base"
+		}
+		if f, err := os.OpenFile(filepath.Join(dir, suite+"."+tree+".env"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
+			fmt.Fprintf(f, "tests=%q waived=%q\n", os.Getenv(TestsEnv), os.Getenv(WaivedTestsEnv))
+			_ = f.Close()
+		}
+		file := filepath.Join(dir, suite+"."+tree)
+		data, err := os.ReadFile(file)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		out, rest, more := strings.Cut(string(data), "---\n")
+		if more {
+			_ = os.WriteFile(file, []byte(rest), 0600)
+		}
+		code := 0
+		if strings.Contains(out, `"fail"`) {
+			code = 1
+		}
+		if line, after, ok := strings.Cut(out, "\n"); ok && strings.HasPrefix(line, "exit ") {
+			code, _ = strconv.Atoi(line[5:])
+			out = after
+		}
+		if litter := os.Getenv("MULIX_QUALITY_LITTER"); litter != "" {
+			_ = os.WriteFile(litter, []byte("left by the suite\n"), 0600)
+		}
+		fmt.Print(out)
+		os.Exit(code)
 	case "slices":
 		// Each named test passes once value.go carries its marker; the
 		// suite runs only the named tests, or all of them at verify.

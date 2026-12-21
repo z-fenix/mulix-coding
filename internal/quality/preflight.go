@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"runtime"
-	"slices"
-	"strings"
 	"time"
 )
 
@@ -44,11 +41,8 @@ func RunPreflight(ctx context.Context, p Project, policy Policy, out io.Writer) 
 	cmd := exec.CommandContext(runCtx, pf.Command[0], pf.Command[1:]...)
 	cmd.Dir = cwd
 	// The preflight checks the environment the suites get, which never
-	// carries an inherited TestsEnv.
-	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return name == TestsEnv || runtime.GOOS == "windows" && strings.EqualFold(name, TestsEnv)
-	})
+	// carries an inherited test list.
+	cmd.Env = withoutTestLists(cmd.Environ())
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second
 	err = cmd.Run()

@@ -61,7 +61,19 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("commit_authorized: %v\n", s.CommitAuthorized)
 		fmt.Printf("autonomous:    %v\n", s.Autonomous)
 		fmt.Printf("report_path:   %s\n", s.ReportPath)
-		fmt.Printf("verify_result: %s (failures: %d)\n", s.VerifyResult, s.VerifyFailures)
+		result := string(s.VerifyResult)
+		if final, ok := quality.Latest(s.QualityRuns, 0, "verify"); ok && s.VerifyResult == flow.VerifyPass {
+			if n := len(final.UsedWaivers()); n > 0 {
+				result += fmt.Sprintf(" with %d waived failure(s)", n)
+			}
+		}
+		fmt.Printf("verify_result: %s (failures: %d)\n", result, s.VerifyFailures)
+		if len(s.BaselineWaivers) > 0 {
+			fmt.Printf("baseline_waivers: %d\n", len(s.BaselineWaivers))
+			for _, line := range quality.DescribeWaivers(r.Root, s.QualityRuns, s.BaselineWaivers) {
+				fmt.Printf("  - %s\n", line)
+			}
+		}
 		fmt.Printf("archived:      %v\n", s.Archived)
 		showIntegration(s.Integration)
 		if s.ReviewApproval != nil {
@@ -145,6 +157,9 @@ func newStateTransitionCmd() *cobra.Command {
 			}
 			if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
 				return fmt.Errorf("tracker sync for %s: %w", event, err)
+			}
+			if err := confirmWaiverIssues(cmd.Context(), store.Root(), s, event); err != nil {
+				return err
 			}
 			if event == flow.EventArchived && force {
 				return fmt.Errorf("--force cannot archive a change; current verification and integration evidence are required")
