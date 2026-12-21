@@ -113,8 +113,9 @@ def packages(runner, label, cwd):
 def go_tests(runner, label, cwd, target, policy, profile=None, race=False, required=None, env=None):
     inventory = packages(runner, label, cwd)
     argv = ["go", "test", "-count=1", "-json"]
-    windows_root = target.startswith("windows_") and label in ("root-full", "root-base")
-    if windows_root:
+    # Hosted Windows and Intel macOS runners can need over 10 minutes for the root suite.
+    slow_root = (target.startswith("windows_") or target == "darwin_amd64") and label in ("root-full", "root-base")
+    if slow_root:
         # Let Go emit per-package diagnostics before the outer process deadline.
         argv += ["-timeout=20m"]
     if profile is not None:
@@ -123,7 +124,7 @@ def go_tests(runner, label, cwd, target, policy, profile=None, race=False, requi
             argv += ["-coverpkg=./..."]
     if race:
         argv += ["-race"]
-    result = runner.run(label, argv + ["./..."], cwd=cwd, env=env, timeout=1260 if windows_root else 600)
+    result = runner.run(label, argv + ["./..."], cwd=cwd, env=env, timeout=1260 if slow_root else 600)
     return evaluate_go(result.stdout, inventory, target, policy, required=required)
 
 

@@ -186,7 +186,7 @@ class LoggedRunnerTest(unittest.TestCase):
 
 
 class NativeContextTest(unittest.TestCase):
-    def test_windows_root_go_suites_get_bounded_headroom(self):
+    def test_slow_target_root_go_suites_get_bounded_headroom(self):
         from types import SimpleNamespace
 
         class Runner:
@@ -202,8 +202,11 @@ class NativeContextTest(unittest.TestCase):
         for label, target, deadline, budget in (
             ("root-full", "windows_amd64", ["-timeout=20m"], 1260),
             ("root-base", "windows_arm64", ["-timeout=20m"], 1260),
+            ("root-full", "darwin_amd64", ["-timeout=20m"], 1260),
+            ("root-base", "darwin_amd64", ["-timeout=20m"], 1260),
             ("example-full", "windows_arm64", [], 600),
-            ("root-full", "darwin_amd64", [], 600),
+            ("example-full", "darwin_amd64", [], 600),
+            ("root-full", "darwin_arm64", [], 600),
             ("root-full", "linux_amd64", [], 600),
         ):
             with self.subTest(label=label, target=target):
