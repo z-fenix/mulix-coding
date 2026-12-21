@@ -309,6 +309,12 @@ func (p archivePlan) summary(s flow.State, triage string) string {
 		}
 		fmt.Fprintf(&out, "- #%s %s\n", m.Number, title)
 	}
+	if len(s.OwedPayments) > 0 {
+		out.WriteString("\nSuites that did not run before the merge and passed after it:\n\n")
+		for _, paid := range s.OwedPayments {
+			fmt.Fprintf(&out, "- %s\n", paid)
+		}
+	}
 	switch {
 	case p.Triage == nil:
 		out.WriteString("\nFollow-ups: none; the review deferred no findings.\n")

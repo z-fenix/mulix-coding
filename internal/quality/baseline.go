@@ -368,6 +368,9 @@ func RunBaseline(ctx context.Context, p Project, c Contract, policy Policy, reco
 	}
 	failing := map[string][]TestRef{}
 	for _, s := range final.Suites {
+		if s.Owed != nil {
+			continue
+		}
 		names := s.unwaived(nil)
 		if s.Format == KarateFormat && len(names) > 0 {
 			run.Skipped = append(run.Skipped, fmt.Sprintf("suite %s: Karate scenarios belong to the change", s.ID))

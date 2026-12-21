@@ -221,6 +221,9 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 	if n := len(s.BaselineWaivers); n > 0 {
 		fmt.Printf("Void: %d baseline waiver(s); a failure that remains needs a new decision.\n", n)
 	}
+	if n := len(s.OwedSuites); n > 0 {
+		fmt.Printf("Void: %d decision(s) to owe a suite; a suite whose environment is still missing needs a new one.\n", n)
+	}
 	fmt.Printf("Retire: final verification, whole-change review and prepared integration.\ntoken: %s\n", token)
 }
 

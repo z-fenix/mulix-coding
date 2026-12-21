@@ -335,6 +335,12 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 		if actual.ID != suite.ID || actual.CWD != suite.CWD || actual.Format != suite.Format || !slices.Equal(actual.Command, suite.Command) {
 			return fmt.Errorf("verification suite does not match current policy: %s", suite.ID)
 		}
+		if actual.Owed != nil {
+			if !slices.ContainsFunc(OwedInForce(policy, p.Owed), actual.Owed.same) {
+				return fmt.Errorf("verification left out suite %s on a decision that no longer holds; run mulix verify again", suite.ID)
+			}
+			continue
+		}
 		if err := checkScopeRecorded(suite, actual); err != nil {
 			return err
 		}
@@ -449,6 +455,10 @@ func Summary(r RunRecord) string {
 		fmt.Fprintf(&b, "- Reason: %s\n", r.Reason)
 	}
 	for _, s := range r.Suites {
+		if s.Owed != nil {
+			fmt.Fprintf(&b, "- Suite %s: owed, not run: %s\n  - Command: %q (cwd %s)\n  - Preflight: %s\n", s.ID, s.Owed.Reason, s.Command, s.CWD, oneLine(s.Owed.Preflight))
+			continue
+		}
 		if s.notApplicable() {
 			fmt.Fprintf(&b, "- Suite %s: not applicable: %s", s.ID, s.ScopeReason)
 		} else {

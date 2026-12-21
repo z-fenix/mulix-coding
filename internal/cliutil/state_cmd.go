@@ -68,6 +68,9 @@ func newStateShowCmd() *cobra.Command {
 			if n := len(final.UsedWaivers()); n > 0 {
 				result += fmt.Sprintf(" with %d waived failure(s)", n)
 			}
+			if n := len(final.OwedSuites()); n > 0 {
+				result += fmt.Sprintf(" without %d owed suite(s)", n)
+			}
 		}
 		fmt.Printf("verify_result: %s (failures: %d)\n", result, s.VerifyFailures)
 		if len(s.BaselineWaivers) > 0 {
@@ -75,6 +78,15 @@ func newStateShowCmd() *cobra.Command {
 			for _, line := range quality.DescribeWaivers(r.Root, s.QualityRuns, s.BaselineWaivers) {
 				fmt.Printf("  - %s\n", line)
 			}
+		}
+		if unpaid := unpaidSuites(s); len(unpaid) > 0 {
+			fmt.Printf("owed_suites:   %d (the change archives once they passed on the target branch)\n", len(unpaid))
+			for _, o := range unpaid {
+				fmt.Printf("  - %s\n", describeOwed(r.Root, s, o))
+			}
+		}
+		for _, p := range s.OwedPayments {
+			fmt.Printf("owed_paid:     %s\n", p)
 		}
 		fmt.Printf("archived:      %v\n", s.Archived)
 		showIntegration(s.Integration)
@@ -180,7 +192,11 @@ func newStateTransitionCmd() *cobra.Command {
 				return err
 			}
 			if event == flow.EventArchived && force {
-				return fmt.Errorf("--force cannot archive a change; current verification and integration evidence are required")
+				err := fmt.Errorf("--force cannot archive a change; current verification and integration evidence are required")
+				for _, o := range unpaidSuites(*s) {
+					err = fmt.Errorf("%w\nstill owed: %s", err, describeOwed(store.Root(), *s, o))
+				}
+				return err
 			}
 			if event == flow.EventArchiveFeedback {
 				if force {
@@ -207,7 +223,7 @@ func newStateTransitionCmd() *cobra.Command {
 				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
 					return fmt.Errorf("tracker sync for %s: %w", event, err)
 				}
-				backstop, err := checkRegression(cmd.Context(), store.Root(), *s, proof.ResultOID, proof.MergedAt)
+				backstop, payments, err := checkAfterMerge(cmd.Context(), store.Root(), *s, proof)
 				if err != nil {
 					return err
 				}
@@ -217,7 +233,7 @@ func newStateTransitionCmd() *cobra.Command {
 				updated := *s.Integration
 				updated.Evidence = proof
 				s.Integration = &updated
-				s.Regression = backstop
+				s.Regression, s.OwedPayments = backstop, payments
 			}
 			printGuardReport(report)
 			if !report.Passed() && !force {

@@ -214,13 +214,13 @@ func resultStatus(results map[string]map[string]string, suite, test string) stri
 
 // unexecutedTests lists the asked tests that did not run, each with the
 // criteria it was to prove and, when absent, the names closest to it in its
-// suite, or "" when all ran. A suite that broke is left out: its own error
-// explains its missing results.
+// suite, or "" when all ran. A suite that broke or is owed is left out: its own
+// line explains its missing results.
 func unexecutedTests(r RunRecord, asked []TestRef) string {
 	broken := map[string]bool{}
 	ran := map[string][]TestResult{}
 	for _, s := range r.Suites {
-		broken[s.ID] = s.Error != "" && s.Error != noTestsError(s.ID)
+		broken[s.ID] = s.Error != "" && s.Error != noTestsError(s.ID) || s.Owed != nil
 		ran[s.ID] = s.Tests
 	}
 	criteria := map[[2]string][]string{}
@@ -257,11 +257,17 @@ func acceptanceSummary(r RunRecord) string {
 		return ""
 	}
 	results := suiteResults(r)
+	owed := map[string]bool{}
+	for _, o := range r.OwedSuites() {
+		owed[o.Suite] = true
+	}
 	list := func(entries []AcceptanceEntry, statuses bool) string {
 		var tests []string
 		for _, e := range entries {
 			test := fmt.Sprintf("`%s` `%s`", e.Suite, e.Test)
-			if statuses {
+			if statuses && owed[e.Suite] {
+				test += " not run, its suite is owed"
+			} else if statuses {
 				test += " " + resultStatus(results, e.Suite, e.Test)
 			}
 			if e.Unregistered {
@@ -279,11 +285,15 @@ func acceptanceSummary(r RunRecord) string {
 			continue
 		}
 		done[e.Criterion] = true
+		mapped := slices.DeleteFunc(slices.Clone(r.Acceptance), func(o AcceptanceEntry) bool { return o.Criterion != e.Criterion })
 		if passing := passingTests(r, results, e.Criterion); len(passing) != 0 {
-			fmt.Fprintf(&b, "- %s: pass (%s)\n", e.Criterion, list(passing, false))
+			line := list(passing, false)
+			if unrun := slices.DeleteFunc(mapped, func(o AcceptanceEntry) bool { return !owed[o.Suite] }); len(unrun) != 0 {
+				line += "; " + list(unrun, true)
+			}
+			fmt.Fprintf(&b, "- %s: pass (%s)\n", e.Criterion, line)
 			continue
 		}
-		mapped := slices.DeleteFunc(slices.Clone(r.Acceptance), func(o AcceptanceEntry) bool { return o.Criterion != e.Criterion })
 		fmt.Fprintf(&b, "- %s: no passing mapped test (%s)\n", e.Criterion, list(mapped, true))
 	}
 	return b.String()

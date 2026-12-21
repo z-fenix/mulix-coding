@@ -40,6 +40,8 @@ type Project struct {
 	// Waivers are the human's recorded waivers of failures the change's base
 	// commit has too (ADR 0015).
 	Waivers []BaselineWaiver
+	// Owed are the suites a human let the change merge without (ADR 0017).
+	Owed []OwedSuite
 }
 type Criterion struct {
 	ID          string `yaml:"id" json:"id"`
@@ -85,6 +87,8 @@ type Contract struct {
 	included []TestRef
 	// The waivers the final run may pass on (ADR 0015).
 	waivers []BaselineWaiver
+	// The suites the final run leaves out (ADR 0017).
+	owed []OwedSuite
 }
 type testMatrix struct {
 	Tasks       []Task `yaml:"tasks"`
@@ -100,6 +104,10 @@ type Suite struct {
 	Karate         *KaratePolicy `yaml:"karate,omitempty" json:"karate,omitempty"`
 	// Impact marks a suite that selects its tests by the change (ADR 0015).
 	Impact *Impact `yaml:"impact,omitempty" json:"impact,omitempty"`
+	// Preflight checks the environment this suite alone needs. Without it a
+	// human may let the change owe the suite until it merged (ADR 0017).
+	// suiteDigest leaves it out: it changes no result.
+	Preflight *Preflight `yaml:"preflight,omitempty" json:"preflight,omitempty"`
 	// regression marks the regression command run as a suite.
 	regression bool
 }
@@ -108,7 +116,8 @@ type Policy struct {
 	// Base names the target branch, e.g. origin/main; the change is compared
 	// with the commit where it left that branch (ADR 0015).
 	Base string `yaml:"base,omitempty" json:"base,omitempty"`
-	// Preflight is declared only in quality.yaml (ADR 0013).
+	// Preflight is declared only in quality.yaml (ADR 0013); a suite may
+	// declare its own.
 	Preflight *Preflight `yaml:"preflight,omitempty" json:"preflight,omitempty"`
 	// Regression is the full backstop a change needs before it archives,
 	// when its final run need not run every test (ADR 0015).
@@ -530,20 +539,8 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 		return p, fmt.Errorf("quality policy needs schema mulix.quality.v1 and at least one suite")
 	}
 	if pf := p.Preflight; pf != nil {
-		if len(pf.Command) == 0 || strings.TrimSpace(pf.Command[0]) == "" {
-			return p, fmt.Errorf("quality policy preflight needs a command argv")
-		}
-		if pf.CWD == "" {
-			pf.CWD = "."
-		}
-		if _, err := SafeDir(root, pf.CWD); err != nil {
-			return p, fmt.Errorf("quality policy preflight: %w", err)
-		}
-		if pf.TimeoutSeconds < 0 || pf.TimeoutSeconds > 1800 {
-			return p, fmt.Errorf("quality policy preflight timeout must be 1..1800 seconds (0 uses %d)", DefaultPreflightTimeout)
-		}
-		if pf.TimeoutSeconds == 0 {
-			pf.TimeoutSeconds = DefaultPreflightTimeout
+		if err := pf.validate(root, "quality policy"); err != nil {
+			return p, err
 		}
 	}
 	if strings.HasPrefix(p.Base, "-") || strings.ContainsAny(p.Base, " \t\r\n") {
@@ -576,6 +573,17 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 			// else must run them all before the change archives.
 			if p.Regression == nil {
 				return p, fmt.Errorf("suite %s declares impact, so the final run need not run every test; %s needs regression: the GitHub workflow, the local command or both that run every test once the change merged", s.ID, PolicyPath)
+			}
+		}
+		if s.Preflight != nil {
+			if s.Format == KarateFormat {
+				return p, fmt.Errorf("suite %s declares a preflight, but Karate scenarios belong to the change and cannot wait until it merged; use the policy's own preflight", s.ID)
+			}
+			if p.Base == "" {
+				return p, fmt.Errorf("suite %s declares a preflight, so %s needs base: the target branch the suite runs on after the merge when a change owes it, e.g. origin/main", s.ID, PolicyPath)
+			}
+			if err := s.Preflight.validate(root, "suite "+s.ID); err != nil {
+				return p, err
 			}
 		}
 		if s.Format == KarateFormat {

@@ -313,6 +313,16 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		if err := quality.RunPreflight(cmd.Context(), p, policy, cmd.ErrOrStderr()); err != nil {
 			return err
 		}
+		// Then the suites that need more than the project does: one whose
+		// environment is missing runs only elsewhere, or later if a human
+		// said so (ADR 0017).
+		missing, err := quality.RunSuitePreflights(cmd.Context(), p, policy, nil, cmd.ErrOrStderr())
+		if err != nil {
+			return err
+		}
+		if contract, err = contract.WithOwed(policy, missing, p.Owed); err != nil {
+			return missingSuitesAdvice(err, initial)
+		}
 	}
 	inputsMatch := func(s *flow.State) bool {
 		return s.Phase == want && !s.Archived && len(s.Amendments) == len(initial.Amendments) && s.SpecPath == p.SpecPath &&
@@ -330,6 +340,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		// The run it replaces is what it may reuse (ADR 0013).
 		if previous, ok := quality.Latest(current.QualityRuns, task, stage); ok && final && !req.fresh {
 			opts.Previous = &previous
+		}
+		if previous, ok := quality.Latest(current.QualityRuns, task, stage); ok && final {
+			current.SuiteFailures = quality.AddSuiteFailures(current.SuiteFailures, previous)
 		}
 		replaceRun(current, pending)
 		if final {
@@ -358,6 +371,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 			// it; the report digest binds it to the receipt (ADR 0009).
 			if mapping, runErr = quality.ParseAcceptanceMap(reviewed); runErr == nil {
 				if runErr = quality.CheckAcceptanceMap(p, contract, mapping); runErr == nil {
+					runErr = contract.CheckOwedMapping(mapping)
+				}
+				if runErr == nil {
 					mapping = contract.MarkUnregistered(initial.QualityRuns, mapping)
 					contract = contract.ForFinal(initial.QualityRuns, mapping)
 				}
@@ -429,6 +445,7 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 		}
 		replaceRun(current, record)
 		if final {
+			current.OwedSuites = quality.RemainingOwed(policy, current.OwedSuites, record)
 			if record.Success {
 				current.VerifyResult = flow.VerifyPass
 			} else {
@@ -446,6 +463,9 @@ func executeQuality(cmd *cobra.Command, change string, task int, stage string, r
 	}
 	if reused := quality.ReusedSuites(record); len(reused) > 0 {
 		fmt.Printf("note: reused %d suite(s) from run %s on the same inputs (%s); mulix verify --fresh runs them again\n", len(reused), opts.Previous.ID, strings.Join(reused, ", "))
+	}
+	for _, o := range record.OwedSuites() {
+		fmt.Printf("note: suite %s did not run, so not every suite passed; the change owes it: %s. %s\n", o.Suite, o.Reason, owedPayoff(policy, o.Suite))
 	}
 	if saveErr != nil {
 		return fmt.Errorf("could not persist execution evidence (previous result remains invalidated): %w", saveErr)

@@ -26,7 +26,10 @@ type SuiteInput struct {
 	SHA256 string `yaml:"sha256" json:"sha256"`
 }
 
+// suiteDigest identifies what a suite runs. Its preflight only says whether it
+// can: declaring one keeps earlier receipts valid (ADR 0017).
 func suiteDigest(s Suite) string {
+	s.Preflight = nil
 	data, err := json.Marshal(s)
 	if err != nil {
 		panic(err) // a Suite holds only strings, numbers and slices of them

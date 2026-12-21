@@ -97,8 +97,9 @@ func (r Regression) suite() Suite {
 // this project's full backstop.
 func (r Regression) definition() string { return suiteDigest(r.suite()) }
 
-// RegressionResult is one run of the regression command on this machine. It
-// keeps only the failing tests.
+// RegressionResult is one run of the regression command, or of an owed suite
+// (ADR 0017), on the target branch on this machine. It keeps only the failing
+// tests.
 type RegressionResult struct {
 	Repository string      `yaml:"repository"`
 	Commit     string      `yaml:"commit"`
@@ -133,7 +134,11 @@ func (r RegressionResult) Broken() string {
 
 func (r RegressionResult) String() string {
 	s := r.Suite
-	line := fmt.Sprintf("regression command on %s, finished %s: exit %d; passed %d, failed %d, skipped %d", r.Commit, r.Finished.Format(time.RFC3339), s.ExitCode, s.Passed, s.Failed, s.Skipped)
+	name := "suite " + s.ID
+	if s.ID == RegressionSuiteID {
+		name = "regression command"
+	}
+	line := fmt.Sprintf("%s on %s, finished %s: exit %d; passed %d, failed %d, skipped %d", name, r.Commit, r.Finished.Format(time.RFC3339), s.ExitCode, s.Passed, s.Failed, s.Skipped)
 	if why := r.Broken(); why != "" {
 		line += "; broke: " + oneLine(why)
 	} else if names := s.unwaived(nil); len(names) > 0 {
@@ -186,6 +191,12 @@ func LocalRegressions(ctx context.Context, root string, policy Policy, merged st
 	if reg == nil || len(reg.Command) == 0 {
 		return nil, nil
 	}
+	return localResults(ctx, root, reg.definition(), merged)
+}
+
+// localResults lists this machine's results of the command definition names
+// on commits that contain merged, the newest first.
+func localResults(ctx context.Context, root, definition, merged string) ([]RegressionResult, error) {
 	repository, err := gitread.Repository(ctx, root)
 	if err != nil {
 		return nil, err
@@ -194,7 +205,6 @@ func LocalRegressions(ctx context.Context, root string, policy Policy, merged st
 	if err != nil {
 		return nil, err
 	}
-	definition := reg.definition()
 	folder := filepath.Dir(regressionPath(dir, repository, merged, definition))
 	entries, err := os.ReadDir(folder)
 	if os.IsNotExist(err) {
@@ -234,13 +244,7 @@ func RunRegression(ctx context.Context, p Project, policy Policy, checkout, merg
 	if reg == nil || len(reg.Command) == 0 {
 		return result, fmt.Errorf("%s declares no regression command, so this machine cannot run the full backstop; wait for the regression workflow instead", PolicyPath)
 	}
-	repository, err := gitread.Repository(ctx, p.Root)
-	if err != nil {
-		return result, err
-	}
-	onTarget := func(head string) error { return regressionCommit(ctx, p.Root, policy.Base, merged, head) }
-	hint := fmt.Sprintf("git worktree add --detach DIR %s", policy.Base)
-	dir, head, err := worktreeAt(ctx, p.Root, checkout, hint, onTarget)
+	target, err := openTarget(ctx, p, policy, checkout, merged)
 	if err != nil {
 		return result, err
 	}
@@ -249,25 +253,8 @@ func RunRegression(ctx context.Context, p Project, policy Policy, checkout, merg
 	if err := RunPreflight(ctx, p, policy, log); err != nil {
 		return result, err
 	}
-	id, err := newRunID()
-	if err != nil {
-		return result, err
-	}
-	result = RegressionResult{Repository: repository, Commit: head, Definition: reg.definition(), Change: p.Change, Started: time.Now().UTC(), Output: filepath.Join(scratch, id)}
-	fmt.Fprintf(log, "full backstop: running the regression command on %s\n", head)
-	result.Suite = executeSuite(ctx, Project{Root: dir, Change: p.Change}, Contract{}, reg.suite(), 0, regressionStage, scratch, id, Snapshot{})
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	result.Finished = time.Now().UTC()
-	if _, after, err := worktreeAt(ctx, p.Root, checkout, hint, onTarget); err != nil || after != head {
-		if err == nil {
-			err = fmt.Errorf("its HEAD moved to %s", after)
-		}
-		return result, fmt.Errorf("check the checkout after the full backstop: %w; nothing was recorded", err)
-	}
-	result.Suite.Tests = slices.DeleteFunc(result.Suite.Tests, func(t TestResult) bool { return t.Status != "fail" })
-	return result, saveRegression(result)
+	fmt.Fprintf(log, "full backstop: running the regression command on %s\n", target.commit)
+	return target.run(ctx, reg.suite(), regressionStage, scratch)
 }
 
 // regressionCommit requires head to contain merged and to be a commit of the

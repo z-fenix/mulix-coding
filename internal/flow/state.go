@@ -166,6 +166,13 @@ type State struct {
 	// the full backstop's failures on the target branch after the merge.
 	RegressionBaseline []quality.BaselineResult `yaml:"regression_baseline,omitempty"`
 	RegressionWaivers  []quality.BaselineWaiver `yaml:"regression_waivers,omitempty"`
+	// OwedSuites are the suites a human let the change merge without, because
+	// their environment was missing, and OwedPayments the passes after the
+	// merge that archive needs of them (ADR 0017). SuiteFailures names the
+	// suites that failed in a final run: those cannot be owed on that content.
+	OwedSuites    []quality.OwedSuite    `yaml:"owed_suites,omitempty"`
+	OwedPayments  []quality.OwedPayment  `yaml:"owed_payments,omitempty"`
+	SuiteFailures []quality.SuiteFailure `yaml:"suite_failures,omitempty"`
 	// Regression is the full backstop archive accepted, when the quality
 	// policy declares one (ADR 0015).
 	Regression     *quality.RegressionEvidence `yaml:"regression,omitempty"`
@@ -241,7 +248,7 @@ func (s *State) RememberIntegrationPreparation() {
 func (s *State) invalidateVerification() {
 	s.VerifyResult = VerifyPending
 	// They concern a merge result the change will no longer have.
-	s.RegressionBaseline, s.RegressionWaivers = nil, nil
+	s.RegressionBaseline, s.RegressionWaivers, s.OwedPayments = nil, nil, nil
 	if s.Integration != nil {
 		s.RememberIntegrationPreparation()
 		s.Integration = &integration.State{Target: s.Integration.Target}
@@ -299,7 +306,7 @@ func (s State) CheckLight() error {
 
 // QualityProject supplies the pinned inputs to every quality consumer.
 func (s State) QualityProject(root string) quality.Project {
-	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, ReportPath: s.ReportPath, DesignPath: s.DesignPath, Waivers: s.BaselineWaivers}
+	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, ReportPath: s.ReportPath, DesignPath: s.DesignPath, Waivers: s.BaselineWaivers, Owed: s.OwedSuites}
 	if s.Phase == PhaseArchive {
 		// Only verify-pass checks tracking Issues, so a final run taken after
 		// it may pass on the waivers it confirmed, and on no other.

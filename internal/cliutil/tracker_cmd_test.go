@@ -53,7 +53,7 @@ type fakeHostedIssue struct {
 // the issue but the CLI process exits unsuccessfully before returning its ID.
 func init() {
 	dir := os.Getenv("MULIX_TRACKER_WORKFLOW_FAKE")
-	if dir == "" || os.Args[len(os.Args)-1] == "web-suite" { // a suite of the fixture, not the forge
+	if dir == "" || os.Args[len(os.Args)-1] == "web-suite" || os.Args[len(os.Args)-1] == "environment" { // a suite of the fixture or its preflight, not the forge
 		return
 	}
 	args := os.Args[1:]

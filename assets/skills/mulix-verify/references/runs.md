@@ -16,7 +16,10 @@ run it again after approval.
 
 **`preflight failed`** is not a test result: the environment the project's
 preflight checks (databases, ports, buckets) is not up, and nothing was
-recorded. Fix the environment and run again; never `verify-fail` for it.
+recorded. Fix the environment and run again; never `verify-fail` for it. When it
+names a suite, that suite's own preflight failed, and a human may let the change
+[owe the suite](owed.md). A final run then lists it as `owed, not run`: untested,
+never passed.
 
 **The final run** waits while another final run on this machine holds the
 verification lock and prints who holds it. Let it wait; don't start a second

@@ -51,6 +51,9 @@ func newStatusCmd() *cobra.Command {
 				note = " global-active"
 			}
 			fmt.Printf("%s%-30s phase=%-12s verify_failures=%d%s\n", marker, id, s.Phase, s.VerifyFailures, note)
+			for _, o := range unpaidSuites(s) {
+				fmt.Printf("    owed: %s\n", describeOwed(store.Root(), s, o))
+			}
 		}
 		return resultErr
 	}}

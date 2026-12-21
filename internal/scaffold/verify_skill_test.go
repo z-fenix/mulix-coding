@@ -89,6 +89,32 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 	)
 }
 
+// Only a human lets a change owe a suite, only for a missing environment; the
+// request names what did not run, and archive waits for the suite (ADR 0017).
+func TestOwedSuitesNeedAHumanAndArePaidBeforeArchive(t *testing.T) {
+	texts := mulixSkillTexts(t)
+	const verify, runs = "skills/mulix-verify/SKILL.md", "skills/mulix-verify/references/runs.md"
+	requireSkillText(t, verify, texts[verify], "only a human may [owe it](references/owed.md)")
+	requireSkillText(t, runs, texts[runs], "[owe the suite](owed.md)", "untested, never passed")
+
+	const owed = "skills/mulix-verify/references/owed.md"
+	requireSkillText(t, owed, texts[owed],
+		"**Only a human accepts that, also in an autonomous change.**",
+		"A suite that can run is never owed", "ran and failed on this very content", "every AC needs a test that passes before",
+		"Never report it as every suite passing", "`mulix integration prepare` list them",
+		"## Pay it after the merge", "Archive waits until each owed suite passed", "has no waiver", "Fix it in a new change",
+	)
+	steps := []string{"**Bring the environment up**", "**Ask the human", "`mulix owed accept --suite ID", "`mulix owed run --checkout DIR`", "`mulix state transition archived`"}
+	for i := 1; i < len(steps); i++ {
+		if before, after := strings.Index(texts[owed], steps[i-1]), strings.Index(texts[owed], steps[i]); before < 0 || after < before {
+			t.Errorf("%s should put %q before %q", owed, steps[i-1], steps[i])
+		}
+	}
+
+	const archive = "skills/mulix-archive/SKILL.md"
+	requireSkillText(t, archive, texts[archive], "each `Not run before the merge` line of `integration prepare`", "references/owed.md#pay-it-after-the-merge", "there is no forced archive")
+}
+
 // Only a spec gap, a standards breach with an effect, or an unresolved
 // constitution gate blocks; every other breach is deferred (ADR 0016).
 func TestReviewBlocksOnlyOnSpecGapsAndHarmfulBreaches(t *testing.T) {
