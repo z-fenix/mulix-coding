@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -254,5 +255,133 @@ func TestDeclaredPlanOwesNothing(t *testing.T) {
 	var missing *MissingSuitesError
 	if _, err := legacy.WithOwed(f.policy, []MissingSuite{{Suite: "web", Err: errors.New("down")}}, []OwedSuite{{Suite: "web"}}); !errors.As(err, &missing) {
 		t.Fatalf("a declared plan's run left a suite out: %v", err)
+	}
+}
+
+// After the merge the owed suites run whole on the target branch. A pass pays;
+// a failure is kept as seen; a missing environment records nothing.
+func TestOwedSuitesRunOnTheMergeResult(t *testing.T) {
+	f := newRegressionFixture(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	preflight := func(mode string) *Preflight {
+		return &Preflight{Command: []string{exe, "-test.run=^TestQualityProcess$", "--", mode}, CWD: ".", TimeoutSeconds: 10}
+	}
+	f.setPolicy(func(p *Policy) { p.Suites[1].Preflight, p.Suites[2].Preflight = preflight("pass"), preflight("fail") })
+	run := func(checkout string, suites ...string) (OwedRun, error) {
+		t.Helper()
+		return RunOwed(t.Context(), f.p, f.policy, suites, checkout, f.merged, t.TempDir(), t.Output())
+	}
+	kept := func(suite, merged string) []RegressionResult {
+		t.Helper()
+		got, err := SuiteResults(t.Context(), f.p.Root, f.policy, suite, merged)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if _, err := run(f.checkout, "legacy"); err == nil || !strings.Contains(err.Error(), "does not contain the change's merge result "+f.merged) {
+		t.Fatalf("an owed suite ran before the merge: %v", err)
+	}
+	f.print("legacy", "merged", results("old#Calendar fail", "old#Clock pass"), results("old#Calendar pass", "old#Clock skip"))
+	got, err := run(f.mergedDir, "legacy", "gate")
+	if err != nil || got.Commit != f.merged || len(got.Results) != 1 || len(got.Missing) != 1 || got.Missing[0].Suite != "gate" {
+		t.Fatalf("owed run = %+v, %v", got, err)
+	}
+	if _, paid := got.Results[0].Payment(); paid || len(kept("legacy", f.merged)) != 1 || len(kept("gate", f.merged)) != 0 {
+		t.Fatalf("a failure paid, or a suite that did not run was recorded: %+v", got.Results[0])
+	}
+
+	if got, err = run(f.mergedDir, "legacy"); err != nil || len(got.Results) != 1 {
+		t.Fatalf("owed run = %+v, %v", got, err)
+	}
+	payment, paid := got.Results[0].Payment()
+	if want := "`legacy` passed on " + f.merged + ": passed 1, skipped 1"; !paid || payment.String() != want || !payment.Pays(f.policy, "legacy") || payment.Pays(f.policy, "gate") {
+		t.Fatalf("payment = %v %q, want %q", paid, payment, want)
+	}
+	if received := f.received("legacy", "merged"); len(received) != 2 || received[1] != `tests="" waived=""` {
+		t.Fatalf("the suite did not run whole: %q", received)
+	}
+
+	// The result serves what the commit contains, and nothing later.
+	later := f.commit(f.merged)
+	if len(kept("legacy", f.merged)) == 0 || len(kept("legacy", later)) != 0 {
+		t.Fatalf("results = %+v, for a later merge %+v", kept("legacy", f.merged), kept("legacy", later))
+	}
+	for commit, want := range map[string]bool{f.merged: true, later: false} {
+		if covers, err := Covers(t.Context(), f.p.Root, commit, payment.Commit); err != nil || covers != want {
+			t.Fatalf("the payment covers %s = %v, %v", commit, covers, err)
+		}
+	}
+	backstop := BackstopPayment("legacy", RegressionEvidence{Commit: later})
+	if all := AddPayment(AddPayment(nil, payment), backstop); len(all) != 1 || all[0].Commit != later || !strings.Contains(all[0].String(), "with the full backstop") || all[0].Pays(f.policy, "legacy") {
+		t.Fatalf("payments = %+v", all)
+	}
+	if _, err := SuiteResults(t.Context(), f.p.Root, f.policy, "gone", f.merged); err == nil {
+		t.Fatal("a suite the policy lacks has results")
+	}
+
+	// A suite that changes its checkout proves nothing about the commit.
+	litter := filepath.Join(f.mergedDir, "litter.txt")
+	t.Setenv("MULIX_QUALITY_LITTER", litter)
+	if _, err := run(f.mergedDir, "legacy"); err == nil || !strings.Contains(err.Error(), "check the checkout after suite legacy") || !strings.Contains(err.Error(), "nothing was recorded") {
+		t.Fatalf("a littered checkout was recorded: %v", err)
+	}
+	t.Setenv("MULIX_QUALITY_LITTER", "")
+	if err := os.Remove(litter); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another definition is another suite; the project's preflight comes first.
+	f.policy.Suites[1].TimeoutSeconds++
+	if payment.Pays(f.policy, "legacy") || len(kept("legacy", f.merged)) != 0 {
+		t.Fatal("a result outlived the suite's definition")
+	}
+	f.policy.Preflight = preflight("fail")
+	var down *PreflightError
+	if _, err := run(f.mergedDir, "legacy"); !errors.As(err, &down) {
+		t.Fatalf("owed suites ran without the project's environment: %v", err)
+	}
+	f.policy.Suites[1].Impact = &Impact{Paths: []string{"web/**"}}
+	if !PaidByBackstop(f.policy, "legacy") || PaidByBackstop(f.policy, "gate") || PaidByBackstop(f.policy, "gone") {
+		t.Fatal("only a suite that selects by impact is paid by the full backstop")
+	}
+}
+
+func TestOwedDecisionNeedsAReasonAndACleanRecord(t *testing.T) {
+	f, _ := owedFixture(t)
+	c := mustLoadQualityContract(t, f.p)
+	first, err := NewOwedSuite(c, f.policy, []AcceptanceEntry{provenByUnit}, nil, nil, "now", "web", "no browser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.policy.Suites[0].Preflight = f.policy.Suites[1].Preflight
+	for name, tc := range map[string]struct {
+		suite, reason, want string
+		mapping             []AcceptanceEntry
+		owed                []OwedSuite
+		failures            []SuiteFailure
+	}{
+		"unknown suite": {suite: "gone", reason: "x", want: `no suite "gone"`},
+		"blank reason":  {suite: "web", reason: " \n", want: "needs --reason"},
+		"failed here":   {suite: "web", reason: "no browser", want: "in final run r1", failures: []SuiteFailure{{Suite: "web", Source: "now", Run: "r1"}}},
+		"sole proof":    {suite: "web", reason: "no browser", want: "no other suite would prove AC-001", mapping: []AcceptanceEntry{provenByWeb}},
+		"both owed":     {suite: "unit", reason: "no toolchain", want: "no other suite would prove AC-001", mapping: []AcceptanceEntry{provenByUnit, provenByWeb}, owed: []OwedSuite{first}},
+	} {
+		if _, err := NewOwedSuite(c, f.policy, tc.mapping, tc.owed, tc.failures, "now", tc.suite, tc.reason); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error = %v, want %q", name, err, tc.want)
+		}
+	}
+	f.policy.Suites[1].Preflight = nil
+	if _, err := NewOwedSuite(c, f.policy, nil, nil, nil, "now", "web", "no browser"); err == nil || !strings.Contains(err.Error(), "declares no preflight") {
+		t.Errorf("a suite without a preflight can be owed: %v", err)
+	}
+	// A failure on other content does not count against the suite.
+	f.policy.Suites[1].Preflight = f.policy.Suites[0].Preflight
+	if _, err := NewOwedSuite(c, f.policy, []AcceptanceEntry{provenByUnit}, nil, []SuiteFailure{{Suite: "web", Source: "before", Run: "r1"}}, "now", "web", "no browser"); err != nil {
+		t.Errorf("an old failure blocks the decision: %v", err)
 	}
 }
