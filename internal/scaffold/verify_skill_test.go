@@ -56,6 +56,7 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 		"only inside the `mulix-review` fence", // report edits stale the receipt
 		"references/runs.md",                   // disclosed run mechanics
 		"only a human may waive",               // baseline waivers (ADR 0015)
+		"Only a human may choose",              // after a second blocked review
 		"references/waivers.md",                // the record before the question
 		"#evidence-before-claims",              // embedded verification-before-completion rule
 	)
@@ -81,6 +82,8 @@ func TestVerifySkillTestsBeforeReviewAndReturnsBlocksToBuild(t *testing.T) {
 	requireSkillText(t, ref, verdict,
 		"**Blocking finding**", "**Deferred**", "behavior beyond the spec", "amendment",
 		"waiver", "spec: AC-", "second blocked review",
+		// A human decides after it, and mulix waits for that (ADR 0015).
+		"mulix review --decide fix --reason", "mulix review --decide waive --reason", "never your own", "also in an autonomous change",
 	)
 }
 

@@ -150,20 +150,22 @@ var Table = []Transition{
 		Event:     EventVerifyFail,
 		From:      PhaseVerify,
 		To:        PhaseBuild,
-		GuardRefs: []string{"verification-failed"},
+		GuardRefs: []string{"verification-failed", "blocked-review-decided"},
 		Effect: func(s *State) {
 			s.VerifyFailures++
 			s.invalidateVerification()
+			s.useReviewDecision()
 		},
 	},
 	{
 		Event:     EventVerifyFail,
 		From:      PhaseArchive,
 		To:        PhaseBuild,
-		GuardRefs: []string{"verification-failed"},
+		GuardRefs: []string{"verification-failed", "blocked-review-decided"},
 		Effect: func(s *State) {
 			s.VerifyFailures++
 			s.invalidateVerification()
+			s.useReviewDecision()
 			s.ArchiveConfirmation = ArchivePending
 		},
 	},
@@ -171,9 +173,10 @@ var Table = []Transition{
 		Event:     EventArchiveFeedback,
 		From:      PhaseArchive,
 		To:        PhaseBuild,
-		GuardRefs: []string{"feedback-target-confirmed"},
+		GuardRefs: []string{"feedback-target-confirmed", "blocked-review-decided"},
 		Effect: func(s *State) {
 			s.invalidateVerification()
+			s.useReviewDecision()
 			s.ArchiveConfirmation = ArchivePending
 		},
 	},

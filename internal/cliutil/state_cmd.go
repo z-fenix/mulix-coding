@@ -95,6 +95,10 @@ func newStateShowCmd() *cobra.Command {
 		}
 		if b := s.ReviewBlocked; b != nil && !s.Archived {
 			fmt.Println("review_blocked: recorded (the findings are in the report; validity checked at the guard)")
+			fmt.Printf("  round:       %s\n", describeRounds(b))
+			if b.Decision != nil {
+				fmt.Printf("  decision:    %s\n", describeDecision(*b.Decision))
+			}
 		}
 		if a := s.LatestAmendment(); a != nil {
 			fmt.Printf("amendments:    %d (latest %s -> %s; reason: %q; retired runs: %d)\n", len(s.Amendments), a.From, a.To, a.Reason, len(a.RetiredRuns))

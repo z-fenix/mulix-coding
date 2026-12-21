@@ -78,6 +78,11 @@ func (s *State) BeginAmendment(a Amendment) {
 	// Every amendment returns to tasks or earlier, where the plan is made again.
 	s.SingleTask = false
 	s.RetireReviewApproval()
+	if s.ReviewBlocked != nil {
+		b := *s.ReviewBlocked
+		b.Round, b.Decision, b.Amended = 0, nil, true
+		s.ReviewBlocked = &b
+	}
 	s.invalidateVerification()
 	s.ArchiveConfirmation = ArchivePending
 	if a.To == PhaseSpecify || a.To == PhaseDesign {

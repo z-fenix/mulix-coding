@@ -61,11 +61,18 @@ type ReviewBlock struct {
 	Verdict string        `yaml:"verdict,omitempty" json:"verdict,omitempty"`
 	// Revision is the Git commit checked out when the verdict was recorded,
 	// the starting point of the incremental re-review. Empty outside Git.
-	Revision string    `yaml:"revision,omitempty" json:"revision,omitempty"`
-	Reviewer string    `yaml:"reviewer,omitempty" json:"reviewer,omitempty"`
-	Axes     []string  `yaml:"axes,omitempty" json:"axes,omitempty"`
-	Blocking []string  `yaml:"blocking,omitempty" json:"blocking,omitempty"`
-	At       time.Time `yaml:"at" json:"at"`
+	Revision string   `yaml:"revision,omitempty" json:"revision,omitempty"`
+	Reviewer string   `yaml:"reviewer,omitempty" json:"reviewer,omitempty"`
+	Axes     []string `yaml:"axes,omitempty" json:"axes,omitempty"`
+	Blocking []string `yaml:"blocking,omitempty" json:"blocking,omitempty"`
+	// Round counts the reviews in a row that blocked the change; read it with
+	// Rounds. From the second on, Decision is the human's (ADR 0015).
+	Round    int             `yaml:"round,omitempty" json:"round,omitempty"`
+	Decision *ReviewDecision `yaml:"decision,omitempty" json:"decision,omitempty"`
+	// Amended marks that an amendment answered the block: the findings stay
+	// for the work to come, and the count starts over.
+	Amended bool      `yaml:"amended,omitempty" json:"amended,omitempty"`
+	At      time.Time `yaml:"at" json:"at"`
 }
 
 // BlockedVerdict reads the report's blocked verdict that block records. It

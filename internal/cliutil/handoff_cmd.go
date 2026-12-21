@@ -25,6 +25,14 @@ type handoffBlockedReview struct {
 	// content cannot be read for comparison.
 	Status string `json:"status"`
 	Note   string `json:"note,omitempty"`
+	// Round counts the reviews in a row that blocked the change. From the
+	// second on a human decides how it goes on; AwaitsDecision holds until
+	// Decision records it (ADR 0015).
+	Round          int                     `json:"round"`
+	AwaitsDecision bool                    `json:"awaits_decision,omitempty"`
+	Decision       *quality.ReviewDecision `json:"decision,omitempty"`
+
+	record *quality.ReviewBlock
 }
 
 type handoffView struct {
@@ -137,7 +145,7 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 			return v
 		}
 		v.Next = "Active task evidence and closure agree locally. Advance with mulix state transition build-complete; it runs the guard itself."
-		if b := v.ReviewBlocked; b != nil && b.Status == "unfixed" {
+		if b := v.ReviewBlocked; b != nil && b.Status == "unfixed" && !b.record.Waived() {
 			v.Next = fmt.Sprintf("Fix the %s from the blocked review in one batch, under the tasks that own them, and take their receipts before build-complete.", blockingCount(b))
 		}
 	case flow.PhaseVerify:
@@ -159,7 +167,8 @@ func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
 	if b == nil {
 		return nil
 	}
-	view := &handoffBlockedReview{Reviewer: b.Reviewer, Revision: b.Revision, Axes: b.Axes, Blocking: b.Blocking, Status: "unfixed"}
+	view := &handoffBlockedReview{Reviewer: b.Reviewer, Revision: b.Revision, Axes: b.Axes, Blocking: b.Blocking, Status: "unfixed",
+		Round: b.Rounds(), AwaitsDecision: b.AwaitsDecision(), Decision: b.Decision, record: b}
 	p := s.QualityProject(root)
 	// The findings live in the report; state binds them by digest.
 	if v, err := quality.BlockedVerdict(p, b); err == nil {
@@ -194,6 +203,14 @@ func blockingCount(b *handoffBlockedReview) string {
 func nextAfterBlockedReview(v *handoffView) {
 	b := v.ReviewBlocked
 	if b == nil {
+		return
+	}
+	if b.AwaitsDecision {
+		v.Next = "Stop: " + b.record.CheckDecided().Error() + "."
+		return
+	}
+	if b.record.Waived() {
+		v.Next = nextOnDecision(b.record)
 		return
 	}
 	if b.Status == "unfixed" {
@@ -254,10 +271,18 @@ func printHandoff(w io.Writer, v handoffView) error {
 			default:
 				fmt.Fprintf(&out, " (%s)\n", b.Status)
 			}
+			fmt.Fprintf(&out, "  round: %s\n", describeRounds(b.record))
+			if b.Decision != nil {
+				fmt.Fprintf(&out, "  decision: %s\n", describeDecision(*b.Decision))
+			}
 			if len(b.Axes) > 0 {
 				fmt.Fprintf(&out, "  axes: %s\n", strings.Join(b.Axes, ", "))
 			}
-			for _, finding := range b.Blocking {
+			findings := b.Blocking
+			if len(findings) == 0 && b.Decision != nil {
+				findings = b.Decision.Waived // the report already moved them
+			}
+			for _, finding := range findings {
 				fmt.Fprintf(&out, "  - %s\n", finding)
 			}
 			if b.Note != "" {

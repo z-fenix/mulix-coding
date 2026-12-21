@@ -71,6 +71,7 @@ var checksByName = map[string]checkFunc{
 	"feedback-target-confirmed": func(_ string, s flow.State) Result {
 		return qualityResult("feedback-target-confirmed", checkFeedbackTarget(s))
 	},
+	"blocked-review-decided":        checkReviewDecided,
 	"acceptance-criteria-present":   checkAcceptanceCriteria,
 	"acceptance-matrix-complete":    checkAcceptanceMatrix,
 	"verification-evidence-current": checkVerificationEvidence,
@@ -381,12 +382,24 @@ func checkVerifyResultFail(root string, s flow.State) Result {
 		if err == nil {
 			err = quality.ValidateBlockedReview(p, c, s.ReviewBlocked)
 		}
+		if err == nil && s.ReviewBlocked.Waived() {
+			err = fmt.Errorf("the human waived the blocking findings (%q): move them to deferred and record the approval with mulix review, or record the human's new choice with mulix review --decide fix", s.ReviewBlocked.Decision.Reason)
+		}
 		if err == nil {
 			return Result{Name: "verification-failed", Pass: true}
 		}
 		next = err.Error()
 	}
 	return Result{Name: "verification-failed", Pass: false, Next: next}
+}
+
+// checkReviewDecided keeps a change whose re-review still blocks out of build
+// until a human decided how it goes on (ADR 0015). Forcing recovery cannot
+// stand in for that decision, which one command records.
+func checkReviewDecided(_ string, s flow.State) Result {
+	r := qualityResult("blocked-review-decided", s.ReviewBlocked.CheckDecided())
+	r.BlocksRecovery = !r.Pass
+	return r
 }
 
 // checkArchiveConfirmed asks for the human's archive choice only where no
