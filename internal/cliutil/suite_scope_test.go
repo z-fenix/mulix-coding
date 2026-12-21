@@ -103,7 +103,7 @@ func TestFinalRunReportsSuiteScopes(t *testing.T) {
 
 	web(webNone)
 	out := qualityCommand(t, "verify")
-	const notApplicable = "- Suite web: not applicable: no change under web/\n"
+	const notApplicable = "- Suite web: not applicable: no change under web/; took "
 	if !strings.Contains(out, notApplicable) || !strings.Contains(reportText(), notApplicable) || strings.Count(out, "; passed ") != 1 {
 		t.Fatalf("the run counts a suite that tested nothing:\n%s", out)
 	}
@@ -128,7 +128,7 @@ func TestFinalRunReportsSuiteScopes(t *testing.T) {
 		{webWhole, "  - Scope: whole: shared code changed\n"},
 	} {
 		web(tc.line, webApp)
-		if out := qualityCommand(t, "verify"); !strings.Contains(out, "- Suite web: exit 0; passed 1, failed 0, skipped 0\n"+tc.want) {
+		if out := qualityCommand(t, "verify"); !strings.Contains(out, "- Suite web: exit 0; passed 1, failed 0, skipped 0; took ") || !strings.Contains(out, tc.want) {
 			t.Fatalf("the run lost its scope:\n%s", out)
 		}
 	}

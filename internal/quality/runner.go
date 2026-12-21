@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,6 +72,15 @@ type SuiteResult struct {
 	// Owed marks a suite the final run left out because its environment is
 	// missing and a human let the change owe it (ADR 0017). It has no result.
 	Owed *OwedSuite `yaml:"owed,omitempty" json:"owed,omitempty"`
+	// Seconds is how long the suite took, to a tenth and at least that (ADR
+	// 0017); a reused result keeps the time of the run it came from. Zero
+	// when it is not known: an owed suite, or a receipt from before.
+	Seconds float64 `yaml:"seconds,omitempty" json:"seconds,omitempty"`
+}
+
+// tookSeconds is a suite's duration as its result keeps it.
+func tookSeconds(d time.Duration) float64 {
+	return max(0.1, math.Round(d.Seconds()*10)/10)
 }
 
 // passed reports whether nothing in the suite's result fails the run: every
@@ -283,8 +293,10 @@ func stoppedEarly(data []byte) bool {
 	return false
 }
 
-func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int, stage, scratch, runID string, snapshot Snapshot) SuiteResult {
-	r := SuiteResult{ID: s.ID, Command: append([]string(nil), s.Command...), CWD: s.CWD, Format: s.Format, ExitCode: -1}
+func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int, stage, scratch, runID string, snapshot Snapshot) (r SuiteResult) {
+	started := time.Now()
+	defer func() { r.Seconds = tookSeconds(time.Since(started)) }()
+	r = SuiteResult{ID: s.ID, Command: append([]string(nil), s.Command...), CWD: s.CWD, Format: s.Format, ExitCode: -1}
 	fail := func(err error) SuiteResult { r.Error = err.Error(); return r }
 	if err := os.MkdirAll(scratch, 0700); err != nil {
 		return fail(err)

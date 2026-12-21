@@ -44,7 +44,7 @@ specify → [design] → tasks → build → verify → archive
 | specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open, then writes once with no separate shared-understanding check; the agent decides the classification and other bookkeeping itself and lists them under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
 | tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded change one task delivers writes no card (`tasks-complete --single-task`: the spec is Task 1 and its Issue the ticket); a bounded local plan self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir`, none for a single task |
-| build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd`, RED and GREEN through `mulix test run`, one ledger line, a commit; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it | code, tests and the `sdd/issues/` ledger |
+| build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd`, RED and GREEN through `mulix test run`, one ledger line, a commit; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it; the documents the change affects are updated before it leaves build | code, tests and the `sdd/issues/` ledger |
 | verify  | acceptance mapping, then one `two-axis-review` (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when a re-review blocks again | `report_path` and current verification receipt |
 | archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, pass each owed suite after it, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
 
@@ -709,7 +709,8 @@ holder. A retry on unchanged inputs after a final run that did not pass reuses
 the suites it executed and passed, reruns the rest, and marks a suite that
 failed before and passes now as unstable; `--fresh` reruns everything. The
 report keeps these runs in its `## Quality runs` section: the latest in full,
-each earlier run on one line.
+with the time each suite took (a reused suite keeps its original time), and each
+earlier run on one line.
 
 - `spec.md`: the spec Issue itself
   ([ADR 0009](docs/adr/0009-matt-shaped-issues-and-acceptance-mapping.md)). Its H1

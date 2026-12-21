@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,8 +81,14 @@ func TestFinalRunReusesSuitesPassedOnTheSameInputs(t *testing.T) {
 	if got := ReusedSuites(second); len(got) != 1 || got[0] != "steady" {
 		t.Fatalf("reused suites = %v", got)
 	}
+	// The receipt and the report say how long each suite took; a reused one
+	// keeps its original time.
+	took := suiteByID(t, first, "steady").Seconds
+	if took < 0.1 || steady.Seconds != took || flaky.Seconds < 0.1 {
+		t.Fatalf("steady took %v and is reported as %v, flaky as %v", took, steady.Seconds, flaky.Seconds)
+	}
 	summary := Summary(second)
-	for _, want := range []string{"- Suite steady: exit 0; passed 1, failed 0, skipped 0 (reused from run " + first.ID, "  - Unstable: failed in run " + first.ID + " on the same inputs\n"} {
+	for _, want := range []string{fmt.Sprintf("- Suite steady: exit 0; passed 1, failed 0, skipped 0; took %.1fs (reused from run %s", took, first.ID), "  - Unstable: failed in run " + first.ID + " on the same inputs\n"} {
 		if !strings.Contains(summary, want) {
 			t.Fatalf("summary lacks %q:\n%s", want, summary)
 		}

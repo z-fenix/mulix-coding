@@ -227,7 +227,7 @@ func TestFinalRunRecordsEachSuitesScope(t *testing.T) {
 	if err != nil || r.Base != strings.TrimSpace(string(base)) {
 		t.Fatalf("recorded base %q, want %s (%v)", r.Base, base, err)
 	}
-	summary := Summary(r)
+	summary := withoutTimes(Summary(r))
 	for _, want := range []string{"- Base: " + r.Base + "\n", "- Suite unit: exit 0; passed 1, failed 0, skipped 0\n", "- Suite web: not applicable: no change under web/\n"} {
 		if !strings.Contains(summary, want) {
 			t.Fatalf("summary lacks %q:\n%s", want, summary)
@@ -241,7 +241,7 @@ func TestFinalRunRecordsEachSuitesScope(t *testing.T) {
 	if r, err = f.final(RunOptions{}, nil); err != nil || suiteByID(t, r, "web").Scope != ScopeSelected {
 		t.Fatalf("selected run: %v %+v", err, r)
 	}
-	if summary = Summary(r); !strings.Contains(summary, "- Suite web: exit 0; passed 1, failed 0, skipped 0\n  - Scope: selected: web/app.ts\n") {
+	if summary = withoutTimes(Summary(r)); !strings.Contains(summary, "- Suite web: exit 0; passed 1, failed 0, skipped 0\n  - Scope: selected: web/app.ts\n") {
 		t.Fatalf("summary hides the selection:\n%s", summary)
 	}
 	f.print("web", `{"scope":"whole"}`+"\n"+`{"name":"web#App","status":"pass"}`+"\n")
@@ -427,7 +427,7 @@ func TestRetryReusesScopedSuites(t *testing.T) {
 	if got := ReusedSuites(second); !slices.Equal(got, []string{"web (not applicable)"}) {
 		t.Fatalf("reused = %q", got)
 	}
-	if summary := Summary(second); !strings.Contains(summary, "- Suite web: not applicable: no change under web/ (reused from run "+first.ID) {
+	if summary := withoutTimes(Summary(second)); !strings.Contains(summary, "- Suite web: not applicable: no change under web/ (reused from run "+first.ID) {
 		t.Fatalf("summary:\n%s", summary)
 	}
 
