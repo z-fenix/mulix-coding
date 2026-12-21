@@ -16,8 +16,9 @@ import (
 
 // The templates a parser reads: a project's resolution must keep their shape.
 const (
-	specTemplateRel = ".mulix/templates/spec-template.md"
-	taskTemplateRel = ".mulix/templates/issue-task-template.md"
+	specTemplateRel      = ".mulix/templates/spec-template.md"
+	lightSpecTemplateRel = ".mulix/templates/light-spec-template.md"
+	taskTemplateRel      = ".mulix/templates/issue-task-template.md"
 )
 
 func conflictContentID(base, incoming, local []byte) string {
@@ -148,6 +149,8 @@ func templateShapeCheck(rel string) func([]byte) []string {
 	switch managedPathIdentity(rel) {
 	case managedPathIdentity(specTemplateRel):
 		return quality.SpecTemplateProblems
+	case managedPathIdentity(lightSpecTemplateRel):
+		return quality.LightSpecTemplateProblems
 	case managedPathIdentity(taskTemplateRel):
 		return quality.TaskTemplateProblems
 	}

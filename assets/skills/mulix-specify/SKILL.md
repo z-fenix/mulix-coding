@@ -24,23 +24,26 @@ request before writing anything. An empty request is not a feature: ask for one.
   product: its behavior, scope, acceptance and test seams, where the code, an
   ADR or a convention leaves it open. Stop when none is; use stated defaults
   for the rest and record them as assumptions.
-- Decide Mulix's own bookkeeping yourself; never ask it as a question:
+- Decide Mulix's own bookkeeping yourself; never ask it as a question: the
   classification, glossary and ADR edits, docs the change makes stale. List
-  each under the spec's Assumptions; the spec confirmation can overrule them.
+  each with its reason under Assumptions, where the human can overrule it.
 - Update the glossary and ADRs as terms and decisions settle; the hook permits
   the registered domain files in this phase. Add an ADR only for a decision
   that is hard to reverse, surprising without context and a real trade-off.
 - Agree the test seams: the public interfaces acceptance tests will drive.
   Prefer existing seams and the highest one that works.
 - Classify by impact yourself. **bounded**: no change to a public interface,
-  permission boundary, data migration or deployment contract. Otherwise
-  **architectural**; when in doubt, architectural. State it, with the impact
-  that decides it, under Assumptions; the transition below records it.
+  permission boundary, data migration or deployment contract. **light**: also
+  one task delivers it and at most five ACs cover it. Otherwise
+  **architectural**; when in doubt, the higher class.
 - Size the change to merge in five or six tasks; for a larger request, propose
   as a scope question which part ships first as its own change.
-- Once nothing material is open, write the spec. Don't ask separately whether
-  you share an understanding: the spec confirmation below is the confirmation
-  `grilling` waits for, given on the written result.
+- Once nothing material is open, write the spec. Its confirmation below, or a
+  light change's merge, is the shared understanding `grilling` waits for.
+
+**Light change:** write its short spec and leave by `light-ready`, as
+[light changes](../mulix-using/references/light.md#specify) say. The rest of
+this page is for the other two classes.
 
 ## Write the spec
 
@@ -48,11 +51,9 @@ Fill `.mulix/templates/spec-template.md` (or `mulix preset resolve
 spec-template`) at the pinned `spec_path`, keeping its `##` sections in order.
 The file is the spec Issue (H1 title, body below): no HTML comments, local
 paths or record of the questions; the glossary's terms, the project's language.
-Don't interview while writing: the spec records what the questions settled.
 
 - **Title:** `# Spec: <outcome>`, the result the user gets, not the work.
-- **User Stories:** numbered `As a <actor>, I want <capability>, so that
-  <benefit>.`
+- **User Stories:** numbered, each in the template's form.
 - **Acceptance criteria:** `- **AC-001** (US 2) <observable result>`; every
   user story needs one, and none says "matches the implementation".
 - **Implementation Decisions:** module-level decisions and the ADRs they
@@ -74,7 +75,6 @@ mulix state transition design-skipped    # bounded: straight to tasks
 ```
 
 An architectural change uses `spec-complete` instead, which leads to design.
-The guards check the spec's shape, its criteria, the classification and the
-confirmation; whether the spec is complete and valuable still needs review.
+The guards check the spec's form, not whether it is complete and valuable.
 Editing the spec after confirmation needs a new confirmation; once it has left
 specify, it is an amendment.
