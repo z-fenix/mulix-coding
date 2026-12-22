@@ -75,10 +75,10 @@ func retiredBaselines(root string, host Host) ([]string, error) {
 }
 
 // retireHosts removes what retired hosts left behind. A file equal to its
-// baseline is backed up and removed. A locally edited file is kept and
-// reported, but loses its baseline and vendor record, so the host is not
-// found again. An unresolved conflict loses its record but keeps the local
-// file and the conflict material. Nothing for another host is installed.
+// stored or recorded baseline is backed up and removed. A locally edited file
+// is kept and reported, but loses its baseline and vendor record, so the host
+// is not found again. An unresolved conflict loses its record but keeps the
+// local file and the conflict material. Nothing for another host is installed.
 func (r *updateRun) retireHosts(retiring []Host) error {
 	for _, host := range retiring {
 		prefix := managedPathIdentity(host.skillsDir()) + "/"
@@ -89,11 +89,16 @@ func (r *updateRun) retireHosts(retiring []Host) error {
 				r.result.Retained = append(r.result.Retained, rel+" ("+label+": conflict record cleared; local file and conflict material kept)")
 			}
 		}
-		baselines, err := retiredBaselines(r.opts.Root, host)
+		installed, err := retiredBaselines(r.opts.Root, host)
 		if err != nil {
 			return err
 		}
-		for _, rel := range baselines {
+		for rel := range r.state.Files {
+			if strings.HasPrefix(managedPathIdentity(rel), prefix) {
+				installed = append(installed, rel)
+			}
+		}
+		for _, rel := range uniquePaths(installed) {
 			if err := r.retireFile(rel, label); err != nil {
 				return err
 			}
@@ -113,13 +118,13 @@ func (r *updateRun) retireFile(rel, label string) error {
 	if err != nil {
 		return err
 	}
-	base, _, err := readInstalledFile(r.opts.Root, ".mulix/.installed/"+rel)
+	base, hasBase, err := readInstalledFile(r.opts.Root, ".mulix/.installed/"+rel)
 	if err != nil {
 		return err
 	}
 	full := filepath.Join(r.opts.Root, filepath.FromSlash(rel))
 	switch {
-	case exists && bytes.Equal(local, base):
+	case exists && (hasBase && bytes.Equal(local, base) || r.state.recordedVendor(rel, local)):
 		if err := r.preserve(rel); err != nil {
 			return err
 		}
@@ -130,6 +135,9 @@ func (r *updateRun) retireFile(rel, label string) error {
 		r.result.Removed = append(r.result.Removed, rel+" ("+label+")")
 	case exists:
 		r.result.Retained = append(r.result.Retained, rel+" ("+label+", locally modified; kept, no longer managed)")
+	}
+	if !hasBase {
+		return nil
 	}
 	baseFull := baselinePath(r.opts.Root, rel)
 	if err := r.remove(baseFull); err != nil {

@@ -360,8 +360,12 @@ func TestUpdate_SkipsFileWithoutBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.Remove(filepath.Join(".mulix", ".installed", rel)); err != nil {
-		t.Fatal(err)
+	// Such an install has no vendor record either; with one, update knows the
+	// file for an edit of the recorded release.
+	for _, missing := range []string{filepath.Join(".mulix", ".installed", rel), filepath.Join(".mulix", "install-state.json")} {
+		if err := os.Remove(missing); err != nil {
+			t.Fatal(err)
+		}
 	}
 	out, err := runPresetCLI(t, "update")
 	if err == nil {

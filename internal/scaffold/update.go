@@ -1,6 +1,8 @@
 package scaffold
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -207,7 +209,7 @@ func Update(opts UpdateOptions) (result UpdateResult, err error) {
 			return result, err
 		}
 	}
-	obsolete, err := unshippedBaselineFiles(opts.Root, hosts, shipped)
+	obsolete, err := unshippedFiles(opts.Root, hosts, shipped, run.state)
 	if err != nil {
 		return result, err
 	}
@@ -351,15 +353,42 @@ func updateHosts(root string, st *installState) ([]Host, error) {
 	return hosts, nil
 }
 
-// unshippedBaselineFiles derives obsolete paths from actual baseline ownership,
-// not arbitrary files in a skill directory. Errors are not missing baselines.
+// unshippedFiles derives obsolete paths from actual ownership, a stored baseline
+// or a vendor record, not from arbitrary files in a skill directory. A fresh
+// clone has only the records.
+func unshippedFiles(root string, hosts []Host, shipped map[string]bool, st *installState) ([]string, error) {
+	out, err := unshippedBaselineFiles(root, hosts, shipped)
+	if err != nil {
+		return nil, err
+	}
+	for rel := range st.Files {
+		if !shipped[managedMapKey(shipped, rel)] && mulixOwned(rel, hosts) {
+			out = append(out, rel)
+		}
+	}
+	return uniquePaths(out), nil
+}
+
+// uniquePaths sorts paths and drops repeated spellings of one managed path.
+func uniquePaths(paths []string) []string {
+	sort.Strings(paths)
+	seen := map[string]bool{}
+	return slices.DeleteFunc(paths, func(rel string) bool {
+		identity := managedPathIdentity(rel)
+		repeated := seen[identity]
+		seen[identity] = true
+		return repeated
+	})
+}
+
+// unshippedBaselineFiles lists the stored baselines of files this binary no
+// longer ships. Errors are not missing baselines.
 func unshippedBaselineFiles(root string, hosts []Host, shipped map[string]bool) ([]string, error) {
 	baseProbe, err := projectFilePath(root, ".mulix/.installed/.probe")
 	if err != nil {
 		return nil, err
 	}
 	base := filepath.Dir(baseProbe)
-	owned := mulixOwnedDirs(hosts)
 	var out []string
 	err = filepath.WalkDir(base, func(full string, d fs.DirEntry, err error) error {
 		if os.IsNotExist(err) {
@@ -379,15 +408,13 @@ func unshippedBaselineFiles(root string, hosts []Host, shipped map[string]bool) 
 		if !validManagedRel(rel) || shipped[managedMapKey(shipped, rel)] {
 			return nil
 		}
-		for _, dir := range owned {
-			if strings.HasPrefix(managedPathIdentity(rel), managedPathIdentity(dir)+"/") {
-				if !d.Type().IsRegular() {
-					return fmt.Errorf("scaffold: baseline %s is not a regular file", rel)
-				}
-				out = append(out, rel)
-				break
-			}
+		if !mulixOwned(rel, hosts) {
+			return nil
 		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("scaffold: baseline %s is not a regular file", rel)
+		}
+		out = append(out, rel)
 		return nil
 	})
 	if err != nil {
@@ -404,6 +431,15 @@ func mulixOwnedDirs(hosts []Host) []string {
 	return dirs
 }
 
+// mulixOwned reports whether rel lies in a directory mulix manages for hosts.
+func mulixOwned(rel string, hosts []Host) bool {
+	return slices.ContainsFunc(mulixOwnedDirs(hosts), func(dir string) bool {
+		return strings.HasPrefix(managedPathIdentity(rel), managedPathIdentity(dir)+"/")
+	})
+}
+
+// removeObsolete retires a file mulix no longer ships. Without force it deletes
+// only an unmodified local file; once none is left, it clears the records.
 func (r *updateRun) removeObsolete(rel string) (err error) {
 	var completed []string
 	stage := "obsolete local"
@@ -421,38 +457,40 @@ func (r *updateRun) removeObsolete(rel string) (err error) {
 	if err != nil {
 		return err
 	}
-	base, hasBase, err := readInstalledFile(r.opts.Root, ".mulix/.installed/"+rel)
+	_, hasBase, err := readInstalledFile(r.opts.Root, ".mulix/.installed/"+rel)
 	if err != nil {
 		return err
 	}
-	if retired {
-		switch {
-		case !hasBase && !exists:
-			return nil // an ordinary new installation has neither file
-		case hasBase && !r.state.trustedVendor(rel, base, nil), !hasBase && !legacyVendorMatch(rel, local):
-			r.result.Blocked = append(r.result.Blocked, rel+" (retired exporter, unverified vendor bytes; retained even with --force)")
-			return nil
-		case hasBase && exists && string(local) != string(base):
-			r.result.Blocked = append(r.result.Blocked, rel+" (retired exporter, locally modified; retained even with --force)")
-			return nil
-		}
-	} else {
-		// A previous force may have removed L/B before a metadata save failed.
-		// Only a forced ordinary pending retirement may finish in that case.
-		if !hasBase && !(r.opts.Force && hasPending) {
-			return fmt.Errorf("scaffold: obsolete baseline missing for %s", rel)
-		}
-		if exists && !r.opts.Force && retiredReleasedSuperpowersPath(rel) && (string(local) != string(base) || !r.state.trustedVendor(rel, base, nil)) {
-			return r.releaseRetiredFile(rel)
-		}
-		if !r.opts.Force && !r.state.trustedVendor(rel, base, nil) {
-			r.result.Blocked = append(r.result.Blocked, rel+" (obsolete, no trusted baseline; retained)")
-			return nil
-		}
-		if exists && !r.opts.Force && string(local) != string(base) {
-			r.result.Blocked = append(r.result.Blocked, rel+" (obsolete, locally modified; retained)")
-			return nil
-		}
+	base, trusted, err := r.vendorBase(rel, local, exists, nil)
+	if err != nil {
+		return err
+	}
+	old, recorded := r.state.Files[managedMapKey(r.state.Files, rel)]
+	modified := exists && !(trusted && bytes.Equal(local, base))
+	// A record without its content still proves that other bytes are an edit.
+	unverified := !trusted && !recorded
+	switch {
+	case retired && !exists && !hasBase && !recorded:
+		return nil // an ordinary new installation has neither file
+	case retired && modified && unverified:
+		r.result.Blocked = append(r.result.Blocked, rel+" (retired exporter, unverified vendor bytes; retained even with --force)")
+		return nil
+	case retired && modified:
+		r.result.Blocked = append(r.result.Blocked, rel+" (retired exporter, locally modified; retained even with --force)")
+		return nil
+	// A previous force may have removed L/B before a metadata save failed.
+	// Only a forced ordinary pending retirement may finish in that case.
+	case !retired && !hasBase && !recorded && !(r.opts.Force && hasPending):
+		return fmt.Errorf("scaffold: obsolete baseline missing for %s", rel)
+	case !modified || r.opts.Force:
+	case retiredReleasedSuperpowersPath(rel):
+		return r.releaseRetiredFile(rel)
+	case unverified:
+		r.result.Blocked = append(r.result.Blocked, rel+" (obsolete, no trusted baseline; retained)")
+		return nil
+	default:
+		r.result.Blocked = append(r.result.Blocked, rel+" (obsolete, locally modified; retained)")
+		return nil
 	}
 	if err := r.preserve(rel); err != nil {
 		return err
@@ -473,7 +511,6 @@ func (r *updateRun) removeObsolete(rel string) (err error) {
 		completed = append(completed, "vendor baseline removed")
 	}
 	stage = "obsolete metadata"
-	old, recorded := r.state.Files[managedMapKey(r.state.Files, rel)]
 	delete(r.state.Files, managedMapKey(r.state.Files, rel))
 	if hasPending {
 		delete(r.state.Pending, managedMapKey(r.state.Pending, rel))
@@ -488,8 +525,10 @@ func (r *updateRun) removeObsolete(rel string) (err error) {
 		return fmt.Errorf("scaffold: saving obsolete removal for %s: %w", rel, err)
 	}
 	removed := rel
-	if !exists && !hasBase {
+	if !exists && hasPending {
 		removed += " (pending retirement completed; files already absent)"
+	} else if !exists {
+		removed += " (file already absent; records cleared)"
 	}
 	r.result.Removed = append(r.result.Removed, removed)
 	if !retired {
@@ -506,7 +545,7 @@ func (r *updateRun) removeObsolete(rel string) (err error) {
 func (r *updateRun) releaseRetiredFile(rel string) error {
 	baseFull := baselinePath(r.opts.Root, rel)
 	err := r.remove(baseFull)
-	if err == nil {
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		removeEmptyParents(r.opts.Root, filepath.Dir(baseFull))
 		delete(r.state.Files, managedMapKey(r.state.Files, rel))
 		err = r.saveState(r.state)
