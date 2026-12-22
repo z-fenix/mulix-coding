@@ -24,6 +24,7 @@ func carryProject(t *testing.T) Project {
 	fixtureGit(t, p, "init", "-q", "-b", "main")
 	fixtureGit(t, p, "config", "user.name", "Mulix Fixture")
 	fixtureGit(t, p, "config", "user.email", "fixture@example.invalid")
+	fixtureGit(t, p, "config", "core.autocrlf", "false")
 	carryCommit(t, p, "baseline")
 	fixtureGit(t, p, "switch", "-qc", "feature")
 	put(t, p.Root, "own.go", "package fixture\n")

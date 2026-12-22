@@ -252,7 +252,7 @@ func TestSingleTaskNeedsAConfirmedSpecThatIsTheWholePlan(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, filepath.FromSlash(quality.PolicyPath))); err != nil {
 		t.Fatal(err)
 	}
-	refused("no quality policy", quality.PolicyPath)
+	refused("no quality policy", filepath.FromSlash(quality.PolicyPath))
 }
 
 // The confirmation covers the exact spec and cards the human read. Entering

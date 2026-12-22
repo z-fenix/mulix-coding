@@ -23,7 +23,7 @@ func TestApproveBindsTheSpecOfASingleTask(t *testing.T) {
 	}
 	rejectDeliveryCommand(t, "cannot be confirmed as the change's one task yet", "approve")
 	qualityCLIFile(t, root, s.SpecPath, valueSpec)
-	rejectDeliveryCommand(t, quality.PolicyPath, "approve")
+	rejectDeliveryCommand(t, filepath.FromSlash(quality.PolicyPath), "approve")
 	qualityCLIFile(t, root, quality.PolicyPath, issueTaskPolicy)
 
 	out := qualityCommand(t, "approve")
