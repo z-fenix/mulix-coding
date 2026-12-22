@@ -6,13 +6,13 @@
 
 - **内嵌完成前验证纪律。** 将「无新鲜完整验证证据不做完成/通过/修复宣称」的规则写入 `mulix-using/references/shared-rules.md` 的 `## Evidence before claims` 一节，`mulix-verify` 直接链接该节，不再依赖外部子技能。
 - **移除内嵌 superpowers 资源与同步脚本。** 删除 `assets/superpowers/`、`scripts/sync-superpowers.sh` 及 `assets.Superpowers` 嵌入；新初始化的项目只安装 `mulix-*` 阶段技能和内嵌的 Matt Pocock 叶子技能，不再写入 `.mulix/superpowers/`。
-- **移除 `diagnosing-superpowers/` scratch 白名单。** `internal/hook/scratch.go` 不再对所有阶段无条件放行 `diagnosing-superpowers/`；没有 scratch 子目录的阶段（`specify`、`tasks`、`archive`）一律拒绝写入 scratch。
+- **移除 `diagnosing-superpowers/` scratch 白名单。** `internal/hook/scratch.go` 不再对所有阶段无条件放行 `diagnosing-superpowers/`。`specify` 只放行 `verification/`：`mulix-specify` 要求先复现缺陷再写规格，复现脚本写在这里；项目代码在这个阶段仍不能写。`tasks` 和 `archive` 没有 scratch 子目录，一律拒绝写入。
 - **update 平滑清理已有项目。** 保留 `.mulix/superpowers/` 在托管前缀与属主目录中，沿用已有的退役方式：`mulix update` 备份并删除未修改的 7 个退役技能及 `.mulix/superpowers/{LICENSE,VERSION}`；本地修改过或未校验基线的文件保留为项目自有、解除托管并报告，不阻断升级。
 
 ## Considered Options
 
 - **仅退役未引用的 6 个技能，保留 `verification-before-completion` 作为 superpowers 独苗。** 仍需保留 `assets/superpowers/`、`scripts/sync-superpowers.sh`、`.mulix/superpowers/` 和同步测试，为 1 个规则文件背负整套上游打包链路。
-- **继续保留 `diagnosing-superpowers/` 作为通用 scratch 诊断目录。** 该目录专为已退役的 `diagnosing-superpowers` 技能开设，留着等于给所有阶段（含本不应写 scratch 的 `specify`/`tasks`/`archive`）开了一个无消费者的写入例外。
+- **继续保留 `diagnosing-superpowers/` 作为通用 scratch 诊断目录。** 该目录专为已退役的 `diagnosing-superpowers` 技能开设，留着等于给所有阶段（含本不应写 scratch 的 `tasks`/`archive`）开了一个无消费者的写入例外。
 
 ## Consequences
 

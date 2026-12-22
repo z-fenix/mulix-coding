@@ -3,6 +3,7 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -275,6 +276,21 @@ class NativeContextTest(unittest.TestCase):
             bad[key].pop()
             with self.assertRaises(self.n.GateError):
                 self.n.validate_policy(bad)
+
+    # A renamed test would otherwise fail only the release CI, on every platform.
+    def test_policy_names_tests_that_exist(self):
+        policy = json.loads((SCRIPTS / "quality-policy.json").read_text())
+        module = "github.com/z-fenix/mulix-coding/"
+        # Only the coverage base still has the tests of the base_only skips.
+        named = {key: True for group in policy["required_tests"].values() for key in group}
+        named.update((row["test"], not row.get("base_only", False)) for row in policy["allowed_skips"])
+        for key, here in named.items():
+            package, test = key.split("#")
+            self.assertTrue(package.startswith(module), key)
+            sources = (SCRIPTS.parent / package[len(module):]).glob("*_test.go")
+            pattern = re.compile(r"^func " + test.split("/")[0] + r"\(", re.M)
+            with self.subTest(test=key):
+                self.assertEqual(here, any(pattern.search(path.read_text(encoding="utf-8")) for path in sources), key)
 
     def test_each_python_scope_must_execute_nonzero_tests(self):
         from unittest import mock
