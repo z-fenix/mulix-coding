@@ -157,6 +157,9 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 			v.Blockers = append(v.Blockers, "report: "+err.Error())
 		}
 		v.Next = "Check current review and final test evidence through the normal Verify phase."
+		if s.VerifyResult == flow.VerifyIncomplete {
+			v.Next = guard.RetryIncomplete
+		}
 		nextAfterReview(ctx, &v, root, s)
 	case flow.PhaseArchive:
 		appendLocalBlockers(&v, root, s, flow.EventArchived)

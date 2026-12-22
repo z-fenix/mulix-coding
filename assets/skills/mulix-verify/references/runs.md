@@ -17,6 +17,14 @@ never passed.
 verification lock and prints who holds it. Let it wait; don't start a second
 run or kill the holder.
 
+**`did not finish`** on a suite is not a test failure: it timed out, was killed
+or printed more results than mulix keeps, before it reported any failed test. A
+run with nothing worse sends nothing back: the review stays approved, and
+`mulix verify` runs only the suites that did not pass. First find out why: free
+the machine, or have a human raise the suite's `timeout_seconds`. When the
+change itself made it slow or hang, go back to build with what shows it:
+`mulix state transition verify-fail --reason "<evidence>"`.
+
 **A failed final run** gets its cause recorded before you run anything again:
 one line under `## Final run failures` in `report_path`, a section of your own
 outside `## Quality runs`, which later runs rewrite.

@@ -139,7 +139,9 @@ func (r RegressionResult) String() string {
 		name = "regression command"
 	}
 	line := fmt.Sprintf("%s on %s, finished %s: exit %d; passed %d, failed %d, skipped %d", name, r.Commit, r.Finished.Format(time.RFC3339), s.ExitCode, s.Passed, s.Failed, s.Skipped)
-	if why := r.Broken(); why != "" {
+	if s.Incomplete != "" {
+		line += "; did not finish: " + oneLine(s.Error)
+	} else if why := r.Broken(); why != "" {
 		line += "; broke: " + oneLine(why)
 	} else if names := s.unwaived(nil); len(names) > 0 {
 		line += "; failed: " + listFiles(names)

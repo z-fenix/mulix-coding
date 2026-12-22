@@ -164,9 +164,10 @@ class VerifyStatsTest(unittest.TestCase):
             "changes with a report 7 (light 1, bounded 5, architectural 1)",
             "without a final run 1 of 7 (14%)",
             "first final run passed 1 of 6 (17%)",
-            "final runs failed 10 of 16 (62%); 5 before any suite ran",
+            "final runs failed 10 of 21 (48%); 5 before any suite ran",
+            "final runs not finished 5 of 21 (24%)",
             "their causes change 5, environment 5",
-            "failed by the change 5 of 16 (31%)",
+            "failed by the change 5 of 21 (24%)",
             "review findings 2 deferred, 1 of them waived by a human",
             "blocked verdicts merged 1 with 2 finding(s)",
             "last final run median 1.5 min, longest 10.0 min",
@@ -189,13 +190,18 @@ class VerifyStatsTest(unittest.TestCase):
         self.assertEqual(STAGED.count(" verify: "), 2)
         self.assertEqual(stats.final_runs(STAGED), stats.final_runs(CURRENT))
 
+    def test_reads_a_last_run_that_did_not_finish(self):
+        # The section holds the latest run in full, not on one line.
+        report = CURRENT.replace("- Success: true\n", "- Success: false\n- Did not finish, and no test failed: api killed, 1.0s in\n")
+        self.assertEqual([r.unfinished for r in stats.final_runs(report)], [False, False, True, True])
+
     def test_names_failures_without_a_cause(self):
         repo = Repository(self.root, "shop")
         repo.merge("change-a", 2, CURRENT.replace("- `run1`: environment: the database was down\n", ""))
         self.assertLines(
             self.count(repo.root, "--no-prs"),
             "their causes change 1, not recorded 1",
-            "failed by the change 1 of 3 (33%), or more: some causes are not recorded",
+            "failed by the change 1 of 4 (25%), or more: some causes are not recorded",
         )
 
     def test_reads_a_report_committed_with_crlf(self):

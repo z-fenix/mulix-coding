@@ -179,11 +179,11 @@ type SuiteFailure struct {
 // AddSuiteFailures records which suites failed in final. It outlives the
 // run record, which the next attempt replaces: a suite that failed cannot be owed
 // on the same content once its environment is gone. A later pass on that
-// content ends the record.
+// content ends the record; a run that did not finish changes nothing.
 func AddSuiteFailures(failures []SuiteFailure, final RunRecord) []SuiteFailure {
 	out := slices.Clone(failures)
 	for _, s := range final.Suites {
-		if s.Owed != nil || final.Snapshot.Source == "" {
+		if s.Owed != nil || s.Incomplete != "" || final.Snapshot.Source == "" {
 			continue
 		}
 		out = slices.DeleteFunc(out, func(f SuiteFailure) bool { return f.Suite == s.ID && f.Source == final.Snapshot.Source })

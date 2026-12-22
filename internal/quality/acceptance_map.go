@@ -221,9 +221,12 @@ func acceptanceSummary(r RunRecord) string {
 		return ""
 	}
 	results := suiteResults(r)
-	owed := map[string]bool{}
+	owed, unfinished := map[string]bool{}, map[string]bool{}
 	for _, o := range r.OwedSuites() {
 		owed[o.Suite] = true
+	}
+	for _, s := range r.Suites {
+		unfinished[s.ID] = s.Incomplete != ""
 	}
 	list := func(entries []AcceptanceEntry, statuses bool) string {
 		var tests []string
@@ -231,8 +234,10 @@ func acceptanceSummary(r RunRecord) string {
 			test := fmt.Sprintf("`%s` `%s`", e.Suite, e.Test)
 			if statuses && owed[e.Suite] {
 				test += " not run, its suite is owed"
+			} else if status := resultStatus(results, e.Suite, e.Test); statuses && status == "absent" && unfinished[e.Suite] {
+				test += " not reached, its suite did not finish"
 			} else if statuses {
-				test += " " + resultStatus(results, e.Suite, e.Test)
+				test += " " + status
 			}
 			tests = append(tests, test)
 		}

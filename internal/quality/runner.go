@@ -72,6 +72,13 @@ type SuiteResult struct {
 	// 0017); a reused result keeps the time of the run it came from. Zero
 	// when it is not known: an owed suite, or a run from before.
 	Seconds float64 `yaml:"seconds,omitempty" json:"seconds,omitempty"`
+	// Incomplete is the kind of interruption that kept the suite from
+	// finishing before it reported any failed test (ADR 0013): it neither
+	// passed nor failed, and Error says what happened.
+	Incomplete string `yaml:"incomplete,omitempty" json:"incomplete,omitempty"`
+	// StderrDropped is how many bytes of the suite's standard error, which is
+	// only a log, were beyond the limit.
+	StderrDropped int64 `yaml:"stderr_dropped,omitempty" json:"stderr_dropped,omitempty"`
 }
 
 // tookSeconds is a suite's duration as its result keeps it.
@@ -120,31 +127,14 @@ type RunRecord struct {
 	// Committed marks a run on exactly the content of Snapshot.Revision: only
 	// that can be told from what a later merge brings in (ADR 0018).
 	Committed bool `yaml:"committed,omitempty" json:"committed,omitempty"`
+	// Incomplete marks a run that no failure kept from passing, only suites
+	// that did not finish, or its own interruption (ADR 0013).
+	Incomplete bool `yaml:"incomplete,omitempty" json:"incomplete,omitempty"`
 }
 
 const outputLimit = 16 << 20
 
 var regexpSuiteID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-
-type boundedFile struct {
-	file *os.File
-	left int
-	err  error
-}
-
-func (w *boundedFile) Write(p []byte) (int, error) {
-	if w.err != nil {
-		return 0, w.err
-	}
-	if len(p) > w.left {
-		w.err = fmt.Errorf("test output exceeds %d bytes", outputLimit)
-		return 0, w.err
-	}
-	n, err := w.file.Write(p)
-	w.left -= n
-	w.err = err
-	return n, err
-}
 
 // parseResults reads a suite's output: its test results, and the scope line a
 // JSON suite that selects by impact prints among them.
@@ -334,25 +324,24 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, sc
 	}
 	cmd.WaitDelay = 2 * time.Second
 	stdoutCapture := &boundedFile{file: stdout, left: outputLimit}
-	stderrCapture := &boundedFile{file: stderr, left: outputLimit}
+	stderrCapture := &boundedFile{file: stderr, left: outputLimit, log: true}
 	cmd.Stdout = stdoutCapture
 	cmd.Stderr = stderrCapture
 	runErr := cmd.Run()
 	if cmd.ProcessState != nil {
 		r.ExitCode = cmd.ProcessState.ExitCode()
 	}
-	// Wait may prefer an ExitError over an I/O-copy error. Capture failures
-	// remain fatal even when a failing test also exited nonzero.
-	if stdoutCapture.err != nil {
-		return fail(fmt.Errorf("stdout capture: %w", stdoutCapture.err))
+	// Wait may prefer an ExitError over an I/O-copy error. A stream that
+	// could not be kept is fatal even when a failing test also exited nonzero.
+	if err := stdoutCapture.err; err != nil && !errors.Is(err, errOutputLimit) {
+		return fail(fmt.Errorf("stdout capture: %w", err))
 	}
 	if stderrCapture.err != nil {
 		return fail(fmt.Errorf("stderr capture: %w", stderrCapture.err))
 	}
-	if runCtx.Err() != nil {
-		return fail(fmt.Errorf("suite %s cancelled or timed out: %w", s.ID, runCtx.Err()))
-	}
-	if runErr != nil {
+	r.StderrDropped = stderrCapture.dropped
+	incomplete, why := interrupted(ctx, runCtx, runErr, stdoutCapture.err, r.ExitCode, seconds)
+	if runErr != nil && incomplete == "" {
 		if _, ok := runErr.(*exec.ExitError); !ok {
 			return fail(runErr)
 		}
@@ -376,7 +365,14 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, sc
 	var scope *suiteScope
 	if s.Format == KarateFormat {
 		// Keep raw output in private scratch; HTTP traces can contain input data.
-		r.Tests, r.EventDigest, err = readKarateEvents(p, inv)
+		var reported []TestResult
+		r.Tests, reported, r.EventDigest, err = readKarateEvents(p, inv)
+		if incomplete == "" && errors.Is(err, errOutputLimit) {
+			incomplete, why = IncompleteOutput, "its "+errOutputLimit.Error()
+		}
+		if incomplete != "" {
+			r.Tests = reported
+		}
 	} else {
 		// Other suites keep a bounded excerpt alongside stream digests.
 		excerpt := append(append([]byte(nil), out...), errOut...)
@@ -386,20 +382,24 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, sc
 		r.Output = string(excerpt)
 		r.Tests, scope, err = parseResults(out, s.Format)
 		r.StoppedEarly = s.Format == "go-json" && stoppedEarly(out)
+		if incomplete == "" && err != nil && s.Format == "go-json" && killedTestBinary(out) {
+			incomplete, why = IncompleteKilled, "killed (go test names the signal)"
+		}
+		if incomplete != "" {
+			r.Tests = reportedResults(out, s.Format)
+		}
+	}
+	if incomplete != "" {
+		if r.count(); r.Failed > 0 {
+			return fail(fmt.Errorf("%s, after it reported %d failed test(s)", why, r.Failed))
+		}
+		r.Incomplete = incomplete
+		return fail(errors.New(why))
 	}
 	if err != nil {
 		return fail(err)
 	}
-	for _, test := range r.Tests {
-		switch test.Status {
-		case "pass":
-			r.Passed++
-		case "fail":
-			r.Failed++
-		case "skip":
-			r.Skipped++
-		}
-	}
+	r.count()
 	if s.regression {
 		// The full backstop runs whole; a baseline run of its failures may
 		// say it selected them.
@@ -513,14 +513,17 @@ func outcome(c Contract, r RunRecord) error { return outcomeOf(c, r, r.Tests) }
 // freshOutcome judges the run just taken: every mapped test must have run,
 // not only one per criterion, since a name nothing executed proves nothing
 // (ADR 0017).
-func freshOutcome(c Contract, r RunRecord) error {
+func freshOutcome(c Contract, r RunRecord) error { return outcomeOf(c, r, r.askedTests()) }
+
+// askedTests are the tests a fresh run had to execute.
+func (r RunRecord) askedTests() []TestRef {
 	asked := slices.Clone(r.Tests)
 	for _, e := range r.Acceptance {
 		if ref := (TestRef{Suite: e.Suite, Test: e.Test}); !slices.Contains(asked, ref) {
 			asked = append(asked, ref)
 		}
 	}
-	return outcomeOf(c, r, asked)
+	return asked
 }
 
 func outcomeOf(c Contract, r RunRecord, asked []TestRef) error {
@@ -540,6 +543,7 @@ func judge(c Contract, r RunRecord) error {
 		return fmt.Errorf("incomplete execution record")
 	}
 	results := map[string]map[string]string{}
+	unfinished := false
 	for _, suite := range r.Suites {
 		if _, ok := results[suite.ID]; ok {
 			return fmt.Errorf("duplicate result of suite %s", suite.ID)
@@ -550,6 +554,10 @@ func judge(c Contract, r RunRecord) error {
 			if err := checkOwedResult(suite); err != nil {
 				return err
 			}
+			continue
+		}
+		if suite.Incomplete != "" {
+			unfinished = true // a failure elsewhere says more
 			continue
 		}
 		if suite.Error != "" {
@@ -603,6 +611,9 @@ func judge(c Contract, r RunRecord) error {
 			}
 			return err
 		}
+	}
+	if unfinished {
+		return errors.New(strings.Join(r.unfinishedSuites(), "; "))
 	}
 	return acceptanceOutcome(c, r, results)
 }
@@ -678,9 +689,13 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 		// A selection is reused only if it still covers the change and the
 		// tests named since: the mapping and the base can move on their own.
 		covered := suite.Impact == nil || before.ranAll(c.includedTests(suite.ID)) && (before.Scope != ScopeNone || len(touched) == 0)
-		if known && before.passedWith(record.Waivers) && before.ReusedFrom == "" && covered {
+		// Only what the previous run executed is reused, except that a run
+		// which merely did not finish hands on what it had reused itself.
+		if known && before.passedWith(record.Waivers) && (before.ReusedFrom == "" || opts.Previous.Incomplete) && covered {
 			reused := before
-			reused.ReusedFrom, reused.ReusedStarted = opts.Previous.ID, opts.Previous.Started
+			if reused.ReusedFrom == "" {
+				reused.ReusedFrom, reused.ReusedStarted = opts.Previous.ID, opts.Previous.Started
+			}
 			reused.FailedBefore, reused.WaiversChanged = "", false
 			record.Suites = append(record.Suites, reused)
 			continue
@@ -694,11 +709,16 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 		if result.Error == "" && result.Scope == ScopeNone && len(touched) != 0 {
 			result.Error = fmt.Sprintf("suite %s reports that it is not applicable, but the change touches its impact paths: %s", suite.ID, listFiles(touched))
 		}
-		if known && !before.passedWith(record.Waivers) && result.passedWith(record.Waivers) {
-			result.FailedBefore, result.WaiversChanged = opts.Previous.ID, waiversChanged
+		if known && (result.Incomplete != "" || result.passedWith(record.Waivers)) {
+			if before.Incomplete != "" {
+				result.FailedBefore, result.WaiversChanged = before.FailedBefore, before.WaiversChanged
+			} else if !before.passedWith(record.Waivers) {
+				result.FailedBefore, result.WaiversChanged = opts.Previous.ID, waiversChanged
+			}
 		}
 		record.Suites = append(record.Suites, result)
 		if err = ctx.Err(); err != nil {
+			record.Incomplete = record.noFailure()
 			return record, err
 		}
 	}
@@ -712,9 +732,11 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	_, record.Committed = CommittedRevision(ctx, p, c)
 	record.Finished = time.Now().UTC()
 	if err = freshOutcome(c, record); err != nil {
+		record.Incomplete = len(record.unfinishedSuites()) > 0 && record.noFailure() && unexecutedTests(record, record.askedTests()) == ""
 		return record, err
 	}
 	if err = ctx.Err(); err != nil {
+		record.Incomplete = true
 		return record, err
 	}
 	record.Success = true

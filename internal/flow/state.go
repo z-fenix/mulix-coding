@@ -19,6 +19,9 @@ const (
 	VerifyPending VerifyResult = "pending"
 	VerifyPass    VerifyResult = "pass"
 	VerifyFail    VerifyResult = "fail"
+	// VerifyIncomplete is a final run that did not finish, without a failed
+	// test: the next run repeats what did not pass (ADR 0013).
+	VerifyIncomplete VerifyResult = "incomplete"
 )
 
 // ArchiveConfirmation tracks whether the human has explicitly confirmed
@@ -59,10 +62,13 @@ type State struct {
 	// exit records it. An amendment clears it, so the plan is made again.
 	SingleTask bool `yaml:"single_task,omitempty"`
 
-	VerifyResult   VerifyResult             `yaml:"verify_result,omitempty"`
-	VerifyFailures int                      `yaml:"verify_failures"`
-	ReviewApproval *quality.ReviewApproval  `yaml:"review_approval,omitempty"`
-	ReviewHistory  []quality.ReviewApproval `yaml:"review_history,omitempty"`
+	VerifyResult   VerifyResult `yaml:"verify_result,omitempty"`
+	VerifyFailures int          `yaml:"verify_failures"`
+	// IncompleteFailures are the final runs that did not finish because of the
+	// change itself, on the agent's word.
+	IncompleteFailures []IncompleteFailure      `yaml:"incomplete_failures,omitempty"`
+	ReviewApproval     *quality.ReviewApproval  `yaml:"review_approval,omitempty"`
+	ReviewHistory      []quality.ReviewApproval `yaml:"review_history,omitempty"`
 	// ReviewBlocked is the latest two-axis review that found blocking
 	// findings (ADR 0006). It lets verify-fail return to build and stays
 	// through the fix until an approval replaces it. It counts its rounds,
@@ -124,6 +130,30 @@ type GuardOverride struct {
 	Reason string    `yaml:"reason"`
 	Checks []string  `yaml:"checks"`
 	At     time.Time `yaml:"at"`
+}
+
+// IncompleteFailure is the evidence that the change made a final run too slow
+// or hang, so that it goes back to build although no test failed.
+type IncompleteFailure struct {
+	RunID  string    `yaml:"run_id"`
+	Reason string    `yaml:"reason"`
+	At     time.Time `yaml:"at"`
+}
+
+// RecordIncompleteFailure blames the change for its latest final run.
+func (s *State) RecordIncompleteFailure(reason string, at time.Time) {
+	if s.FinalRun != nil {
+		s.IncompleteFailures = append(slices.Clone(s.IncompleteFailures), IncompleteFailure{RunID: s.FinalRun.ID, Reason: reason, At: at})
+	}
+}
+
+// IncompleteReason is why the change is to blame that its latest final run did
+// not finish, or "".
+func (s State) IncompleteReason() string {
+	if n := len(s.IncompleteFailures); n > 0 && s.FinalRun != nil && s.IncompleteFailures[n-1].RunID == s.FinalRun.ID {
+		return s.IncompleteFailures[n-1].Reason
+	}
+	return ""
 }
 
 type ArchiveFeedback struct {

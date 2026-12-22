@@ -234,12 +234,15 @@ path being root-relative. A zero exit on a dry run, empty scope, or skipped
 required scenario is not PASS.
 
 All suites require executed, non-skipped tests, except one that reports a
-checked `none` scope; mapped tests must be present and
-not skipped. Missing/malformed/duplicate results, inconsistent exit codes and
-infrastructure failures fail closed. Unmapped skips are counted and reported;
-review their reasons before delivery. stdout and stderr are separately bounded
-to 16 MiB. Keep generated build/test output in ignored directories or context
-scratch so it does not change source during the run. Git projects fingerprint
-tracked plus nonignored untracked files; non-Git projects scan regular files.
-Ignored application inputs and external services/dependencies are not fully
-bound: promote important inputs to tracked files and qualify externally in CI.
+checked `none` scope; mapped tests must be present and not skipped.
+Missing/malformed/duplicate results, inconsistent exit codes and infrastructure
+failures fail closed. Unmapped skips are counted and reported; review their
+reasons before delivery. stdout, which carries the results, is bounded to 16
+MiB: a suite that prints more did not finish, like one that times out or is
+killed, unless it had reported a failed test. stderr is a log, cut off at the
+same size without affecting the result. Keep generated build/test output in
+ignored directories or context scratch so it does not change source during the
+run. Git projects fingerprint tracked plus nonignored untracked files; non-Git
+projects scan regular files. Ignored application inputs and external
+services/dependencies are not fully bound: promote important inputs to tracked
+files and qualify externally in CI.

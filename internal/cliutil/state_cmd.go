@@ -60,6 +60,9 @@ func newStateShowCmd() *cobra.Command {
 			}
 		}
 		fmt.Printf("verify_result: %s (failures: %d)\n", result, s.VerifyFailures)
+		for _, f := range s.IncompleteFailures {
+			fmt.Printf("  - run %s did not finish because of the change: %q\n", f.RunID, f.Reason)
+		}
 		if len(s.BaselineWaivers) > 0 {
 			fmt.Printf("baseline_waivers: %d\n", len(s.BaselineWaivers))
 			for _, line := range quality.DescribeWaivers(r.Root, s.FinalRun, s.BaselineWaivers) {
@@ -190,6 +193,9 @@ func newStateTransitionCmd() *cobra.Command {
 					return fmt.Errorf("archive-feedback requires an explicit --reason for implementation feedback")
 				}
 			}
+			if why := strings.TrimSpace(reason); event == flow.EventVerifyFail && s.VerifyResult == flow.VerifyIncomplete && !force && why != "" {
+				s.RecordIncompleteFailure(why, time.Now().UTC())
+			}
 			report := guard.Run(store.Root(), *s, event)
 			if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
 				return fmt.Errorf("tracker sync for %s: %w", event, err)
@@ -287,7 +293,7 @@ func newStateTransitionCmd() *cobra.Command {
 	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (must match a session's effective context)")
 	cmd.Flags().BoolVar(&force, "force", false, "skip readiness guards for a legal transition (recovery only)")
-	cmd.Flags().StringVar(&reason, "reason", "", "required explanation when --force bypasses failed readiness")
+	cmd.Flags().StringVar(&reason, "reason", "", "why: required with --force, for archive-feedback, and for verify-fail after a final run that did not finish")
 	return cmd
 }
 

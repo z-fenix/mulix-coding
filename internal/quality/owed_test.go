@@ -242,6 +242,9 @@ func TestAddSuiteFailuresFollowsTheContent(t *testing.T) {
 	if got := AddSuiteFailures(failures, run("two", "b", passing)); !slices.Equal(got, failures) {
 		t.Fatalf("a pass on other content ended the record: %+v", got)
 	}
+	if got := AddSuiteFailures(failures, run("two", "a", SuiteResult{ID: "web", Incomplete: IncompleteTimeout, Error: "timed out"}, SuiteResult{ID: "api", Incomplete: IncompleteKilled, Error: "killed"})); !slices.Equal(got, failures) {
+		t.Fatalf("a run that did not finish changed the failures: %+v", got)
+	}
 	if got := AddSuiteFailures(failures, run("two", "a", passing)); len(got) != 0 {
 		t.Fatalf("a pass on the same content left the record: %+v", got)
 	}

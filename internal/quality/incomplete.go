@@ -1,0 +1,192 @@
+package quality
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+// A suite that was kept from finishing says nothing about the tests it did
+// not reach. Unless it had reported a failed test by then, it did not fail:
+// the final run did not finish, and a retry runs that suite again (ADR 0013).
+
+// The kinds of a suite result that did not finish.
+const (
+	IncompleteTimeout = "timeout"
+	IncompleteKilled  = "killed"
+	IncompleteOutput  = "output-limit"
+)
+
+var errOutputLimit = fmt.Errorf("result output exceeds %d bytes", outputLimit)
+
+// boundedFile keeps what a suite prints up to limit bytes. A stream that
+// carries results ends there, which stops the suite; of a log the rest is
+// dropped and counted.
+type boundedFile struct {
+	file    *os.File
+	left    int
+	log     bool
+	dropped int64
+	err     error
+}
+
+func (w *boundedFile) Write(p []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
+	keep := p[:min(len(p), w.left)]
+	n, err := w.file.Write(keep)
+	w.left -= n
+	if err != nil {
+		w.err = err
+		return n, err
+	}
+	if rest := len(p) - len(keep); rest > 0 {
+		if !w.log {
+			w.err = errOutputLimit
+			return n, w.err
+		}
+		w.dropped += int64(rest)
+	}
+	return len(p), nil
+}
+
+// interrupted says what kept a suite's command from ending on its own, as a
+// kind and in words, or returns "". ctx is the run's and suite the suite's
+// own, limited to seconds.
+func interrupted(ctx, suite context.Context, runErr, stdoutErr error, exit, seconds int) (kind, why string) {
+	var ended *exec.ExitError
+	switch {
+	case errors.Is(stdoutErr, errOutputLimit):
+		return IncompleteOutput, "its " + stdoutErr.Error()
+	case runErr == nil:
+		return "", ""
+	case ctx.Err() != nil:
+		return IncompleteKilled, "stopped with the run: " + ctx.Err().Error()
+	case suite.Err() != nil:
+		return IncompleteTimeout, fmt.Sprintf("timed out after %ds", seconds)
+	case !errors.As(runErr, &ended):
+		return "", ""
+	case exit == -1:
+		return IncompleteKilled, "killed (" + runErr.Error() + ")"
+	case exit > 128 && exit < 160 && runtime.GOOS != "windows":
+		// A shell or wrapper passes on the signal that ended its child.
+		return IncompleteKilled, fmt.Sprintf("killed (exit %d is signal %d)", exit, exit-128)
+	}
+	return "", ""
+}
+
+// killedTestBinary reports whether go test says that a signal ended a test
+// binary: the line before the package's FAIL line then names the signal.
+func killedTestBinary(out []byte) bool {
+	last := map[string]string{}
+	for line := range bytes.Lines(out) {
+		var e struct{ Action, Package, Output string }
+		if json.Unmarshal(line, &e) != nil || e.Action != "output" {
+			continue
+		}
+		if strings.HasPrefix(e.Output, "FAIL\t") && strings.HasPrefix(last[e.Package], "signal: ") {
+			return true
+		}
+		last[e.Package] = e.Output
+	}
+	return false
+}
+
+// reportedResults reads the results a suite had reported before it was kept
+// from finishing. Whatever else its output holds is not judged.
+func reportedResults(out []byte, format string) []TestResult {
+	results := map[string]string{}
+	for line := range bytes.Lines(out) {
+		var e struct{ Name, Status, Action, Package, Test string }
+		if json.Unmarshal(line, &e) != nil {
+			continue
+		}
+		name, status := e.Name, e.Status
+		if format == "go-json" {
+			name, status = e.Package+"#"+e.Test, e.Action
+			if e.Test == "" {
+				continue
+			}
+		}
+		keepResult(results, name, status)
+	}
+	return sortedResults(results)
+}
+
+// reportedScenarios is reportedResults for a Karate event stream.
+func reportedScenarios(data []byte, root string) []TestResult {
+	results := map[string]string{}
+	for line := range bytes.Lines(data) {
+		var e struct {
+			Type string
+			Data karateCaseEvent
+		}
+		if json.Unmarshal(line, &e) != nil || e.Type != "SCENARIO_EXIT" || e.Data.Depth == nil || *e.Data.Depth != 0 || e.Data.Passed == nil {
+			continue
+		}
+		status := "fail"
+		if e.Data.Skipped != nil && *e.Data.Skipped {
+			status = "skip"
+		} else if *e.Data.Passed {
+			status = "pass"
+		}
+		keepResult(results, root+"/"+strings.ReplaceAll(e.Data.Feature, `\`, "/")+"#"+e.Data.Name, status)
+	}
+	return sortedResults(results)
+}
+
+func keepResult(results map[string]string, name, status string) {
+	if name != "" && results[name] != "fail" && slices.Contains([]string{"pass", "fail", "skip"}, status) {
+		results[name] = status
+	}
+}
+
+func sortedResults(results map[string]string) []TestResult {
+	var out []TestResult
+	for name, status := range results {
+		out = append(out, TestResult{Name: name, Status: status})
+	}
+	slices.SortFunc(out, func(a, b TestResult) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// count sets the suite's totals from its results.
+func (s *SuiteResult) count() {
+	s.Passed, s.Failed, s.Skipped = 0, 0, 0
+	for _, t := range s.Tests {
+		switch t.Status {
+		case "pass":
+			s.Passed++
+		case "fail":
+			s.Failed++
+		case "skip":
+			s.Skipped++
+		}
+	}
+}
+
+// unfinishedSuites names each suite that did not finish and why.
+func (r RunRecord) unfinishedSuites() []string {
+	var out []string
+	for _, s := range r.Suites {
+		if s.Incomplete != "" {
+			out = append(out, fmt.Sprintf("%s %s, %.1fs in", s.ID, s.Error, s.Seconds))
+		}
+	}
+	return out
+}
+
+// noFailure reports whether no suite the run holds failed.
+func (r RunRecord) noFailure() bool {
+	return !slices.ContainsFunc(r.Suites, func(s SuiteResult) bool {
+		return s.Incomplete == "" && s.Owed == nil && !s.passedWith(r.Waivers)
+	})
+}
