@@ -2,7 +2,7 @@
 
 A final run may fail on a test this change did not break: it fails, or comes
 and goes, on the target branch as well. A human may waive that one failure.
-**Only a human waives, also in an autonomous change.** Take the baseline record
+**Only a human waives; the delivery confirmation does not.** Take the baseline record
 first, then ask.
 
 1. **Rule out the change.** Read the failure. Fix what the change caused:

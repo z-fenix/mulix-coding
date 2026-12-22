@@ -14,8 +14,8 @@ link to this page instead of restating them.
   snapshot or another writer: review `mulix tracker preview <spec|task-N>`
   and apply that exact token with `mulix tracker apply`, adding
   `--backup-local` to both for a conflicting local edit.
-- A preview token that no longer matches means the content changed: show
-  the fresh preview and ask again, never reuse the earlier answer.
+- A preview token that no longer matches means the content changed: read the
+  fresh preview before using its token.
 - Old logs, handwritten results and passing claims are not evidence: only
   `mulix verify` records a final run.
 - A constitution that is missing, empty or still the template's
@@ -47,17 +47,16 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
   convention, take your recommendation without asking and record it as a
   ruling: under the spec's Assumptions until the spec is confirmed, then as a
   `Ruling: <decision>; if wrong: <cost>` line in the message of the commit that
-  carries it. The spec and task confirmations and the PR's Evidence show the
-  rulings for the human to overrule; a question whose answer would be your
+  carries it. The delivery confirmation and the PR's Evidence show the rulings
+  for the human to overrule; a question whose answer would be your
   recommendation wastes a stop.
-- Confirmations are explicit answers, recorded in state where the phase
-  says so. Silence is not a yes.
-- Commits need `commit_authorized: true`. Each push, PR and merge needs its
-  own authorization; no confirmation of content grants it.
-- **Autonomous:** when `.mulix/tracker.json` says `"autonomous": true`,
-  commits and the change's own Issue writes (publishing, editing and closing
-  them) need no authorization of their own: the confirmation of the content
-  they carry is enough. Push, PR and merge still wait for the human.
+- **The delivery confirmation** is one question about the exact spec and, with
+  several tasks, their cards. An explicit yes is recorded with `mulix approve`;
+  silence is not a yes. It covers the change's own Issue writes, commits,
+  worktrees, pushes of its branch and its PR: do those without asking again.
+  Changing a confirmed text ends it.
+- **Merging** is the human's second and last fixed stop. No confirmation covers
+  it, a baseline waiver, an owed suite or how a second blocked review goes on.
 - A test seam that neither the spec's Testing Decisions nor a confirmed
   task card names needs the human's confirmation before a test relies on
   it. A change to acceptance goes back to specify.

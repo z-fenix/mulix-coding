@@ -89,7 +89,6 @@ func TestArchiveFeedbackRejectsAlreadyIntegratedCandidate(t *testing.T) {
 
 func TestArchiveFeedbackReopensImplementationWithoutTestFailure(t *testing.T) {
 	root := deliveryInArchive(t)
-	rejectDeliveryCommand(t, "target", "state", "transition", "archive-feedback", "--reason", "review requested a smaller implementation")
 	recordDeliveryTarget(t, "local", "main")
 	commitAndPrepareDelivery(t, root)
 	qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")

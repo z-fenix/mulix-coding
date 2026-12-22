@@ -28,79 +28,31 @@ import (
 )
 
 func newTrackerCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "tracker", Short: "Publish, synchronize and close bound Issues with explicit approval"}
+	cmd := &cobra.Command{Use: "tracker", Short: "Publish, synchronize and close the change's Issues"}
 	cmd.AddCommand(newTrackerPublishCmd(), newTrackerSnapshotCmd(false), newTrackerSnapshotCmd(true), newTrackerCloseCmd())
 	return cmd
 }
 
 func newTrackerPublishCmd() *cobra.Command {
-	var change, expect string
+	var change string
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use: "publish [spec|tasks]", Short: "Preview or confirm creation of the spec Issue or the unpublished task batch",
-		Long: "New spec publication requires specify; new task publication requires tasks and a verified spec snapshot. " +
-			"Without a selector, use the current phase. Pending publications are reconciled separately and never POSTed again. " +
-			"Run --dry-run, review the complete plan, then pass its token to --expect after obtaining authorization. A token pins content, not human identity or permission. " +
-			"A task batch that creates at most one Issue needs no token: run publish tasks alone once the task is confirmed.",
-		Args: cobra.MaximumNArgs(1), ValidArgs: []string{"spec", "tasks"},
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if dryRun && expect != "" {
-				return fmt.Errorf("use either --dry-run or --expect TOKEN from a reviewed dry run")
-			}
-			scope := ""
-			if len(args) == 1 {
-				scope = args[0]
-				if scope != "spec" && scope != "tasks" {
-					return fmt.Errorf("publish selector must be spec or tasks")
-				}
-			}
+		Use: "publish", Short: "Publish the confirmed spec and tasks as Issues, blockers first",
+		Long: "In tasks, publish exactly what the human confirmed with mulix approve: the spec Issue, then each task's in dependency order, then their links. " +
+			"After an amendment it publishes the new tasks and closes the retired ones as not planned. " +
+			"Run it again after a failure: it reconciles a creation left pending, never repeats one, and writes only what is missing. " +
+			"--dry-run previews without writing.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			return withTrackerChange(cmd, change, dryRun, func(root string, s flow.State) error {
-				p, err := preparePublication(cmd.Context(), root, s, scope)
-				if err != nil {
-					return err
-				}
-				token, err := trackerToken("publish", p)
-				if err != nil {
-					return err
-				}
-				out := cmd.OutOrStdout()
 				if dryRun {
-					printTrackerTarget(out, p.Target, p.Change)
-					for _, item := range p.Items {
-						action := "Create"
-						if p.Recovery {
-							action = "Recover #" + item.Number + " (no POST)"
-						}
-						fmt.Fprintf(out, "%s %s at %s\n", action, tracker.SlotName(item.Slot), item.Intent.Path)
-						if !p.Recovery {
-							fmt.Fprintf(out, "Title: %s\n", item.Title)
-							fmt.Fprintf(out, "Labels: %s\n", strings.Join(item.Labels, ", "))
-						}
-						showTrackerBody(out, "Approved body", item.Body)
-					}
-					for _, l := range p.Links {
-						fmt.Fprintf(out, "Link %s\n", describeLink(l))
-					}
-					for _, r := range p.Retirements {
-						fmt.Fprintln(out, describeRetirement(r))
-					}
-					fmt.Fprintf(out, "Token: %s\n", token)
-					return nil
+					return previewPublication(cmd.Context(), cmd.OutOrStdout(), root, s)
 				}
-				// One task needs no preview to compare; the spec
-				// and a batch of several are confirmed through their token.
-				if expect == "" && (p.Scope != "tasks" || len(p.Items) > 1) {
-					return fmt.Errorf("this %s plan needs review: run tracker publish %s --dry-run, then pass its token to --expect", p.Scope, p.Scope)
-				}
-				if expect != "" && token != expect {
-					return fmt.Errorf("publication approval is stale; run tracker publish %s --dry-run again", p.Scope)
-				}
-				return executePublication(cmd.Context(), out, root, s, p, state.SaveTrackerCheckpoint)
+				return publishDelivery(cmd.Context(), cmd.OutOrStdout(), root, s, state.SaveTrackerCheckpoint)
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the complete publication plan and token without writing")
-	cmd.Flags().StringVar(&expect, "expect", "", "confirm an exact publication plan using its dry-run token")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the complete publication plan without writing")
 	cmd.Flags().StringVar(&change, "change", "", "change ID (defaults to effective session context)")
 	return cmd
 }
@@ -188,33 +140,21 @@ type publicationDraft struct {
 	Blockers []int `json:"-"`
 }
 
-type publicationItem struct {
-	Slot   int
-	Title  string
-	Labels []string
-	Body   string `json:"-"`
-	// Header is the draft's H1 block, published as the title rather than
-	// in the body. Readback prepends it to rebuild the approved draft.
-	Header string `json:"-"`
-	Intent tracker.IssueBinding
-	ID     string
-	Number string
-	NodeID string
-}
-
+// publicationPlan is what publishing still has to write. Create is in
+// dependency order: the spec, then each task after the tasks that block it.
 type publicationPlan struct {
-	Change, Scope string
-	Phase         flow.Phase
-	Target        tracker.Target
-	Previous      tracker.ChangeBinding
-	Drafts        []publicationDraft
-	Items         []publicationItem
-	Links         []publicationLink
-	Retirements   []publicationRetirement
-	Recovery      bool
+	Target      tracker.Target
+	Spec        publicationDraft
+	Create      []publicationDraft
+	Links       []publicationLink
+	Retirements []publicationRetirement
 }
 
-// publicationLink is one native relationship a v2 task batch records after
+func (p publicationPlan) empty() bool {
+	return len(p.Create) == 0 && len(p.Links) == 0 && len(p.Retirements) == 0
+}
+
+// publicationLink is one native relationship a publication records after
 // its Issues are bound: the task under the spec (Blocker 0), or the task
 // blocked by another task.
 type publicationLink struct {
@@ -244,14 +184,11 @@ func boundIssue(b tracker.ChangeBinding, slot int) tracker.Issue {
 func plannedLinks(ctx context.Context, c tracker.Client, b tracker.ChangeBinding, drafts []publicationDraft) ([]publicationLink, error) {
 	active := map[int]bool{}
 	for _, d := range drafts {
-		active[d.Slot] = d.Slot != 0
+		active[d.Slot] = true
 	}
 	var parent *tracker.Links
 	var out []publicationLink
 	for _, d := range drafts {
-		if d.Slot == 0 {
-			continue
-		}
 		blockers := d.Blockers
 		for _, id := range blockers {
 			if !active[id] {
@@ -305,44 +242,38 @@ func describeLink(l publicationLink) string {
 	return tracker.SlotName(l.Slot) + " blocked by " + tracker.SlotName(l.Blocker)
 }
 
-func readPublicationDrafts(root string, s flow.State, scope string) ([]publicationDraft, error) {
+// readPublicationDrafts reads the spec and the task cards, blockers first.
+func readPublicationDrafts(root string, s flow.State) (spec publicationDraft, tasks []publicationDraft, err error) {
 	if err := guard.CheckAmendment(root, s); err != nil {
-		return nil, err
+		return spec, nil, err
 	}
 	p := s.QualityProject(root)
-	var inputs []publicationDraft
-	add := func(slot int, path string, md []byte) error {
+	draft := func(slot int, path string, md []byte) (publicationDraft, error) {
 		if !utf8.Valid(md) || strings.TrimSpace(string(md)) == "" {
-			return fmt.Errorf("%s draft needs nonempty UTF-8 Markdown", tracker.SlotName(slot))
+			return publicationDraft{}, fmt.Errorf("%s draft needs nonempty UTF-8 Markdown", tracker.SlotName(slot))
 		}
-		inputs = append(inputs, publicationDraft{Slot: slot, Path: path, Digest: tracker.BodyDigest(string(md)), Markdown: string(md)})
-		return nil
+		return publicationDraft{Slot: slot, Path: path, Digest: tracker.BodyDigest(string(md)), Markdown: string(md)}, nil
 	}
-	spec, err := quality.ReadProjectFile(root, p.SpecPath)
+	md, err := quality.ReadProjectFile(root, p.SpecPath)
 	if err != nil {
-		return nil, err
+		return spec, nil, err
 	}
-	if err := add(0, p.SpecPath, spec); err != nil {
-		return nil, err
+	if spec, err = draft(0, p.SpecPath, md); err != nil {
+		return spec, nil, err
 	}
-	if scope == "spec" {
-		if _, err := quality.ValidateSpec(p); err != nil {
-			return nil, fmt.Errorf("spec is not ready to publish: %w", err)
-		}
+	docs, err := quality.ReadTaskDocuments(p)
+	if err != nil {
+		return spec, nil, err
 	}
-	if scope == "tasks" {
-		docs, err := quality.ReadTaskDocuments(p)
+	for _, doc := range quality.BlockersFirst(docs) {
+		d, err := draft(doc.Number, doc.Path, doc.Markdown)
 		if err != nil {
-			return nil, err
+			return spec, nil, err
 		}
-		for _, doc := range docs {
-			if err := add(doc.Number, doc.Path, doc.Markdown); err != nil {
-				return nil, err
-			}
-			inputs[len(inputs)-1].Blockers = doc.Blockers
-		}
+		d.Blockers = doc.Blockers
+		tasks = append(tasks, d)
 	}
-	return inputs, nil
+	return spec, tasks, nil
 }
 
 // publicationPrefix is what mulix adds in front of a published body: the
@@ -360,6 +291,27 @@ func publicationPrefix(b tracker.ChangeBinding, slot int) string {
 		prefix += "## " + quality.ParentSection + "\n\n" + parent + "\n\n"
 	}
 	return prefix
+}
+
+// draftPart is the part of a published body the local file holds: everything
+// after the marker and the Parent section mulix adds when publishing.
+func draftPart(b tracker.ChangeBinding, slot int, body string) string {
+	marker, rest, ok := strings.Cut(body, "\n")
+	if !ok || strings.TrimSuffix(marker, "\r") != b.Marker(slot) {
+		return body
+	}
+	rest = strings.TrimLeft(rest, "\r\n")
+	if slot == 0 {
+		return rest
+	}
+	heading, parent, _ := strings.Cut(rest, "\n")
+	if strings.TrimRight(heading, " \r") != "## "+quality.ParentSection {
+		return rest
+	}
+	if _, draft, ok := strings.Cut(parent, "\n## "); ok {
+		return "## " + draft
+	}
+	return rest
 }
 
 // publishedDraft splits a draft into the Issue title and the part published
@@ -402,69 +354,123 @@ func readApprovedDraft(b tracker.ChangeBinding, slot int, issue tracker.Issue, h
 	return draft, nil
 }
 
-func preparePublication(ctx context.Context, root string, s flow.State, scope string) (publicationPlan, error) {
+// checkPublishing refuses a change that has no Issues to publish.
+func checkPublishing(s flow.State) error {
 	if s.Archived {
-		return publicationPlan{}, fmt.Errorf("archived changes cannot be published")
+		return fmt.Errorf("archived changes cannot be published")
 	}
 	if s.SingleTask {
-		return publicationPlan{}, fmt.Errorf("a single-task change publishes no Issue: its PR lists the acceptance criteria")
+		return fmt.Errorf("a single-task change publishes no Issue: its PR lists the acceptance criteria")
 	}
-	if scope == "" {
-		switch s.Phase {
-		case flow.PhaseSpecify:
-			scope = "spec"
-		case flow.PhaseTasks:
-			scope = "tasks"
-		default:
-			return publicationPlan{}, fmt.Errorf("use an explicit spec or tasks selector to recover a pending publication outside its initial phase")
-		}
-	}
-	b, c := *s.Tracker, tracker.Client{}
-	set := s.TaskSet()
+	return nil
+}
+
+// pendingPublications are the slots whose creation was started and not yet
+// confirmed by reading the Issue back.
+func pendingPublications(s flow.State) []int {
 	var pending []int
-	for slot, binding := range b.Issues {
-		if set.Active(slot) && (slot == 0) == (scope == "spec") && !binding.Published() {
+	set := s.TaskSet()
+	for slot, m := range s.Tracker.Issues {
+		if set.Active(slot) && !m.Published() {
 			pending = append(pending, slot)
 		}
 	}
 	slices.Sort(pending)
-	if len(pending) == 0 && (scope == "spec" && s.Phase != flow.PhaseSpecify || scope == "tasks" && s.Phase != flow.PhaseTasks) {
-		return publicationPlan{}, fmt.Errorf("initial spec publication requires specify; initial task publication requires tasks")
+	return pending
+}
+
+// publishDelivery first reconciles what an earlier run left pending, then
+// writes what the confirmed plan still lacks. Every step is checkpointed, so
+// running it again continues where it stopped.
+func publishDelivery(ctx context.Context, w io.Writer, root string, s flow.State, checkpoint func(string, flow.State) error) error {
+	if err := checkPublishing(s); err != nil {
+		return err
 	}
-	target, err := c.Probe(ctx, b.Target)
-	if err != nil {
-		return publicationPlan{}, err
-	}
-	p := publicationPlan{Change: s.Change, Scope: scope, Phase: s.Phase, Target: target, Previous: b, Recovery: len(pending) != 0}
-	b.Target = target
-	if p.Recovery {
-		// Reconcile only already approved intents. Do not reinterpret a changed
-		// or now-invalid task draft as a new authorized POST.
-		for _, slot := range pending {
-			issue, err := b.RecoverCreate(ctx, c, slot)
-			if err != nil {
-				return p, err
-			}
-			m := b.Issues[slot]
-			header := localDraftHeader(root, m.Path)
-			if _, err := readApprovedDraft(b, slot, issue, header); err != nil {
-				return p, err
-			}
-			p.Items = append(p.Items, publicationItem{Slot: slot, Body: issue.Body, Header: header, Intent: m, ID: issue.ID, Number: issue.Number, NodeID: issue.NodeID})
+	if pending := pendingPublications(s); len(pending) > 0 {
+		if err := checkWorkflowTarget(ctx, tracker.Client{}, s.Tracker.Target); err != nil {
+			return err
 		}
-		return p, nil
+		for _, slot := range pending {
+			// Adopt only the content approved before the POST. A draft that
+			// changed since is not a new authorization.
+			if err := bindCreated(ctx, w, root, s, slot, checkpoint); err != nil {
+				return err
+			}
+		}
+		if s.Phase != flow.PhaseTasks {
+			return nil
+		}
 	}
-	p.Drafts, err = readPublicationDrafts(root, s, scope)
+	if s.Phase == flow.PhaseTasks {
+		if err := guard.CheckApproval(root, s); err != nil {
+			return err
+		}
+	}
+	p, err := planPublication(ctx, root, s)
+	if err != nil {
+		return err
+	}
+	if p.empty() {
+		fmt.Fprintln(w, "Nothing to publish: every Issue and link of the confirmed plan exists.")
+		return nil
+	}
+	return executePublication(ctx, w, root, s, p, checkpoint)
+}
+
+// bindCreated reads back the Issue a creation made for slot and binds it.
+func bindCreated(ctx context.Context, w io.Writer, root string, s flow.State, slot int, checkpoint func(string, flow.State) error) error {
+	b := s.Tracker
+	m := b.Issues[slot]
+	header := localDraftHeader(root, m.Path)
+	issue, err := b.RecoverCreate(ctx, tracker.Client{}, slot)
+	if err != nil {
+		return fmt.Errorf("%s publication is pending; run mulix tracker publish again to reconcile it without another POST: %w", tracker.SlotName(slot), err)
+	}
+	baseline, err := readApprovedDraft(*b, slot, issue, header)
+	if err != nil {
+		return err
+	}
+	m.ID, m.Number, m.NodeID, m.Baseline, m.BodyDigest = issue.ID, issue.Number, issue.NodeID, baseline, tracker.BodyDigest(issue.Body)
+	// The accepted title is the approved draft's, not what the tracker
+	// shows now: a retitle before recovery reads as drift.
+	m.Title, _, _ = publishedDraft(s.Change, slot, baseline)
+	b.Issues[slot] = m
+	if err := checkpoint(root, s); err != nil {
+		return fmt.Errorf("could not durably checkpoint the verified Issue mapping; inspect the binding before proceeding: %w", err)
+	}
+	fmt.Fprintf(w, "Bound %s to Issue #%s (ID %s); local draft left unchanged\n", tracker.SlotName(slot), issue.Number, issue.ID)
+	return nil
+}
+
+// planPublication reads the tracker and lists what the current plan still
+// lacks there. It does not ask whether the human confirmed that plan.
+func planPublication(ctx context.Context, root string, s flow.State) (publicationPlan, error) {
+	var p publicationPlan
+	if s.Phase != flow.PhaseTasks {
+		return p, fmt.Errorf("Issues are published from tasks, not %s, once the human confirmed the spec and its tasks", s.Phase)
+	}
+	b, c := *s.Tracker, tracker.Client{}
+	target, err := c.Probe(ctx, b.Target)
 	if err != nil {
 		return p, err
 	}
+	b.Target, p.Target = target, target
+	var tasks []publicationDraft
+	if p.Spec, tasks, err = readPublicationDrafts(root, s); err != nil {
+		return p, err
+	}
+	drafts := append([]publicationDraft{p.Spec}, tasks...)
 	for slot, m := range b.Issues {
-		if set.Active(slot) && (slot == 0) == (scope == "spec") && !slices.ContainsFunc(p.Drafts, func(d publicationDraft) bool { return d.Slot == slot && d.Path == m.Path }) {
+		if s.TaskSet().Active(slot) && !slices.ContainsFunc(drafts, func(d publicationDraft) bool { return d.Slot == slot && d.Path == m.Path }) {
 			return p, fmt.Errorf("%s no longer has its pinned draft path %s", tracker.SlotName(slot), m.Path)
 		}
 	}
-	for _, d := range p.Drafts {
-		if _, exists := b.Issues[d.Slot]; exists || (scope == "tasks" && d.Slot == 0) {
+	for _, d := range drafts {
+		if _, exists := b.Issues[d.Slot]; exists {
+			if d.Digest != tracker.BodyDigest(b.Issues[d.Slot].Baseline) {
+				name := tracker.SlotName(d.Slot)
+				return p, fmt.Errorf("%s was revised since Issue #%s was published: once the human confirmed it, edit that Issue to the confirmed text, below its Mulix marker and any Parent section, then run mulix tracker preview %s and apply", name, b.Issues[d.Slot].Number, name)
+			}
 			if _, err := b.VerifySnapshot(ctx, c, d.Slot, d.Path, []byte(d.Markdown)); err != nil {
 				return p, err
 			}
@@ -482,16 +488,11 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 		if d.Slot != 0 && quality.HasParentSection(d.Markdown) {
 			return p, fmt.Errorf("%s draft already has a Parent section; mulix generates it when publishing", tracker.SlotName(d.Slot))
 		}
-		title, header, published := publishedDraft(s.Change, d.Slot, d.Markdown)
-		body := publicationPrefix(b, d.Slot) + published
-		p.Items = append(p.Items, publicationItem{
-			Slot: d.Slot, Title: title, Labels: []string{tracker.ReadyLabel}, Body: body, Header: header,
-			Intent: tracker.IssueBinding{Path: d.Path, DraftDigest: d.Digest, PublishDigest: tracker.BodyDigest(body)},
-		})
+		p.Create = append(p.Create, d)
 	}
 	// Every spec and task Issue is created ready for an agent (ADR 0009);
 	// a missing label stops the plan before any intent is recorded.
-	if len(p.Items) != 0 {
+	if len(p.Create) != 0 {
 		ok, err := c.HasLabel(ctx, target, tracker.ReadyLabel)
 		if err != nil {
 			return p, err
@@ -500,18 +501,56 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 			return p, fmt.Errorf("the tracker project has no %q label, which mulix creates spec and task Issues with; rerun setup-mulix with the user's authorization to create it", tracker.ReadyLabel)
 		}
 	}
-	if scope == "tasks" {
-		if p.Links, err = plannedLinks(ctx, c, b, p.Drafts); err != nil {
-			return p, err
-		}
-		if p.Retirements, err = plannedRetirements(ctx, c, b, s); err != nil {
-			return p, err
-		}
+	if p.Links, err = plannedLinks(ctx, c, b, tasks); err != nil {
+		return p, err
 	}
-	if len(p.Items) == 0 && len(p.Links) == 0 && len(p.Retirements) == 0 {
-		return p, fmt.Errorf("no unpublished %s; use tracker preview to inspect a bound Issue", scope)
+	p.Retirements, err = plannedRetirements(ctx, c, b, s)
+	return p, err
+}
+
+// previewPublication shows what publishing would write. It needs no
+// confirmation, so the human can read the Issues before giving one.
+func previewPublication(ctx context.Context, out io.Writer, root string, s flow.State) error {
+	if err := checkPublishing(s); err != nil {
+		return err
 	}
-	return p, nil
+	if pending := pendingPublications(s); len(pending) > 0 {
+		for _, slot := range pending {
+			issue, err := s.Tracker.RecoverCreate(ctx, tracker.Client{}, slot)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "Recover %s as Issue #%s (no POST)\n", tracker.SlotName(slot), issue.Number)
+		}
+		fmt.Fprintln(out, "The rest is planned once these are bound: run mulix tracker publish.")
+		return nil
+	}
+	p, err := planPublication(ctx, root, s)
+	if err != nil {
+		return err
+	}
+	b := *s.Tracker
+	if !b.Issues[0].Published() {
+		b.Issues = map[int]tracker.IssueBinding{0: {Number: "(new)", Baseline: p.Spec.Markdown}}
+	}
+	printTrackerTarget(out, p.Target, s.Change)
+	for _, d := range p.Create {
+		title, _, body := publishedDraft(s.Change, d.Slot, d.Markdown)
+		fmt.Fprintf(out, "Create %s at %s\nTitle: %s\nLabels: %s\n", tracker.SlotName(d.Slot), d.Path, title, tracker.ReadyLabel)
+		showTrackerBody(out, "Body", publicationPrefix(b, d.Slot)+body)
+	}
+	for _, l := range p.Links {
+		fmt.Fprintf(out, "Link %s\n", describeLink(l))
+	}
+	for _, r := range p.Retirements {
+		fmt.Fprintln(out, describeRetirement(r))
+	}
+	if p.empty() {
+		fmt.Fprintln(out, "Nothing to publish: every Issue and link of the current plan exists.")
+	} else if err := guard.CheckApproval(root, s); err != nil {
+		fmt.Fprintf(out, "Not publishable yet: %v\n", err)
+	}
+	return nil
 }
 
 func requireUnusedMarker(ctx context.Context, c tracker.Client, b tracker.ChangeBinding, slot int) error {
@@ -531,65 +570,38 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 	if b.Issues == nil {
 		b.Issues = make(map[int]tracker.IssueBinding)
 	}
-	for i, item := range p.Items {
-		issue := tracker.Issue{ID: item.ID, Number: item.Number, Body: item.Body, NodeID: item.NodeID}
-		if !p.Recovery {
-			if i != 0 {
-				if err := requireUnusedMarker(ctx, c, *b, item.Slot); err != nil {
-					return err
-				}
-				parent := p.Drafts[0]
-				if _, err := b.VerifySnapshot(ctx, c, 0, parent.Path, []byte(parent.Markdown)); err != nil {
-					return err
-				}
-			}
-			// Recheck local drafts after network reads and between batch POSTs.
-			// A raw path change is a new plan, even if its body is identical.
-			drafts, err := readPublicationDrafts(root, s, p.Scope)
-			if err != nil {
+	for i, d := range p.Create {
+		if i != 0 {
+			if err := requireUnusedMarker(ctx, c, *b, d.Slot); err != nil {
 				return err
 			}
-			if !slices.EqualFunc(p.Drafts, drafts, func(a, b publicationDraft) bool {
-				return a.Slot == b.Slot && a.Path == b.Path && a.Digest == b.Digest
-			}) {
-				return fmt.Errorf("publication drafts changed; run tracker publish %s --dry-run again", p.Scope)
-			}
-			b.Issues[item.Slot] = item.Intent
-			if err := checkpoint(root, s); err != nil {
-				return fmt.Errorf("checkpointing project pin and publication intent before POST: %w", err)
-			}
-			created, err := c.Create(ctx, b.Target, item.Title, item.Body, item.Labels)
-			if err == nil {
-				intent := b.Issues[item.Slot]
-				intent.Receipt = &created
-				b.Issues[item.Slot] = intent
-				if err := checkpoint(root, s); err != nil {
-					return fmt.Errorf("could not checkpoint the positive %s create receipt for Issue #%s; inspect this Issue before recovery: %w", tracker.SlotName(item.Slot), created.Number, err)
-				}
-				issue, err = b.RecoverCreate(ctx, c, item.Slot)
-			}
-			if err != nil {
-				return fmt.Errorf("%s publication is pending; use tracker publish %s --dry-run to reconcile without another POST: %w", tracker.SlotName(item.Slot), p.Scope, err)
+			if _, err := b.VerifySnapshot(ctx, c, 0, p.Spec.Path, []byte(p.Spec.Markdown)); err != nil {
+				return err
 			}
 		}
-		baseline, err := readApprovedDraft(*b, item.Slot, issue, item.Header)
-		if err != nil {
+		// The confirmed files may change while the network is slow.
+		if err := guard.CheckApproval(root, s); err != nil {
 			return err
 		}
-		m := b.Issues[item.Slot]
-		m.ID, m.Number, m.NodeID, m.Baseline, m.BodyDigest = issue.ID, issue.Number, issue.NodeID, baseline, tracker.BodyDigest(issue.Body)
-		// The accepted title is the approved draft's, not what the tracker
-		// shows now: a retitle before recovery reads as drift.
-		m.Title, _, _ = publishedDraft(s.Change, item.Slot, baseline)
-		b.Issues[item.Slot] = m
+		title, _, published := publishedDraft(s.Change, d.Slot, d.Markdown)
+		body := publicationPrefix(*b, d.Slot) + published
+		b.Issues[d.Slot] = tracker.IssueBinding{Path: d.Path, DraftDigest: d.Digest, PublishDigest: tracker.BodyDigest(body)}
 		if err := checkpoint(root, s); err != nil {
-			return fmt.Errorf("could not durably checkpoint the verified Issue mapping; inspect the binding before proceeding: %w", err)
+			return fmt.Errorf("checkpointing project pin and publication intent before POST: %w", err)
 		}
-		fmt.Fprintf(w, "Bound %s to Issue #%s (ID %s); local draft left unchanged\n", tracker.SlotName(item.Slot), issue.Number, issue.ID)
-	}
-	if p.Recovery {
-		fmt.Fprintln(w, "Reconciled pending publications; use a fresh dry run for any remaining drafts.")
-		return nil
+		created, err := c.Create(ctx, b.Target, title, body, []string{tracker.ReadyLabel})
+		if err != nil {
+			return fmt.Errorf("%s publication is pending; run mulix tracker publish again to reconcile it without another POST: %w", tracker.SlotName(d.Slot), err)
+		}
+		intent := b.Issues[d.Slot]
+		intent.Receipt = &created
+		b.Issues[d.Slot] = intent
+		if err := checkpoint(root, s); err != nil {
+			return fmt.Errorf("could not checkpoint the positive %s create receipt for Issue #%s; inspect this Issue before recovery: %w", tracker.SlotName(d.Slot), created.Number, err)
+		}
+		if err := bindCreated(ctx, w, root, s, d.Slot, checkpoint); err != nil {
+			return err
+		}
 	}
 	for _, l := range p.Links {
 		var err error
@@ -599,7 +611,7 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 			err = c.AddBlocker(ctx, b.Target, boundIssue(*b, l.Slot), boundIssue(*b, l.Blocker))
 		}
 		if err != nil {
-			return fmt.Errorf("%s link is pending; run tracker publish tasks --dry-run to finish the remaining links: %w", tracker.SlotName(l.Slot), err)
+			return fmt.Errorf("%s link is pending; run mulix tracker publish again to finish the remaining links: %w", tracker.SlotName(l.Slot), err)
 		}
 		fmt.Fprintf(w, "Linked %s\n", describeLink(l))
 	}
@@ -607,12 +619,12 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 		name := tracker.SlotName(r.Slot)
 		if r.Comment {
 			if err := c.Comment(ctx, b.Target, r.Issue, retirementComment(*b, r)); err != nil {
-				return fmt.Errorf("retiring %s is pending; run tracker publish tasks --dry-run to finish it: %w", name, err)
+				return fmt.Errorf("retiring %s is pending; run mulix tracker publish again to finish it: %w", name, err)
 			}
 			fmt.Fprintf(w, "Commented on retired %s Issue #%s\n", name, r.Issue.Number)
 		}
 		if err := c.CloseNotPlanned(ctx, b.Target, r.Issue); err != nil {
-			return fmt.Errorf("retiring %s is pending; run tracker publish tasks --dry-run to finish it: %w", name, err)
+			return fmt.Errorf("retiring %s is pending; run mulix tracker publish again to finish it: %w", name, err)
 		}
 		fmt.Fprintf(w, "Closed retired %s Issue #%s as not planned\n", name, r.Issue.Number)
 	}
@@ -722,7 +734,7 @@ func describeRetirement(r publicationRetirement) string {
 // numeric project ID, so the workflow rechecks the pinned selector explicitly.
 func checkWorkflowTarget(ctx context.Context, c tracker.Client, target tracker.Target) error {
 	if target.ProjectID == "" {
-		return fmt.Errorf("remote tracker project is not verified; start with tracker publish spec --dry-run")
+		return fmt.Errorf("remote tracker project is not verified; run mulix tracker publish from tasks")
 	}
 	if target.Kind == "gitlab" {
 		_, err := c.Probe(ctx, target)
@@ -748,13 +760,20 @@ func checkTrackerSync(ctx context.Context, root string, s flow.State, event flow
 		// It has no Issue to compare.
 		return nil, nil
 	}
-	var requireTasks bool
 	switch event {
-	case flow.EventSpecComplete:
 	case flow.EventTasksComplete, flow.EventBuildComplete, flow.EventVerifyPass, flow.EventArchived:
-		requireTasks = true
+		return syncTracker(ctx, root, s, true)
 	default:
-		// verify-fail returns to Build for local correction; it qualifies nothing.
+		// The Issues follow the delivery confirmation in tasks, and verify-fail
+		// returns to Build for local correction; it qualifies nothing.
+		return nil, nil
+	}
+}
+
+// syncTracker compares the bound Issues with their local files: the spec's
+// and, with requireTasks, every active task's.
+func syncTracker(ctx context.Context, root string, s flow.State, requireTasks bool) ([]verifiedTrackerSnapshot, error) {
+	if s.SingleTask {
 		return nil, nil
 	}
 	if s.Tracker == nil {
@@ -827,7 +846,7 @@ func verifyTrackerSnapshots(ctx context.Context, root string, s flow.State, requ
 			}
 		}
 		if active != len(docs) {
-			return nil, fmt.Errorf("bound active Issue slots must match the spec and every active task exactly; restore published paths or use tracker publish tasks --dry-run for unpublished drafts")
+			return nil, fmt.Errorf("bound active Issue slots must match the spec and every active task exactly; restore published paths or run mulix tracker publish")
 		}
 	}
 	verified := make([]verifiedTrackerSnapshot, 0, len(docs))
@@ -842,128 +861,19 @@ func verifyTrackerSnapshots(ctx context.Context, root string, s flow.State, requ
 }
 
 func newTrackerCloseCmd() *cobra.Command {
-	var change, expect string
+	var change string
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use: "close <spec|task-N|all>", Short: "Separately authorize closing one eligible bound Issue, or writing the archive timeline",
-		Long: "Task close requires active Build and the task's recorded commit (mulix task done). " +
-			"Spec close requires an already archived --change. all writes an already archived --change's timeline under one token: " +
-			"a needs-triage Issue for the review's deferred findings, a Landed comment and closure for each task Issue still open, then the spec Issue's summary and closure. " +
-			"Run --dry-run, obtain authorization, then pass its token to --expect. " +
+		Use: "close", Short: "Write an archived change's timeline and close the Issues its merge left open",
+		Long: "After archive: a needs-triage Issue for the review's deferred findings, a Landed comment and closure for each task Issue still open, then the spec Issue's summary and closure. " +
+			"Run it again after a failure: it writes only what is missing. --dry-run previews without writing. " +
 			"Closing an Issue does not run tests, authenticate review, or verify integration.",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if args[0] == "all" {
-				return runCloseAll(cmd, change, dryRun, expect)
-			}
-			slot, err := trackerSlot(args[0])
-			if err != nil {
-				return err
-			}
-			if dryRun == (expect != "") {
-				return fmt.Errorf("use either --dry-run or --expect TOKEN from an authorized close dry run")
-			}
-			access := sessionctx.Mutate
-			if slot == 0 {
-				if change == "" {
-					return fmt.Errorf("spec Issue closure requires explicit --change ID after archive")
-				}
-				access = sessionctx.CloseArchivedSpec
-			}
-			if dryRun {
-				access = sessionctx.InspectReadOnly
-			}
-			return withRemoteChange(cmd, change, access, func(root string, s flow.State) error {
-				view, err := prepareClosure(cmd.Context(), root, s, slot)
-				if err != nil {
-					return err
-				}
-				// The digest binds the normalized body version; pass the full
-				// verified Issue, unmodified, to the provider for its last read.
-				intent := view
-				intent.Issue.Body = ""
-				token, err := trackerToken("close", intent)
-				if err != nil {
-					return err
-				}
-				out := cmd.OutOrStdout()
-				if dryRun {
-					printTrackerTarget(out, view.Target, view.Change)
-					fmt.Fprintf(out, "Close %s Issue #%s (ID %s) for %s\nBody SHA-256: %s\n", args[0], view.Issue.Number, view.Issue.ID, view.Path, view.RemoteDigest)
-					if slot == 0 {
-						fmt.Fprintln(out, "Eligibility: change already archived locally.")
-					} else {
-						fmt.Fprintf(out, "Eligibility: finished by commit %s.\n", view.Commit)
-					}
-					fmt.Fprintf(out, "Token: %s\n", token)
-					return nil
-				}
-				if token != expect {
-					return fmt.Errorf("closure approval is stale; review a fresh tracker close %s --dry-run", args[0])
-				}
-				if err := (tracker.Client{}).Close(cmd.Context(), view.Target, view.Issue); err != nil {
-					return fmt.Errorf("closure not confirmed for %s; local change state was not modified: %w", args[0], err)
-				}
-				fmt.Fprintf(out, "Closed %s Issue #%s; local change state unchanged\n", args[0], view.Issue.Number)
-				return nil
-			})
-		},
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return runCloseAll(cmd, change, dryRun) },
 	}
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the bound Issue, eligibility and approval token without writing")
-	cmd.Flags().StringVar(&expect, "expect", "", "confirm the exact authorized closure with its dry-run token")
-	cmd.Flags().StringVar(&change, "change", "", "required for spec; tasks default to the effective change")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the comments and closures without writing")
+	cmd.Flags().StringVar(&change, "change", "", "the archived change's ID (required)")
 	return cmd
-}
-
-type closureView struct {
-	Change, Key               string
-	Phase                     flow.Phase
-	Target                    tracker.Target
-	Slot                      int
-	Path                      string
-	Issue                     tracker.Issue
-	LocalDigest, RemoteDigest string
-	Commit                    string
-	AmendmentEpoch            int
-}
-
-func prepareClosure(ctx context.Context, root string, s flow.State, slot int) (closureView, error) {
-	if err := requireActiveTrackerSlot(s, slot); err != nil {
-		return closureView{}, err
-	}
-	if slot == 0 && (s.Phase != flow.PhaseArchive || !s.Archived) {
-		return closureView{}, fmt.Errorf("spec Issue closure requires an already archived change")
-	}
-	if slot != 0 && (s.Phase != flow.PhaseBuild || s.Archived) {
-		return closureView{}, fmt.Errorf("task Issue closure requires an active Build phase")
-	}
-	b := s.Tracker
-	if !b.Issues[slot].Published() {
-		return closureView{}, fmt.Errorf("%s has no verified Issue binding", tracker.SlotName(slot))
-	}
-	// A task is finished against the whole approved plan, so a task close
-	// rechecks the parent spec and every task, not merely the Issue it writes.
-	verified, err := verifyTrackerSnapshots(ctx, root, s, slot != 0)
-	if err != nil {
-		return closureView{}, err
-	}
-	i := slices.IndexFunc(verified, func(snap verifiedTrackerSnapshot) bool { return snap.doc.Number == slot })
-	if i < 0 {
-		return closureView{}, fmt.Errorf("%s has no current snapshot", tracker.SlotName(slot))
-	}
-	selected := verified[i]
-	v := closureView{Change: s.Change, Key: b.RemoteKey, Phase: s.Phase, Target: b.Target, Slot: slot,
-		Path: selected.doc.Path, Issue: selected.issue, LocalDigest: tracker.BodyDigest(string(selected.doc.Markdown)), RemoteDigest: b.Issues[slot].BodyDigest,
-		AmendmentEpoch: len(s.Amendments)}
-	if slot != 0 {
-		if v.Commit, err = guard.TaskCommit(ctx, root, s, slot); err != nil {
-			return closureView{}, err
-		}
-	}
-	if err := recheckTrackerInputs(root, s, verified); err != nil {
-		return closureView{}, err
-	}
-	return v, nil
 }
 
 func newTrackerSnapshotCmd(apply bool) *cobra.Command {
@@ -1070,7 +980,7 @@ func readSnapshotView(ctx context.Context, root string, s flow.State, slot int, 
 		return snapshotView{}, fmt.Errorf("%s Issue has no single-line title to synchronize", tracker.SlotName(slot))
 	}
 	_, header, _, _ := quality.SplitTitle(m.Baseline)
-	next := retitle(header, issue.Title) + issue.Body
+	next := retitle(header, issue.Title) + draftPart(*s.Tracker, slot, issue.Body)
 	return snapshotView{
 		Change: s.Change, Key: s.Tracker.RemoteKey, Phase: s.Phase, Target: s.Tracker.Target,
 		Slot: slot, Binding: m, LocalDigest: tracker.BodyDigest(string(local)), NextDigest: tracker.BodyDigest(next),

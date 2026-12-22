@@ -40,18 +40,19 @@ type handoffView struct {
 	Change   string        `json:"change,omitempty"`
 	Phase    flow.Phase    `json:"phase,omitempty"`
 	Workflow flow.Workflow `json:"workflow,omitempty"`
-	// CommitAuthorized is reported in build only.
-	CommitAuthorized *bool               `json:"commit_authorized,omitempty"`
-	Source           sessionctx.Source   `json:"source"`
-	LocalOnly        bool                `json:"local_only"`
-	Archived         bool                `json:"archived"`
-	Spec             string              `json:"spec,omitempty"`
-	Plan             string              `json:"plan,omitempty"`
-	Report           string              `json:"report,omitempty"`
-	Next             string              `json:"next"`
-	NextTask         int                 `json:"next_task,omitempty"`
-	Blockers         []string            `json:"blockers,omitempty"`
-	Tasks            []guard.HandoffTask `json:"tasks,omitempty"`
+	// Approval says whether the human's delivery confirmation covers the
+	// current spec and tasks.
+	Approval  string              `json:"approval,omitempty"`
+	Source    sessionctx.Source   `json:"source"`
+	LocalOnly bool                `json:"local_only"`
+	Archived  bool                `json:"archived"`
+	Spec      string              `json:"spec,omitempty"`
+	Plan      string              `json:"plan,omitempty"`
+	Report    string              `json:"report,omitempty"`
+	Next      string              `json:"next"`
+	NextTask  int                 `json:"next_task,omitempty"`
+	Blockers  []string            `json:"blockers,omitempty"`
+	Tasks     []guard.HandoffTask `json:"tasks,omitempty"`
 	// Ready is the frontier: every unfinished task whose blockers are all
 	// finished.
 	Ready []int `json:"ready,omitempty"`
@@ -94,10 +95,7 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 	}
 	s := *r.State
 	v.Workflow = s.Workflow
-	if s.Phase == flow.PhaseBuild && !s.Archived {
-		authorized := s.CommitAuthorized
-		v.CommitAuthorized = &authorized
-	}
+	v.Approval = describeApproval(root, s)
 	v.Archived, v.Spec, v.Report = s.Archived, s.SpecPath, s.ReportPath
 	if !s.SingleTask {
 		v.Plan = s.TasksDir
@@ -254,13 +252,7 @@ func printHandoff(w io.Writer, v handoffView) error {
 			fmt.Fprintf(&out, "workflow: %s\n", v.Workflow)
 		}
 		fmt.Fprintf(&out, "context: %s\n", v.Source)
-		if v.CommitAuthorized != nil {
-			if *v.CommitAuthorized {
-				fmt.Fprintln(&out, "commits: authorized on this change's branch; push, PR and merge need their own approval")
-			} else {
-				fmt.Fprintln(&out, "commits: not authorized; ask once before committing task work")
-			}
-		}
+		fmt.Fprintf(&out, "approval: %s\n", v.Approval)
 		for _, field := range []struct{ name, path string }{{"spec", v.Spec}, {"plan", v.Plan}, {"report", v.Report}} {
 			if field.path != "" {
 				fmt.Fprintf(&out, "%s: %s\n", field.name, field.path)

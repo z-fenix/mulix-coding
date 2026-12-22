@@ -69,6 +69,8 @@ func TestTaskAmendmentKeepsUnaffectedCommitAndRejectsTaskSetEdits(t *testing.T) 
 		t.Fatal(err)
 	}
 	qualityCLIFile(t, root, second, addTaskNote(body, "Check after the approved Task 1 result."))
+	rejectDeliveryCommand(t, "the human has not confirmed this delivery", "state", "transition", "tasks-complete")
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	if got := taskCommits(t, root, s.Change); len(got) != 1 || got[1] != first {
 		t.Fatalf("after the amendment the finished tasks are %v, want only Task 1 by %s", got, first)

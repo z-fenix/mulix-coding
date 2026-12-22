@@ -15,7 +15,9 @@ import (
 func TestAmendmentNeedsTheApprovedTaskSet(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
-	setupQualityCLI(t, root, "quality") // in build, with no approval recorded
+	s := setupQualityCLI(t, root, "quality")
+	s.Approval = nil
+	saveStateForTest(t, root, s)
 	args := []string{"amend", "tasks", "--reason", "update the existing check", "--dry-run"}
 	rejectDeliveryCommand(t, "no record of the task set that was approved", args...)
 	buildValue(t, root)
@@ -43,6 +45,7 @@ func TestTaskAmendmentDoesNotAdoptAnAlreadyChangedSpecification(t *testing.T) {
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	confirmAmendment(t, "tasks", "--reason", "same acceptance and task identities")
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	old := trackerRead(t, filepath.Join(root, filepath.FromSlash(s.SpecPath)))
 	qualityCLIFile(t, root, s.SpecPath, strings.Replace(old, "exactly two", "exactly three", 1))
@@ -73,11 +76,11 @@ func TestAmendmentReturnsToSpecify(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupQualityCLI(t, root, "quality")
-	s.Phase, s.SpecApproved = flow.PhaseTasks, true
+	s.Phase = flow.PhaseTasks
 	saveStateForTest(t, root, s)
 	confirmAmendment(t, "specify", "--reason", "same delivery goal, revise its approved inputs")
 	loaded, err := state.Load(root, s.Change)
-	if err != nil || loaded.Change != s.Change || loaded.Phase != flow.PhaseSpecify || loaded.SpecApproved || loaded.SpecPath != s.SpecPath {
+	if err != nil || loaded.Change != s.Change || loaded.Phase != flow.PhaseSpecify || loaded.Approval != nil || loaded.SpecPath != s.SpecPath {
 		t.Fatalf("wrong amendment rollback: %v %+v", err, loaded)
 	}
 	rejectDeliveryCommand(t, "earlier", "amend", "tasks", "--reason", "cannot go forward", "--dry-run")

@@ -16,12 +16,9 @@ findings. Pass stable task IDs, not positions, to task and Issue commands.
 `inspect` marks a task whose commit this branch lost: find the commit that
 holds its work and record that one.
 
-If state shows `commit_authorized: false`, ask the human once whether you may
-commit each completed task on this change's branch: a task is finished by its
-commit, so build cannot end without them. On a clear yes run
-`mulix state set commit_authorized true`.
-Use a worktree only with the human's permission; commands and hook context
-must refer to the same checkout.
+The delivery confirmation covers this change's commits and worktrees, so ask
+for neither. A task is finished by its commit. Commands and hook context must
+refer to the same checkout.
 
 ## Give each task a fresh context
 

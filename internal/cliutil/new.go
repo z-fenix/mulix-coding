@@ -46,14 +46,14 @@ func newNewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			projectConfig, configured, err := tracker.LoadProjectConfig(store.Root())
+			issues, configured, err := tracker.LoadConfig(store.Root())
 			if err != nil {
 				return fmt.Errorf("loading tracker configuration: %w", err)
 			}
 			if !configured {
 				return errNoTrackerConfig
 			}
-			binding, err := tracker.NewChangeBinding(projectConfig.Target)
+			binding, err := tracker.NewChangeBinding(issues)
 			if err != nil {
 				return err
 			}
@@ -84,7 +84,6 @@ func newNewCmd() *cobra.Command {
 			}
 			s := flow.New(nc.Change, branch)
 			s.Tracker = binding
-			s.CommitAuthorized = projectConfig.IsAutonomous()
 			if err := lockfile.With(cmd.Context(), store.Root(), lockfile.ChangeKey(nc.Change), func() error { return state.Save(store.Root(), s) }); err != nil {
 				return fmt.Errorf("allocated change %q; saving initial state failed: %w", nc.Change, err)
 			}
@@ -97,9 +96,6 @@ func newNewCmd() *cobra.Command {
 			selected, err := store.Select(cmd.Context(), target, nc.Change)
 			if err != nil {
 				return fmt.Errorf("created change %q but context selection failed: %w", nc.Change, err)
-			}
-			if projectConfig.IsAutonomous() {
-				fmt.Println("autonomous: the agent publishes, synchronizes and closes this change's Issues and commits locally without asking; pushing, opening a request and merging still need you")
 			}
 			printSelection(selected)
 			printNextEvents(s.Phase)

@@ -52,18 +52,12 @@ type State struct {
 	SpecPath   string `yaml:"spec_path,omitempty"`
 	ReportPath string `yaml:"report_path,omitempty"`
 
-	// SpecApproved records the human's confirmation of the spec.
-	SpecApproved bool `yaml:"spec_approved,omitempty"`
+	// Approval is the human's delivery confirmation; an amendment clears it.
+	Approval *Approval `yaml:"approval,omitempty"`
 	// SingleTask marks a change whose one task is its spec: the task
 	// directory holds no card and the tracker binds no Issue. The single-task
 	// exit records it. An amendment clears it, so the plan is made again.
 	SingleTask bool `yaml:"single_task,omitempty"`
-
-	// CommitAuthorized records the human's one-time permission, given with
-	// the task confirmation or else in build, to commit completed tasks
-	// locally on the change's branch. It never covers pushing, opening a
-	// request or merging.
-	CommitAuthorized bool `yaml:"commit_authorized,omitempty"`
 
 	VerifyResult   VerifyResult             `yaml:"verify_result,omitempty"`
 	VerifyFailures int                      `yaml:"verify_failures"`
@@ -103,16 +97,24 @@ type State struct {
 	Regression     *quality.RegressionEvidence `yaml:"regression,omitempty"`
 	GuardOverrides []GuardOverride             `yaml:"guard_overrides,omitempty"`
 
-	ArchiveConfirmation ArchiveConfirmation      `yaml:"archive_confirmation,omitempty"`
-	Archived            bool                     `yaml:"archived"`
-	Integration         *integration.State       `yaml:"integration,omitempty"`
-	ArchiveFeedback     []ArchiveFeedback        `yaml:"archive_feedback,omitempty"`
-	Amendments          []Amendment              `yaml:"amendments,omitempty"`
-	ApprovedInputs      *quality.AmendmentInputs `yaml:"approved_inputs,omitempty"`
-	IntegrationHistory  []integration.State      `yaml:"integration_history,omitempty"`
+	ArchiveConfirmation ArchiveConfirmation `yaml:"archive_confirmation,omitempty"`
+	Archived            bool                `yaml:"archived"`
+	Integration         *integration.State  `yaml:"integration,omitempty"`
+	ArchiveFeedback     []ArchiveFeedback   `yaml:"archive_feedback,omitempty"`
+	Amendments          []Amendment         `yaml:"amendments,omitempty"`
+	IntegrationHistory  []integration.State `yaml:"integration_history,omitempty"`
 
 	CreatedAt time.Time `yaml:"created_at"`
 	UpdatedAt time.Time `yaml:"updated_at"`
+}
+
+// Approval is the human's one delivery confirmation (ADR 0018), of the exact
+// spec and task cards in Inputs. It covers the change's Issue writes, commits
+// and worktrees, pushing its branch and opening its PR, for as long as those
+// texts stay the same. Merging, waivers and owed suites are not part of it.
+type Approval struct {
+	At     time.Time               `yaml:"at"`
+	Inputs quality.AmendmentInputs `yaml:"inputs"`
 }
 
 // GuardOverride records recovery, not successful verification.
@@ -205,7 +207,7 @@ const RuntimeIssuesLayout = "runtime-issues-v2"
 func (s State) CheckSingleTask() error {
 	const plan = "leave specify by spec-complete and plan the change in tasks"
 	switch {
-	case s.TaskSet() != nil || s.ApprovedInputs != nil && len(s.ApprovedInputs.Tasks) > 0:
+	case s.TaskSet() != nil || slices.ContainsFunc(s.Amendments, func(a Amendment) bool { return len(a.Before.Tasks) > 0 }):
 		return fmt.Errorf("this change already has a task plan; %s", plan)
 	case s.Tracker != nil && len(s.Tracker.Issues) != 0:
 		return fmt.Errorf("a single-task change has no Issue, but this one's spec is published; %s", plan)

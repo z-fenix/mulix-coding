@@ -2,7 +2,6 @@ package cliutil
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +17,7 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
+	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
 
 var errIntegrationUnchanged = errors.New("integration record unchanged")
@@ -31,72 +31,60 @@ func newIntegrationCmd() *cobra.Command {
 }
 
 func newIntegrationTargetCmd(change *string) *cobra.Command {
-	var host, project, expect string
-	var dryRun bool
-	cmd := &cobra.Command{Use: "target <local|github|gitlab> <base>", Short: "Preview or confirm the exact integration target", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
-		if dryRun == (expect != "") {
-			return fmt.Errorf("use --dry-run to review the exact target, then --expect TOKEN to confirm it")
-		}
-		ctx := cmd.Context()
-		pick := func(root string, s flow.State) (integration.Target, string, error) {
-			t, err := integration.NewTarget(ctx, root, args[0], args[1], host, project)
-			if err != nil {
-				return t, "", err
-			}
-			var previous integration.Target
-			if s.Integration != nil {
-				previous = s.Integration.Target
-			}
-			payload, err := json.Marshal([]any{"mulix.integration.target.v1", root, s.Change, s.UpdatedAt, previous, t})
-			if err != nil {
-				return t, "", err
-			}
-			return t, quality.Digest(payload), nil
-		}
-		if dryRun {
-			store, r, err := resolveCommandContext(cmd, *change, sessionctx.InspectReadOnly)
-			if err != nil {
-				return err
-			}
-			if err := requireChange(r); err != nil {
-				return err
-			}
-			if err := requireIntegrationPhase(*r.State); err != nil {
-				return err
-			}
-			t, token, err := pick(store.Root(), *r.State)
-			if err != nil {
-				return err
-			}
-			old := "(none)"
-			if r.State.Integration != nil {
-				old = r.State.Integration.Target.String()
-			}
-			fmt.Printf("change: %s\nprevious: %s\ntarget: %s\ntoken: %s\n", r.Change, old, t, token)
-			return nil
-		}
-		return updateIntegration(cmd, *change, func(root string, s *flow.State) error {
-			t, token, err := pick(root, *s)
-			if err != nil {
-				return err
-			}
-			if token != expect {
-				return fmt.Errorf("integration target token changed; review a fresh --dry-run")
-			}
-			if s.Integration != nil && s.Integration.Target.Equal(t) {
-				return errIntegrationUnchanged
-			}
-			s.RememberIntegrationPreparation()
-			s.Integration = &integration.State{Target: t}
-			s.ArchiveConfirmation = flow.ArchivePending
-			return nil
-		})
-	}}
+	var host, project string
+	cmd := &cobra.Command{Use: "target <local|github|gitlab> <base>", Short: "Record another integration target than the tracker's project",
+		Long: "A change on a GitHub or GitLab tracker needs no target: integration prepare uses the tracker's project and the quality policy's base branch, else the project's default branch. " +
+			"Record one here for a local merge, or when the human names another project or branch.",
+		Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+			return updateIntegration(cmd, *change, func(root string, s *flow.State) error {
+				t, err := integration.NewTarget(cmd.Context(), root, args[0], args[1], host, project)
+				if err != nil {
+					return err
+				}
+				return setIntegrationTarget(s, t)
+			})
+		}}
 	cmd.Flags().StringVar(&host, "host", "", "explicit forge hostname")
 	cmd.Flags().StringVar(&project, "project", "", "explicit forge project path")
-	cmd.Flags().StringVar(&expect, "expect", "", "token from the reviewed preview")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the target without recording it")
 	return cmd
+}
+
+func setIntegrationTarget(s *flow.State, t integration.Target) error {
+	if s.Integration != nil && s.Integration.Target.Equal(t) {
+		return errIntegrationUnchanged
+	}
+	s.RememberIntegrationPreparation()
+	s.Integration = &integration.State{Target: t}
+	s.ArchiveConfirmation = flow.ArchivePending
+	return nil
+}
+
+// trackerTarget is where a change on a forge tracker merges: the tracker's
+// project, into the branch the quality policy compares changes with or else
+// the project's default branch.
+func trackerTarget(ctx context.Context, root string, s flow.State) (integration.Target, error) {
+	forge := s.Tracker.Target
+	if forge.Kind == "markdown" {
+		return integration.Target{}, fmt.Errorf("a local Markdown tracker names no project to merge into: record the human's choice with mulix integration target local BASE, or github or gitlab with --host and --project")
+	}
+	policy, err := quality.LoadPolicy(root)
+	if err != nil {
+		return integration.Target{}, err
+	}
+	branch := policy.Base
+	if remotes, err := gitread.Output(ctx, root, "remote"); err == nil {
+		for remote := range strings.FieldsSeq(string(remotes)) {
+			if rest, ok := strings.CutPrefix(policy.Base, remote+"/"); ok {
+				branch = rest
+			}
+		}
+	}
+	if branch == "" {
+		if branch, err = (tracker.Client{}).DefaultBranch(ctx, forge); err != nil {
+			return integration.Target{}, err
+		}
+	}
+	return integration.NewTarget(ctx, root, forge.Kind, branch, forge.Host, forge.Project)
 }
 
 func newIntegrationPrepareCmd(change *string) *cobra.Command {
@@ -105,10 +93,17 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 		ctx := cmd.Context()
 		var closes, unrun []string
 		err := updateIntegration(cmd, *change, func(root string, s *flow.State) error {
-			closes, unrun = closingLines(*s), unrunBeforeMerge(*s)
+			unrun = unrunBeforeMerge(*s)
 			if s.Integration == nil {
-				return fmt.Errorf("confirm an integration target first")
+				t, err := trackerTarget(ctx, root, *s)
+				if err != nil {
+					return err
+				}
+				if err := setIntegrationTarget(s, t); err != nil {
+					return err
+				}
 			}
+			closes = closingLines(*s)
 			if adopt && s.Integration.Target.Kind != "local" {
 				return fmt.Errorf("use integration link --adopt for a previously merged forge request")
 			}
@@ -175,7 +170,7 @@ func newIntegrationLinkCmd(change *string) *cobra.Command {
 	cmd := &cobra.Command{Use: "link <number>", Short: "Record a PR or MR for the verified candidate and pinned target", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		return updateIntegration(cmd, *change, func(root string, s *flow.State) error {
 			if s.Integration == nil {
-				return fmt.Errorf("confirm an integration target first")
+				return fmt.Errorf("run mulix integration prepare first: it pins the candidate the request must carry")
 			}
 			r, err := s.Integration.ReadRequest(cmd.Context(), args[0])
 			if err != nil {

@@ -60,8 +60,8 @@ func TestSpecifySkillKeepsItsMainPathShort(t *testing.T) {
 		t.Errorf("mulix-specify SKILL.md has %d lines, want at most 80", lines)
 	}
 	// Questions are for product decisions; Mulix's bookkeeping is decided and
-	// listed under Assumptions for the one spec confirmation (#57).
-	for _, want := range []string{"`grilling`", "`domain-modeling`", "`codebase-design`", "spec_approved", "transition single-task", "transition spec-complete", "Testing Decisions", "references/remote.md", "only about the\n  product", "never ask it as a question", "under Assumptions", "Reproduce a reported defect", "`diagnosing-bugs`"} {
+	// listed under Assumptions for the one delivery confirmation (#57).
+	for _, want := range []string{"`grilling`", "`domain-modeling`", "`codebase-design`", "mulix approve", "transition single-task", "transition spec-complete", "Testing Decisions", "only about the\n  product", "never ask it as a question", "under Assumptions", "Reproduce a reported defect", "`diagnosing-bugs`"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-specify SKILL.md should mention %s", want)
 		}
@@ -134,7 +134,7 @@ func TestTaskTemplateAndSkill(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-tasks SKILL.md has %d lines, want at most 80", lines)
 	}
-	for _, want := range []string{"single fresh context window", "`# <area>: <behavior>`", "`- [ ] AC-NNN <text>`", quality.NoBlockers, "`## Parent`", "mulix tracker publish tasks --dry-run", "references/remote.md"} {
+	for _, want := range []string{"single fresh context window", "`# <area>: <behavior>`", "`- [ ] AC-NNN <text>`", quality.NoBlockers, "`## Parent`", "mulix tracker publish", "references/remote.md"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-tasks SKILL.md should mention %s", want)
 		}
@@ -159,8 +159,8 @@ func TestArchiveSkillKeepsItsMainPathShort(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-archive SKILL.md has %d lines, want at most 80", lines)
 	}
-	// Archive defaults to a PR and asks once.
-	for _, want := range []string{"`pr`", "Summary", "Evidence", "Merge Danger", "mulix tracker close all --change", "`/retro`", "Ask once: push and open a PR", "mulix integration link"} {
+	// Archive opens the PR without another question.
+	for _, want := range []string{"`pr`", "Summary", "Evidence", "Merge Danger", "mulix tracker close --change", "`/retro`", "Push and open the PR", "mulix integration link"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-archive SKILL.md should mention %s", want)
 		}

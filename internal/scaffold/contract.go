@@ -13,7 +13,7 @@ import (
 // something an earlier binary would misread or let through unchecked, so
 // that a binary with this check refuses the project instead of failing open.
 //
-// 2: tracker.json and change state may record autonomy (ADR 0005), which
+// 2: tracker.json and change state may record autonomy, which
 // contract-1 binaries reject as unknown fields.
 //
 // 3: change state may record a blocked review and a report digest rule on

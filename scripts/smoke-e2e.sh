@@ -209,11 +209,11 @@ EOF
 for retired in clarify-complete design-skipped light-ready; do
   expect_fail mulix state transition "$retired"
 done
-expect_fail mulix state transition spec-complete      # spec not confirmed yet
-expect_fail mulix state transition single-task
-expect_fail mulix state set commit_authorized true    # commits are authorized in build
-mulix state set spec_approved true >/dev/null
-expect_fail mulix state transition single-task        # no quality policy yet
+for retired in spec_approved commit_authorized; do
+  expect_fail mulix state set "$retired" true
+done
+expect_fail mulix approve                             # no quality policy yet
+expect_fail mulix state transition single-task        # nor a confirmation
 
 write_policy() {
 cat > .mulix/quality.yaml <<'EOF'
@@ -242,7 +242,7 @@ mulix state transition spec-complete >/dev/null
 [ "$(phase)" = tasks ]
 
 step tasks
-expect_hook deny "$spec"
+expect_hook allow "$spec"                 # it is confirmed with its tasks
 expect_hook deny "GLOSSARY.md"            # domain docs close after specify
 state_before_spike=$(git hash-object --no-filters "$change_dir/state.yaml")
 expect_hook deny "$scratch/spike/demo.go"
@@ -289,10 +289,17 @@ The CLI prints hello, proved by `fixture#TestGreetingCLI` in cli_test.go.
 - greeting: Value returns two
 EOF
 write_policy
+expect_fail mulix state transition tasks-complete     # not confirmed yet
+mulix approve >/dev/null
+cp "$spec" "$work/confirmed-spec"
+printf '\n- One more promise.\n' >> "$spec"
+expect_fail mulix state transition tasks-complete --force --reason 'the confirmed text changed'
+cp "$work/confirmed-spec" "$spec"
 mulix state transition tasks-complete >/dev/null
 card="$plan/01-greeter.md"
 else
 write_policy
+mulix approve >/dev/null
 mulix state transition single-task >/dev/null
 [ -z "$(find "$plan" -mindepth 1 -print)" ]   # the spec is the task: no card
 card=$spec
@@ -422,10 +429,7 @@ expect_fail mulix state transition archived  # verification is not a merge or a 
 record_review
 commit_work 'commit smoke candidate'
 mulix verify >/dev/null
-view=$(mulix integration target local "$base_branch" --dry-run)
-token=$(printf '%s\n' "$view" | sed -n 's/^token: //p')
-[ -n "$token" ]
-mulix integration target local "$base_branch" --expect "$token" >/dev/null
+mulix integration target local "$base_branch" >/dev/null
 expect_fail mulix integration prepare  # the change's record is not committed
 git -c core.autocrlf=false add -A -- "$change_dir"
 git -c core.autocrlf=false commit -qm 'commit the change record'

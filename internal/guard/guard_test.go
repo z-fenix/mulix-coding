@@ -30,7 +30,6 @@ func TestRun_SpecCompleteNeedsTheSpec(t *testing.T) {
 	}
 
 	writeFile(t, root, s.SpecPath, fixtureSpec)
-	s.SpecApproved = true
 	if report := Run(root, s, flow.EventSpecComplete); !report.Passed() {
 		t.Fatalf("expected guard to pass, failures: %+v", report.Failures())
 	}
@@ -175,6 +174,16 @@ func buildFixture(t *testing.T, dependencies ...string) (root string, s flow.Sta
 	return root, s
 }
 
+// approve records the human's confirmation of the change's files as they are.
+func approve(t *testing.T, root string, s *flow.State) {
+	t.Helper()
+	inputs, err := quality.ReadAmendmentInputs(s.QualityProject(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Approval = &flow.Approval{Inputs: inputs}
+}
+
 func failureNamed(report Report, name string) *Result {
 	for _, f := range report.Failures() {
 		if f.Name == name {
@@ -187,6 +196,7 @@ func failureNamed(report Report, name string) *Result {
 func TestRun_TasksCompleteReadsTheTaskCards(t *testing.T) {
 	root, s := buildFixture(t, "none", "Task 1")
 	s.Phase = flow.PhaseTasks
+	approve(t, root, &s)
 	if report := Run(root, s, flow.EventTasksComplete); !report.Passed() {
 		t.Fatalf("expected pass, failures: %+v", report.Failures())
 	}
@@ -218,10 +228,10 @@ func TestRun_TasksCompleteReadsTheTaskCards(t *testing.T) {
 func TestSingleTaskNeedsAConfirmedSpecThatIsTheWholePlan(t *testing.T) {
 	root, s := buildFixture(t)
 	s.Phase = flow.PhaseSpecify
-	if f := failureNamed(Run(root, s, flow.EventSingleTask), "spec-approved"); f == nil {
+	if f := failureNamed(Run(root, s, flow.EventSingleTask), DeliveryApproved); f == nil {
 		t.Fatal("an unconfirmed spec left specify")
 	}
-	s.SpecApproved = true
+	approve(t, root, &s)
 	if report := Run(root, s, flow.EventSingleTask); !report.Passed() {
 		t.Fatalf("a confirmed spec could not become the one task: %+v", report.Failures())
 	}
@@ -236,13 +246,77 @@ func TestSingleTaskNeedsAConfirmedSpecThatIsTheWholePlan(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, filepath.FromSlash(s.TasksDir))); err != nil {
 		t.Fatal(err)
 	}
-	s.ApprovedInputs = &quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 1}}}
-	refused("approved cards", "already has a task plan")
-	s.ApprovedInputs = nil
+	s.Amendments = []flow.Amendment{{Before: quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 1}}}}}
+	refused("cards before an amendment", "already has a task plan")
+	s.Amendments = nil
 	if err := os.Remove(filepath.Join(root, filepath.FromSlash(quality.PolicyPath))); err != nil {
 		t.Fatal(err)
 	}
 	refused("no quality policy", quality.PolicyPath)
+}
+
+// The confirmation covers the exact spec and cards the human read. Entering
+// build, publishing and verify-pass all stop once one of them differs, and
+// recovery cannot stand in for the human.
+func TestDeliveryConfirmationHoldsOnlyForTheConfirmedTexts(t *testing.T) {
+	const spec, first, second = "spec.md", "issues/01-value.md", "issues/02-value.md"
+	for _, tc := range []struct {
+		name, changed string
+		phase         flow.Phase
+		event         flow.Event
+		edit          func(root string, s flow.State)
+	}{
+		{"spec before a single task", spec, flow.PhaseSpecify, flow.EventSingleTask, func(root string, s flow.State) {
+			writeFile(t, root, s.SpecPath, fixtureSpec+"\nOne more promise.\n")
+		}},
+		{"card before build", second, flow.PhaseTasks, flow.EventTasksComplete, func(root string, s flow.State) {
+			writeFile(t, root, taskPath(s, 2), taskCard(2, "Task 1", "And one more thing."))
+		}},
+		{"spec before build", spec, flow.PhaseTasks, flow.EventTasksComplete, func(root string, s flow.State) {
+			writeFile(t, root, s.SpecPath, fixtureSpec+"\nOne more promise.\n")
+		}},
+		{"card in verify", first, flow.PhaseVerify, flow.EventVerifyPass, func(root string, s flow.State) {
+			writeFile(t, root, taskPath(s, 1), taskCard(1, "none", "And one more thing."))
+		}},
+		{"added card in verify", "issues/03-value.md", flow.PhaseVerify, flow.EventVerifyPass, func(root string, s flow.State) {
+			writeFile(t, root, taskPath(s, 3), taskCard(3, "none"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dependencies := []string{"none", "Task 1"}
+			if tc.event == flow.EventSingleTask {
+				dependencies = nil
+			}
+			root, s := buildFixture(t, dependencies...)
+			s.Phase = tc.phase
+			refused := func(want ...string) {
+				t.Helper()
+				f := failureNamed(Run(root, s, tc.event), DeliveryApproved)
+				if f == nil || !f.BlocksRecovery {
+					t.Fatalf("the confirmation was not required, or recovery can skip it: %+v", f)
+				}
+				for _, part := range want {
+					if !strings.Contains(f.Next, part) {
+						t.Fatalf("the refusal should name %q: %s", part, f.Next)
+					}
+				}
+				if err := CheckApproval(root, s); err == nil || err.Error() != f.Next {
+					t.Fatalf("publishing asks a different question: %v", err)
+				}
+			}
+			refused("the human has not confirmed this delivery", "mulix approve")
+			approve(t, root, &s)
+			if f := failureNamed(Run(root, s, tc.event), DeliveryApproved); f != nil {
+				t.Fatalf("the confirmed texts were refused: %+v", f)
+			}
+			tc.edit(root, s)
+			again := "run mulix approve again"
+			if tc.phase == flow.PhaseVerify {
+				again = "mulix amend"
+			}
+			refused("changed since the human confirmed", tc.changed, again)
+		})
+	}
 }
 
 // A report or a recorded result is no evidence: verify-pass and archive read

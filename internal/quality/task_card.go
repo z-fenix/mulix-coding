@@ -161,9 +161,9 @@ func parseTaskCard(md []byte, criteria map[string]string) (taskCard, error) {
 }
 
 // linkTaskCards checks the whole active plan: titles are unique, every
-// blocker names another active task's title exactly, and every acceptance
-// criterion is delivered by at least one task. It fills each document's
-// title and blocking task IDs.
+// blocker names another active task's title exactly, no tasks wait for each
+// other, and every acceptance criterion is delivered by at least one task. It
+// fills each document's title and blocking task IDs.
 func linkTaskCards(docs []TaskDocument, cards []taskCard, criteria []Criterion) error {
 	byTitle := make(map[string]int, len(cards))
 	for i, card := range cards {
@@ -189,6 +189,13 @@ func linkTaskCards(docs []TaskDocument, cards []taskCard, criteria []Criterion) 
 			covered[id] = true
 		}
 	}
+	if _, stuck := blockersFirst(docs); len(stuck) > 0 {
+		var titles []string
+		for _, doc := range stuck {
+			titles = append(titles, fmt.Sprintf("Task %d", doc.Number))
+		}
+		return fmt.Errorf("no order can finish %s: their Blocked by sections wait for each other", strings.Join(titles, ", "))
+	}
 	var missing []string
 	for _, a := range criteria {
 		if !covered[a.ID] {
@@ -199,4 +206,28 @@ func linkTaskCards(docs []TaskDocument, cards []taskCard, criteria []Criterion) 
 		return fmt.Errorf("acceptance criteria no active task delivers: %s", strings.Join(missing, ", "))
 	}
 	return nil
+}
+
+// BlockersFirst orders a checked plan so that each task follows the tasks that
+// block it, and otherwise keeps its order.
+func BlockersFirst(docs []TaskDocument) []TaskDocument {
+	ordered, _ := blockersFirst(docs)
+	return ordered
+}
+
+func blockersFirst(docs []TaskDocument) (ordered, stuck []TaskDocument) {
+	placed := map[int]bool{}
+	stuck = docs
+	for len(stuck) > 0 {
+		i := slices.IndexFunc(stuck, func(doc TaskDocument) bool {
+			return !slices.ContainsFunc(doc.Blockers, func(id int) bool { return !placed[id] })
+		})
+		if i < 0 {
+			return ordered, stuck
+		}
+		placed[stuck[i].Number] = true
+		ordered = append(ordered, stuck[i])
+		stuck = slices.Delete(slices.Clone(stuck), i, i+1)
+	}
+	return ordered, nil
 }

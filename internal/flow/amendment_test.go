@@ -44,7 +44,7 @@ func TestBeginTaskAmendmentKeepsOnlyThePredecessorsCommits(t *testing.T) {
 	const taskDir = ".mulix/.runtime/preferences/issues"
 	s := State{
 		Change: "preferences", Branch: "preferences", Phase: PhaseArchive,
-		TasksDir: taskDir, SpecApproved: true,
+		TasksDir: taskDir, Approval: &Approval{At: at},
 		VerifyResult: VerifyPass, VerifyFailures: 2, ArchiveConfirmation: ArchiveConfirmed,
 	}
 	first := quality.TaskInput{Number: 4, ArtifactInput: quality.ArtifactInput{Path: taskDir + "/04-preserve.md", SHA256: strings.Repeat("a", 64)}}
@@ -72,8 +72,8 @@ func TestBeginTaskAmendmentKeepsOnlyThePredecessorsCommits(t *testing.T) {
 	if s.Change != "preferences" || s.Branch != "preferences" || s.Phase != PhaseTasks || s.VerifyResult != VerifyPending || s.VerifyFailures != 2 || s.ArchiveConfirmation != ArchivePending {
 		t.Fatalf("revision abandoned the change, counted a failure, or kept final approval: %+v", s)
 	}
-	if !s.SpecApproved {
-		t.Fatal("a Tasks amendment discarded the unmodified spec's confirmation")
+	if s.Approval != nil {
+		t.Fatal("a Tasks amendment kept the confirmation of the plan it replaces")
 	}
 	if !maps.Equal(s.TaskCommits, map[int]string{4: kept}) || s.FinalRun != nil {
 		t.Fatalf("only the retained predecessor stays finished: %v, %+v", s.TaskCommits, s.FinalRun)
@@ -165,21 +165,15 @@ func TestArchiveFeedbackRecordsTheFinalRunAndRetainsOnlyTrackablePreparations(t 
 	}
 }
 
-// Returning to specify reopens the spec, so its confirmation no longer holds.
-func TestAmendingToSpecifyWithdrawsSpecConfirmation(t *testing.T) {
-	s := New("words", "")
-	s.Phase, s.SpecApproved = PhaseTasks, true
-	s.BeginAmendment(Amendment{From: PhaseTasks, To: PhaseSpecify, Reason: "acceptance changed"})
-	if s.SpecApproved || s.Phase != PhaseSpecify {
-		t.Fatalf("amendment to specify withdraws the confirmation: %+v", s)
-	}
-	if s.LatestAmendment().Reason != "acceptance changed" {
-		t.Fatal("the amendment was not recorded")
-	}
-	s = New("words", "")
-	s.Phase, s.SpecApproved = PhaseBuild, true
-	s.BeginAmendment(Amendment{From: PhaseBuild, To: PhaseTasks, Reason: "reorder"})
-	if !s.SpecApproved {
-		t.Fatal("amending tasks keeps the confirmed spec")
+// Every amendment reopens a text the human confirmed, so the delivery needs
+// its confirmation again.
+func TestAmendingWithdrawsTheDeliveryConfirmation(t *testing.T) {
+	for _, step := range []struct{ from, to Phase }{{PhaseTasks, PhaseSpecify}, {PhaseBuild, PhaseSpecify}, {PhaseBuild, PhaseTasks}} {
+		s := New("words", "")
+		s.Phase, s.Approval = step.from, &Approval{At: time.Now()}
+		s.BeginAmendment(Amendment{From: step.from, To: step.to, Reason: "acceptance changed"})
+		if s.Approval != nil || s.Phase != step.to || s.LatestAmendment().Reason != "acceptance changed" {
+			t.Errorf("%s to %s: %+v", step.from, step.to, s)
+		}
 	}
 }

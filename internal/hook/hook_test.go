@@ -29,7 +29,8 @@ func TestRuntimeIssueArtifactWritesPerPhase(t *testing.T) {
 		{flow.PhaseSpecify, ".mulix/.runtime/other/spec.md", false},
 		{flow.PhaseSpecify, ".mulix/.runtime/example/state.yaml", false},
 		{flow.PhaseSpecify, "docs/specs/example/spec.md", false},
-		{flow.PhaseTasks, ".mulix/.runtime/example/spec.md", false},
+		{flow.PhaseTasks, ".mulix/.runtime/example/spec.md", true},
+		{flow.PhaseBuild, ".mulix/.runtime/example/spec.md", false},
 		{flow.PhaseTasks, "docs/changes/example/tasks.md", false},
 		{flow.PhaseArchive, ".mulix/.runtime/example/report.md", false},
 	}

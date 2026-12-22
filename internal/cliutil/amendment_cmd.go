@@ -104,19 +104,20 @@ func amendmentPreview(ctx context.Context, root string, s flow.State, a flow.Ame
 		if err != nil {
 			return a, "", fmt.Errorf("recheck open task-set amendment: %w", err)
 		}
-		if s.ApprovedInputs != nil {
+		if s.Approval != nil {
 			// The confirmed draft order replaces the former active inventory,
-			// not the already-approved specification.
-			approved := *s.ApprovedInputs
-			approved.Tasks = nil
-			s.ApprovedInputs = &approved
+			// not the already confirmed specification.
+			approved := *s.Approval
+			approved.Inputs.Tasks = nil
+			s.Approval = &approved
 		}
 	} else {
-		event := flow.EventSpecComplete
-		if !flow.IsBefore(s.Phase, flow.PhaseBuild) || (s.Tracker != nil && len(s.Tracker.Issues) > 1) {
-			event = flow.EventTasksComplete
+		// Before the first publication there is no Issue to compare.
+		var verified []verifiedTrackerSnapshot
+		var err error
+		if bound := len(s.Tracker.Issues); bound > 0 || !flow.IsBefore(s.Phase, flow.PhaseBuild) {
+			verified, err = syncTracker(ctx, root, s, bound > 1 || !flow.IsBefore(s.Phase, flow.PhaseBuild))
 		}
-		verified, err := checkTrackerSync(ctx, root, s, event)
 		if err != nil {
 			return a, "", fmt.Errorf("tracker sync for amendment: %w", err)
 		}
@@ -164,6 +165,24 @@ func amendmentPreview(ctx context.Context, root string, s flow.State, a flow.Ame
 	return a, quality.Digest(payload), nil
 }
 
+func checkApprovedAmendmentInputs(s flow.State, to flow.Phase, current quality.AmendmentInputs, remotePlanVerified bool) error {
+	var approved quality.AmendmentInputs
+	if s.Approval != nil {
+		approved = s.Approval.Inputs
+		if len(approved.Tasks) > 0 && !quality.SameTaskSet(approved, current) {
+			return fmt.Errorf("restore the approved task set before amending the change")
+		}
+		if to == flow.PhaseTasks && approved.Spec != current.Spec {
+			return fmt.Errorf("specification differs from the approved version; amend from specify instead")
+		}
+	}
+	// A single-task plan is the approved spec itself: it has no card to restore.
+	if flow.IsBefore(s.Phase, flow.PhaseBuild) || remotePlanVerified || s.SingleTask || len(approved.Tasks) > 0 {
+		return nil
+	}
+	return fmt.Errorf("this change has no record of the task set that was approved; restore the approved task cards before amending it")
+}
+
 func printAmendment(change string, s flow.State, a flow.Amendment, token string) {
 	fmt.Printf("change: %s\nreturn: %s -> %s\nreason: %s\n", change, a.From, a.To, a.Reason)
 	fmt.Println("Preserve: change identity, delivery target and existing Issue bindings.")
@@ -181,7 +200,7 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 		}
 		keep := "keep old bindings and history"
 		if s.Tracker != nil && s.Tracker.Target.Kind != "markdown" && len(retired) != 0 {
-			keep += "; tracker publish tasks then closes their Issues as not planned"
+			keep += "; mulix tracker publish then closes their Issues as not planned"
 		}
 		fmt.Printf("Active task order: %s\nNew task IDs: %v\nRetire task IDs: %v (%s)\n", formatTaskOrder(a.TaskSet.Order), added, retired, keep)
 	} else if s.SingleTask {
@@ -191,6 +210,8 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 	}
 	if a.To == flow.PhaseSpecify {
 		fmt.Println("Reconfirm: the revised spec and the plan that follows from it.")
+	} else {
+		fmt.Println("Reconfirm: the revised tasks, before build goes on.")
 	}
 	if prefix := a.RetainedPrefix(); len(prefix) > 0 {
 		var ids []int

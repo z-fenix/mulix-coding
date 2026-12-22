@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -13,13 +12,11 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
-var flowToken = regexp.MustCompile(`(?mi)^token: ([0-9a-f]{16,})$`)
-
-// A GitHub change with two tasks waits for the human only to confirm the spec,
-// confirm the tasks, push and open the PR, and merge it. The walk runs the
-// commands the phase skills prescribe, in their order, against the fake
-// forge, and counts them.
-func TestTwoTaskChangeWaitsForTheHumanFourTimes(t *testing.T) {
+// A GitHub change with two tasks waits for the human twice (AC-009): to
+// confirm the delivery and to merge its PR. The walk runs the commands the
+// phase skills prescribe, in their order, against the fake forge, and counts
+// them.
+func TestTwoTaskChangeWaitsForTheHumanTwice(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("Git is required for the delivery walk")
 	}
@@ -51,15 +48,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 		return qualityCommand(t, args...)
 	}
 	human := func(stop string) { stops = append(stops, stop) }
-	token := func(preview string) string {
-		t.Helper()
-		m := flowToken.FindStringSubmatch(preview)
-		if m == nil {
-			t.Fatalf("preview shows no token:\n%s", preview)
-		}
-		return m[1]
-	}
-	// Specify: register, write the spec, confirm its publication once.
+	// Specify: register and write the spec.
 	mulix("new", "Deliver value", "--global")
 	id, err := state.Active(root)
 	if err != nil || id == "" {
@@ -68,25 +57,21 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	t.Setenv("MULIX_TRACKER_WORKFLOW_CHANGE", id)
 	f.s.Change = id
 	f.s = f.load()
-	if show := mulix("state", "show"); !regexp.MustCompile(`(?m)^commit_authorized:\s+true$`).MatchString(show) {
-		t.Fatalf("a GitHub project's new change should commit without asking:\n%s", show)
-	}
 	if branch := deliveryGit(t, root, "branch", "--show-current"); branch != "feat/"+id {
 		t.Fatalf("new should create the change's branch, on %q", branch)
 	}
 	qualityCLIFile(t, root, f.s.SpecPath, fakeTrackerSpec)
-	preview := mulix("tracker", "publish", "spec", "--dry-run")
-	human("confirm the spec")
-	mulix("tracker", "publish", "spec", "--expect", token(preview))
-	mulix("state", "set", "spec_approved", "true")
 	mulix("state", "transition", "spec-complete")
 
-	// Tasks: write the cards, confirm their publication once.
+	// Tasks: write the cards, have the spec and cards confirmed once, publish.
 	f.writeTwoTasks()
-	preview = mulix("tracker", "publish", "tasks", "--dry-run")
-	human("confirm the tasks")
-	mulix("tracker", "publish", "tasks", "--expect", token(preview))
+	human("confirm the delivery")
+	mulix("approve")
+	mulix("tracker", "publish")
 	mulix("state", "transition", "tasks-complete")
+	if issues := f.remote(); len(issues) != 3 {
+		t.Fatalf("the spec and both tasks should be published before build: %+v", issues)
+	}
 
 	// Build: one loop per task, committed without asking.
 	mulix("handoff")
@@ -106,14 +91,11 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	mulix("review")
 	mulix("state", "transition", "verify-pass")
 
-	// Archive: one question covers the target, the push and the PR.
-	target := []string{"integration", "target", "github", "main", "--host", "tracker.example.test", "--project", "team/project"}
-	preview = mulix(append(target, "--dry-run")...)
-	human("push and open the PR")
-	mulix(append(target, "--expect", token(preview))...)
+	// Archive: the target follows from the tracker, and the confirmation
+	// covers the push and the PR.
 	commit("the change's record") // a record-only commit keeps the verification current
-	if prepared := mulix("integration", "prepare"); !strings.Contains(prepared, "Closes #") {
-		t.Fatalf("prepare should print the Closes lines:\n%s", prepared)
+	if prepared := mulix("integration", "prepare"); !strings.Contains(prepared, "Closes #10\nCloses #11\nCloses #12\n") || !strings.Contains(prepared, "refs/heads/main") {
+		t.Fatalf("prepare should print the target and the Closes lines:\n%s", prepared)
 	}
 	head := deliveryGit(t, root, "rev-parse", "HEAD")
 	tracked := deliveryGit(t, root, "ls-tree", "-r", "--name-only", head, "--", path.Dir(f.s.SpecPath))
@@ -133,15 +115,14 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	human("merge the PR")
 	pull("closed", true, `"2026-12-09T03:00:00Z"`)
 	mulix("state", "transition", "archived")
-	preview = mulix("tracker", "close", "all", "--change", id, "--dry-run")
-	mulix("tracker", "close", "all", "--change", id, "--expect", token(preview))
+	mulix("tracker", "close", "--change", id)
 	for _, issue := range f.remote() {
 		if issue.Status != "closed" {
 			t.Errorf("Issue #%d is still %s after archive", issue.Number, issue.Status)
 		}
 	}
 
-	if want := []string{"confirm the spec", "confirm the tasks", "push and open the PR", "merge the PR"}; !slices.Equal(stops, want) {
+	if want := []string{"confirm the delivery", "merge the PR"}; !slices.Equal(stops, want) {
 		t.Errorf("human stops = %q, want %q", stops, want)
 	}
 	for _, call := range calls {

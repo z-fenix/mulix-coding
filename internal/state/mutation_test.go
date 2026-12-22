@@ -26,7 +26,7 @@ func TestUpdateChild(t *testing.T) {
 		}
 		switch op {
 		case "hold-approval":
-			s.SpecApproved = true
+			s.Approval = &flow.Approval{At: time.Now()}
 		case "count-failure":
 			s.VerifyFailures++
 		case "hold-transition", "transition":
@@ -98,7 +98,7 @@ func TestUpdate_SerializesReadModifyWriteAcrossProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := Load(root, "X")
-	if err != nil || !got.SpecApproved || got.VerifyFailures != 1 {
+	if err != nil || got.Approval == nil || got.VerifyFailures != 1 {
 		t.Fatalf("lost update: %+v %v", got, err)
 	}
 }
@@ -126,7 +126,7 @@ func TestUpdate_DifferentChangesDoNotShareLongGuardLock(t *testing.T) {
 	updateReady(t, r)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	_, err := Update(ctx, root, "Y", func(s *flow.State) error { s.SpecApproved = true; return nil }, nil)
+	_, err := Update(ctx, root, "Y", func(s *flow.State) error { s.Approval = &flow.Approval{At: time.Now()}; return nil }, nil)
 	_ = in.Close()
 	if err != nil {
 		t.Fatal("independent change blocked:", err)

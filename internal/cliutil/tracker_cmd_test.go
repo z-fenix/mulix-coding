@@ -70,7 +70,7 @@ func init() {
 		project, endpoint, query = "projects/team%2Fproject", "projects/42/issues", "?scope=all&state=all&per_page=100"
 	}
 	if args[1] == project && len(args) == 4 {
-		fmt.Printf(`{"id":%s,"node_id":"R_fake_project","full_name":"team/project","path_with_namespace":"team/project"}`, os.Getenv("MULIX_TRACKER_WORKFLOW_PROJECT"))
+		fmt.Printf(`{"id":%s,"node_id":"R_fake_project","full_name":"team/project","path_with_namespace":"team/project","default_branch":"main"}`, os.Getenv("MULIX_TRACKER_WORKFLOW_PROJECT"))
 		os.Exit(0)
 	}
 	if !gitlab && args[1] == "repos/team/project/pulls/5" && len(args) == 4 {
@@ -522,6 +522,30 @@ func (f trackerFixture) success(args ...string) string {
 	return out
 }
 
+// toTasks moves the change to tasks, where publishing happens.
+func (f trackerFixture) toTasks() {
+	f.t.Helper()
+	s := f.load()
+	s.Phase = flow.PhaseTasks
+	saveStateForTest(f.t, f.root, s)
+}
+
+// publish has the human confirm the spec and cards, then publishes them.
+func (f trackerFixture) publish() string {
+	f.t.Helper()
+	qualityCommand(f.t, "approve")
+	return f.success("publish")
+}
+
+// publishTwoTasks publishes the fixture's spec as Issue 10 and its two tasks
+// as 11 and 12, and leaves the change in tasks.
+func (f trackerFixture) publishTwoTasks() {
+	f.t.Helper()
+	f.writeTwoTasks()
+	f.toTasks()
+	f.publish()
+}
+
 var trackerTestToken = regexp.MustCompile(`(?m)^Token: ([a-f0-9]{64})$`)
 
 func (f trackerFixture) token(args ...string) string {
@@ -532,11 +556,6 @@ func (f trackerFixture) token(args ...string) string {
 		f.t.Fatalf("tracker %v did not show an approval token:\n%s", args, out)
 	}
 	return m[1]
-}
-
-func (f trackerFixture) publishSpec() {
-	f.t.Helper()
-	f.success("publish", "spec", "--expect", f.token("publish", "spec", "--dry-run"))
 }
 
 func trackerRead(t *testing.T, path string) string {
@@ -558,8 +577,11 @@ func (f trackerFixture) posts() int {
 }
 
 // specSnapshot is the local spec file for a remote spec Issue body: the Issue
-// title as its H1, then the body.
-func specSnapshot(body string) string { return "# Spec: value returns two\n\n" + body }
+// title as its H1, then the body below the marker.
+func specSnapshot(body string) string {
+	_, draft, _ := strings.Cut(body, "\n\n")
+	return "# Spec: value returns two\n\n" + draft
+}
 
 func (f trackerFixture) remote() []fakeHostedIssue {
 	f.t.Helper()
@@ -579,43 +601,83 @@ func (f trackerFixture) setRemote(issues []fakeHostedIssue) {
 	qualityCLIFile(f.t, f.fake, "issues.json", string(b))
 }
 
-func TestPublishRequiresExactApproval(t *testing.T) {
+// Publishing writes the spec and every card exactly as the human confirmed
+// them, blockers before the tasks they block (AC-006, AC-008).
+func TestPublishWritesExactlyTheConfirmedDelivery(t *testing.T) {
 	f := newTrackerFixture(t)
-	before := trackerRead(t, state.PathFor(f.root, f.s.Change))
-	if out, err := f.run("publish", "spec"); err == nil || f.posts() != 0 {
-		t.Fatalf("publication without approval: %v %q, POSTs: %d", err, out, f.posts())
+	if out, err := f.run("publish"); err == nil || !strings.Contains(err.Error(), "published from tasks") {
+		t.Fatalf("published before the change had tasks: %v\n%s", err, out)
 	}
+	f.writeTwoTasks()
+	first, second := f.s.TasksDir+"/01-value.md", f.s.TasksDir+"/02-existing.md"
+	card := strings.Replace(issueTaskText(1, "Implement Value", "code", "TestValue"), quality.NoBlockers, "- "+issueTaskTitle("Check Existing"), 1)
+	qualityCLIFile(t, f.root, first, card)
+	f.toTasks()
+	refused := func(want string) {
+		t.Helper()
+		before := f.stateBytes()
+		out, err := f.run("publish")
+		if err == nil || !strings.Contains(err.Error(), want) || f.posts() != 0 || f.stateBytes() != before {
+			t.Fatalf("want a refusal naming %q before anything is written: %v, %d POSTs\n%s", want, err, f.posts(), out)
+		}
+	}
+	refused("the human has not confirmed this delivery")
+
+	// The preview needs no confirmation and writes nothing.
+	before := f.stateBytes()
 	preview := f.success("publish", "--dry-run")
-	m := trackerTestToken.FindStringSubmatch(preview)
-	if m == nil || !strings.Contains(preview, "tracker.example.test") || !strings.Contains(preview, "team/project") || !strings.Contains(preview, "Title: Spec: value returns two") ||
-		!strings.Contains(preview, "Labels: ready-for-agent\n") || !strings.Contains(preview, "(US 1) Value returns exactly two.") {
-		t.Fatalf("dry run omitted target, body or token:\n%s", preview)
+	for _, want := range []string{"tracker.example.test", "team/project", "Title: Spec: value returns two\n", "Labels: ready-for-agent\n", "(US 1) Value returns exactly two.", "Not publishable yet: the human has not confirmed this delivery"} {
+		if !strings.Contains(preview, want) {
+			t.Fatalf("the preview lacks %q:\n%s", want, preview)
+		}
 	}
-	if f.posts() != 0 || trackerRead(t, state.PathFor(f.root, f.s.Change)) != before {
-		t.Fatal("dry run made a publication side effect")
+	if spec, two, one := strings.Index(preview, "Create spec"), strings.Index(preview, "Create task-2"), strings.Index(preview, "Create task-1"); spec < 0 || two < spec || one < two {
+		t.Fatalf("the preview does not list Task 2 before Task 1, which it blocks:\n%s", preview)
 	}
-	// Changing even a trailing content byte must not authorize a POST.
-	qualityCLIFile(t, f.root, f.s.SpecPath, fakeTrackerSpec+"\n")
-	if _, err := f.run("publish", "spec", "--expect", m[1]); err == nil || f.posts() != 0 {
-		t.Fatalf("changed draft authorized publication: %v, POSTs: %d", err, f.posts())
+	if strings.Contains(preview, "Token:") || f.posts() != 0 || f.stateBytes() != before {
+		t.Fatalf("the preview wrote something or asks for a token:\n%s", preview)
 	}
-	// Target ID from the live dry run also participates in approval, including
-	// when the selector exists but its ID has not been pinned in state yet.
-	qualityCLIFile(t, f.root, f.s.SpecPath, fakeTrackerSpec)
-	t.Setenv("MULIX_TRACKER_WORKFLOW_PROJECT", "77")
-	if _, err := f.run("publish", "spec", "--expect", m[1]); err == nil || f.posts() != 0 || trackerRead(t, state.PathFor(f.root, f.s.Change)) != before {
-		t.Fatalf("changed pending target authorized publication: %v, POSTs: %d", err, f.posts())
+
+	out := qualityCommand(t, "approve")
+	if !strings.Contains(out, "Task 1: value: Implement Value, blocked by Task 2\n") || !strings.Contains(out, "next: mulix tracker publish") {
+		t.Fatalf("approve should repeat what was confirmed and what follows:\n%s", out)
 	}
-	t.Setenv("MULIX_TRACKER_WORKFLOW_PROJECT", "42")
-	qualityCLIFile(t, f.root, f.s.SpecPath, strings.ReplaceAll(fakeTrackerSpec, "\n", "\r\n"))
-	f.success("publish", "spec", "--expect", m[1])
-	if got := f.remote(); len(got) != 1 || !strings.HasSuffix(strings.ReplaceAll(got[0].Body, "\r\n", "\n"), fakeTrackerSpecBody) ||
-		got[0].Title != "Spec: value returns two" || strings.Join(got[0].Labels, ",") != tracker.ReadyLabel {
-		t.Fatalf("approved publication did not round trip the draft: %+v", got)
+	for _, rel := range []string{f.s.SpecPath, second} {
+		text := trackerRead(t, filepath.Join(f.root, rel))
+		qualityCLIFile(t, f.root, rel, text+"\n")
+		refused("changed since the human confirmed this delivery: " + rel)
+		qualityCLIFile(t, f.root, rel, text)
 	}
-	if s := f.load(); s.Tracker.Issues[0].Title != "Spec: value returns two" {
-		t.Fatalf("publication did not accept the approved title: %+v", s.Tracker.Issues[0])
+	f.success("publish")
+
+	b := f.load().Tracker
+	parent := "\n\n## Parent\n\nSpec: value returns two #10\n\n"
+	body := func(text string) string {
+		_, rest, _ := strings.Cut(text, "\n\n")
+		return rest
 	}
+	want := []fakeHostedIssue{
+		{Title: "Spec: value returns two", Body: b.Marker(0) + "\n\n" + fakeTrackerSpecBody},
+		{Title: "value: Check Existing", Body: b.Marker(2) + parent + body(issueTaskText(2, "Check Existing", "verification", "TestExisting"))},
+		{Title: "value: Implement Value", Body: b.Marker(1) + parent + body(card)},
+	}
+	got := f.remote()
+	if len(got) != len(want) {
+		t.Fatalf("published %d Issues, want %d", len(got), len(want))
+	}
+	for i, issue := range got {
+		if issue.Title != want[i].Title || issue.Body != want[i].Body || strings.Join(issue.Labels, ",") != tracker.ReadyLabel {
+			t.Errorf("Issue %d is not the confirmed text:\n%+v\nwant %+v", issue.Number, issue, want[i])
+		}
+	}
+	if b.Issues[0].Title != "Spec: value returns two" {
+		t.Errorf("publication did not accept the confirmed title: %+v", b.Issues[0])
+	}
+	posts := f.posts()
+	if out := f.success("publish"); !strings.Contains(out, "Nothing to publish") || f.posts() != posts {
+		t.Fatalf("publishing again should write nothing:\n%s", out)
+	}
+	qualityCommand(t, "state", "transition", "tasks-complete")
 }
 
 // ADR 0009: Issues are created ready for an agent, and mulix never creates
@@ -625,42 +687,52 @@ func TestPublishRequiresTheReadyLabel(t *testing.T) {
 	for _, kind := range []string{"github", "gitlab"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newTrackerFixtureFor(t, kind)
+			f.writeTwoTasks()
+			f.toTasks()
+			qualityCommand(t, "approve")
 			before := trackerRead(t, state.PathFor(f.root, f.s.Change))
 			t.Setenv("MULIX_TRACKER_WORKFLOW_NO_LABEL", "1")
-			if out, err := f.run("publish", "spec", "--dry-run"); err == nil || !strings.Contains(err.Error(), `no "ready-for-agent" label`) || !strings.Contains(err.Error(), "setup-mulix") {
-				t.Fatalf("a project without the label was offered a plan: %v\n%s", err, out)
+			for _, args := range [][]string{{"publish", "--dry-run"}, {"publish"}} {
+				if out, err := f.run(args...); err == nil || !strings.Contains(err.Error(), `no "ready-for-agent" label`) || !strings.Contains(err.Error(), "setup-mulix") {
+					t.Fatalf("%v passed in a project without the label: %v\n%s", args, err, out)
+				}
 			}
 			if f.posts() != 0 || trackerRead(t, state.PathFor(f.root, f.s.Change)) != before {
 				t.Fatal("a refused plan wrote something")
 			}
 			t.Setenv("MULIX_TRACKER_WORKFLOW_NO_LABEL", "")
-			f.publishSpec()
-			if got := f.remote(); len(got) != 1 || strings.Join(got[0].Labels, ",") != tracker.ReadyLabel {
+			f.success("publish")
+			if got := f.remote(); len(got) != 3 || strings.Join(got[0].Labels, ",") != tracker.ReadyLabel {
 				t.Fatalf("the spec Issue was not created ready for an agent: %+v", got)
 			}
 		})
 	}
 }
 
+// A creation whose answer was lost is reconciled by running publish again: it
+// adopts only the Issue whose text the human confirmed, never posts it twice,
+// and then goes on with the rest.
 func TestPublishRecoversCreatedIssueWithoutDuplicate(t *testing.T) {
 	f := newTrackerFixture(t)
-	token := f.token("publish", "spec", "--dry-run")
+	f.writeTwoTasks()
+	f.toTasks()
+	qualityCommand(t, "approve")
 	t.Setenv("MULIX_TRACKER_WORKFLOW_LOST_NUMBER", "10")
-	if out, err := f.run("publish", "spec", "--expect", token); err == nil || strings.Contains(fmt.Sprint(err)+out, "fake-sensitive-token") {
+	if out, err := f.run("publish"); err == nil || strings.Contains(fmt.Sprint(err)+out, "fake-sensitive-token") || !strings.Contains(err.Error(), "run mulix tracker publish again") {
 		t.Fatalf("expected a sanitized interrupted-create error: %v %q", err, out)
 	}
+	t.Setenv("MULIX_TRACKER_WORKFLOW_LOST_NUMBER", "")
 	got := f.remote()
 	if len(got) != 1 || f.posts() != 1 {
 		t.Fatalf("fake server did not accept exactly one create: %+v, POSTs: %d", got, f.posts())
 	}
-	pinned, err := state.Load(f.root, f.s.Change)
-	if err != nil || pinned.Tracker == nil || pinned.Tracker.Target.ProjectID != "42" {
-		t.Fatalf("project ID was not persisted on interruption: %+v, %v", pinned.Tracker, err)
+	if pinned := f.load(); pinned.Tracker.Target.ProjectID != "42" {
+		t.Fatalf("project ID was not persisted on interruption: %+v", pinned.Tracker)
 	}
 	if _, err := f.run("preview", "spec"); err == nil {
 		t.Fatal("an uncertain publication was exposed as bound")
 	}
-	before := trackerRead(t, state.PathFor(f.root, f.s.Change))
+	before := f.stateBytes()
 	duplicate := got[0]
 	duplicate.ID, duplicate.Number = 999, 99
 	wrongBody := got[0]
@@ -678,20 +750,26 @@ func TestPublishRecoversCreatedIssueWithoutDuplicate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f.setRemote(tc.list)
-			if _, err := f.run("publish", "spec", "--dry-run"); err == nil {
+			if _, err := f.run("publish", "--dry-run"); err == nil {
 				t.Fatal("preview offered unsafe recovery")
 			}
-			if _, err := f.run("publish", "spec", "--expect", token); err == nil || f.posts() != 1 || trackerRead(t, state.PathFor(f.root, f.s.Change)) != before {
+			if _, err := f.run("publish"); err == nil || f.posts() != 1 || f.stateBytes() != before {
 				t.Fatalf("unsafe retry changed state or posted: %v, POSTs: %d", err, f.posts())
 			}
 		})
 	}
-	// A retitle before recovery is not adopted as the approved title.
+	// A retitle before recovery is not adopted as the confirmed title, and a
+	// local edit after the first POST needs its own confirmation.
 	got[0].Title = "Retitled before recovery"
 	f.setRemote(got)
 	edited := fakeTrackerSpec + "Local edit made after the first POST.\n"
 	qualityCLIFile(t, f.root, f.s.SpecPath, edited)
-	f.success("publish", "spec", "--expect", f.token("publish", "spec", "--dry-run"))
+	if out := f.success("publish", "--dry-run"); !strings.Contains(out, "Recover spec as Issue #10 (no POST)") {
+		t.Fatalf("the preview should show the recovery:\n%s", out)
+	}
+	if out, err := f.run("publish"); err == nil || !strings.Contains(err.Error(), "changed since the human confirmed") || !strings.Contains(out, "Bound spec to Issue #10") {
+		t.Fatalf("the spec should be bound and the edit refused: %v\n%s", err, out)
+	}
 	if f.posts() != 1 || trackerRead(t, filepath.Join(f.root, f.s.SpecPath)) != edited {
 		t.Fatal("recovery attempted a second POST or replaced the draft")
 	}
@@ -702,22 +780,24 @@ func TestPublishRecoversCreatedIssueWithoutDuplicate(t *testing.T) {
 	if !strings.Contains(out, "#10") || !strings.Contains(out, "Local edit made after the first POST.") || !strings.Contains(out, "Remote title changed from") {
 		t.Fatalf("recovered Issue, edited draft or retitle missing from preview:\n%s", out)
 	}
+	qualityCLIFile(t, f.root, f.s.SpecPath, fakeTrackerSpec)
+	got[0].Title = "Spec: value returns two"
+	f.setRemote(got)
+	f.success("publish")
+	if len(f.remote()) != 3 || f.posts() != 3 {
+		t.Fatalf("the rest of the plan was not published once: %d Issues, %d POSTs", len(f.remote()), f.posts())
+	}
 }
 
 func TestPublishCheckpointFailureStopsBeforeMutation(t *testing.T) {
 	f := newTrackerFixture(t)
+	f.writeTwoTasks()
+	f.toTasks()
+	qualityCommand(t, "approve")
 	ctx := context.Background()
 	failure := errors.New("checkpoint rename is visible but durable commit failed")
 	err := lockfile.With(ctx, f.root, lockfile.ChangeKey(f.s.Change), func() error {
-		s, err := state.Load(f.root, f.s.Change)
-		if err != nil {
-			return err
-		}
-		p, err := preparePublication(ctx, f.root, s, "spec")
-		if err != nil {
-			return err
-		}
-		return executePublication(ctx, io.Discard, f.root, s, p, func(root string, s flow.State) error {
+		return publishDelivery(ctx, io.Discard, f.root, f.load(), func(root string, s flow.State) error {
 			if err := state.Save(root, s); err != nil {
 				return err
 			}
@@ -730,14 +810,14 @@ func TestPublishCheckpointFailureStopsBeforeMutation(t *testing.T) {
 }
 
 // A listing can lag the create it follows. The positive receipt names the
-// Issue, so publication binds it at once with a single create request.
+// Issue, so publication binds it at once with a single create request each.
 func TestPublishBindsCreatedIssueWhileListingLags(t *testing.T) {
 	for _, kind := range []string{"github", "gitlab"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newTrackerFixtureFor(t, kind)
 			t.Setenv("MULIX_TRACKER_WORKFLOW_LIST_LAG", "10")
-			f.publishSpec()
-			if f.posts() != 1 {
+			f.publishTwoTasks()
+			if f.posts() != 3 {
 				t.Fatalf("publication made %d create requests", f.posts())
 			}
 			s, err := state.Load(f.root, f.s.Change)
@@ -753,16 +833,20 @@ func TestPublishBindsCreatedIssueWhileListingLags(t *testing.T) {
 
 func TestPublishPositiveReceiptRejectsSubstituteOnRetry(t *testing.T) {
 	f := newTrackerFixture(t)
-	token := f.token("publish", "spec", "--dry-run")
+	f.writeTwoTasks()
+	f.toTasks()
+	qualityCommand(t, "approve")
 	// POST positively returns #10, then both listing and GET expose #11 with
-	// identical body and marker. Neither this invocation nor a new approval
+	// identical body and marker. Neither this invocation nor another
 	// may change the observed receipt's identity to #11.
 	t.Setenv("MULIX_TRACKER_WORKFLOW_REPLACE_RECEIPT", "10")
-	if _, err := f.run("publish", "spec", "--expect", token); err == nil || f.posts() != 1 {
+	if _, err := f.run("publish"); err == nil || f.posts() != 1 {
 		t.Fatalf("conflicting creation did not stop with a single provider mutation: %v", err)
 	}
-	if out, err := f.run("publish", "spec", "--dry-run"); err == nil || trackerTestToken.MatchString(out) {
-		t.Fatalf("a fresh approval would permit adopting the substitute for the observed receipt: %v\n%s", err, out)
+	for _, args := range [][]string{{"publish", "--dry-run"}, {"publish"}} {
+		if out, err := f.run(args...); err == nil {
+			t.Fatalf("%v would adopt the substitute for the observed receipt:\n%s", args, out)
+		}
 	}
 	if f.posts() != 1 {
 		t.Fatalf("recovery attempted another mutation: %d", f.posts())
@@ -783,15 +867,16 @@ func TestPublishPositiveReceiptRejectsSubstituteOnRetry(t *testing.T) {
 	remote := f.remote()
 	remote[0].ID, remote[0].Number, remote[0].NodeID = 910, 10, "I_fake_10"
 	f.setRemote(remote)
-	f.success("publish", "spec", "--expect", f.token("publish", "spec", "--dry-run"))
-	if f.posts() != 1 {
+	t.Setenv("MULIX_TRACKER_WORKFLOW_REPLACE_RECEIPT", "")
+	f.success("publish")
+	if f.posts() != 3 {
 		t.Fatal("recovering the original receipt issued another mutation")
 	}
 }
 
 func TestApplyRejectsStaleApprovalAndLocalEdits(t *testing.T) {
 	f := newTrackerFixture(t)
-	f.publishSpec()
+	f.publishTwoTasks()
 	remote := f.remote()
 	remote[0].Body += "Remote edit.\n"
 	f.setRemote(remote)
@@ -828,14 +913,14 @@ func TestApplyRejectsStaleApprovalAndLocalEdits(t *testing.T) {
 	}
 	f.success("apply", "spec", "--backup-local", "--expect", f.token("preview", "spec", "--backup-local"))
 	entries, err := filepath.Glob(filepath.Join(f.root, layout.ChangeRuntimeDir(f.s.Change), "tracker-backups", "*.md"))
-	if err != nil || len(entries) != 1 || trackerRead(t, entries[0]) != local || trackerRead(t, file) != specSnapshot(remote[0].Body) || f.posts() != 1 {
+	if err != nil || len(entries) != 1 || trackerRead(t, entries[0]) != local || trackerRead(t, file) != specSnapshot(remote[0].Body) || f.posts() != 3 {
 		t.Fatalf("confirmed apply failed to back up exact local bytes and install only the approved remote body: %v (%v)", entries, err)
 	}
 }
 
 func TestApplyKeepsApprovedBytesDespiteOpenEditor(t *testing.T) {
 	f := newTrackerFixture(t)
-	f.publishSpec()
+	f.publishTwoTasks()
 	remote := f.remote()
 	remote[0].Body += "Remote amendment.\n"
 	f.setRemote(remote)
@@ -896,7 +981,7 @@ func TestApplyPreservesConcurrentEditorSave(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTrackerFixture(t)
-			f.publishSpec()
+			f.publishTwoTasks()
 			remote := f.remote()
 			remote[0].Body += "Remote amendment.\n"
 			f.setRemote(remote)
@@ -949,7 +1034,7 @@ func TestApplyPreservesConcurrentEditorSave(t *testing.T) {
 // and comments are tracker metadata; a retitle is drift like a body edit.
 func TestIssueSnapshotIsTitleAndBodyNotMetadata(t *testing.T) {
 	f := newTrackerFixture(t)
-	f.publishSpec()
+	f.publishTwoTasks()
 	token := f.token("preview", "spec")
 	before := trackerRead(t, state.PathFor(f.root, f.s.Change))
 	remote := f.remote()
@@ -960,13 +1045,13 @@ func TestIssueSnapshotIsTitleAndBodyNotMetadata(t *testing.T) {
 	if trackerRead(t, state.PathFor(f.root, f.s.Change)) != before || trackerRead(t, filepath.Join(f.root, f.s.SpecPath)) != fakeTrackerSpec {
 		t.Fatal("metadata-only change rewrote the binding or snapshot")
 	}
-	if _, err := checkTrackerSync(t.Context(), f.root, f.load(), flow.EventSpecComplete); err != nil {
+	if _, err := checkTrackerSync(t.Context(), f.root, f.load(), flow.EventTasksComplete); err != nil {
 		t.Fatalf("metadata-only change was reported as drift: %v", err)
 	}
 
 	remote[0].Title = "Spec: value returns three"
 	f.setRemote(remote)
-	if _, err := checkTrackerSync(t.Context(), f.root, f.load(), flow.EventSpecComplete); err == nil || !strings.Contains(err.Error(), "title or body has drifted") {
+	if _, err := checkTrackerSync(t.Context(), f.root, f.load(), flow.EventTasksComplete); err == nil || !strings.Contains(err.Error(), "title or body has drifted") {
 		t.Fatalf("a remote retitle must block the next transition: %v", err)
 	}
 	if _, err := f.run("apply", "spec", "--expect", token); err == nil || !strings.Contains(err.Error(), "stale") {
@@ -977,13 +1062,13 @@ func TestIssueSnapshotIsTitleAndBodyNotMetadata(t *testing.T) {
 		t.Fatalf("preview should show the remote title as the H1 it will write:\n%s", preview)
 	}
 	f.success("apply", "spec", "--expect", trackerTestToken.FindStringSubmatch(preview)[1])
-	if got := trackerRead(t, filepath.Join(f.root, f.s.SpecPath)); got != "# Spec: value returns three\n\n"+remote[0].Body {
+	if got := trackerRead(t, filepath.Join(f.root, f.s.SpecPath)); tracker.NormalizeBody(got) != strings.Replace(fakeTrackerSpec, "returns two", "returns three", 1) {
 		t.Fatalf("apply did not write the remote title to the local H1:\n%q", got)
 	}
 	if s := f.load(); s.Tracker.Issues[0].Title != "Spec: value returns three" {
 		t.Fatalf("apply did not accept the remote title: %+v", s.Tracker.Issues[0])
 	}
-	if _, err := checkTrackerSync(t.Context(), f.root, f.load(), flow.EventSpecComplete); err != nil {
+	if _, err := checkTrackerSync(t.Context(), f.root, f.load(), flow.EventTasksComplete); err != nil {
 		t.Fatalf("a synchronized retitle still reads as drift: %v", err)
 	}
 	remote = f.remote()
@@ -996,48 +1081,34 @@ func TestIssueSnapshotIsTitleAndBodyNotMetadata(t *testing.T) {
 
 func TestPublishTasksResumesPartialBatch(t *testing.T) {
 	f := newTrackerFixture(t)
-	if _, err := f.run("publish", "tasks", "--dry-run"); err == nil {
-		t.Fatal("task publication was allowed in specify")
-	}
-	f.publishSpec()
-	s, err := state.Load(f.root, f.s.Change)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Phase = flow.PhaseTasks
-	saveStateForTest(t, f.root, s)
+	f.toTasks()
+	s := f.load()
 	qualityCLIFile(t, f.root, quality.PolicyPath, issueTaskPolicy)
 	for n := 1; n <= 3; n++ {
 		body := issueTaskText(n, fmt.Sprintf("definition %d", n), "code", fmt.Sprintf("TestTask%d", n))
 		body = strings.Replace(body, "## Acceptance criteria", "Dependencies: follow the previous task.\n\n## Acceptance criteria", 1)
 		qualityCLIFile(t, f.root, fmt.Sprintf("%s/%02d-definition.md", s.TasksDir, n), body)
 	}
-	if _, err := f.run("publish", "spec", "--dry-run"); err == nil {
-		t.Fatal("spec draft publication was allowed outside specify")
-	}
-	token := f.token("publish", "tasks", "--dry-run")
+	qualityCommand(t, "approve")
 	oldPath := filepath.Join(f.root, s.TasksDir, "03-definition.md")
 	newPath := filepath.Join(f.root, s.TasksDir, "03-renamed.md")
 	if err := os.Rename(oldPath, newPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.run("publish", "tasks", "--expect", token); err == nil || f.posts() != 1 {
+	if _, err := f.run("publish"); err == nil || f.posts() != 0 {
 		t.Fatalf("renamed task plan authorized a POST: %v, POSTs: %d", err, f.posts())
 	}
 	if err := os.Rename(newPath, oldPath); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("MULIX_TRACKER_WORKFLOW_LOST_NUMBER", "12")
-	if _, err := f.run("publish", "tasks", "--expect", token); err == nil || f.posts() != 3 {
+	if _, err := f.run("publish"); err == nil || f.posts() != 3 {
 		t.Fatalf("did not stop after an interrupted second task: %v, POSTs: %d", err, f.posts())
 	}
 	f.success("preview", "task-1")
-	f.success("publish", "tasks", "--expect", f.token("publish", "tasks", "--dry-run"))
-	if f.posts() != 3 {
-		t.Fatal("recovery attempted a new POST")
-	}
+	t.Setenv("MULIX_TRACKER_WORKFLOW_LOST_NUMBER", "")
+	f.success("publish")
 	f.success("preview", "task-2")
-	f.success("publish", "tasks", "--expect", f.token("publish", "tasks", "--dry-run"))
 	remote := f.remote()
 	if f.posts() != 4 || len(remote) != 4 || !strings.Contains(remote[3].Body, "\n\n## Parent\n\nSpec: value returns two #10\n\n## What to build\n") || !strings.Contains(remote[3].Body, "Dependencies: follow the previous task.") || remote[3].Title != "value: definition 3" || strings.Contains(remote[3].Body, "# value:") {
 		t.Fatalf("task did not preserve the full definition and verified parent spec link: %+v", remote)
@@ -1048,7 +1119,7 @@ func TestPublishTasksResumesPartialBatch(t *testing.T) {
 	remote[3].Body = addTaskNote(remote[3].Body, "Approved task amendment.")
 	f.setRemote(remote)
 	f.success("apply", "task-3", "--expect", f.token("preview", "task-3"))
-	if trackerRead(t, task) != "# value: definition 3\n\n"+remote[3].Body || trackerRead(t, filepath.Join(f.root, s.SpecPath)) != fakeTrackerSpec || f.posts() != 4 {
+	if _, draft, _ := strings.Cut(remote[3].Body, "\n## What to build"); trackerRead(t, task) != "# value: definition 3\n\n## What to build"+draft || trackerRead(t, filepath.Join(f.root, s.SpecPath)) != fakeTrackerSpec || f.posts() != 4 {
 		t.Fatal("task apply wrote outside the bound snapshot")
 	}
 
@@ -1071,7 +1142,7 @@ func TestPublishTasksResumesPartialBatch(t *testing.T) {
 
 func TestApplyRecoversMetadataForIdenticalSnapshot(t *testing.T) {
 	f := newTrackerFixture(t)
-	f.publishSpec()
+	f.publishTwoTasks()
 	remote := f.remote()
 	remote[0].Body += "Remote amendment.\n"
 	f.setRemote(remote)
@@ -1084,39 +1155,7 @@ func TestApplyRecoversMetadataForIdenticalSnapshot(t *testing.T) {
 	}
 	before := trackerRead(t, state.PathFor(f.root, f.s.Change))
 	f.success("apply", "spec", "--expect", f.token("preview", "spec"))
-	if got := trackerRead(t, state.PathFor(f.root, f.s.Change)); got == before || f.posts() != 1 {
+	if got := trackerRead(t, state.PathFor(f.root, f.s.Change)); got == before || f.posts() != 3 {
 		t.Fatal("metadata was not recovered without another remote write")
-	}
-}
-
-// One new task publishes in one command; a batch of more keeps its reviewed
-// preview and token.
-func TestPublishTasksNeedsATokenOnlyForABatch(t *testing.T) {
-	f := newTrackerFixture(t)
-	f.publishSpec()
-	s, err := state.Load(f.root, f.s.Change)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Phase = flow.PhaseTasks
-	saveStateForTest(t, f.root, s)
-	qualityCLIFile(t, f.root, quality.PolicyPath, issueTaskPolicy)
-	second := fmt.Sprintf("%s/02-definition.md", s.TasksDir)
-	for n := 1; n <= 2; n++ {
-		qualityCLIFile(t, f.root, fmt.Sprintf("%s/%02d-definition.md", s.TasksDir, n), issueTaskText(n, fmt.Sprintf("definition %d", n), "code", fmt.Sprintf("TestTask%d", n)))
-	}
-	posts := f.posts()
-	if out, err := f.run("publish", "tasks"); err == nil || !strings.Contains(err.Error(), "needs review") || f.posts() != posts {
-		t.Fatalf("a two-task batch published without its reviewed preview: %v\n%s", err, out)
-	}
-	if out, err := f.run("publish", "tasks", "--dry-run", "--expect", strings.Repeat("a", 64)); err == nil || f.posts() != posts {
-		t.Fatalf("a dry run accepted a token: %v\n%s", err, out)
-	}
-	if err := os.Remove(filepath.Join(f.root, second)); err != nil {
-		t.Fatal(err)
-	}
-	f.success("publish", "tasks")
-	if f.posts() != posts+1 || len(f.remote()) != 2 {
-		t.Fatalf("the single task was not published once: POSTs %d, remote %d", f.posts()-posts, len(f.remote()))
 	}
 }

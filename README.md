@@ -42,11 +42,11 @@ specify → [tasks] → build → verify → archive
 
 | Phase   | What happens | Artifact |
 |---------|--------------|----------|
-| specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open and settles the design, with `codebase-design` where an interface changes; the agent decides the bookkeeping itself and lists it under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
-| tasks   | only with several tasks: vertical slices with `Blocked by`, seams and module-level interfaces, confirmed once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous project already has it) | per-task Markdown in `tasks_dir` |
-| build   | a single task in the build session, several with a fresh subagent and worktree each and independent ones in parallel, at most three: `tdd` with the project's own test commands, then a commit that `mulix task done` records; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it; the documents the change affects are updated before it leaves build | code, tests and one recorded commit per task |
+| specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open and settles the design, with `codebase-design` where an interface changes; the agent decides the bookkeeping itself and lists it under Assumptions; with a single task you confirm the delivery here | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
+| tasks   | only with several tasks: vertical slices with `Blocked by`, seams and module-level interfaces, then you confirm the delivery, spec and cards together, and the Issues are published | per-task Markdown in `tasks_dir` |
+| build   | a single task in the build session, several with a fresh subagent and worktree each and independent ones in parallel, at most three: `tdd` with the project's own test commands, then a commit that `mulix task done` records; the documents the change affects are updated before it leaves build | code, tests and one recorded commit per task |
 | verify  | acceptance mapping, then one `two-axis-review` (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when a re-review blocks again | `report_path` and the current final run |
-| archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, pass each owed suite after it, then close every bound Issue with one authorization, or none in an autonomous project | Git or PR/MR integration evidence |
+| archive | push and open a PR with a `pr` body and its `Closes` lines (local Markdown: one question, merge, PR or keep); you merge it; prove the merge, pass each owed suite after it, then close what the merge left open | Git or PR/MR integration evidence |
 
 A change with several tasks leaves specify by `spec-complete`. A change that one
 task delivers leaves by `single-task` straight for build: the spec is Task 1, so
@@ -61,18 +61,19 @@ update` changes nothing while any worktree of the repository has an open one.
 
 The phase skills wrap the embedded Matt Pocock skills and replace their
 hand-offs. Rules every phase shares (transitions run their own guards, what
-waits for you, autonomy, tokens and drift, scratch) are written once, in
+waits for you, tokens and drift, scratch) are written once, in
 `mulix-using`'s [shared
 rules](assets/skills/mulix-using/references/shared-rules.md).
 
-On a GitHub or GitLab tracker, setup turns **autonomy** on in
-`.mulix/tracker.json` unless you pass `--autonomy off`
-([ADR 0005](docs/adr/0005-autonomous-tracker-delivery.md)). In an autonomous
-project a change still asks you to confirm its spec, its task breakdown and any
-revised Issue body, but then the agent publishes, synchronizes and closes its
-Issues and commits each task locally without asking again. Pushing, opening a PR
-and merging always need you; final runs, gate snapshots and integration evidence
-are unchanged.
+A change stops for you at two fixed points. The first is the **delivery
+confirmation**: one yes to the exact spec and, with several tasks, their cards,
+recorded by `mulix approve`. It covers the change's Issues, commits, worktrees,
+pushes of its branch and its PR, so the agent asks for none of them again. The
+second is merging. A changed text ends the confirmation: entering build,
+publishing Issues and `verify-pass` refuse until you confirm again, and
+`--force` does not get past that. Product questions, waivers, owed suites and a
+review that blocks twice still come to you
+([ADR 0018](docs/adr/0018-one-flow-on-matts-skills.md)).
 
 ### Layout
 
@@ -106,19 +107,19 @@ Changes use a local-calendar-date ID, for example
 
 Two mechanisms provide workflow control from that state:
 
-1. **Guards** check the defined artifacts, local approval flags, the
+1. **Guards** check the defined artifacts, the delivery confirmation, the
    commit of every task and the actual final run. `state transition` runs them, after
    a separate remote-sync check that recovery `--force` cannot override; the
    remote tracker is read only there. `mulix guard` is a read-only diagnosis.
    Final verification runs every mandatory suite and binds the reviewed report.
 2. **The PreToolUse hook** (`mulix hook`) checks Claude Code's
    `Write`/`Edit`, and every path in Codex's `apply_patch`, against the phase
-   whitelist. It protects exact published
-   snapshots even where a phase permits drafts. In specify it
+   whitelist. From build on it also protects the published snapshots. In
+   specify it
    also permits the glossary files and ADR directories
    that setup registered in `.mulix/domain.json` from the links in
    `docs/agents/domain.md`; without a valid registration it permits nothing extra. The check does not apply to
-   other writers; use the confirmed `tracker apply` path, not another writer.
+   other writers; use `tracker apply`, not another writer.
    Transient output is scoped to the resolved scratch directory:
    `verification/` or `migrations/` in build/verify. `state.yaml` is CLI-owned.
 
@@ -264,9 +265,7 @@ hosts and a Markdown, GitHub, or GitLab tracker, presents the selection for
 confirmation, and runs the bundled setup bridge. Remote targets require an
 explicit hostname and project; an unreachable target is saved as pending only
 with your explicit approval. Authentication stays with `gh` or `glab`, and
-setup writes nothing remote. A GitHub or GitLab setup turns autonomy on for
-future changes unless you pass `--autonomy off`; a rerun for the same target
-keeps your choice.
+setup writes nothing remote.
 
 This writes `.mulix/` (shared constitution, bundled templates, tracker
 configuration, the Matt Pocock license/version files,
@@ -390,6 +389,7 @@ mulix state select <change>      # set the active change for commands that omit 
 mulix guard <event>              # diagnose guards read-only; not needed before a transition
 mulix status                     # list every change and its phase
 mulix handoff                    # summarize local evidence and the next action on resume
+mulix approve                    # record your one confirmation of the exact spec and tasks
 ```
 
 `--change ID` is accepted by `state show`, `state set`, `state
@@ -407,9 +407,9 @@ and is not available for `archive-feedback` or `archived`.
 Task commits, final runs, integration records, and override records are not settable through
 `state set`.
 
-Settable fields: `spec_approved` (in specify), `commit_authorized` (in tasks or
-build) and `archive_confirmation` (a local merge's archive choice). The artifact
-paths are pinned by `mulix new`.
+The only settable field is `archive_confirmation`, a local merge's archive
+choice. The artifact paths are pinned by `mulix new`. `state show` reports the
+delivery confirmation as `approval:`, with the files that changed since.
 
 `mulix hook` is the `PreToolUse` entry point Claude Code and Codex invoke; you
 won't normally run it by hand.
@@ -441,7 +441,7 @@ incoming requests. Spec-derived tasks resume their existing change, and
 ## Amend an existing change
 
 When the goal is unchanged and the change is still unarchived and pending
-integration, approve an amendment before touching approved inputs:
+integration, amend it before touching the confirmed texts:
 
 ```sh
 mulix amend tasks --reason 'Update a check to depend on the existing behavior' --dry-run
@@ -454,9 +454,10 @@ continues to use `archive-feedback` or `verify-fail` where appropriate. The
 amendment keeps the change ID, integration target and published Issue identities.
 It records the reason and the replaced final run without editing a spec, task or
 Issue or running any tests. A normal amendment keeps the active task set.
-Use the original Issue, separate edit authorization, and a confirmed snapshot
-sync for remote revisions. Unreachable or drifted
-Issue inputs block progression. A request that merges after a
+It ends the delivery confirmation: revise the spec or cards, confirm them again
+with `mulix approve`, then bring each published Issue to the confirmed text (see
+[Publish and synchronize bound Issues](#publish-and-synchronize-bound-issues)).
+Unreachable or drifted Issues block progression. A request that merges after a
 return to Build still prevents amending the already integrated change.
 
 By default every task is open again. For a dependency-ordered plan,
@@ -474,11 +475,12 @@ in execution order and uses `new` for each fresh task. Starting with tasks
 mulix amend tasks --task-order 1,new,2 --reason 'Add a prerequisite check between the existing tasks' --dry-run
 ```
 
-Confirm the exact preview, then repeat with `--expect TOKEN` in place of
+Review the exact preview, then repeat with `--expect TOKEN` in place of
 `--dry-run`. Omit an existing ID to retire it. For a split or merge, omit the
 replaced IDs, include one `new` per replacement, and record the relationship
-in the reason. IDs are never recycled. If earlier inputs need revision too,
-finish those approvals first, then preview the structural amendment in Tasks.
+in the reason. IDs are never recycled. If the spec needs revision too, amend to
+specify first, then preview the structural amendment in Tasks; one confirmation
+covers both.
 
 Read `task_order` in `mulix state show`. Use stable IDs in file names,
 `mulix task done N` and `task-N` Issue selectors. Surviving tasks keep their file paths, leaving retired documents
@@ -487,11 +489,10 @@ confirmed dependencies; `--from-task N` can reopen it earlier. A retired task
 and its commit never finish a new one.
 
 For a remote tracker, the amendment makes no remote edits or closures.
-Publish only the new drafts through the usual separately authorized preview
-and `--expect` flow. That flow also closes each retired task's open Issue as
-not planned, after a comment naming the tasks that supersede it and the
-amendment's reason; a retire-only amendment runs it for that alone. Keep surviving Issue identities and apply authorized
-edits to their original snapshots. If a revised plan is still in Tasks, you can supersede it to withdraw an
+After the new confirmation `mulix tracker publish` creates the new tasks'
+Issues and closes each retired task's open one as not planned, after a comment
+naming the tasks that supersede it and the amendment's reason. Surviving tasks
+keep their Issues. If a revised plan is still in Tasks, you can supersede it to withdraw an
 unpublished reservation without creating an Issue. Its ID stays retired.
 If creation was attempted but the outcome is uncertain, reconcile the pending
 intent before changing that scope or publishing another batch.
@@ -501,20 +502,18 @@ is historical, not an active task to synchronize or close as completed.
 ## Integration and archive
 
 Entering `archive` means verification succeeded, not that the change has
-been integrated. Confirm the exact repository and destination branch before
-local merge or PR/MR creation. This target is independent of the Issue tracker.
-For a local merge, preview and confirm the target in Archive:
+been integrated. On a GitHub or GitLab tracker the target follows from the
+tracker's project: the branch `quality.yaml` names as `base`, or else the
+project's default branch. Record another one, or the target of a project with a
+local Markdown tracker, in Archive:
 
 ```sh
-mulix integration target local main --dry-run
-mulix integration target local main --expect TOKEN
+mulix integration target local main
+mulix integration target github main --host github.com --project team/project
 ```
 
-For a GitHub or GitLab delivery, use `integration target github` or `gitlab`
-with an explicit base, `--host` and `--project`. A replacement target requires
-a fresh preview and confirmation. After obtaining separate commit authorization
-and committing, run `mulix verify` if needed, commit the change's record, then
-run `mulix integration prepare`. Preparation refuses, listing the paths, while
+Commit the deliverable, run `mulix verify` if needed, commit the change's
+record, then run `mulix integration prepare`. Preparation refuses, listing the paths, while
 the record has changes Git has not committed, and pins HEAD as the candidate.
 For a GitHub or GitLab delivery on the tracker's own host, preparation prints
 a `Closes #N` line for the spec Issue and each active task Issue; put them in
@@ -728,7 +727,7 @@ mulix handoff
 mulix review
 mulix verify
 mulix state transition verify-pass
-# Archive asks once to push and open the PR; the merge is the human's.
+# Archive pushes and opens the PR; the merge is the human's.
 ```
 
 `build-complete` needs a recorded commit for every task of the plan, and each
@@ -820,72 +819,61 @@ change's pinned host, project and Issue identities through the caller's
 `gh` or `glab` authentication, not the ambient Git remote or default CLI
 project. Markdown changes need no tracker options or network access.
 
-1. **Specify:** write the local spec draft. Run `mulix tracker publish spec
-   --dry-run`, review the exact target, title and body, then after explicit
-   approval run `mulix tracker publish spec --expect TOKEN`. The spec
-   confirmation is that approval.
-2. **Revise:** for a bound spec, make any authorized edit on its authoritative
-   Issue, preserving the binding marker. Review `mulix tracker preview spec`
-   and get confirmation before `mulix tracker apply spec --expect TOKEN`.
-   Apply writes only the local snapshot: the remote title as its H1, then
-   the remote body. Use the same `preview`/`apply` pattern
-   for `task-N` as appropriate. If local changes conflict, review a new preview
-   with `--backup-local` and pass that flag and token to apply. An old token
-   cannot approve new content or another Issue.
-3. **Tasks:** write one draft per task using the per-task template. Run
-   `mulix tracker publish tasks --dry-run`, then after exact authorization
-   `mulix tracker publish tasks --expect TOKEN`. The plan publishes each
-   task under the spec Issue, titled by its H1, with a generated `## Parent`
-   section naming the spec Issue ahead of the body, and links it to the
-   tasks its `Blocked by` section names. Pending
-   publication or links use a fresh dry run for reconciliation; it never
-   blindly retries creation.
+1. **Publish:** write the spec and one card per task from the templates, have
+   both confirmed and record it with `mulix approve`. Then `mulix tracker
+   publish` writes exactly those texts: the spec Issue, then each task's in
+   dependency order, titled by its H1, with a generated `## Parent` section
+   naming the spec Issue ahead of the body, and at last the links between them.
+   `--dry-run` shows all of it without writing. If it stops part-way run it
+   again: it reconciles a pending creation, never blindly retries one, and
+   writes only what is missing.
+2. **Revise:** in an amendment change the local text, confirm it with `mulix
+   approve`, then edit its Issue to that text, preserving the binding marker
+   and the `## Parent` section. `mulix tracker preview spec` (or `task-N`)
+   compares the two and `mulix tracker apply spec --expect TOKEN` records the
+   Issue's new body.
+3. **Take a change made on the Issue:** the same `preview` and `apply` write the
+   remote title and body to the local file. That is a changed text, so confirm
+   it again; from build on that takes an amendment. If local changes conflict, preview again with `--backup-local` and pass that flag and token to
+   apply. An old token does not fit new content or another Issue.
 
 A single-task change publishes neither the spec nor a task, and takes none of
 these steps.
 
 The spec and every task Issue are created with the `ready-for-agent` label,
 and archive's follow-up Issue for deferred review findings with
-`needs-triage`. A dry run stops if the project lacks the label it needs;
+`needs-triage`. Publishing stops if the project lacks the label it needs;
 `setup-mulix` checks for both and, with `--create-label` after the user
 authorizes it, creates the missing ones. mulix never creates a label
 implicitly or re-adds one a human removed.
 
-Publication is not automatic: it follows a content confirmation, and needs a
-separate authorization only in a project that is not autonomous.
-`spec-complete` rechecks the verified spec; from `tasks-complete` through `archived`, the forward gates
-also check the exact set of bound task documents. Missing, inaccessible,
+From `tasks-complete` through `archived` the forward gates check the exact set
+of bound documents, the spec and every active task. Missing, inaccessible,
 replaced or drifted bindings block the transition before any force override.
 A binding drifts when the local document or the Issue's title or body
 changes; labels, state and comments are not part of the snapshot.
 `verify-fail` returns to Build locally without checking the remote.
 
-### Optional Issue close
+### Close the Issues
 
-- **Task:** in active Build, once `mulix task done N` recorded its commit, run
-  `mulix tracker close task-N --dry-run`.
-  With separate explicit authorization, run `mulix tracker close task-N
-  --expect TOKEN`.
-- **Spec:** after `archived` succeeds, run `mulix tracker close spec --change
-  ID --dry-run`. With separate explicit authorization, run `mulix tracker
-  close spec --change ID --expect TOKEN`. Use the explicit archived ID after
-  global active is cleared; a session bound to a different change may not
-  mutate it. Failure to close leaves the local archive intact; review a fresh
-  dry run before retrying. GitLab hosts must support WorkItem closure; there
-  is no fallback mutation through a reusable IID.
-
-- **All:** after `archived` succeeds, `mulix tracker close all --change
-  ID --dry-run`, then with one explicit authorization (none in an autonomous
-  project) `--expect TOKEN` writes the archive timeline: a `needs-triage`
+- **One task:** in active Build, once `mulix task done N` recorded its commit,
+  `mulix tracker close task-N` closes its Issue early, if you want that.
+- **What the merge left open:** after `archived` succeeds, `mulix tracker close
+  --change ID` writes the archive timeline: a `needs-triage`
   Issue collecting the review's deferred findings and waivers, if any, with a
   textual `## Parent`; a `Landed in <sha> (PR #X)` comment and closure for
   each task Issue still open; then one summary comment on the spec Issue and
   its closure. Issues the merged request closed are left alone, and each write
-  carries a marker, so a rerun plans only what is missing.
+  carries a marker, so a rerun writes only what is missing.
 
-Closing an Issue is optional and does not run tests, authenticate review,
-prove target-branch integration, or replace archival confirmation. Tokens
-bind exact operations and evidence; they are not human identity or consent.
+Both take `--dry-run`. Use the explicit archived ID after global active is
+cleared; a session bound to a different change may not mutate it. A failure
+leaves the local archive intact. GitLab hosts must support WorkItem closure;
+there is no fallback mutation through a reusable IID.
+
+Closing an Issue does not run tests, authenticate review, prove target-branch
+integration, or replace the archive choice. Tokens bind exact operations and
+evidence; they are not human identity or consent.
 
 ## Development
 

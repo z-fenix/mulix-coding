@@ -384,7 +384,7 @@ func TestNewRefusesWithoutTrackerConfig(t *testing.T) {
 	if out, err := runPresetCLI(t, "state", "show"); err != nil || !strings.Contains(out, "001-legacy") {
 		t.Fatalf("legacy change no longer readable: %v %s", err, out)
 	}
-	if out, err := runPresetCLI(t, "state", "set", "spec_approved", "true"); err != nil {
+	if out, err := runPresetCLI(t, "state", "set", "archive_confirmation", "pending"); err != nil {
 		t.Fatalf("legacy change can no longer be changed: %v %s", err, out)
 	}
 }
@@ -393,7 +393,6 @@ func TestNew_LegacyNumberedChangeCanStillSelectAndTransition(t *testing.T) {
 	root := chdirTemp(t)
 	initTrackedMulixRoot(t, root)
 	old := flow.New("001-legacy", "")
-	old.SpecApproved = true
 	if err := state.Save(root, old); err != nil {
 		t.Fatal(err)
 	}
@@ -420,46 +419,6 @@ func TestNew_LegacyNumberedChangeCanStillSelectAndTransition(t *testing.T) {
 	data, err := os.ReadFile(state.PathFor(root, old.Change))
 	if err != nil || !strings.Contains(string(data), "mulix.state.v2") {
 		t.Fatalf("schema changed: %v", err)
-	}
-}
-
-// mulix new gives the change the commit authorization the project's autonomy
-// implies; later setting changes leave the change alone.
-func TestNewPinsCommitAuthorizationFromProjectSetting(t *testing.T) {
-	root := chdirTemp(t)
-	initMulixRoot(t, root)
-	on, off := true, false
-	remote := tracker.Target{Kind: "github", Host: "github.example", Project: "team/repo"}
-	changes := map[string]bool{}
-	for _, tc := range []struct {
-		name   string
-		config tracker.ProjectConfig
-		want   bool
-	}{
-		{"autonomous", tracker.ProjectConfig{Target: remote, Autonomous: &on}, true},
-		{"turned off", tracker.ProjectConfig{Target: remote, Autonomous: &off}, false},
-		{"unset", tracker.ProjectConfig{Target: remote}, false},
-		{"markdown", tracker.ProjectConfig{Target: tracker.Target{Kind: "markdown"}}, false},
-	} {
-		if err := tracker.SaveProjectConfig(root, tc.config); err != nil {
-			t.Fatal(err)
-		}
-		qualityCommand(t, "new", tc.name)
-		id, err := state.Active(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		changes[id] = tc.want
-		show := qualityCommand(t, "state", "show")
-		if !strings.Contains(show, map[bool]string{true: "commit_authorized: true\n", false: "commit_authorized: false\n"}[tc.want]) || strings.Contains(show, "autonomous:") {
-			t.Errorf("%s: state show:\n%s", tc.name, show)
-		}
-		rejectDeliveryCommand(t, "autonomous", "state", "set", "autonomous", "true")
-	}
-	for id, want := range changes {
-		if s, err := state.Load(root, id); err != nil || s.CommitAuthorized != want {
-			t.Errorf("a later project setting changed %s: %v %v", id, s.CommitAuthorized, err)
-		}
 	}
 }
 

@@ -85,20 +85,21 @@ type Transition struct {
 	Effect func(s *State)
 }
 
-// Table is the full set of legal transitions. A confirmed spec leaves for
-// tasks, or straight for build when one task delivers it.
+// Table is the full set of legal transitions. A spec leaves for tasks, or
+// straight for build when one task delivers it. Build starts only on the
+// human's delivery confirmation.
 var Table = []Transition{
 	{
 		Event:     EventSpecComplete,
 		From:      PhaseSpecify,
 		To:        PhaseTasks,
-		GuardRefs: []string{"acceptance-criteria-present", "spec-approved", "amendment-current"},
+		GuardRefs: []string{"acceptance-criteria-present", "amendment-current"},
 	},
 	{
 		Event:     EventSingleTask,
 		From:      PhaseSpecify,
 		To:        PhaseBuild,
-		GuardRefs: []string{"acceptance-criteria-present", "spec-approved", "spec-is-the-task", "amendment-current"},
+		GuardRefs: []string{"acceptance-criteria-present", "spec-is-the-task", "delivery-approved", "amendment-current"},
 		Effect: func(s *State) {
 			s.SingleTask = true
 		},
@@ -107,13 +108,13 @@ var Table = []Transition{
 		Event:     EventTasksComplete,
 		From:      PhaseTasks,
 		To:        PhaseBuild,
-		GuardRefs: []string{"tasks-have-task-sections", "acceptance-matrix-complete", "amendment-current"},
+		GuardRefs: []string{"tasks-have-task-sections", "acceptance-matrix-complete", "delivery-approved", "amendment-current"},
 	},
 	{
 		Event:     EventBuildComplete,
 		From:      PhaseBuild,
 		To:        PhaseVerify,
-		GuardRefs: []string{"tasks-committed", "amendment-current"},
+		GuardRefs: []string{"tasks-committed", "delivery-approved", "amendment-current"},
 		Effect: func(s *State) {
 			s.invalidateVerification()
 		},
@@ -122,7 +123,7 @@ var Table = []Transition{
 		Event:     EventVerifyPass,
 		From:      PhaseVerify,
 		To:        PhaseArchive,
-		GuardRefs: []string{"verification-evidence-current", "review-approval-current", "amendment-current"},
+		GuardRefs: []string{"verification-evidence-current", "review-approval-current", "delivery-approved", "amendment-current"},
 		Effect: func(s *State) {
 			s.ArchiveConfirmation = ArchivePending
 		},
@@ -154,7 +155,7 @@ var Table = []Transition{
 		Event:     EventArchiveFeedback,
 		From:      PhaseArchive,
 		To:        PhaseBuild,
-		GuardRefs: []string{"feedback-target-confirmed", "blocked-review-decided"},
+		GuardRefs: []string{"blocked-review-decided"},
 		Effect: func(s *State) {
 			s.invalidateVerification()
 			s.useReviewDecision()

@@ -19,7 +19,7 @@ Details behind `mulix-using`. Read the part you need.
    lets the call run on hook errors and never sends Bash writes. Writers
    without this hook (Bash, MCP and others) rely on your discipline. This is not a filesystem security sandbox.
 2. **Transitions** check recorded evidence: artifact existence, acceptance
-   mappings, approval flags, a commit for every task, and a final run bound to
+   mappings, the delivery confirmation, a commit for every task, and a final run bound to
    the current content. Read `.mulix/templates/quality-template.md` when
    configuring suites. Local records do not authenticate human
    consent, assertion quality or a writer controlling all files.
@@ -37,18 +37,17 @@ For the selected delivery change, use `mulix handoff` on resume to find the
 spec, active plan, finished tasks, and the next local action
 or blocker. It reads what is recorded without selecting a change, running
 tests or querying the tracker. Read the referenced inputs before acting.
-For approval flags and tracker details use `mulix state show`; follow the
+For the delivery confirmation and tracker details use `mulix state show`; follow the
 current phase and paths rather than conversation history or the project's
 default tracker:
 
 | `artifact_layout` and `tracker` | Artifact and publication rules |
 | --- | --- |
 | `runtime-issues-v2`, `markdown` | Use the pinned `spec_path`, `tasks_dir` and `report_path`. All artifacts are local. |
-| `runtime-issues-v2`, `github` or `gitlab` | Same pinned paths. Publish only through the phase's `mulix tracker publish` dry run and authorized `--expect` command. Once bound, the Issue body is authoritative and its local snapshot is read-only to ordinary writers. |
+| `runtime-issues-v2`, `github` or `gitlab` | Same pinned paths. Publish only with `mulix tracker publish`, after the delivery confirmation. Once bound, the Issue body is authoritative and its local snapshot is read-only to ordinary writers. |
 
-For a remote change with several tasks, the forward guards require the verified
-project and current spec Issue from `spec-complete`; `tasks-complete` through `archived`
-also require an exact, current binding for every task document.
+For a remote change with several tasks, `tasks-complete` through `archived`
+require an exact, current binding for the spec and every task document.
 `verify-fail` is local recovery, not forward acceptance.
 
 ## Session context

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
@@ -43,17 +45,19 @@ func sessionCLIProcess(root string, args ...string) *exec.Cmd {
 func TestSessionCLI_ConcurrentFieldUpdatesPreserveBoth(t *testing.T) {
 	root, s := sessionProject(t)
 	selectForSession(t, s, "A", "X")
+	qualityCLIFile(t, root, flow.New("X", "").SpecPath, valueSpec)
+	qualityCLIFile(t, root, quality.PolicyPath, issueTaskPolicy)
 	start := make(chan struct{})
 	done := make(chan error, 2)
-	for _, kv := range [][2]string{{"spec_approved", "true"}, {"archive_confirmation", "confirmed"}} {
-		go func(kv [2]string) {
+	for _, args := range [][]string{{"approve"}, {"state", "set", "archive_confirmation", "confirmed"}} {
+		go func(args []string) {
 			<-start
-			out, err := sessionCLIProcess(root, "state", "set", kv[0], kv[1], "--session-id", "A").CombinedOutput()
+			out, err := sessionCLIProcess(root, append(args, "--session-id", "A")...).CombinedOutput()
 			if err != nil {
 				err = fmt.Errorf("%w: %s", err, out)
 			}
 			done <- err
-		}(kv)
+		}(args)
 	}
 	close(start)
 	for range 2 {
@@ -62,7 +66,7 @@ func TestSessionCLI_ConcurrentFieldUpdatesPreserveBoth(t *testing.T) {
 		}
 	}
 	loaded, err := state.Load(root, "X")
-	if err != nil || !loaded.SpecApproved || loaded.ArchiveConfirmation != "confirmed" {
+	if err != nil || loaded.Approval == nil || loaded.ArchiveConfirmation != "confirmed" {
 		t.Fatalf("CLI lost a field: %+v %v", loaded, err)
 	}
 }

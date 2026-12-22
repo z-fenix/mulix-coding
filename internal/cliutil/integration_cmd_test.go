@@ -36,22 +36,9 @@ func initDeliveryGit(t *testing.T, root string) {
 	deliveryGit(t, root, "switch", "-qc", "feature")
 }
 
-func deliveryTargetToken(t *testing.T, kind, base string, options ...string) string {
-	t.Helper()
-	out := qualityCommand(t, append([]string{"integration", "target", kind, base, "--dry-run"}, options...)...)
-	for _, line := range strings.Split(out, "\n") {
-		if token, ok := strings.CutPrefix(line, "token: "); ok && token != "" {
-			return token
-		}
-	}
-	t.Fatalf("target preview did not provide a confirmation token: %s", out)
-	return ""
-}
-
 func recordDeliveryTarget(t *testing.T, kind, base string, options ...string) {
 	t.Helper()
-	token := deliveryTargetToken(t, kind, base, options...)
-	qualityCommand(t, append([]string{"integration", "target", kind, base, "--expect", token}, options...)...)
+	qualityCommand(t, append([]string{"integration", "target", kind, base}, options...)...)
 }
 
 func rejectDeliveryCommand(t *testing.T, reason string, args ...string) {
@@ -120,7 +107,7 @@ func TestIntegrationRejectsIgnoredGoInputsNeededByVerifiedCandidate(t *testing.T
 func TestIntegrationRequiresAnExactTargetBranch(t *testing.T) {
 	root := deliveryInArchive(t)
 	deliveryGit(t, root, "tag", "refs/heads/absent", "HEAD")
-	rejectDeliveryCommand(t, "target branch", "integration", "target", "local", "absent", "--dry-run")
+	rejectDeliveryCommand(t, "target branch", "integration", "target", "local", "absent")
 
 	recordDeliveryTarget(t, "local", "main")
 	commitAndPrepareDelivery(t, root)
@@ -231,21 +218,23 @@ func readyArchiveFixture(t *testing.T, root, change string, options ...string) {
 	prepareLocalArchiveFixture(t, root, options...)
 }
 
-func TestIntegrationTargetTokenBindsPreviousTarget(t *testing.T) {
+// The delivery confirmation covers where the change goes, so a target is
+// recorded directly, and another one replaces it with its preparation.
+func TestIntegrationTargetIsRecordedWithoutAnotherQuestion(t *testing.T) {
 	root := deliveryInArchive(t)
-	deliveryGit(t, root, "branch", "other", "main")
 	deliveryGit(t, root, "branch", "third", "main")
 	recordDeliveryTarget(t, "local", "main")
 	before := trackerRead(t, state.PathFor(root, "quality"))
-	recordDeliveryTarget(t, "local", "main")
-	if b := trackerRead(t, state.PathFor(root, "quality")); b != before {
-		t.Fatal("reconfirming the same target rewrote state")
+	if out := qualityCommand(t, "integration", "target", "local", "main"); !strings.Contains(out, "unchanged") {
+		t.Fatalf("the same target should change nothing:\n%s", out)
 	}
-	oldToken := deliveryTargetToken(t, "local", "other")
+	if b := trackerRead(t, state.PathFor(root, "quality")); b != before {
+		t.Fatal("recording the same target rewrote state")
+	}
+	commitAndPrepareDelivery(t, root)
 	recordDeliveryTarget(t, "local", "third")
-	rejectDeliveryCommand(t, "token", "integration", "target", "local", "other", "--expect", oldToken)
 	s, err := state.Load(root, "quality")
-	if err != nil || s.Phase != flow.PhaseArchive || !strings.Contains(qualityCommand(t, "state", "show"), "refs/heads/third") {
-		t.Fatalf("a stale approval changed target or phase: phase=%s err=%v", s.Phase, err)
+	if err != nil || s.Phase != flow.PhaseArchive || s.Integration.Candidate != nil || !strings.Contains(qualityCommand(t, "state", "show"), "refs/heads/third") {
+		t.Fatalf("another target should replace the first and its preparation: phase=%s err=%v", s.Phase, err)
 	}
 }

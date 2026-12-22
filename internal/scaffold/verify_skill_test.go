@@ -73,7 +73,7 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 	const waivers = "skills/mulix-verify/references/waivers.md"
 	text := readSkillAsset(t, waivers)
 	requireSkillText(t, waivers, text,
-		"Only a human waives", "also in an autonomous change", "--issue N", "Never report it as all tests passing", "MULIX_WAIVED_TESTS",
+		"Only a human waives; the delivery confirmation does not", "--issue N", "Never report it as all tests passing", "MULIX_WAIVED_TESTS",
 	)
 	if record, ask := strings.Index(text, "`mulix baseline run --checkout DIR`"), strings.Index(text, "Ask the human"); record < 0 || ask < record {
 		t.Errorf("%s should take the baseline record before asking the human", waivers)
@@ -85,7 +85,7 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 		"**Blocking finding**", "**Deferred**", "behavior beyond the spec", "amendment",
 		"waiver", "spec: AC-", "second blocked review",
 		// A human decides after it, and mulix waits for that (ADR 0015).
-		"mulix review --decide fix --reason", "mulix review --decide waive --reason", "never your own", "also in an autonomous change",
+		"mulix review --decide fix --reason", "mulix review --decide waive --reason", "never your own",
 	)
 }
 
@@ -99,7 +99,7 @@ func TestOwedSuitesNeedAHumanAndArePaidBeforeArchive(t *testing.T) {
 
 	const owed = "skills/mulix-verify/references/owed.md"
 	requireSkillText(t, owed, texts[owed],
-		"**Only a human accepts that, also in an autonomous change.**",
+		"**Only a human accepts that; the delivery confirmation does not.**",
 		"A suite that can run is never owed", "ran and failed on this very content", "every AC needs a test that passes before",
 		"Never report it as every suite passing", "`mulix integration prepare` list them",
 		"## Pay it after the merge", "Archive waits until each owed suite passed", "has no waiver", "Fix it in a new change",

@@ -40,6 +40,7 @@ func setupQualityCLI(t *testing.T, root, change string) flow.State {
 	qualityCLIFile(t, root, "go.mod", "module fixture\n\ngo 1.27.0\n")
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int {return 0}\n")
 	qualityCLIFile(t, root, "value_test.go", "package fixture\nimport \"testing\"\nfunc TestValue(t *testing.T){if Value()!=2 {t.Fatal(\"Value must equal two\")}}\n")
+	confirmForTest(t, root, &s)
 	saveStateForTest(t, root, s)
 	if err := state.SetActive(root, change); err != nil {
 		t.Fatal(err)
@@ -228,6 +229,9 @@ func TestValue(t *testing.T) { if Value()!=2 { t.Fatal("Value must equal two") }
 func TestExisting(t *testing.T) { if Value()!=2 { t.Fatal("Existing caller requires two") } }
 func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must be three") } }
 `)
+	if phase != flow.PhaseSpecify {
+		confirmForTest(t, root, &s)
+	}
 	saveStateForTest(t, root, s)
 	if err := state.SetActive(root, change); err != nil {
 		t.Fatal(err)

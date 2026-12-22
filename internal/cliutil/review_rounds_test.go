@@ -217,11 +217,6 @@ func TestSecondBlockStopsARedRunUntilAnAmendment(t *testing.T) {
 		}
 		return loaded
 	}
-	planned := load()
-	if err := recordApprovedInputs(root, &planned, flow.EventTasksComplete); err != nil {
-		t.Fatal(err)
-	}
-	saveStateForTest(t, root, planned)
 	report := trackerRead(t, filepath.Join(root, filepath.FromSlash(s.ReportPath)))
 	if !strings.Contains(report, fixtureReview) {
 		t.Fatalf("the fixture's report changed:\n%s", report)

@@ -17,20 +17,16 @@ import (
 // TriageLabel marks the follow-up Issue for deferred review findings.
 const TriageLabel = tracker.TriageLabel
 
-// archivePlan is the archive's tracker timeline (ADR 0009), confirmed under
-// one token: the follow-up Issue for deferred findings, then each task Issue
+// archivePlan is the archive's tracker timeline (ADR 0009): the follow-up Issue for deferred findings, then each task Issue
 // still open, then the spec Issue's summary and closure. Issues the merged
 // request already closed are left alone. Each write carries a marker, so a
 // rerun plans only what is still missing.
 type archivePlan struct {
-	Change, Key string
-	Phase       flow.Phase
-	Target      tracker.Target
-	Landed      string
-	Triage      *archiveTriage
-	Steps       []archiveStep
-	// Snapshots pin the verified local and remote documents.
-	Snapshots []closureView
+	Change string
+	Target tracker.Target
+	Landed string
+	Triage *archiveTriage
+	Steps  []archiveStep
 }
 
 // archiveTriage is the needs-triage Issue: Number is empty until created.
@@ -50,55 +46,38 @@ type archiveStep struct {
 }
 
 // runCloseAll writes an archived change's tracker timeline. It never edits
-// local state: a failure leaves the archive as it was, and a fresh dry run
+// local state: a failure leaves the archive as it was, and running it again
 // plans only the writes still missing.
-func runCloseAll(cmd *cobra.Command, change string, dryRun bool, expect string) error {
-	if dryRun == (expect != "") {
-		return fmt.Errorf("use either --dry-run or --expect TOKEN from an authorized close dry run")
-	}
+func runCloseAll(cmd *cobra.Command, change string, dryRun bool) error {
 	if change == "" {
-		return fmt.Errorf("closing every Issue requires explicit --change ID after archive")
+		return fmt.Errorf("closing the Issues requires explicit --change ID after archive")
 	}
 	access := sessionctx.CloseArchivedSpec
 	if dryRun {
 		access = sessionctx.InspectReadOnly
 	}
 	return withRemoteChange(cmd, change, access, func(root string, s flow.State) error {
-		ctx := cmd.Context()
+		ctx, out := cmd.Context(), cmd.OutOrStdout()
 		plan, err := prepareArchiveTimeline(ctx, root, s)
 		if err != nil {
 			return err
 		}
-		if s.SingleTask && (plan.Triage == nil || plan.Triage.Number != "") {
-			fmt.Fprint(cmd.OutOrStdout(), "Nothing to write: a single-task change has no Issue to close")
+		if len(plan.Steps) == 0 && (plan.Triage == nil || plan.Triage.Number != "") {
+			if !s.SingleTask {
+				fmt.Fprintln(out, "Nothing left to write: every Issue is closed and the spec Issue has its summary.")
+				return nil
+			}
+			fmt.Fprint(out, "Nothing to write: a single-task change has no Issue to close")
 			if plan.Triage == nil {
-				fmt.Fprintln(cmd.OutOrStdout(), ", and its review deferred no findings.")
+				fmt.Fprintln(out, ", and its review deferred no findings.")
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), ", and follow-up Issue #%s already exists.\n", plan.Triage.Number)
+				fmt.Fprintf(out, ", and follow-up Issue #%s already exists.\n", plan.Triage.Number)
 			}
 			return nil
 		}
-		intent := plan
-		intent.Steps = slices.Clone(plan.Steps)
-		for i := range intent.Steps {
-			intent.Steps[i].Issue.Body = ""
-		}
-		intent.Snapshots = slices.Clone(plan.Snapshots)
-		for i := range intent.Snapshots {
-			intent.Snapshots[i].Issue.Body = ""
-		}
-		token, err := trackerToken("close-all", intent)
-		if err != nil {
-			return err
-		}
-		out := cmd.OutOrStdout()
 		if dryRun {
 			plan.preview(out)
-			fmt.Fprintf(out, "Token: %s\n", token)
 			return nil
-		}
-		if token != expect {
-			return fmt.Errorf("closure approval is stale; review a fresh tracker close all --dry-run")
 		}
 		return plan.execute(ctx, out, s)
 	})
@@ -131,7 +110,7 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 	if err != nil {
 		return archivePlan{}, err
 	}
-	plan := archivePlan{Change: s.Change, Key: b.RemoteKey, Phase: s.Phase, Target: b.Target, Landed: landedLine(s)}
+	plan := archivePlan{Change: s.Change, Target: b.Target, Landed: landedLine(s)}
 	review, err := quality.CurrentReviewVerdict(s.QualityProject(root))
 	if err != nil {
 		return archivePlan{}, fmt.Errorf("reading the review's deferred findings: %w", err)
@@ -147,11 +126,7 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 		if i < 0 {
 			return archivePlan{}, fmt.Errorf("%s has no current snapshot", tracker.SlotName(slot))
 		}
-		selected := verified[i]
-		issue := selected.issue
-		plan.Snapshots = append(plan.Snapshots, closureView{Change: s.Change, Key: b.RemoteKey, Phase: s.Phase, Target: b.Target, Slot: slot,
-			Path: selected.doc.Path, Issue: issue, LocalDigest: tracker.BodyDigest(string(selected.doc.Markdown)), RemoteDigest: b.Issues[slot].BodyDigest,
-			AmendmentEpoch: len(s.Amendments)})
+		issue := verified[i].issue
 		// The merged request closed what it names; only the spec still gets
 		// its summary then.
 		step := archiveStep{Slot: slot, Issue: issue, Close: !issue.Closed}
@@ -178,9 +153,6 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 	if err := recheckTrackerInputs(root, s, verified); err != nil {
 		return archivePlan{}, err
 	}
-	if len(plan.Steps) == 0 && (plan.Triage == nil || plan.Triage.Number != "") {
-		return archivePlan{}, fmt.Errorf("nothing left to write: every Issue is closed and the spec Issue has its summary")
-	}
 	return plan, nil
 }
 
@@ -188,7 +160,7 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 // need: the follow-up for its review's deferred findings, whose parent is the
 // request that delivered it. The change has no Issue to close.
 func prepareSingleTaskTimeline(ctx context.Context, root string, s flow.State) (archivePlan, error) {
-	plan := archivePlan{Change: s.Change, Key: s.Tracker.RemoteKey, Phase: s.Phase, Target: s.Tracker.Target, Landed: landedLine(s)}
+	plan := archivePlan{Change: s.Change, Target: s.Tracker.Target, Landed: landedLine(s)}
 	review, err := quality.CurrentReviewVerdict(s.QualityProject(root))
 	if err != nil {
 		return archivePlan{}, fmt.Errorf("reading the review's deferred findings: %w", err)
