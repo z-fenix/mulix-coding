@@ -60,7 +60,7 @@ func TestSpecifySkillAsksThenWrites(t *testing.T) {
 	body = []byte(strings.ReplaceAll(string(body), "\r\n", "\n"))
 	// Questions are for product decisions; Mulix's bookkeeping is decided and
 	// listed under Assumptions for the one delivery confirmation (#57).
-	for _, want := range []string{`"grilling" and "domain-modeling"`, "`codebase-design`", "mulix approve", "transition single-task", "transition spec-complete", "Testing Decisions", "Ask only about the product", "never ask it as a question", "under Assumptions", "Reproduce a reported defect", "`diagnosing-bugs`", "**A request over two repositories** gets one change in each, one round of questions and one confirmation"} {
+	for _, want := range []string{`"grilling" and "domain-modeling"`, "`codebase-design`", "mulix approve", "transition single-task", "transition spec-complete", "Testing Decisions", "Ask only about the product", "never ask it as a question", "under Assumptions", "Reproduce a reported defect", "`diagnosing-bugs`", "under `verification/` in `mulix context show --field scratch-dir`", "**A request over two repositories** gets one change in each, one round of questions and one confirmation"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-specify SKILL.md should mention %s", want)
 		}

@@ -24,7 +24,7 @@ Call the Skill tool twice, for "grilling" and "domain-modeling".
 Call the Skill tool twice, for "grilling" and "domain-modeling", before you write anything. An empty request is not a feature: ask for one.
 
 - **Look facts up yourself:** `docs/agents/domain.md` with the glossary and ADRs it points to, `.mulix/memory/constitution.md` and the code. Ask the human only for decisions.
-- **Reproduce a reported defect first.** Run the observable behavior, or for a hard bug follow `diagnosing-bugs` through its feedback loop only, in private scratch. Its actual result goes in the Problem Statement and the expected one becomes an AC; ask only what the reproduction leaves open.
+- **Reproduce a reported defect first.** Run the observable behavior, or for a hard bug follow `diagnosing-bugs` through its feedback loop only. Its scripts go under `verification/` in `mulix context show --field scratch-dir`, never into the project. Its actual result goes in the Problem Statement and the expected one becomes an AC; ask only what the reproduction leaves open.
 - **Ask only about the product:** its behavior, scope, acceptance and test seams, where the code, an ADR or a convention leaves it open. Stop when none is; use stated defaults for the rest.
 - **Decide Mulix's own bookkeeping yourself; never ask it as a question:** the number of tasks, glossary and ADR edits, docs the change makes stale. List each with its reason under Assumptions, where the human can overrule it.
 - **Settle the design here too.** Call `codebase-design` when the change adds or reshapes a module's interface.

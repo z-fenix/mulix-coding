@@ -27,7 +27,7 @@ func decideScratch(root string, resolved sessionctx.Resolved, filePath string) (
 	}
 	deny := Decision{
 		Reason: "Scratch output must belong to the current project, change and session, and match its phase.",
-		Next:   "Query mulix context show --field scratch-dir; use verification/ or migrations/ in build and verify.",
+		Next:   "Query mulix context show --field scratch-dir; use verification/ in specify, build and verify, or migrations/ in build and verify.",
 	}
 	if resolved.ScratchDir == "" || !isUnder(filepath.ToSlash(target), filepath.ToSlash(canonicalPath(resolved.ScratchDir))) {
 		return deny, true
@@ -47,6 +47,9 @@ func decideScratch(root string, resolved sessionctx.Resolved, filePath string) (
 	rel := relativeSlash(resolved.ScratchDir, filePath)
 	var allowed []string
 	switch resolved.State.Phase {
+	case flow.PhaseSpecify:
+		// A reported defect is reproduced before its spec is written.
+		allowed = append(allowed, layout.VerificationDir)
 	case flow.PhaseBuild, flow.PhaseVerify:
 		allowed = append(allowed, layout.VerificationDir, layout.MigrationsDir)
 	}

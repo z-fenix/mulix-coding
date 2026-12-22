@@ -121,7 +121,9 @@ Two mechanisms provide workflow control from that state:
    `docs/agents/domain.md`; without a valid registration it permits nothing extra. The check does not apply to
    other writers; use `tracker apply`, not another writer.
    Transient output is scoped to the resolved scratch directory:
-   `verification/` or `migrations/` in build/verify. `state.yaml` is CLI-owned.
+   `verification/` in specify, where it holds the reproduction of a defect,
+   and `verification/` or `migrations/` in build/verify. `state.yaml` is
+   CLI-owned.
 
 ### Enforcement boundary — not a security sandbox
 
