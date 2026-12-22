@@ -447,3 +447,100 @@ func TestFirstParentAncestorFollowsTheBranchItself(t *testing.T) {
 		t.Error("a missing tip was accepted")
 	}
 }
+
+// A branch took a commit in with the first commit of its own line that holds
+// it: the commit itself after a fast-forward, a merge otherwise.
+func TestEnteredAtFindsTheMergeThatTookACommitIn(t *testing.T) {
+	root, base := gitWorktree(t)
+	tree := fixtureGit(t, root, "rev-parse", "HEAD^{tree}")
+	commit := func(message string, parents ...string) string {
+		args := []string{"commit-tree", tree, "-m", message}
+		for _, p := range parents {
+			args = append(args, "-p", p)
+		}
+		return fixtureGit(t, root, args...)
+	}
+	change := commit("change", base)
+	main := commit("main", base)
+	merge := commit("merge", main, change)
+	tip := merge
+	for _, n := range []string{"one", "two", "three", "four"} {
+		tip = commit(n, tip)
+	}
+	for name, tc := range map[string]struct{ commit, tip, want string }{
+		"merged, then others": {change, tip, merge},
+		"the merge itself":    {change, merge, merge},
+		"fast-forward":        {main, tip, main},
+		"the tip":             {tip, tip, tip},
+	} {
+		if got, err := gitread.EnteredAt(t.Context(), root, tc.commit, tc.tip); err != nil || got != tc.want {
+			t.Errorf("%s: EnteredAt = %s, %v; want %s", name, got, err, tc.want)
+		}
+	}
+	if got, err := gitread.EnteredAt(t.Context(), root, change, main); err == nil || got != "" || !strings.Contains(err.Error(), "does not contain") {
+		t.Errorf("a branch without the commit: %s, %v", got, err)
+	}
+}
+
+func TestRefsAndRemoteBranches(t *testing.T) {
+	root, oid := gitWorktree(t)
+	ctx := t.Context()
+	for _, name := range []string{"origin", "origin/fork"} {
+		fixtureGit(t, root, "config", "remote."+name+".url", root)
+	}
+	branch := fixtureGit(t, root, "symbolic-ref", "HEAD")
+	fixtureGit(t, root, "update-ref", "refs/remotes/origin/main", oid)
+	fixtureGit(t, root, "update-ref", "refs/remotes/origin/tree", oid+"^{tree}")
+	fixtureGit(t, root, "tag", "v1", oid)
+	refs, err := gitread.Refs(ctx, root, "refs/remotes/*/main", "refs/remotes/*/tree", "refs/tags/v1")
+	if want := []gitread.Ref{{"refs/remotes/origin/main", oid}, {"refs/tags/v1", oid}}; err != nil || !slices.Equal(refs, want) {
+		t.Fatalf("Refs = %v, %v; want %v", refs, err, want)
+	}
+	for name, want := range map[string]string{"origin/main": "refs/remotes/origin/main", "HEAD": branch, "v1": "refs/tags/v1", oid: ""} {
+		if got, err := gitread.FullName(ctx, root, name); err != nil || got != want {
+			t.Errorf("FullName(%s) = %q, %v; want %q", name, got, err, want)
+		}
+	}
+	if _, err := gitread.FullName(ctx, root, "absent"); err == nil {
+		t.Error("an absent name has a full name")
+	}
+	for ref, want := range map[string]string{
+		"refs/remotes/origin/main":         "origin main true",
+		"refs/remotes/origin/feat/x":       "origin feat/x true",
+		"refs/remotes/origin/fork/release": "origin/fork release true",
+		"refs/remotes/gone/main":           "  false",
+		"refs/heads/main":                  "  false",
+	} {
+		remote, branch, ok := gitread.RemoteBranch(ctx, root, ref)
+		if got := fmt.Sprint(remote, " ", branch, " ", ok); got != want {
+			t.Errorf("RemoteBranch(%s) = %q, want %q", ref, got, want)
+		}
+	}
+	if on, err := gitread.Branch(ctx, root); err != nil || "refs/heads/"+on != branch {
+		t.Fatalf("Branch = %q, %v", on, err)
+	}
+	fixtureGit(t, root, "checkout", "-q", "--detach")
+	if on, err := gitread.Branch(ctx, root); err != nil || on != "" {
+		t.Fatalf("Branch of a detached HEAD = %q, %v", on, err)
+	}
+	if _, err := gitread.Branch(ctx, t.TempDir()); err == nil {
+		t.Fatal("a directory without a repository has a branch")
+	}
+}
+
+func TestIgnoredNamesWholeDirectories(t *testing.T) {
+	root, _ := gitWorktree(t)
+	for name, text := range map[string]string{".gitignore": "/build/\n*.log\n.gitignore\n", "build/a": "a", "build/b/c": "c", "run.log": "x", "new.txt": "seen"} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := gitread.Ignored(t.Context(), root)
+	if want := []string{".gitignore", "build/", "run.log"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("Ignored = %q, %v; want %q", got, err, want)
+	}
+}

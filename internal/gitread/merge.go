@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"sort"
 	"strings"
 )
 
@@ -105,18 +106,108 @@ func Merging(ctx context.Context, root string) bool {
 	return err == nil
 }
 
-// Refs lists the commits that refs matching the patterns point to. A symbolic
+// Ref is a branch or tag and the commit it points to.
+type Ref struct{ Name, OID string }
+
+// Refs lists the refs matching the patterns that point to a commit. A symbolic
 // ref counts as what it names.
-func Refs(ctx context.Context, root string, patterns ...string) ([]string, error) {
-	out, err := Output(ctx, root, append([]string{"for-each-ref", "--format=%(objecttype) %(objectname)"}, patterns...)...)
+func Refs(ctx context.Context, root string, patterns ...string) ([]Ref, error) {
+	out, err := Output(ctx, root, append([]string{"for-each-ref", "--format=%(objecttype) %(objectname) %(refname)"}, patterns...)...)
 	if err != nil {
 		return nil, err
 	}
-	var oids []string
+	var refs []Ref
 	for line := range strings.SplitSeq(string(out), "\n") {
-		if oid, ok := strings.CutPrefix(strings.TrimSpace(line), "commit "); ok && IsOID(oid) {
-			oids = append(oids, oid)
+		if fields := strings.Fields(line); len(fields) == 3 && fields[0] == "commit" && IsOID(fields[1]) {
+			refs = append(refs, Ref{Name: fields[2], OID: fields[1]})
 		}
 	}
-	return oids, nil
+	return refs, nil
+}
+
+// FullName is the full name of the ref a short name stands for, "" for a
+// commit or anything else that is no ref.
+func FullName(ctx context.Context, root, name string) (string, error) {
+	out, err := Output(ctx, root, "rev-parse", "--symbolic-full-name", "--end-of-options", name)
+	// Git repeats the end of its options.
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if full := strings.TrimSpace(lines[len(lines)-1]); strings.HasPrefix(full, "refs/") {
+		return full, err
+	}
+	return "", err
+}
+
+// RemoteBranch splits a remote-tracking ref into its remote and the branch
+// there; ok is false for any other ref.
+func RemoteBranch(ctx context.Context, root, ref string) (remote, branch string, ok bool) {
+	rest, ok := strings.CutPrefix(ref, "refs/remotes/")
+	if !ok {
+		return "", "", false
+	}
+	out, err := Output(ctx, root, "remote")
+	if err != nil {
+		return "", "", false
+	}
+	for name := range strings.SplitSeq(string(out), "\n") {
+		// A remote's name may hold a slash itself.
+		if name = strings.TrimSpace(name); name == "" || len(name) < len(remote) {
+			continue
+		}
+		if b, found := strings.CutPrefix(rest, name+"/"); found {
+			remote, branch = name, b
+		}
+	}
+	return remote, branch, remote != ""
+}
+
+// Branch is the local branch checked out in dir, "" when it is on none.
+func Branch(ctx context.Context, dir string) (string, error) {
+	out, err := Output(ctx, dir, "symbolic-ref", "--quiet", "HEAD")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", nil
+	}
+	return strings.TrimPrefix(strings.TrimSpace(string(out)), "refs/heads/"), err
+}
+
+// Ignored lists what Git ignores in the worktree at dir, a whole directory as
+// one path.
+func Ignored(ctx context.Context, dir string) ([]string, error) {
+	out, err := Output(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+	var paths []string
+	for path := range strings.SplitSeq(string(out), "\x00") {
+		// Git can name what is in a directory it named too.
+		if n := len(paths); path == "" || n > 0 && strings.HasSuffix(paths[n-1], "/") && strings.HasPrefix(path, paths[n-1]) {
+			continue
+		}
+		paths = append(paths, path)
+	}
+	return paths, err
+}
+
+// EnteredAt is the first commit a branch at tip was at that contains commit:
+// commit itself after a fast-forward, otherwise the merge that took it in.
+func EnteredAt(ctx context.Context, root, commit, tip string) (string, error) {
+	if in, err := IsAncestor(ctx, root, commit, tip); err != nil || !in {
+		return "", errors.Join(err, fmt.Errorf("%s does not contain %s", tip, commit))
+	}
+	if on, err := FirstParentAncestor(ctx, root, commit, tip); err != nil || on || commit == tip {
+		return commit, err
+	}
+	out, err := Output(ctx, root, "rev-list", "--first-parent", "--reverse", tip, "^"+commit, "--")
+	if err != nil {
+		return "", err
+	}
+	line := strings.Fields(string(out))
+	// Once one of them contains the commit, each later one does.
+	var failed error
+	i := sort.Search(len(line), func(i int) bool {
+		in, err := IsAncestor(ctx, root, commit, line[i])
+		failed = errors.Join(failed, err)
+		return in
+	})
+	if failed != nil || i == len(line) {
+		return "", errors.Join(failed, fmt.Errorf("Git did not say where %s took in %s", tip, commit))
+	}
+	return line[i], nil
 }

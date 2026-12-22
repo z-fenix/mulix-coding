@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
@@ -40,10 +41,12 @@ func othersOnMain(t *testing.T, root string, files map[string]string) {
 }
 
 // A clean merge of the target branch keeps the approval and the final run, up
-// to the archived change (AC-016).
+// to the archived change (AC-016). What merged is not what that run tested, so
+// archive needs the full backstop.
 func TestCleanMergeKeepsReviewAndFinalRun(t *testing.T) {
 	for _, tc := range []struct{ name, merge string }{{"fast-forward", "--ff-only"}, {"merge commit", "--no-ff"}} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(quality.RegressionDirEnv, t.TempDir())
 			root, reviewed := mergeReady(t)
 			run := func() string {
 				t.Helper()
@@ -71,6 +74,10 @@ func TestCleanMergeKeepsReviewAndFinalRun(t *testing.T) {
 			deliveryGit(t, root, "switch", "-q", "main")
 			deliveryGit(t, root, "merge", "-q", "--no-edit", tc.merge, "feature")
 			qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
+			rejectDeliveryCommand(t, "what merged differs from what the final run tested: other.go.", "state", "transition", "archived")
+			target := filepath.Join(t.TempDir(), "main")
+			deliveryGit(t, root, "worktree", "add", "-q", "--detach", target)
+			qualityCommand(t, "regression", "run", "--checkout", target)
 			qualityCommand(t, "state", "transition", "archived")
 			if after := run(); after != before {
 				t.Fatalf("the final run was repeated: %s, then %s", before, after)

@@ -168,7 +168,7 @@ func TestOwedSuiteIsPaidAfterTheMerge(t *testing.T) {
 				t.Errorf("%v lists the owed suite = %v, want %v:\n%s", command, !want, want, out)
 			}
 		}
-		if out := o.sessionStart(t); strings.Contains(out, id+" (phase archive) owes legacy") != want {
+		if out := o.sessionStart(t); !strings.Contains(out, id+": PR #5 of team/project; worktree ") || strings.Contains(out, "since it merged as "+o.merged+": owed suite legacy, mulix state transition archived") != want {
 			t.Errorf("session start names the owed suite = %v, want %v:\n%s", !want, want, out)
 		}
 	}
@@ -182,13 +182,10 @@ func TestOwedSuiteIsPaidAfterTheMerge(t *testing.T) {
 	merged := filepath.Join(t.TempDir(), "merged")
 	deliveryGit(t, root, "worktree", "add", "-q", "--detach", merged, o.merged)
 	t.Setenv("MULIX_FIXTURE_REGRESSION", merged)
-	after := func(lines ...string) {
-		t.Helper()
-		path := os.Getenv("MULIX_FIXTURE_WEB") + ".regression"
-		qualityCLIFile(t, filepath.Dir(path), filepath.Base(path), strings.Join(lines, "\n")+"\n")
-	}
+	after := setRegression(t)
 	run := []string{"owed", "run", "--checkout", merged}
 	o.refused(t, []string{"owed", "run"}, "still owed: legacy; name a worktree")
+	deliveryGit(t, o.checkout, "switch", "-q", "-c", "old")
 	o.refused(t, []string{"owed", "run", "--checkout", o.checkout}, "does not contain the change's merge result "+o.merged)
 	o.refused(t, run, "still owed, environment missing: legacy")
 	o.archiveBlocked(t, "no result on this machine")
@@ -286,7 +283,7 @@ func TestFullBackstopPaysAnOwedImpactSuite(t *testing.T) {
 	}
 	qualityCommand(t, "verify")
 	o.deliver(t, o.commit)
-	o.archiveBlocked(t, "archive needs the full backstop", "still owed:\n- suite legacy: the full backstop pays it, once it passed")
+	o.archiveBlocked(t, "archive needs the full backstop", "because the change owes a suite.", "still owed:\n- suite legacy: the full backstop pays it, once it passed")
 	if out := qualityCommand(t, "owed", "run"); !strings.Contains(out, "- `legacy`: paid by the full backstop, which archive needs anyway\n") {
 		t.Fatalf("owed run printed:\n%s", out)
 	}
@@ -294,8 +291,7 @@ func TestFullBackstopPaysAnOwedImpactSuite(t *testing.T) {
 	merged := filepath.Join(t.TempDir(), "merged")
 	deliveryGit(t, o.f.root, "worktree", "add", "-q", "--detach", merged, o.merged)
 	t.Setenv("MULIX_FIXTURE_REGRESSION", merged)
-	path := os.Getenv("MULIX_FIXTURE_WEB") + ".regression"
-	qualityCLIFile(t, filepath.Dir(path), filepath.Base(path), legacyPasses+"\n")
+	setRegression(t)(legacyPasses)
 	qualityCommand(t, "regression", "run", "--checkout", merged)
 	qualityCommand(t, "state", "transition", "archived")
 	s := o.f.load()

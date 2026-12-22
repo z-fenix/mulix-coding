@@ -268,7 +268,7 @@ func TestOwedSuitesRunOnTheMergeResult(t *testing.T) {
 	}
 	kept := func(suite, merged string) []RegressionResult {
 		t.Helper()
-		got, err := SuiteResults(t.Context(), f.p.Root, f.policy, suite, merged)
+		got, err := SuiteResults(t.Context(), f.p, f.policy, suite, merged)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,7 +291,7 @@ func TestOwedSuitesRunOnTheMergeResult(t *testing.T) {
 		t.Fatalf("owed run = %+v, %v", got, err)
 	}
 	payment, paid := got.Results[0].Payment()
-	if want := "`legacy` passed on " + f.merged + ": passed 1, skipped 1"; !paid || payment.String() != want || !payment.Pays(f.policy, "legacy") || payment.Pays(f.policy, "gate") {
+	if want := "`legacy` passed on " + f.merged + ": passed 1, skipped 1"; !paid || payment.String() != want || !payment.Pays(f.policy, f.p.Change, "legacy") || payment.Pays(f.policy, f.p.Change, "gate") {
 		t.Fatalf("payment = %v %q, want %q", paid, payment, want)
 	}
 	if received := f.received("legacy", "merged"); len(received) != 2 || received[1] != `tests="" waived=""` {
@@ -309,17 +309,17 @@ func TestOwedSuitesRunOnTheMergeResult(t *testing.T) {
 		}
 	}
 	backstop := BackstopPayment("legacy", RegressionEvidence{Commit: later})
-	if all := AddPayment(AddPayment(nil, payment), backstop); len(all) != 1 || all[0].Commit != later || !strings.Contains(all[0].String(), "with the full backstop") || all[0].Pays(f.policy, "legacy") {
+	if all := AddPayment(AddPayment(nil, payment), backstop); len(all) != 1 || all[0].Commit != later || !strings.Contains(all[0].String(), "with the full backstop") || all[0].Pays(f.policy, f.p.Change, "legacy") {
 		t.Fatalf("payments = %+v", all)
 	}
-	if _, err := SuiteResults(t.Context(), f.p.Root, f.policy, "gone", f.merged); err == nil {
+	if _, err := SuiteResults(t.Context(), f.p, f.policy, "gone", f.merged); err == nil {
 		t.Fatal("a suite the policy lacks has results")
 	}
 
 	// A suite that changes its checkout proves nothing about the commit.
 	litter := filepath.Join(f.mergedDir, "litter.txt")
 	t.Setenv("MULIX_QUALITY_LITTER", litter)
-	if _, err := run(f.mergedDir, "legacy"); err == nil || !strings.Contains(err.Error(), "check the checkout after suite legacy") || !strings.Contains(err.Error(), "nothing was recorded") {
+	if _, err := run(f.mergedDir, "legacy"); err == nil || !strings.Contains(err.Error(), "check the checkout after suite legacy") || !strings.Contains(err.Error(), "its result was not recorded") {
 		t.Fatalf("a littered checkout was recorded: %v", err)
 	}
 	t.Setenv("MULIX_QUALITY_LITTER", "")
@@ -329,7 +329,7 @@ func TestOwedSuitesRunOnTheMergeResult(t *testing.T) {
 
 	// Another definition is another suite; the project's preflight comes first.
 	f.policy.Suites[1].TimeoutSeconds++
-	if payment.Pays(f.policy, "legacy") || len(kept("legacy", f.merged)) != 0 {
+	if payment.Pays(f.policy, f.p.Change, "legacy") || len(kept("legacy", f.merged)) != 0 {
 		t.Fatal("a result outlived the suite's definition")
 	}
 	f.policy.Preflight = preflight("fail")

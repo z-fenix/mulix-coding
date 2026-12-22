@@ -97,9 +97,9 @@ func (r Regression) suite() Suite {
 // this project's full backstop.
 func (r Regression) definition() string { return suiteDigest(r.suite()) }
 
-// RegressionResult is one run of the regression command, or of an owed suite
-// (ADR 0017), on the target branch on this machine. It keeps only the failing
-// tests.
+// RegressionResult is one run of the regression command, of every suite in a
+// project without one, or of a single suite (ADR 0017), on the target branch on
+// this machine. It keeps only the failing tests.
 type RegressionResult struct {
 	Repository string      `yaml:"repository"`
 	Commit     string      `yaml:"commit"`
@@ -109,41 +109,58 @@ type RegressionResult struct {
 	Finished   time.Time   `yaml:"finished_at"`
 	Output     string      `yaml:"output"`
 	Suite      SuiteResult `yaml:"suite"`
+	// Suites are the results of every suite; Suite then holds only their sum.
+	Suites []SuiteResult `yaml:"suites,omitempty"`
 }
 
 // Passed reports whether every test ran and passed.
-func (r RegressionResult) Passed() bool { return r.Suite.passed() }
+func (r RegressionResult) Passed() bool { return r.PassedWith(nil) }
 
 // PassedWith reports whether waived tests are all that failed.
 func (r RegressionResult) PassedWith(waivers []BaselineWaiver) bool {
-	return r.Suite.passedWith(waivers)
+	return !slices.ContainsFunc(r.parts(), func(s SuiteResult) bool { return !s.passedWith(r.waiversOf(s, waivers)) })
 }
 
 // Failures lists the failing tests the waivers do not cover.
 func (r RegressionResult) Failures(waivers []BaselineWaiver) []string {
-	return r.Suite.unwaived(waivers)
+	var out []string
+	for _, s := range r.parts() {
+		for _, test := range s.unwaived(r.waiversOf(s, waivers)) {
+			out = append(out, r.name(s, test))
+		}
+	}
+	return out
 }
 
 // Broken names why the result may not hold every failure, or returns "".
 func (r RegressionResult) Broken() string {
-	if r.Suite.Failed == 0 && r.Suite.ExitCode == 0 {
-		return r.Suite.Error
+	for _, s := range r.parts() {
+		why := s.broken()
+		if s.Failed == 0 && s.ExitCode == 0 {
+			why = s.Error
+		}
+		if why != "" {
+			return r.about(s, why)
+		}
 	}
-	return r.Suite.broken()
+	return ""
 }
 
 func (r RegressionResult) String() string {
 	s := r.Suite
 	name := "suite " + s.ID
-	if s.ID == RegressionSuiteID {
+	exit := fmt.Sprintf("exit %d; ", s.ExitCode)
+	if len(r.Suites) > 0 {
+		name, exit = "every suite", ""
+	} else if s.ID == RegressionSuiteID {
 		name = "regression command"
 	}
-	line := fmt.Sprintf("%s on %s, finished %s: exit %d; passed %d, failed %d, skipped %d", name, r.Commit, r.Finished.Format(time.RFC3339), s.ExitCode, s.Passed, s.Failed, s.Skipped)
-	if s.Incomplete != "" {
-		line += "; did not finish: " + oneLine(s.Error)
+	line := fmt.Sprintf("%s on %s, finished %s: %spassed %d, failed %d, skipped %d", name, r.Commit, r.Finished.Format(time.RFC3339), exit, s.Passed, s.Failed, s.Skipped)
+	if why := r.Unfinished(); why != "" {
+		line += "; did not finish: " + why
 	} else if why := r.Broken(); why != "" {
-		line += "; broke: " + oneLine(why)
-	} else if names := s.unwaived(nil); len(names) > 0 {
+		line += "; broke: " + why
+	} else if names := r.Failures(nil); len(names) > 0 {
 		line += "; failed: " + listFiles(names)
 	}
 	return line
@@ -185,16 +202,43 @@ func saveRegression(r RegressionResult) error {
 	return fileutil.WriteFile(path, data, 0600)
 }
 
-// LocalRegressions lists the results of the policy's regression command on
-// this machine that cover merged, the change's merge result: those on a
-// commit that contains it. The newest comes first.
-func LocalRegressions(ctx context.Context, root string, policy Policy, merged string) ([]RegressionResult, error) {
-	reg := policy.Regression
-	if reg == nil || len(reg.Command) == 0 {
-		return nil, nil
+// loadRegression reads this machine's result of the command definition names
+// on commit.
+func loadRegression(repository, commit, definition string) (RegressionResult, bool) {
+	var r RegressionResult
+	dir, err := RegressionDir()
+	if err != nil {
+		return r, false
 	}
-	return localResults(ctx, root, reg.definition(), merged)
+	data, err := os.ReadFile(regressionPath(dir, repository, commit, definition))
+	ok := err == nil && decodeStrict(data, &r) == nil && r.Repository == repository && r.Commit == commit && r.Definition == definition
+	return r, ok
 }
+
+// LocalRegressions lists this machine's full backstops that cover merged, the
+// change's merge result: those on a commit that contains it. The newest comes
+// first.
+func LocalRegressions(ctx context.Context, p Project, policy Policy, merged string) ([]RegressionResult, error) {
+	definitions := []string{everySuite(""), everySuite(p.Change)}
+	if reg := policy.Regression; reg != nil {
+		if len(reg.Command) == 0 {
+			return nil, nil
+		}
+		definitions = []string{reg.definition()}
+	}
+	var out []RegressionResult
+	for _, definition := range definitions {
+		results, err := localResults(ctx, p.Root, definition, merged)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, results...)
+	}
+	slices.SortFunc(out, newestFirst)
+	return out, nil
+}
+
+func newestFirst(a, b RegressionResult) int { return b.Finished.Compare(a.Finished) }
 
 // localResults lists this machine's results of the command definition names
 // on commits that contain merged, the newest first.
@@ -231,24 +275,27 @@ func localResults(ctx context.Context, root, definition, merged string) ([]Regre
 			out = append(out, r)
 		}
 	}
-	slices.SortFunc(out, func(a, b RegressionResult) int { return b.Finished.Compare(a.Finished) })
+	slices.SortFunc(out, newestFirst)
 	return out, nil
 }
 
-// RunRegression runs the policy's regression command in checkout, a clean
-// worktree of the repository at merged or a later commit of the policy's
-// base, and keeps the result on this machine for every change merged into
-// that commit (ADR 0015). The caller prepares the checkout and holds the
-// verification lock.
+// RunRegression runs the full backstop in checkout, a clean worktree of the
+// repository at merged or a later commit of the target branch, and keeps the
+// result on this machine for every change merged into that commit: the policy's
+// regression command (ADR 0015) or, when the policy declares none, every suite
+// (ADR 0018). The caller prepares the checkout and holds the verification lock.
 func RunRegression(ctx context.Context, p Project, policy Policy, checkout, merged, scratch string, log io.Writer) (RegressionResult, error) {
 	var result RegressionResult
 	reg := policy.Regression
-	if reg == nil || len(reg.Command) == 0 {
+	if reg != nil && len(reg.Command) == 0 {
 		return result, fmt.Errorf("%s declares no regression command, so this machine cannot run the full backstop; wait for the regression workflow instead", PolicyPath)
 	}
 	target, err := openTarget(ctx, p, policy, checkout, merged)
 	if err != nil {
 		return result, err
+	}
+	if reg == nil {
+		return target.runEverySuite(ctx, scratch, log)
 	}
 	// The change's own preflight: a database that is down would fail every
 	// test (ADR 0013).
@@ -264,7 +311,7 @@ func RunRegression(ctx context.Context, p Project, policy Policy, checkout, merg
 func regressionCommit(ctx context.Context, root, base, merged, head string) error {
 	tip, err := gitread.Commit(ctx, root, base)
 	if err != nil {
-		return fmt.Errorf("quality policy base %q is not a commit in this repository; fetch it: %w", base, err)
+		return fmt.Errorf("target branch %q is not a commit in this repository; fetch it: %w", base, err)
 	}
 	if covers, err := gitread.IsAncestor(ctx, root, merged, head); err != nil || !covers {
 		return fmt.Errorf("its HEAD %s does not contain the change's merge result %s; check out %s after the merge: git -C DIR switch --detach %s", head, merged, base, tip)
@@ -312,12 +359,35 @@ func RegressionBaseHint(ctx context.Context, root, merged, before string) string
 	return parent
 }
 
+// backstopSuites are the suites of the local full backstop whose failures a
+// human may waive: the regression command or, without one, every suite but
+// Karate, whose scenarios are the change's own.
+func backstopSuites(policy Policy) []Suite {
+	if reg := policy.Regression; reg != nil {
+		if len(reg.Command) == 0 {
+			return nil
+		}
+		return []Suite{reg.suite()}
+	}
+	return slices.DeleteFunc(slices.Clone(policy.Suites), func(s Suite) bool { return s.Format == KarateFormat })
+}
+
+// backstopSuite finds the one named id.
+func backstopSuite(policy Policy, id string) (Suite, bool) {
+	suites := backstopSuites(policy)
+	i := slices.IndexFunc(suites, func(s Suite) bool { return s.ID == id })
+	if i < 0 {
+		return Suite{}, false
+	}
+	return suites[i], true
+}
+
 // regressionUnwaivable names why a failing test of the full backstop can
-// never be waived, or returns "". The command names tests its own way, so a
-// test of the change's with the same identity in any suite counts.
-func regressionUnwaivable(mapping []AcceptanceEntry, test string) string {
+// never be waived, or returns "". The regression command names tests its own
+// way, so a test of the change's with the same identity in any suite counts.
+func regressionUnwaivable(mapping []AcceptanceEntry, suite, test string) string {
 	for _, e := range mapping {
-		if e.Test == test {
+		if e.Test == test && (suite == RegressionSuiteID || e.Suite == suite) {
 			return fmt.Sprintf("the change maps `%s` `%s` to %s", e.Suite, e.Test, e.Criterion)
 		}
 	}
@@ -325,23 +395,19 @@ func regressionUnwaivable(mapping []AcceptanceEntry, test string) string {
 }
 
 // RegressionWaiversInForce are the waivers of the full backstop's failures
-// that still hold: made under the current regression command, for tests that
+// that still hold: made under the suite's current definition, for tests that
 // are not the change's own.
 func RegressionWaiversInForce(policy Policy, mapping []AcceptanceEntry, waivers []BaselineWaiver) []BaselineWaiver {
-	reg := policy.Regression
-	if reg == nil || len(reg.Command) == 0 {
-		return nil
-	}
-	definition := reg.definition()
 	return slices.DeleteFunc(slices.Clone(waivers), func(w BaselineWaiver) bool {
-		return w.Baseline.Definition != definition || regressionUnwaivable(mapping, w.Baseline.Test) != ""
+		s, ok := backstopSuite(policy, w.Baseline.Suite)
+		return !ok || w.Baseline.Definition != suiteDigest(s) || regressionUnwaivable(mapping, w.Baseline.Suite, w.Baseline.Test) != ""
 	})
 }
 
 // RegressionWaiverRefusal names why a human cannot waive the full backstop's
 // failure a baseline run observed, or returns "" when that is theirs to decide.
 func RegressionWaiverRefusal(mapping []AcceptanceEntry, b BaselineResult) string {
-	if why := regressionUnwaivable(mapping, b.Test); why != "" {
+	if why := regressionUnwaivable(mapping, b.Suite, b.Test); why != "" {
 		return why
 	}
 	if b.Failed == 0 {
@@ -357,19 +423,20 @@ func RegressionWaiverRefusal(mapping []AcceptanceEntry, b BaselineResult) string
 func NewRegressionWaiver(policy Policy, mapping []AcceptanceEntry, results []BaselineResult, test, issue, reason string, base func(commit string) error) (BaselineWaiver, error) {
 	suite, name, ok := strings.Cut(test, ":")
 	if !ok || strings.TrimSpace(name) == "" {
-		return BaselineWaiver{}, fmt.Errorf("test %q must read %s:identity, as mulix baseline run prints it", test, RegressionSuiteID)
+		return BaselineWaiver{}, fmt.Errorf("test %q must read suite:identity, as mulix baseline run prints it", test)
 	}
-	if suite != RegressionSuiteID {
-		return BaselineWaiver{}, fmt.Errorf("in archive only the full backstop's failures can be waived, as %s:identity; a final run's failure goes back through verify-fail", RegressionSuiteID)
-	}
-	reg := policy.Regression
-	if reg == nil || len(reg.Command) == 0 {
+	suites := backstopSuites(policy)
+	if len(suites) == 0 {
 		return BaselineWaiver{}, fmt.Errorf("%s declares no regression command, so no local full backstop has failures to waive", PolicyPath)
+	}
+	definition, ok := backstopSuite(policy, suite)
+	if !ok {
+		return BaselineWaiver{}, fmt.Errorf("in archive only the full backstop's failures can be waived, as %s:identity; a final run's failure goes back through verify-fail", suites[0].ID)
 	}
 	if reason = oneLine(reason); !concrete(reason) {
 		return BaselineWaiver{}, fmt.Errorf("a waiver needs --reason: why this failure is not the change's")
 	}
-	if why := regressionUnwaivable(mapping, name); why != "" {
+	if why := regressionUnwaivable(mapping, suite, name); why != "" {
 		return BaselineWaiver{}, fmt.Errorf("`%s` `%s` cannot be waived: %s", suite, name, why)
 	}
 	i := slices.IndexFunc(results, func(b BaselineResult) bool { return b.Suite == suite && b.Test == name })
@@ -377,8 +444,8 @@ func NewRegressionWaiver(policy Policy, mapping []AcceptanceEntry, results []Bas
 		return BaselineWaiver{}, fmt.Errorf("`%s` `%s` has no baseline record; run mulix baseline run --checkout DIR first", suite, name)
 	}
 	baseline := results[i]
-	if baseline.Definition != reg.definition() {
-		return BaselineWaiver{}, fmt.Errorf("the regression command changed since the baseline record of `%s`; run mulix regression run and mulix baseline run again", name)
+	if baseline.Definition != suiteDigest(definition) {
+		return BaselineWaiver{}, fmt.Errorf("the suite's definition changed since the baseline record of `%s`; run mulix regression run and mulix baseline run again", name)
 	}
 	if err := base(baseline.Commit); err != nil {
 		return BaselineWaiver{}, fmt.Errorf("the baseline record of `%s` `%s` no longer fits: %w", suite, name, err)
@@ -397,19 +464,45 @@ func RunRegressionBaseline(ctx context.Context, p Project, policy Policy, result
 	if repeat < 1 || repeat > MaxBaselineRepeat {
 		return run, fmt.Errorf("--repeat must be 1..%d", MaxBaselineRepeat)
 	}
-	reg := policy.Regression
-	if reg == nil || len(reg.Command) == 0 || result.Definition != reg.definition() {
-		return run, fmt.Errorf("the regression command changed since the full backstop on %s; run mulix regression run again", result.Commit)
+	if why := result.Unfinished(); why != "" {
+		return run, fmt.Errorf("the full backstop on %s did not finish: %s; run mulix regression run again", result.Commit, why)
 	}
-	if why := result.Broken(); why != "" {
-		return run, fmt.Errorf("the full backstop on %s broke, so no waiver covers it: %s", result.Commit, oneLine(why))
+	failing := map[string][]TestRef{}
+	for _, part := range result.parts() {
+		names := part.unwaived(nil)
+		if len(names) == 0 && part.passed() {
+			continue
+		}
+		definition := result.Definition
+		if len(result.Suites) > 0 {
+			definition = part.Definition
+		}
+		s, ok := backstopSuite(policy, part.ID)
+		if !ok {
+			why := "the change's quality policy has no such suite"
+			if known, _ := policy.suite(part.ID); known.Format == KarateFormat {
+				why = "Karate scenarios belong to the change"
+			}
+			run.Skipped = append(run.Skipped, fmt.Sprintf("suite %s: %s", part.ID, why))
+			continue
+		}
+		if why := part.broken(); why != "" {
+			run.Skipped = append(run.Skipped, result.about(part, why))
+			continue
+		}
+		if suiteDigest(s) != definition {
+			return run, fmt.Errorf("the definition of suite %s changed since the full backstop on %s; run mulix regression run again", part.ID, result.Commit)
+		}
+		for _, name := range names {
+			failing[part.ID] = append(failing[part.ID], TestRef{Suite: part.ID, Test: name})
+		}
 	}
-	var tests []TestRef
-	for _, name := range result.Failures(nil) {
-		tests = append(tests, TestRef{Suite: RegressionSuiteID, Test: name})
-	}
-	if len(tests) == 0 {
-		return run, fmt.Errorf("the full backstop on %s has no failing test", result.Commit)
+	if len(failing) == 0 {
+		err := fmt.Errorf("the full backstop on %s has no failing test that could be waived", result.Commit)
+		if len(run.Skipped) > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.Join(run.Skipped, "; "))
+		}
+		return run, err
 	}
 	hint := "git worktree add --detach DIR <the target branch's commit before the merge>"
 	dir, head, err := worktreeAt(ctx, p.Root, checkout, hint, base)
@@ -425,14 +518,20 @@ func RunRegressionBaseline(ctx context.Context, p Project, policy Policy, result
 		return run, err
 	}
 	run.Output = filepath.Join(scratch, id)
-	results, unusable, err := repeatTests(ctx, Project{Root: dir, Change: p.Change}, reg.suite(), tests, head, repeat, scratch, id, log)
-	if err != nil {
-		return run, err
+	for _, suite := range backstopSuites(policy) {
+		tests := failing[suite.ID]
+		if len(tests) == 0 {
+			continue
+		}
+		results, unusable, err := repeatTests(ctx, Project{Root: dir, Change: p.Change}, suite, tests, head, repeat, scratch, id, log)
+		if err != nil {
+			return run, err
+		}
+		if unusable != "" {
+			run.Unusable = append(run.Unusable, unusable)
+		}
+		run.Results = append(run.Results, results...)
 	}
-	if unusable != "" {
-		run.Unusable = append(run.Unusable, unusable)
-	}
-	run.Results = results
 	if _, after, err := worktreeAt(ctx, p.Root, checkout, hint, base); err != nil || after != head {
 		if err == nil {
 			err = fmt.Errorf("its HEAD moved to %s", after)
@@ -446,6 +545,11 @@ func RunRegressionBaseline(ctx context.Context, p Project, policy Policy, result
 const (
 	RegressionWorkflow = "workflow"
 	RegressionCommand  = "command"
+	// RegressionSuites is every suite of the policy, in a project that
+	// declares no regression, and RegressionFinalRun the final run itself,
+	// which saw exactly what merged (ADR 0018).
+	RegressionSuites   = "suites"
+	RegressionFinalRun = "final-run"
 )
 
 // RegressionEvidence is the full backstop archive accepted for a change,
@@ -453,7 +557,7 @@ const (
 type RegressionEvidence struct {
 	Source string `yaml:"source"`
 	Commit string `yaml:"commit"`
-	// Workflow, Run and URL name a workflow run.
+	// Workflow, Run and URL name a workflow run; Run alone a final run.
 	Workflow string `yaml:"workflow,omitempty"`
 	Run      string `yaml:"run,omitempty"`
 	URL      string `yaml:"url,omitempty"`
@@ -464,6 +568,9 @@ type RegressionEvidence struct {
 	Failed     int              `yaml:"failed,omitempty"`
 	Skipped    int              `yaml:"skipped,omitempty"`
 	Waivers    []BaselineWaiver `yaml:"waivers,omitempty"`
+	// Suites are the suites that passed there without a waiver, which pays
+	// for them if the change owes them.
+	Suites []string `yaml:"suites,omitempty"`
 	// At is when the run finished, or when archive saw the workflow's.
 	At time.Time `yaml:"at"`
 }
@@ -472,21 +579,42 @@ type RegressionEvidence struct {
 // on waivers.
 func LocalEvidence(r RegressionResult, waivers []BaselineWaiver) RegressionEvidence {
 	e := RegressionEvidence{Source: RegressionCommand, Commit: r.Commit, Definition: r.Definition, Passed: r.Suite.Passed, Failed: r.Suite.Failed, Skipped: r.Suite.Skipped, At: r.Finished}
-	failing := r.Suite.unwaived(nil)
-	for _, w := range waivers {
-		if slices.Contains(failing, w.Baseline.Test) {
-			w.IssueOpenAt = time.Time{}
-			e.Waivers = append(e.Waivers, w)
+	for _, s := range r.parts() {
+		if len(r.Suites) > 0 {
+			e.Source = RegressionSuites
+			if s.passed() {
+				e.Suites = append(e.Suites, s.ID)
+			}
+		}
+		failing := s.unwaived(nil)
+		for _, w := range r.waiversOf(s, waivers) {
+			if slices.Contains(failing, w.Baseline.Test) {
+				w.IssueOpenAt = time.Time{}
+				e.Waivers = append(e.Waivers, w)
+			}
 		}
 	}
 	return e
+}
+
+// FinalRunEvidence is what archive keeps when the final run stands for the
+// full backstop: FinalRunGap found none on merged.
+func FinalRunEvidence(run RunRecord, merged string) RegressionEvidence {
+	return RegressionEvidence{Source: RegressionFinalRun, Commit: merged, Run: run.ID, At: run.Finished}
 }
 
 func (e RegressionEvidence) String() string {
 	if e.Source == RegressionWorkflow {
 		return fmt.Sprintf("workflow %s run %s passed on %s (%s)", e.Workflow, e.Run, e.Commit, e.URL)
 	}
-	line := fmt.Sprintf("regression command on %s: passed %d, failed %d, skipped %d", e.Commit, e.Passed, e.Failed, e.Skipped)
+	if e.Source == RegressionFinalRun {
+		return fmt.Sprintf("not needed: final run %s ran every suite whole on exactly what merged as %s", e.Run, e.Commit)
+	}
+	name := "regression command"
+	if e.Source == RegressionSuites {
+		name = "every suite"
+	}
+	line := fmt.Sprintf("%s on %s: passed %d, failed %d, skipped %d", name, e.Commit, e.Passed, e.Failed, e.Skipped)
 	if len(e.Waivers) > 0 {
 		line += fmt.Sprintf("; %d failure(s) waived, not every test passed", len(e.Waivers))
 	}

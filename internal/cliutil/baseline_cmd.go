@@ -215,7 +215,7 @@ is amended. Run mulix verify afterwards.`,
 			if err != nil {
 				return err
 			}
-			if waiver.Baseline.Suite == quality.RegressionSuiteID && r.Phase == flow.PhaseArchive {
+			if r.Phase == flow.PhaseArchive {
 				fmt.Printf("recorded waiver for %s: %s\nRun mulix state transition archived: it accepts the full backstop on the waiver and checks that %s is open.\n", r.Change, waiver, waiver.IssueRef())
 				return nil
 			}

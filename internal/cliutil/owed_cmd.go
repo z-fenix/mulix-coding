@@ -143,9 +143,9 @@ func newOwedRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "run", Short: "Run the change's owed suites in a worktree of the target branch after the merge",
 		Long: `Run the suites the change still owes, whole and nothing else, in DIR: a clean
-worktree of this repository at the change's merge result or a later commit of
-the policy's base, with its dependencies installed. mulix neither creates nor
-removes it, and never fetches.
+worktree of this repository on no branch, with its dependencies installed. mulix
+fetches the target branch and moves DIR to its newest commit, but neither
+creates nor removes DIR.
 
 The project's preflight and each suite's own run there first; a suite whose
 preflight fails stays owed and records nothing. Results stay in the user cache
@@ -205,6 +205,7 @@ func executeOwed(cmd *cobra.Command, change, checkout string) error {
 	if err != nil {
 		return err
 	}
+	fetchTarget(cmd, initial.QualityProject(root), policy)
 	proof, err := readArchiveEvidence(cmd.Context(), root, initial)
 	if err != nil {
 		return fmt.Errorf("an owed suite runs on the change's merge result: %w", err)
@@ -233,6 +234,9 @@ func executeOwed(cmd *cobra.Command, change, checkout string) error {
 	if len(open) > 0 {
 		if strings.TrimSpace(checkout) == "" {
 			return fmt.Errorf("still owed: %s; name a worktree of the target branch after the merge with --checkout DIR", strings.Join(open, ", "))
+		}
+		if err := advanceCheckout(cmd.Context(), initial.QualityProject(root), policy, checkout, proof.ResultOID); err != nil {
+			return err
 		}
 		run, runErr = quality.RunOwed(cmd.Context(), initial.QualityProject(root), policy, open, checkout, proof.ResultOID, path.Join(r.ScratchDir, "verification"), cmd.ErrOrStderr())
 	}
@@ -309,7 +313,7 @@ func owedPayments(ctx context.Context, root string, s flow.State, policy quality
 			continue
 		}
 		i := slices.IndexFunc(s.OwedPayments, func(p quality.OwedPayment) bool {
-			if !p.Pays(policy, o.Suite) {
+			if !p.Pays(policy, s.Change, o.Suite) {
 				return false
 			}
 			covers, err := quality.Covers(ctx, root, merged, p.Commit)
@@ -319,7 +323,7 @@ func owedPayments(ctx context.Context, root string, s flow.State, policy quality
 			paid = append(paid, s.OwedPayments[i])
 			continue
 		}
-		results, err := quality.SuiteResults(ctx, root, policy, o.Suite, merged)
+		results, err := quality.SuiteResults(ctx, s.QualityProject(root), policy, o.Suite, merged)
 		if err != nil {
 			return nil, nil, fmt.Errorf("read this machine's results of owed suite %s: %w", o.Suite, err)
 		}
@@ -342,8 +346,8 @@ func owedPayments(ctx context.Context, root string, s flow.State, policy quality
 }
 
 // checkAfterMerge requires what archive needs of the merge result: the full
-// backstop, when the policy declares one (ADR 0015), and a pass of every owed
-// suite (ADR 0017). It returns what archive keeps of both.
+// backstop, unless the final run stands for it (ADR 0018), and a pass of every
+// owed suite (ADR 0017). It returns what archive keeps of both.
 func checkAfterMerge(ctx context.Context, root string, s flow.State, proof *integration.Evidence) (*quality.RegressionEvidence, []quality.OwedPayment, error) {
 	backstop, backstopErr := checkRegression(ctx, root, s, proof.ResultOID, proof.MergedAt)
 	if len(owedByFinalRun(s)) == 0 {
@@ -361,6 +365,8 @@ func checkAfterMerge(ctx context.Context, root string, s flow.State, proof *inte
 	run := false
 	for _, u := range unpaid {
 		switch {
+		case backstop != nil && slices.Contains(backstop.Suites, u.suite):
+			payments = append(payments, quality.BackstopPayment(u.suite, *backstop))
 		case !quality.PaidByBackstop(policy, u.suite):
 			run = true
 			lines = append(lines, fmt.Sprintf("- suite %s: %s", u.suite, u.seen))
@@ -375,10 +381,18 @@ func checkAfterMerge(ctx context.Context, root string, s flow.State, proof *inte
 	}
 	advice := ""
 	if run {
-		advice = fmt.Sprintf("\nRun them with mulix owed run --checkout DIR, in a worktree at %s or a later commit of %s. A failure the change caused is fixed in a new change; archive this one once that fix merged and the suites pass", proof.ResultOID, policy.Base)
+		advice = fmt.Sprintf("\nRun them with mulix owed run --checkout DIR, in a worktree at %s or a later commit of %s. A failure the change caused is fixed in a new change; archive this one once that fix merged and the suites pass", proof.ResultOID, targetName(s, policy))
 	}
 	owedErr := fmt.Errorf("archive needs every owed suite passing on merge result %s or a later commit of the target branch; still owed:\n%s%s", proof.ResultOID, strings.Join(lines, "\n"), advice)
 	return nil, nil, errors.Join(backstopErr, owedErr)
+}
+
+// targetName is the target branch as messages name it.
+func targetName(s flow.State, policy quality.Policy) string {
+	if policy.Base == "" && s.Integration != nil {
+		return strings.TrimPrefix(s.Integration.Target.BaseRef, "refs/heads/")
+	}
+	return policy.Base
 }
 
 // unpaidSuites are the suites a change owes and has not paid as far as its

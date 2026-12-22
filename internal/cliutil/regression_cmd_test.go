@@ -11,36 +11,52 @@ import (
 )
 
 // mergedChange is a change on GitHub whose PR merged into main with a merge
-// commit, in archive, under a policy that declares regression. regression sets
+// commit, in archive. With others, someone else's work reached main first, so
+// that what merged is not what the final run tested. regression sets
 // what the regression command prints in a worktree of merged, and base what it
 // prints in checkout, a worktree of before: the commit main had before.
 type mergedChange struct {
 	f                                   trackerFixture
 	checkout, before, candidate, merged string
+	others                              bool
 	regression, base                    func(lines ...string)
+}
+
+// setRegression sets what the web suite of TestScopedSuiteProcess prints in
+// the worktree MULIX_FIXTURE_REGRESSION names.
+func setRegression(t *testing.T) func(lines ...string) {
+	out := os.Getenv("MULIX_FIXTURE_WEB") + ".regression"
+	return func(lines ...string) {
+		t.Helper()
+		qualityCLIFile(t, filepath.Dir(out), filepath.Base(out), strings.Join(lines, "\n")+"\n")
+	}
 }
 
 func newMergedChange(t *testing.T, regression string) mergedChange {
 	t.Helper()
-	m := mergedChange{checkout: filepath.Join(t.TempDir(), "base")}
+	return mergedChangeIn(t, regression, false)
+}
+
+// mergedChangeIn makes the change in a worktree of its own if linked says so.
+func mergedChangeIn(t *testing.T, regression string, linked bool) mergedChange {
+	t.Helper()
+	m := mergedChange{checkout: filepath.Join(t.TempDir(), "base"), others: true}
 	policy, change, base := legacySuite(t, m.checkout)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	regression = strings.ReplaceAll(regression, "$COMMAND", fmt.Sprintf("[%q, '-test.run=^TestScopedSuiteProcess$', --, web-suite]", exe))
-	policy = strings.Replace(policy, "base: main\n", "base: main\nregression:\n"+regression, 1)
+	if regression != "" {
+		regression = strings.ReplaceAll(regression, "$COMMAND", fmt.Sprintf("[%q, '-test.run=^TestScopedSuiteProcess$', --, web-suite]", exe))
+		policy = strings.Replace(policy, "base: main\n", "base: main\nregression:\n"+regression, 1)
+	}
 	t.Setenv(quality.RegressionDirEnv, t.TempDir())
-	f, commit := reviewedForgeChange(t, policy, m.checkout)
+	f, commit := reviewedForgeChangeIn(t, policy, m.checkout, linked)
 	change(legacyPasses)
 	qualityCommand(t, "verify")
 	m.f, m.base = f, base
 	m.deliver(t, commit)
-	out := os.Getenv("MULIX_FIXTURE_WEB") + ".regression"
-	m.regression = func(lines ...string) {
-		t.Helper()
-		qualityCLIFile(t, filepath.Dir(out), filepath.Base(out), strings.Join(lines, "\n")+"\n")
-	}
+	m.regression = setRegression(t)
 	return m
 }
 
@@ -60,10 +76,27 @@ func (m *mergedChange) deliver(t *testing.T, commit func(string)) string {
 	pull("open", false, "null", "")
 	qualityCommand(t, "integration", "link", "5")
 	// GitHub merges with a merge commit on main; this clone fetched it.
-	m.merged = deliveryGit(t, root, "commit-tree", m.candidate+"^{tree}", "-p", m.before, "-p", m.candidate, "-m", "Merge pull request #5")
-	deliveryGit(t, root, "update-ref", "refs/heads/main", m.merged)
+	m.merged = mergeOnMain(t, root, m.candidate, m.others)
 	pull("closed", true, `"2026-12-20T03:00:00Z"`, m.merged)
 	return prepared
+}
+
+// mergeOnMain merges candidate into main with a merge commit, as a forge does,
+// after someone else's work if others says so, and returns the merge.
+func mergeOnMain(t *testing.T, root, candidate string, others bool) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "main")
+	deliveryGit(t, root, "worktree", "add", "-q", "--detach", dir, "main")
+	if others {
+		qualityCLIFile(t, dir, "others.txt", "someone else's work\n")
+		deliveryGit(t, dir, "add", "others.txt")
+		deliveryGit(t, dir, "commit", "-q", "-m", "someone else's work")
+	}
+	deliveryGit(t, dir, "merge", "-q", "--no-ff", "-m", "Merge pull request #5", candidate)
+	merged := deliveryGit(t, dir, "rev-parse", "HEAD")
+	deliveryGit(t, root, "update-ref", "refs/heads/main", merged)
+	deliveryGit(t, root, "worktree", "remove", dir)
+	return merged
 }
 
 // archiveBlocked requires archive to refuse, naming each want, and to leave
@@ -157,20 +190,24 @@ func TestArchiveWaitsForTheRegressionWorkflow(t *testing.T) {
 func TestRegressionRunBacksUpArchive(t *testing.T) {
 	m := newMergedChange(t, "  workflow: ci.yml\n  command: $COMMAND\n  timeout_seconds: 60\n")
 	merged := filepath.Join(t.TempDir(), "merged")
-	deliveryGit(t, m.f.root, "worktree", "add", "-q", "--detach", merged, m.merged)
+	deliveryGit(t, m.f.root, "worktree", "add", "-q", "--detach", merged, m.before)
 	t.Setenv("MULIX_FIXTURE_REGRESSION", merged)
-	m.archiveBlocked(t, "- regression command: no result on this machine for a commit that contains the merge",
+	m.archiveBlocked(t, "because what merged differs from what the final run tested: others.txt.", "- regression command: no result on this machine for a commit that contains the merge",
 		"- workflow ci.yml: no run on main", "Wait for the workflow to finish, re-run it, or run every test here with mulix regression run --checkout DIR")
 	rejectDeliveryCommand(t, "--checkout DIR", "regression", "run")
+	// A checkout on a branch is not mulix's to move.
+	deliveryGit(t, m.checkout, "switch", "-q", "-c", "old")
 	rejectDeliveryCommand(t, "does not contain the change's merge result "+m.merged, "regression", "run", "--checkout", m.checkout)
+	deliveryGit(t, m.checkout, "switch", "-q", "--detach")
 	rejectDeliveryCommand(t, "no full backstop on this machine covers merge result", "baseline", "run", "--checkout", m.checkout)
 
 	// The full backstop finds a failure main had before the merge.
 	m.regression(legacyFails, `{"name":"old#Fine","status":"pass"}`)
 	out, err := runPresetCLI(t, "regression", "run", "--checkout", merged)
 	if err == nil || !strings.Contains(err.Error(), "the full backstop failed: old#Calendar") ||
+		!strings.Contains(out, "from "+m.before+" to "+m.merged+", the newest commit of the target branch") ||
 		!strings.Contains(out, "- regression command on "+m.merged) || !strings.Contains(out, "passed 1, failed 1, skipped 0; failed: old#Calendar") ||
-		!strings.Contains(out, "mulix baseline run --checkout DIR, with DIR a worktree at "+m.before) {
+		!strings.Contains(out, "mulix baseline run --checkout DIR, with DIR a worktree at "+deliveryGit(t, m.f.root, "rev-parse", m.merged+"^1")) {
 		t.Fatalf("regression run: %v\n%s", err, out)
 	}
 	m.archiveBlocked(t, "- regression command on "+m.merged)
@@ -183,6 +220,9 @@ func TestRegressionRunBacksUpArchive(t *testing.T) {
 	}
 	rejectDeliveryCommand(t, "in archive only the full backstop's failures", "baseline", "waive", "--test", "legacy:old#Calendar", "--issue", "77", "--reason", "known")
 	qualityCommand(t, waive...)
+	if out := qualityCommand(t, "regression", "run"); !strings.Contains(out, "already on this machine:\n- regression command on "+m.merged) {
+		t.Fatalf("a waived full backstop ran again:\n%s", out)
+	}
 	if show := qualityCommand(t, "state", "show"); !strings.Contains(show, "regression_waivers: 1 (of the full backstop's failures; archive checks them)\n  - `regression` `old#Calendar`: failed 1 of 1 run(s) on base "+m.before+"; Issue #77;") {
 		t.Fatalf("state show does not list the waiver:\n%s", show)
 	}

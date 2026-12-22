@@ -10,8 +10,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// timedPolicy writes a policy of suites, each an ID and its process mode, that
-// may take a second.
+// timedPolicy writes a policy of suites, each an ID and its process mode. The
+// slow ones may take two seconds; the others get time enough on a busy machine.
 func timedPolicy(t *testing.T, p Project, suites ...[2]string) {
 	t.Helper()
 	t.Setenv("MULIX_QUALITY_PROCESS", "1")
@@ -25,7 +25,11 @@ func timedPolicy(t *testing.T, p Project, suites ...[2]string) {
 		if strings.HasPrefix(s[1], "go-") {
 			format = "go-json"
 		}
-		policy.Suites = append(policy.Suites, Suite{ID: s[0], Command: []string{exe, "-test.run=^TestQualityProcess$", "--", s[1]}, CWD: ".", Format: format, TimeoutSeconds: 1})
+		timeout := 60
+		if strings.Contains(s[1], "sleep") || strings.Contains(s[1], "slow") {
+			timeout = 2
+		}
+		policy.Suites = append(policy.Suites, Suite{ID: s[0], Command: []string{exe, "-test.run=^TestQualityProcess$", "--", s[1]}, CWD: ".", Format: format, TimeoutSeconds: timeout})
 	}
 	data, err := yaml.Marshal(policy)
 	if err != nil {
@@ -42,9 +46,9 @@ func TestSuiteThatWasInterruptedDidNotFinish(t *testing.T) {
 		passed, failed  int
 		posix           bool
 	}{
-		{mode: "pass-then-sleep", kind: IncompleteTimeout, why: "timed out after 1s", passed: 1},
-		{mode: "sleep", kind: IncompleteTimeout, why: "timed out after 1s"},
-		{mode: "fail-then-sleep", why: "timed out after 1s, after it reported 1 failed test(s)", failed: 1},
+		{mode: "pass-then-sleep", kind: IncompleteTimeout, why: "timed out after 2s", passed: 1},
+		{mode: "sleep", kind: IncompleteTimeout, why: "timed out after 2s"},
+		{mode: "fail-then-sleep", why: "timed out after 2s, after it reported 1 failed test(s)", failed: 1},
 		{mode: "pass-then-die", kind: IncompleteKilled, why: "killed (signal: killed)", passed: 1, posix: true},
 		{mode: "pass-exit-137", kind: IncompleteKilled, why: "killed (exit 137 is signal 9)", passed: 1, posix: true},
 		{mode: "fail-exit-137", why: "killed (exit 137 is signal 9), after it reported 1 failed test(s)", failed: 1, posix: true},
@@ -120,7 +124,7 @@ func TestFailureOutweighsAnUnfinishedSuite(t *testing.T) {
 	// Neither is a mapped test that a finished suite lacks a matter of waiting.
 	timedPolicy(t, p, [2]string{"slow", "sleep"}, [2]string{"unit", "missing"})
 	r, err = finalRun(t, p, RunOptions{}, provenByUnit)
-	requireRunError(t, r, err, "slow timed out after 1s", "named tests that did not run")
+	requireRunError(t, r, err, "slow timed out after 2s", "named tests that did not run")
 	if r.Incomplete {
 		t.Fatal("a missing mapped test counts as an unfinished run")
 	}

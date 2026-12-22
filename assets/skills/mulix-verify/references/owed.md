@@ -38,14 +38,14 @@ of the target branch, and has no way around that. `mulix status` and each new
 session list what is still owed. Keep this checkout until then: the debt lives
 in its state.
 
-1. Prepare a worktree of the target branch at the merge result or later, with
-   its dependencies installed and nothing uncommitted, for example
-   `git fetch origin && git worktree add --detach DIR origin/main`. mulix never
-   fetches, and neither creates nor removes it.
+1. Prepare a worktree of the target branch, on no branch, with its dependencies
+   installed and nothing uncommitted: `git fetch origin && git worktree add
+   --detach DIR origin/main`.
 2. On a machine with the environment, run `mulix owed run --checkout DIR`. It
-   runs only the suites still owed. One whose preflight fails stays owed, with
+   moves DIR to the newest commit and runs only the suites still owed. One whose preflight fails stays owed, with
    nothing recorded. The result stays on this machine and also pays for other
-   changes that commit contains. A suite with `impact` is paid by the
+   changes that commit contains. A suite with `impact`, and any suite of a
+   policy without `regression`, can be paid by the
    [full backstop](../../mulix-archive/references/regression.md) instead.
 3. `mulix state transition archived`. Remove your worktree. The report stays as
    it merged, so this needs no second PR.

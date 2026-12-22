@@ -15,7 +15,8 @@ func TestIntegrationForgeSquashRequiresCurrentMatchedRequest(t *testing.T) {
 	recordDeliveryTarget(t, "github", "main", "--host", "tracker.example.test", "--project", "team/project")
 	commitAndPrepareDelivery(t, root)
 	head := deliveryGit(t, root, "rev-parse", "HEAD")
-	const result = "feda0987654321feda0987654321feda09876543"
+	const elsewhere = "feda0987654321feda0987654321feda09876543"
+	result := deliveryGit(t, root, "commit-tree", head+"^{tree}", "-p", deliveryGit(t, root, "rev-parse", "main"), "-m", "squashed")
 	request := func(status string, merged bool, mergedAt, base, source string, id int) {
 		qualityCLIFile(t, f.fake, "pull.json", fmt.Sprintf(`{"id":%d,"number":5,"state":%q,"merged":%t,"merged_at":%s,"merge_commit_sha":%q,"head":{"sha":%q},"base":{"ref":%q,"repo":{"id":42,"full_name":"team/project"}}}`, id, status, merged, mergedAt, result, source, base))
 	}
@@ -31,7 +32,7 @@ func TestIntegrationForgeSquashRequiresCurrentMatchedRequest(t *testing.T) {
 	const time = `"2026-11-28T03:00:00Z"`
 	request("closed", true, time, "other", head, 700)
 	rejectDeliveryCommand(t, "pinned base", "guard", "archived")
-	request("closed", true, time, "main", result, 700)
+	request("closed", true, time, "main", elsewhere, 700)
 	rejectDeliveryCommand(t, "verified candidate", "guard", "archived")
 	request("closed", true, time, "main", head, 701)
 	rejectDeliveryCommand(t, "not verifiably merged", "state", "transition", "archived")
