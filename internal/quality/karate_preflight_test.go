@@ -3,9 +3,12 @@ package quality
 import (
 	"archive/zip"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -144,17 +147,32 @@ func TestKarateInputsRejectGeneratedOutput(t *testing.T) {
 func TestKarateReadEventFileRequiresFreshCompleteOutput(t *testing.T) {
 	p := karateFixture(t)
 	inv := karateInvocation{RunDir: t.TempDir(), Features: []string{karateA}}
-	if _, _, err := readKarateEvents(p, inv); err == nil {
+	if _, _, _, err := readKarateEvents(p, inv); err == nil {
 		t.Fatal("accepted missing evidence")
 	}
 	put(t, inv.RunDir, "output/karate-json/karate-events.jsonl", `{"type":"SUITE_EXIT"}`)
-	if _, _, err := readKarateEvents(p, inv); err == nil {
+	if _, _, _, err := readKarateEvents(p, inv); err == nil {
 		t.Fatal("accepted partial evidence without final newline")
+	}
+	// What a stream that broke off had reported still tells a failure.
+	exit := func(name string, depth int, passed, skipped bool) string {
+		return fmt.Sprintf(`{"type":"SCENARIO_EXIT","data":{"feature":"a.feature","name":%q,"callDepth":%d,"passed":%v,"skipped":%v}}`+"\n", name, depth, passed, skipped)
+	}
+	events := exit("one", 0, true, false) + exit("two", 0, false, false) + exit("two", 0, true, false) + exit("helper", 1, false, false) + exit("three", 0, true, true) + `{"type":"SCENARIO_EX`
+	root := runtimeTestsRoot(p) + "/a.feature#"
+	want := []TestResult{{root + "one", "pass"}, {root + "three", "skip"}, {root + "two", "fail"}}
+	put(t, inv.RunDir, "output/karate-json/karate-events.jsonl", events)
+	if results, reported, _, err := readKarateEvents(p, inv); err == nil || results != nil || !slices.Equal(reported, want) {
+		t.Fatalf("a cut-off stream: %v, %v, %v", results, reported, err)
+	}
+	put(t, inv.RunDir, "output/karate-json/karate-events.jsonl", events+"\n"+strings.Repeat("{}\n", outputLimit/3))
+	if results, reported, _, err := readKarateEvents(p, inv); !errors.Is(err, errOutputLimit) || results != nil || !slices.Equal(reported, want) {
+		t.Fatalf("a stream beyond the limit: %v, %v, %v", results, reported, err)
 	}
 	badRoot := t.TempDir()
 	put(t, badRoot, "output", "not a directory")
 	inv.RunDir = badRoot
-	if _, _, err := readKarateEvents(p, inv); err == nil {
+	if _, _, _, err := readKarateEvents(p, inv); err == nil {
 		t.Fatal("accepted evidence outside its output tree")
 	}
 }

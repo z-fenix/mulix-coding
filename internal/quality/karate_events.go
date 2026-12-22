@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 )
@@ -29,22 +30,32 @@ type karateResultSummary struct {
 
 // Read only the event file created by this execution, never text/HTML/XML
 // summaries. RC1 may count skipped cases as passed even with exit zero.
-func readKarateEvents(p Project, inv karateInvocation) ([]TestResult, string, error) {
+//
+// reported are the scenarios the stream ends for, however it breaks off.
+func readKarateEvents(p Project, inv karateInvocation) (results, reported []TestResult, digest string, err error) {
 	file, err := karateEventPath(inv)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
-	f, _, err := openArtifact(file, outputLimit)
+	f, _, err := openArtifact(file, math.MaxInt64)
 	if err != nil {
-		return nil, "", fmt.Errorf("open fresh Karate event stream: %w", err)
+		return nil, nil, "", fmt.Errorf("open fresh Karate event stream: %w", err)
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, outputLimit+1))
-	if err != nil || len(data) > outputLimit || len(data) == 0 || data[len(data)-1] != '\n' {
-		return nil, "", fmt.Errorf("missing, truncated or oversized Karate event stream")
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("read the Karate event stream: %w", err)
 	}
-	results, err := parseKarateEvents(data, runtimeTestsRoot(p), inv.Features)
-	return results, Digest(data), err
+	root := runtimeTestsRoot(p)
+	reported = reportedScenarios(data, root)
+	if len(data) > outputLimit {
+		return nil, reported, "", errOutputLimit
+	}
+	if len(data) == 0 || data[len(data)-1] != '\n' {
+		return nil, reported, "", fmt.Errorf("missing or truncated Karate event stream")
+	}
+	results, err = parseKarateEvents(data, root, inv.Features)
+	return results, reported, Digest(data), err
 }
 
 func parseKarateEvents(data []byte, root string, features []string) ([]TestResult, error) {

@@ -18,6 +18,7 @@ func TestVerifyStatsReadsTheCurrentReportFormat(t *testing.T) {
 	left := SuiteResult{ID: "stack", ExitCode: -1, Owed: &owed}
 	reused := unit
 	reused.ReusedFrom, reused.ReusedStarted = "run2", time.Date(2026, 12, 15, 1, 2, 3, 0, time.UTC)
+	slow := SuiteResult{ID: "api", ExitCode: -1, Incomplete: IncompleteTimeout, Error: "timed out after 90s", Passed: 1, Seconds: 90}
 	fixed := SuiteResult{ID: "api", Passed: 2, Seconds: 61.5, FailedBefore: "run2"}
 	none := SuiteResult{ID: "web", Scope: ScopeNone, ScopeReason: "no change under web/", Seconds: 0.4}
 
@@ -25,10 +26,14 @@ func TestVerifyStatsReadsTheCurrentReportFormat(t *testing.T) {
 	for i, r := range []RunRecord{
 		reportRun("run1", false),
 		reportRun("run2", false, unit, broken, left),
-		reportRun("run3", true, reused, fixed, left, none),
+		reportRun("run3", false, reused, slow, left),
+		reportRun("run4", true, reused, fixed, left, none),
 	} {
 		r.Started = r.Started.Add(time.Duration(i) * time.Hour)
 		r.Finished = r.Started.Add(90 * time.Second)
+		if r.ID == "run3" {
+			r.Incomplete, r.Error = true, "api timed out after 90s, 90.0s in"
+		}
 		r.Snapshot = Snapshot{Source: "source", Contract: "contract"}
 		for i := range r.Suites {
 			r.Suites[i].StdoutDigest, r.Suites[i].StderrDigest = "stdout", "stderr"

@@ -25,8 +25,9 @@ REPORT = re.compile(r"(?:^|/)\.mulix/\.runtime/[^/]+/report\.md$")
 NO_CODE = re.compile(r"\.md$|(?:^|/)(?:docs|\.mulix|\.claude|\.codex|\.agents)/", re.I)
 
 # Before v0.9.0 a run also named its stage; other stages than verify were runs
-# of single tasks.
-HISTORY = re.compile(r"^- `([^`]+)` (\S+?)(?: (\w+))?: (pass|fail|\?); (\d+) suite\(s\)(.*)$")
+# of single tasks. Before, too, a run that did not finish read as failed.
+HISTORY = re.compile(r"^- `([^`]+)` (\S+?)(?: (\w+))?: (pass|fail|incomplete|\?); (\d+) suite\(s\)(.*)$")
+UNFINISHED = "- Did not finish, and no test failed: "
 HEADING = re.compile(r"^### Quality run (\S+)\s*$")
 RESULT = re.compile(r"^- (?:Success|Stage: (\w+); task: -?\d+; success): (true|false)\s*$")
 TIME = re.compile(r"^- (Started|Finished): (\S+)\s*$")
@@ -70,6 +71,7 @@ class Run:
     id: str
     started: datetime
     passed: bool = False
+    unfinished: bool = False
     suites: int = 0
     owed: list = field(default_factory=list)
     finished: datetime = None
@@ -95,11 +97,13 @@ def final_runs(report):
         elif m := HISTORY.match(line):
             if m[3] in (None, "verify"):
                 owed = OWED.search(m[6])
-                runs.append(Run(m[1], moment(m[2]), m[4] == "pass", int(m[5]), owed[1].split(", ") if owed else []))
+                runs.append(Run(m[1], moment(m[2]), m[4] == "pass", m[4] == "incomplete", int(m[5]), owed[1].split(", ") if owed else []))
         elif block is None:
             continue
         elif m := RESULT.match(line):
             stage, block.passed = m[1] or "verify", m[2] == "true"
+        elif line.startswith(UNFINISHED):
+            block.unfinished = True
         elif m := TIME.match(line):
             setattr(block, m[1].lower(), moment(m[2]))
         elif m := SUITE.match(line):
@@ -163,6 +167,7 @@ class Stats:
     runs: int = 0
     failed: int = 0
     failed_unrun: int = 0
+    unfinished: int = 0
     causes: Counter = field(default_factory=Counter)
     blocks: int = 0
     blocking: int = 0
@@ -196,7 +201,8 @@ def count_report(stats, report, now, merged, state):
     stats.first_passed += bool(runs) and runs[0].passed
     for r in runs:
         stats.runs += 1
-        if not r.passed:
+        stats.unfinished += r.unfinished
+        if not r.passed and not r.unfinished:
             stats.failed += 1
             stats.failed_unrun += r.suites == 0
             stats.causes.update(causes.get(r.id) or ["not recorded"])
@@ -304,6 +310,7 @@ def lines(stats):
     yield "without a final run", share(stats.changes - stats.verified, stats.changes)
     yield "first final run passed", share(stats.first_passed, stats.verified)
     yield "final runs failed", share(stats.failed, stats.runs) + (f"; {stats.failed_unrun} before any suite ran" if stats.failed_unrun else "")
+    yield "final runs not finished", share(stats.unfinished, stats.runs)
     if stats.failed:
         yield "their causes", ", ".join(f"{c} {stats.causes[c]}" for c in (*CAUSES, "not recorded") if stats.causes[c])
         yield "failed by the change", share(stats.causes["change"], stats.runs) + (", or more: some causes are not recorded" if stats.causes["not recorded"] else "")

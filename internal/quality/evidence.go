@@ -263,6 +263,8 @@ func Summary(r RunRecord) string {
 		}
 		if s.notApplicable() {
 			fmt.Fprintf(&b, "- Suite %s: not applicable: %s", s.ID, s.ScopeReason)
+		} else if s.Incomplete != "" {
+			fmt.Fprintf(&b, "- Suite %s: did not finish: %s; passed %d, skipped %d by then", s.ID, oneLine(s.Error), s.Passed, s.Skipped)
 		} else {
 			fmt.Fprintf(&b, "- Suite %s: exit %d; passed %d, failed %d, skipped %d", s.ID, s.ExitCode, s.Passed, s.Failed, s.Skipped)
 		}
@@ -286,9 +288,11 @@ func Summary(r RunRecord) string {
 		if s.ReusedFrom != "" {
 			continue
 		}
-		if s.FailedBefore != "" && s.WaiversChanged {
+		switch {
+		case s.FailedBefore == "" || s.Incomplete != "": // unfinished, it may still fail again
+		case s.WaiversChanged:
 			fmt.Fprintf(&b, "  - Failed before: in run %s on the same inputs, with other waivers; unstable unless a waiver explains it\n", s.FailedBefore)
-		} else if s.FailedBefore != "" {
+		default:
 			fmt.Fprintf(&b, "  - Unstable: failed in run %s on the same inputs\n", s.FailedBefore)
 		}
 		if s.Format == KarateFormat {
@@ -297,12 +301,17 @@ func Summary(r RunRecord) string {
 			fmt.Fprintf(&b, "  - Command: %q (cwd %s)\n", s.Command, s.CWD)
 		}
 		fmt.Fprintf(&b, "  - stdout SHA-256: %s\n  - stderr SHA-256: %s\n", s.StdoutDigest, s.StderrDigest)
-		if s.Error != "" {
+		if s.StderrDropped > 0 {
+			fmt.Fprintf(&b, "  - stderr cut off: %d byte(s) beyond the first %d were dropped\n", s.StderrDropped, outputLimit)
+		}
+		if s.Error != "" && s.Incomplete == "" {
 			fmt.Fprintf(&b, "  - Error: %s\n", oneLine(s.Error))
 		}
 	}
 	b.WriteString(waiverSummary(r))
-	if r.Error != "" {
+	if r.Incomplete {
+		fmt.Fprintf(&b, "- Did not finish, and no test failed: %s\n", oneLine(r.Error))
+	} else if r.Error != "" {
 		fmt.Fprintf(&b, "- Failure: %s\n", oneLine(r.Error))
 	}
 	b.WriteString(acceptanceSummary(r))

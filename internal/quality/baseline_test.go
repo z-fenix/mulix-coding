@@ -333,7 +333,7 @@ func TestFinalRunNamesTheBrokenSuiteBehindAWaiver(t *testing.T) {
 	f.print("legacy", "change", "exit 137\n"+results("old#Calendar fail"))
 	f.last = nil
 	r, err := f.final()
-	requireRunError(t, r, err, "suite legacy failed (exit 137); waivers do not cover it, because its command was killed or could not run")
+	requireRunError(t, r, err, "legacy: killed (exit 137 is signal 9), after it reported 1 failed test(s)")
 	if run, err := f.baseline(1); err == nil || len(run.Skipped) != 1 || !strings.Contains(err.Error(), "no failing test that could be waived: suite legacy broke in final run "+r.ID) {
 		t.Fatalf("a broken suite was repeated on the base: %+v, %v", run, err)
 	}

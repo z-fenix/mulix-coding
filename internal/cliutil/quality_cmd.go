@@ -213,6 +213,7 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 		}
 		fail := func(err error) {
 			record.Success, record.Error, runErr = false, err.Error(), err
+			record.Incomplete = cmd.Context().Err() != nil
 		}
 		if record.Success {
 			if now, err := quality.ExecutionFingerprint(p, contract); err != nil || now != record.Snapshot {
@@ -238,6 +239,8 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 		current.VerifyResult = flow.VerifyFail
 		if record.Success {
 			current.VerifyResult = flow.VerifyPass
+		} else if record.Incomplete {
+			current.VerifyResult = flow.VerifyIncomplete
 		}
 		return nil
 	}, nil)
@@ -252,6 +255,9 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 		return fmt.Errorf("could not persist execution evidence (previous result remains invalidated): %w", saveErr)
 	}
 	if runErr != nil {
+		if record.Incomplete {
+			fmt.Println(guard.RetryIncomplete)
+		}
 		return runErr
 	}
 	printContextSummary(r)

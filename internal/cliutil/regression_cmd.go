@@ -104,6 +104,9 @@ func executeRegression(cmd *cobra.Command, change, checkout string) error {
 		fmt.Println("Kept for every change merged into that commit. Run mulix state transition archived.")
 		return nil
 	}
+	if result.Suite.Incomplete != "" {
+		return fmt.Errorf("the full backstop did not finish, and no test failed: %s; find out why, then run it again", strings.Join(strings.Fields(result.Suite.Error), " "))
+	}
 	if why := result.Broken(); why != "" {
 		return fmt.Errorf("the full backstop broke: %s; no waiver covers that, so fix the run and run it again", strings.Join(strings.Fields(why), " "))
 	}

@@ -21,12 +21,13 @@ Written by `mulix verify`: the latest run in full, each earlier run on one line.
 
 - `run1` 2026-12-15T01:02:03Z: fail; 0 suite(s); execution started but has not completed
 - `run2` 2026-12-15T02:02:03Z: fail; 3 suite(s), 1 owed and not run (stack); failed: api
+- `run3` 2026-12-15T03:02:03Z: incomplete; 3 suite(s), 1 reused, 1 owed and not run (stack); did not finish: api
 
-### Quality run run3
+### Quality run run4
 
 - Success: true
-- Started: 2026-12-15T03:02:03Z
-- Finished: 2026-12-15T03:03:33Z
+- Started: 2026-12-15T04:02:03Z
+- Finished: 2026-12-15T04:03:33Z
 - Source: source
 - Contract: contract
 - Suite unit: exit 0; passed 3, failed 0, skipped 0; took 12.3s (reused from run run2, started 2026-12-15T01:02:03Z)

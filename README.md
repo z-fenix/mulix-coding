@@ -750,13 +750,22 @@ must be in the history of the change's branch. mulix does not check that a test
 failed before its implementation: the review's Spec axis opens every mapped test
 instead ([ADR 0018](docs/adr/0018-one-flow-on-matts-skills.md)). Infrastructure
 failures, empty suites, all-skipped/missing mapped tests, malformed streams and
-false PASS text fail the final run closed. Incomplete/failed retries supersede
-old successes. Corrective `verify-fail` and new `build-complete` cycles
-invalidate the earlier final run and leave the finished tasks. The final run in
-`state.yaml` binds physical project, change, spec/plan, test files, source and
-the whole quality policy.
-Full streams live in private system scratch, while reports retain
-summaries and state retains per-test counts/identities and stream digests.
+false PASS text fail the final run closed.
+
+A suite that times out, is killed or prints more than 16 MiB of results without
+having reported a failed test did not finish, which is no test failure
+([ADR 0013](docs/adr/0013-verify-named-run-then-review.md)). When nothing worse
+happened, `verify_result` is `incomplete`: the review stays approved, the next
+`mulix verify` runs only the suites that did not pass, and `verify-fail` needs
+`--reason` with the evidence that the change is to blame. Standard error is only
+a log: past 16 MiB it is cut off, with a note in the report.
+
+Incomplete/failed retries supersede old successes. Corrective `verify-fail` and
+new `build-complete` cycles invalidate the earlier final run and leave the
+finished tasks. The final run in `state.yaml` binds physical project, change,
+spec/plan, test files, source and the whole quality policy. Full streams live
+in private system scratch, while reports retain summaries and state retains
+per-test counts/identities and stream digests.
 
 Final verification also binds the report and Git revision; a later revision
 that adds only the change's record still matches. Source, policy,

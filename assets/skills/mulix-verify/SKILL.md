@@ -66,6 +66,7 @@ left. No suite runs before the review.
   wrong mapped name and run again, or `verify-fail`; once fixed, re-review that
   increment first. If only tests the change did not break are red, [take the
   baseline record, then ask](references/waivers.md): only a human may waive one.
+  `did not finish`: [no test failed](references/runs.md), so run it again.
   `preflight failed: suite …`: only a human may [owe it](references/owed.md).
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed
   finding in one batch, then this phase re-reviews.

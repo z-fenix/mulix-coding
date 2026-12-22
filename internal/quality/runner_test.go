@@ -163,6 +163,58 @@ func TestQualityProcess(t *testing.T) {
 		event("pass")
 	case "sleep":
 		time.Sleep(10 * time.Second)
+	case "pass-then-sleep", "fail-then-sleep":
+		event(strings.TrimSuffix(mode, "-then-sleep"))
+		fmt.Print(`{"name":"fixture#TestCut","sta`)
+		time.Sleep(10 * time.Second)
+	case "slow-twice":
+		// Hangs until its marker says it did so twice, then passes.
+		marker := os.Getenv("MULIX_QUALITY_FLAKY")
+		seen, _ := os.ReadFile(marker)
+		if len(seen) < 2 {
+			_ = os.WriteFile(marker, append(seen, 'x'), 0600)
+			time.Sleep(10 * time.Second)
+		}
+		event("pass")
+	case "fail-slow-pass":
+		// Fails, then hangs, then passes.
+		marker := os.Getenv("MULIX_QUALITY_FLAKY")
+		seen, _ := os.ReadFile(marker)
+		_ = os.WriteFile(marker, append(seen, 'x'), 0600)
+		switch len(seen) {
+		case 0:
+			event("fail")
+			os.Exit(1)
+		case 1:
+			time.Sleep(10 * time.Second)
+		}
+		event("pass")
+	case "pass-then-die":
+		event("pass")
+		if self, err := os.FindProcess(os.Getpid()); err == nil {
+			_ = self.Kill()
+		}
+		time.Sleep(10 * time.Second)
+	case "pass-exit-137", "fail-exit-137":
+		event(strings.TrimSuffix(mode, "-exit-137"))
+		os.Exit(137)
+	case "pass-overflow", "noisy-pass":
+		event("pass")
+		stream := os.Stdout
+		if mode == "noisy-pass" {
+			stream = os.Stderr
+		}
+		for range outputLimit/8192 + 1 {
+			_, _ = stream.Write(bytes.Repeat([]byte{'\n'}, 8192))
+		}
+	case "go-killed":
+		fmt.Println(`{"Action":"run","Package":"fixture","Test":"TestValue"}`)
+		fmt.Println(`{"Action":"pass","Package":"fixture","Test":"TestValue"}`)
+		fmt.Println(`{"Action":"run","Package":"fixture","Test":"TestBig"}`)
+		fmt.Println(`{"Action":"output","Package":"fixture","Test":"TestBig","Output":"signal: killed\n"}`)
+		fmt.Println(`{"Action":"output","Package":"fixture","Output":"FAIL\tfixture\t0.327s\n"}`)
+		fmt.Println(`{"Action":"fail","Package":"fixture"}`)
+		os.Exit(1)
 	case "go-build-and-fail":
 		fmt.Println(`{"Action":"run","Package":"fixture","Test":"TestValue"}`)
 		fmt.Println(`{"Action":"fail","Package":"fixture","Test":"TestValue"}`)
@@ -224,21 +276,6 @@ func TestRunRejectsFalseSuccess(t *testing.T) {
 			r, err := finalRun(t, p, RunOptions{}, provenByUnit)
 			if err == nil || r.Success {
 				t.Fatalf("%s accepted: %+v, %v", mode, r, err)
-			}
-		})
-	}
-}
-func TestRunRejectsOutputOverflowDespiteFailingMappedTest(t *testing.T) {
-	for _, mode := range []string{"overflow-stdout", "overflow-stderr"} {
-		t.Run(mode, func(t *testing.T) {
-			p := fixture(t)
-			processPolicy(t, p, mode)
-			r, err := finalRun(t, p, RunOptions{}, provenByUnit)
-			if err == nil || r.Success {
-				t.Fatal("a run whose output was cut off passed")
-			}
-			if !strings.Contains(r.Error, "exceeds") {
-				t.Fatalf("capture failure not preserved: %v", err)
 			}
 		})
 	}
