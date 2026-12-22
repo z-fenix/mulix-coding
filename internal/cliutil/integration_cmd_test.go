@@ -3,6 +3,7 @@ package cliutil
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,6 +23,18 @@ func deliveryGit(t *testing.T, root string, args ...string) string {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// asSubmodule lays root's repository out as a submodule's: under the
+// superproject's .git/modules, which names the checkout.
+func asSubmodule(t *testing.T, root string) {
+	t.Helper()
+	repository := filepath.Join(t.TempDir(), "modules", "app")
+	if err := os.MkdirAll(filepath.Dir(repository), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	deliveryGit(t, root, "init", "-q", "--separate-git-dir", repository)
+	deliveryGit(t, root, "config", "core.worktree", filepath.ToSlash(root))
 }
 
 func initDeliveryGit(t *testing.T, root string) {

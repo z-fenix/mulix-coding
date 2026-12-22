@@ -276,6 +276,8 @@ def count_repository(repo, branch, since, now, prs=True):
     stats = Stats()
     listing = git(repo, "worktree", "list", "--porcelain") or ""
     worktrees = [line[len("worktree "):] for line in listing.splitlines() if line.startswith("worktree ")]
+    # Git lists a submodule's main checkout by its repository, which names it.
+    worktrees[:1] = [(git(top, "rev-parse", "--show-toplevel") or top).strip() for top in worktrees[:1]]
     for path, merged in sorted(merged_reports(repo, branch, since).items()):
         report = git(repo, "show", f"{branch}:{path}")
         if report is None:

@@ -52,12 +52,12 @@ func legacySuite(t *testing.T, checkout string) (policy string, change, base fun
 // and a worktree of it, checkout.
 func reviewedForgeChange(t *testing.T, policy, checkout string) (f trackerFixture, commit func(message string)) {
 	t.Helper()
-	return reviewedForgeChangeIn(t, policy, checkout, false)
+	return reviewedForgeChangeIn(t, policy, checkout, "")
 }
 
 // reviewedForgeChangeIn makes the change in a worktree of its own, which
 // becomes the fixture's root, if linked says so.
-func reviewedForgeChangeIn(t *testing.T, policy, checkout string, linked bool) (f trackerFixture, commit func(message string)) {
+func reviewedForgeChangeIn(t *testing.T, policy, checkout, linked string) (f trackerFixture, commit func(message string)) {
 	t.Helper()
 	f = fakeTrackerProject(t)
 	root := f.root
@@ -75,8 +75,11 @@ func reviewedForgeChangeIn(t *testing.T, policy, checkout string, linked bool) (
 	qualityCommand(t, "_setup", "--host", "claude", "--tracker", "github", "--hostname", "tracker.example.test", "--project", "team/project")
 	qualityCLIFile(t, root, quality.PolicyPath, policy)
 	commit("base")
+	if linked == "submodule" {
+		asSubmodule(t, root)
+	}
 	deliveryGit(t, root, "worktree", "add", "-q", "--detach", checkout)
-	if linked {
+	if linked != "" {
 		tree := filepath.Join(t.TempDir(), "tree")
 		deliveryGit(t, root, "worktree", "add", "-q", "--detach", tree)
 		if err := os.Chdir(tree); err != nil {

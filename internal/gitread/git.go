@@ -166,32 +166,48 @@ func ChangedFiles(ctx context.Context, root, commit string) ([]string, error) {
 // Worktree returns the top directory of the worktree that holds dir, and
 // dir's own path relative to it, "" at the top.
 func Worktree(ctx context.Context, dir string) (top, prefix string, err error) {
-	line := func(option string) (string, error) {
-		out, err := Output(ctx, dir, "rev-parse", option)
-		return filepath.FromSlash(strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r")), err
-	}
-	if top, err = line("--show-toplevel"); err != nil {
+	if top, err = worktreeTop(ctx, dir); err != nil {
 		return "", "", err
 	}
-	if !filepath.IsAbs(top) {
-		return "", "", fmt.Errorf("Git did not report an absolute worktree directory")
-	}
-	prefix, err = line("--show-prefix")
+	prefix, err = revParsePath(ctx, dir, "--show-prefix")
 	return top, strings.TrimSuffix(prefix, string(filepath.Separator)), err
 }
 
+func worktreeTop(ctx context.Context, dir string) (string, error) {
+	top, err := revParsePath(ctx, dir, "--show-toplevel")
+	if err == nil && !filepath.IsAbs(top) {
+		err = fmt.Errorf("Git did not report an absolute worktree directory")
+	}
+	return top, err
+}
+
+func revParsePath(ctx context.Context, dir, option string) (string, error) {
+	out, err := Output(ctx, dir, "rev-parse", option)
+	return filepath.FromSlash(strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r")), err
+}
+
 // Worktrees lists the top directory of every checkout of dir's repository,
-// the main one first. A worktree whose directory is gone is left out.
+// the main one first. A worktree whose directory is gone is left out. Git
+// lists a submodule's main checkout by its repository under the superproject's
+// .git/modules, which names the checkout; a repository that names none, such
+// as a bare one, stays listed itself.
 func Worktrees(ctx context.Context, dir string) ([]string, error) {
 	out, err := Output(ctx, dir, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, fmt.Errorf("list the repository's worktrees: %w", err)
 	}
 	var tops []string
+	main := true
 	for line := range strings.SplitSeq(string(out), "\n") {
 		top, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), "worktree ")
 		if !ok {
 			continue
+		}
+		if main {
+			main = false
+			if checkout, err := worktreeTop(ctx, top); err == nil {
+				top = checkout
+			}
 		}
 		if info, err := os.Stat(top); err == nil && info.IsDir() {
 			tops = append(tops, filepath.FromSlash(top))

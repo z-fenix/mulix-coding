@@ -34,11 +34,11 @@ func setRegression(t *testing.T) func(lines ...string) {
 
 func newMergedChange(t *testing.T, regression string) mergedChange {
 	t.Helper()
-	return mergedChangeIn(t, regression, false)
+	return mergedChangeIn(t, regression, "")
 }
 
 // mergedChangeIn makes the change in a worktree of its own if linked says so.
-func mergedChangeIn(t *testing.T, regression string, linked bool) mergedChange {
+func mergedChangeIn(t *testing.T, regression, linked string) mergedChange {
 	t.Helper()
 	m := mergedChange{checkout: filepath.Join(t.TempDir(), "base"), others: true}
 	policy, change, base := legacySuite(t, m.checkout)
