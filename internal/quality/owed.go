@@ -104,14 +104,14 @@ func RunSuitePreflights(ctx context.Context, p Project, policy Policy, only []st
 }
 
 // WithOwed attaches the suites the final run leaves out: every missing one, if
-// a human let the change owe it. A plan that declares its tests owes none.
+// a human let the change owe it.
 func (c Contract) WithOwed(policy Policy, missing []MissingSuite, owed []OwedSuite) (Contract, error) {
 	inForce := OwedInForce(policy, owed)
 	c.owed = nil
 	var refused []MissingSuite
 	for _, m := range missing {
 		i := slices.IndexFunc(inForce, func(o OwedSuite) bool { return o.Suite == m.Suite })
-		if i < 0 || c.native == nil {
+		if i < 0 {
 			refused = append(refused, m)
 			continue
 		}
@@ -177,7 +177,7 @@ type SuiteFailure struct {
 }
 
 // AddSuiteFailures records which suites failed in final. It outlives the
-// receipt, which the next attempt replaces: a suite that failed cannot be owed
+// run record, which the next attempt replaces: a suite that failed cannot be owed
 // on the same content once its environment is gone. A later pass on that
 // content ends the record.
 func AddSuiteFailures(failures []SuiteFailure, final RunRecord) []SuiteFailure {
@@ -198,9 +198,6 @@ func AddSuiteFailures(failures []SuiteFailure, final RunRecord) []SuiteFailure {
 // suite's preflight, which the caller runs and records. source is the digest
 // of the delivered content now.
 func NewOwedSuite(c Contract, policy Policy, mapping []AcceptanceEntry, owed []OwedSuite, failures []SuiteFailure, source, suite, reason string) (OwedSuite, error) {
-	if c.native == nil {
-		return OwedSuite{}, fmt.Errorf("a plan that declares its tests cannot owe a suite; run it where its environment is")
-	}
 	s, ok := policy.suite(suite)
 	if !ok {
 		return OwedSuite{}, fmt.Errorf("the quality policy has no suite %q", suite)
@@ -248,15 +245,15 @@ func (r RunRecord) OwedSuites() []OwedSuite {
 	return out
 }
 
-// owedResult stands in the receipt for a suite the final run left out.
+// owedResult stands in the run record for a suite the final run left out.
 func owedResult(s Suite, o OwedSuite) SuiteResult {
 	return SuiteResult{ID: s.ID, Command: slices.Clone(s.Command), CWD: s.CWD, Format: s.Format, ExitCode: -1, Definition: suiteDigest(s), Owed: &o}
 }
 
 // checkOwedResult requires a suite left out to be nothing but that.
-func checkOwedResult(r RunRecord, s SuiteResult) error {
-	if !finalRun(r.Task, r.Stage) || !concrete(s.Owed.Reason) || s.Owed.Suite != s.ID || s.Error != "" || s.Scope != "" || len(s.Tests) != 0 || s.Passed+s.Failed+s.Skipped != 0 {
-		return fmt.Errorf("suite %s is owed only in a final run, with a reason and without results", s.ID)
+func checkOwedResult(s SuiteResult) error {
+	if !concrete(s.Owed.Reason) || s.Owed.Suite != s.ID || s.Error != "" || s.Scope != "" || len(s.Tests) != 0 || s.Passed+s.Failed+s.Skipped != 0 {
+		return fmt.Errorf("suite %s is owed only with a reason and without results", s.ID)
 	}
 	return nil
 }
@@ -406,7 +403,7 @@ func (t targetCheckout) run(ctx context.Context, s Suite, stage, scratch string)
 		return RegressionResult{}, err
 	}
 	result := RegressionResult{Repository: t.repository, Commit: t.commit, Definition: suiteDigest(s), Change: t.project.Change, Started: time.Now().UTC(), Output: filepath.Join(scratch, id)}
-	result.Suite = executeSuite(ctx, Project{Root: t.dir, Change: t.project.Change}, Contract{}, s, 0, stage, scratch, id, Snapshot{})
+	result.Suite = executeSuite(ctx, Project{Root: t.dir, Change: t.project.Change}, Contract{}, s, stage, scratch, id, Snapshot{})
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}

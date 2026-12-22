@@ -93,12 +93,12 @@ func executeBaseline(cmd *cobra.Command, change, checkout string, repeat int) er
 	if initial.Phase == flow.PhaseArchive {
 		return executeRegressionBaseline(cmd, store, r, checkout, repeat)
 	}
-	contract, policy, mapping, err := baselineInputs(root, initial)
+	_, policy, mapping, err := baselineInputs(root, initial)
 	if err != nil {
 		return err
 	}
 	p := initial.QualityProject(root)
-	run, err := quality.RunBaseline(cmd.Context(), p, contract, policy, initial.QualityRuns, checkout, repeat, path.Join(r.ScratchDir, "verification"), cmd.ErrOrStderr())
+	run, err := quality.RunBaseline(cmd.Context(), p, policy, initial.FinalRun, checkout, repeat, path.Join(r.ScratchDir, "verification"), cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
@@ -123,7 +123,7 @@ func executeBaseline(cmd *cobra.Command, change, checkout string, repeat int) er
 		})
 		b := updated.State.BaselineResults[i]
 		line := fmt.Sprintf("- `%s` `%s`: %s", b.Suite, b.Test, b)
-		if why := b.WaiverRefusal(contract, policy, initial.QualityRuns, mapping); why != "" {
+		if why := b.WaiverRefusal(policy, mapping); why != "" {
 			line += "; cannot be waived: " + why
 		} else {
 			waivable = true
@@ -156,9 +156,7 @@ func baselineInputs(root string, s flow.State) (c quality.Contract, policy quali
 	if c, err = quality.LoadContract(p); err != nil {
 		return
 	}
-	if policy, err = quality.LoadPolicy(root); err != nil || p.TasksDir == "" {
-		return
-	}
+	policy = c.Policy()
 	var report []byte
 	if report, err = quality.ReadProjectFile(root, p.ReportPath); err == nil {
 		mapping, err = quality.ParseAcceptanceMap(report)
@@ -171,8 +169,8 @@ func newBaselineWaiveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "waive", Short: "Record a human's decision to let one test fail that fails on the base commit too",
 		Long: `Record that a human lets one failing test through the final run. The test must
-have failed in mulix baseline run. A test mapped to an acceptance criterion or
-registered by a task cannot be waived.
+have failed in mulix baseline run. A test mapped to an acceptance criterion and
+a Karate scenario cannot be waived.
 
 --issue names the open Issue that tracks the failure: its number on the
 change's tracker, or a project file for a local Markdown tracker. verify-pass
@@ -199,7 +197,7 @@ is amended. Run mulix verify afterwards.`,
 					waiver, err = newRegressionWaiver(cmd.Context(), store.Root(), s, test, number, reason)
 					return err
 				}
-				contract, policy, mapping, err := baselineInputs(store.Root(), *s)
+				_, policy, mapping, err := baselineInputs(store.Root(), *s)
 				if err != nil {
 					return err
 				}
@@ -207,7 +205,7 @@ is amended. Run mulix verify afterwards.`,
 				if err != nil {
 					return err
 				}
-				waiver, err = quality.NewBaselineWaiver(contract, policy, s.QualityRuns, mapping, s.BaselineResults, base, test, number, reason)
+				waiver, err = quality.NewBaselineWaiver(policy, mapping, s.BaselineResults, base, test, number, reason)
 				if err != nil {
 					return err
 				}
@@ -283,7 +281,10 @@ func confirmWaiverIssues(ctx context.Context, root string, s *flow.State, event 
 	if event != flow.EventVerifyPass || len(s.BaselineWaivers) == 0 {
 		return nil
 	}
-	final, _ := quality.Latest(s.QualityRuns, 0, "verify")
+	var final quality.RunRecord
+	if s.FinalRun != nil {
+		final = *s.FinalRun
+	}
 	checked := map[string]error{}
 	waivers := slices.Clone(s.BaselineWaivers)
 	for i, w := range waivers {

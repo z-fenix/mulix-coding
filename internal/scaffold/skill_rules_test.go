@@ -69,11 +69,11 @@ func TestCrossPhaseRulesAreWrittenOnce(t *testing.T) {
 }
 
 // Walking a change, the skills call neither a separate guard check, the
-// retired receipt command nor the executor setting, and name none of the
+// retired task runs and progress files nor the executor setting, and name none of the
 // superpowers skills mulix no longer ships (ADR 0010, AC-012). Only the
 // human's opt-in to the parallel executor records a method.
 func TestSkillsCallNoRetiredCommandOrSkill(t *testing.T) {
-	retired := append([]string{"mulix guard", "mulix test receipt", "state set execution_method", "sdd-workspace", "progress-init", "task-done", "task-brief"},
+	retired := append([]string{"mulix guard", "mulix test", "--stage", "ledger", "receipt", "state set execution_method", "sdd-workspace", "progress-init", "task-done", "task-brief"},
 		slices.Concat(retiredSuperpowersSkills, retiredExecutorSkills, retiredRemainingSuperpowersSkills)...)
 	for p, text := range mulixSkillTexts(t) {
 		for _, name := range retired {
@@ -85,12 +85,12 @@ func TestSkillsCallNoRetiredCommandOrSkill(t *testing.T) {
 }
 
 // Build runs Matt Pocock's thin loop (ADR 0010): a fresh context per task,
-// `tdd`, the runner's receipts, one ledger line and a commit; `/clear` is
+// `tdd` with the project's test commands, a commit and its record; `/clear` is
 // only advice when a context grows too large.
 func TestBuildRunsTheThinLoop(t *testing.T) {
 	texts := mulixSkillTexts(t)
 	build := texts["skills/mulix-build/SKILL.md"]
-	for _, want := range []string{"one fresh subagent per task", "`tdd`", "mulix test run --task N --stage red", "- Task N: complete", "- Ruling:", "commit the task's changes", "one two-axis review in verify", "references/review-fix.md", "blocked review"} {
+	for _, want := range []string{"one fresh subagent per task", "`tdd`", "the project's own test command", "`mulix task done N`", "`Ruling:", "Commit the task's changes", "one two-axis review in verify", "references/review-fix.md", "blocked review"} {
 		if !strings.Contains(build, want) {
 			t.Errorf("mulix-build should say %q", want)
 		}

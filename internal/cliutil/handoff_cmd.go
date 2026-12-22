@@ -1,6 +1,7 @@
 package cliutil
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -48,41 +49,37 @@ type handoffView struct {
 	Design           string              `json:"design,omitempty"`
 	DesignApproved   bool                `json:"design_approved"`
 	Plan             string              `json:"plan,omitempty"`
-	Ledger           string              `json:"ledger,omitempty"`
 	Report           string              `json:"report,omitempty"`
 	Next             string              `json:"next"`
 	NextTask         int                 `json:"next_task,omitempty"`
 	Blockers         []string            `json:"blockers,omitempty"`
 	Tasks            []guard.HandoffTask `json:"tasks,omitempty"`
 	// Light marks a light change: the spec is its whole plan, so it lists no
-	// tasks, ledger or receipts (ADR 0016).
+	// tasks (ADR 0016).
 	Light bool `json:"light,omitempty"`
-	// Ready is the frontier: every task whose blockers have verified
-	// completion and that has not started closing. Parallel execution
-	// dispatches from it.
+	// Ready is the frontier: every unfinished task whose blockers are all
+	// finished. Parallel execution dispatches from it.
 	Ready []int `json:"ready,omitempty"`
 	// ReviewBlocked is listed until an approval replaces it or the change
 	// is archived.
 	ReviewBlocked *handoffBlockedReview `json:"review_blocked,omitempty"`
 	// Owed lists the suites the change has to pass after its merge.
 	Owed []string `json:"owed,omitempty"`
-	// Acceptance and CheckedTasks are the Spec axis's input in verify: the
-	// report's acceptance mapping, with the tests no task registered marked,
-	// and the tasks that closed without a RED (ADR 0017). No test ran for it.
-	Acceptance   []quality.AcceptanceEntry `json:"acceptance,omitempty"`
-	CheckedTasks []quality.CheckedTask     `json:"checked_tasks,omitempty"`
+	// Acceptance is the Spec axis's input in verify: the report's acceptance
+	// mapping (ADR 0017). No test ran for it.
+	Acceptance []quality.AcceptanceEntry `json:"acceptance,omitempty"`
 }
 
 func newHandoffCmd() *cobra.Command {
 	var change string
 	var jsonOutput bool
-	cmd := &cobra.Command{Use: "handoff", Short: "Summarize local task evidence and the next action without advancing", Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: "handoff", Short: "Summarize finished tasks, what can start and the next action without advancing", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			store, r, err := resolveCommandContext(cmd, change, sessionctx.InspectReadOnly)
 			if err != nil {
 				return err
 			}
-			v := readHandoff(store.Root(), r)
+			v := readHandoff(cmd.Context(), store.Root(), r)
 			if jsonOutput {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(v)
 			}
@@ -94,7 +91,7 @@ func newHandoffCmd() *cobra.Command {
 	return cmd
 }
 
-func readHandoff(root string, r sessionctx.Resolved) handoffView {
+func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handoffView {
 	v := handoffView{Change: r.Change, Phase: r.Phase, Source: r.Source, LocalOnly: true}
 	if r.State == nil {
 		v.Next = "No current change. Identify the intended change before resuming delivery."
@@ -107,7 +104,7 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 		v.CommitAuthorized = &authorized
 	}
 	v.Archived, v.Spec, v.Design, v.DesignApproved = s.Archived, s.SpecPath, s.DesignPath, s.DesignApproved
-	v.Plan, v.Report = s.PlanPath(), s.ReportPath
+	v.Plan, v.Report = s.TasksDir, s.ReportPath
 	if s.Light() {
 		v.Light, v.Plan = true, ""
 	}
@@ -121,50 +118,40 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 	}
 	switch s.Phase {
 	case flow.PhaseBuild:
-		rows, ledger, note, err := guard.HandoffTasks(root, s)
+		rows, err := guard.HandoffTasks(ctx, root, s)
 		if err != nil {
 			v.Blockers = append(v.Blockers, err.Error())
 			v.Next = "Restore or clarify the approved task inputs before resuming Build."
 			return v
 		}
-		v.Tasks, v.Ledger = rows, ledger
+		v.Tasks = rows
+		var lost []string
 		for _, task := range rows {
-			if task.Status == "ready" {
+			switch task.Status {
+			case guard.TaskReady:
 				v.Ready = append(v.Ready, task.ID)
+			case guard.TaskInspect:
+				lost = append(lost, fmt.Sprintf("Task %d", task.ID))
 			}
-		}
-		if note != "" {
-			v.Blockers = append(v.Blockers, note)
 		}
 		if !s.Execution().Valid() {
 			v.Blockers = append(v.Blockers, "No recorded executor; use the Build skill's selection rules.")
 			v.Next = "Use the normal Build setup to select an executor before resuming tasks."
 			return v
 		}
-		if note != "" {
-			v.Next = "Restore the owning ledger before resuming tasks."
+		if len(lost) > 0 {
+			v.Next = fmt.Sprintf("Find where the work of %s went before starting other tasks.", strings.Join(lost, ", "))
 			return v
 		}
-		for _, task := range rows {
-			switch task.Status {
-			case "complete":
-				continue
-			case "ready":
-				v.NextTask = task.ID
-				v.Next = fmt.Sprintf("Resume Task %d from its first verification and recorded evidence.", task.ID)
-			case "record":
-				v.NextTask = task.ID
-				v.Next = fmt.Sprintf("Record Task %d's current receipt through the executor; do not rerun it for handoff.", task.ID)
-			default:
-				v.Next = fmt.Sprintf("Resolve Task %d's prerequisites or input diagnostics before starting later tasks.", task.ID)
-			}
+		if len(v.Ready) > 0 {
+			v.NextTask = v.Ready[0]
+			v.Next = fmt.Sprintf("Start Task %d. Once its work is committed, record it with mulix task done %d.", v.NextTask, v.NextTask)
 			return v
 		}
-		v.Next = "Active task evidence and closure agree locally. Advance with mulix state transition build-complete; it runs the guard itself."
-		fix := "under the tasks that own them, and take their receipts before build-complete"
+		v.Next = "Every task is finished. Advance with mulix state transition build-complete; it runs the guard itself."
+		fix := "test-first, commit it, then run mulix state transition build-complete"
 		if v.Light {
 			v.Next = "Build the spec's criteria test-first with the project's own test commands, then run mulix state transition build-complete."
-			fix = "test-first, then run mulix state transition build-complete"
 		}
 		if b := v.ReviewBlocked; b != nil && b.Status == "unfixed" && !b.record.Waived() {
 			v.Next = fmt.Sprintf("Fix the %s from the blocked review in one batch, %s.", blockingCount(b), fix)
@@ -186,18 +173,12 @@ func readHandoff(root string, r sessionctx.Resolved) handoffView {
 	return v
 }
 
-// readAcceptance lists what the review weighs before any final run. A change
-// whose plan declares its tests has no mapping.
+// readAcceptance lists what the review weighs before any final run.
 func readAcceptance(v *handoffView, root string, s flow.State) error {
-	p := s.QualityProject(root)
-	if p.TasksDir == "" {
-		return nil
-	}
-	c, err := quality.LoadContract(p)
+	c, err := quality.LoadContract(s.QualityProject(root))
 	if err != nil {
 		return err
 	}
-	v.CheckedTasks = quality.CheckedTasks(c, s.QualityRuns)
 	report, err := quality.ReadProjectFile(root, s.ReportPath)
 	if err != nil {
 		return fmt.Errorf("the report cannot be read yet: %w", err)
@@ -206,8 +187,8 @@ func readAcceptance(v *handoffView, root string, s flow.State) error {
 	if err != nil {
 		return err
 	}
-	v.Acceptance = c.MarkUnregistered(s.QualityRuns, mapping)
-	return quality.CheckAcceptanceMap(p, c, mapping)
+	v.Acceptance = mapping
+	return quality.CheckAcceptanceMap(c, mapping)
 }
 
 func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
@@ -215,13 +196,13 @@ func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
 	if b == nil {
 		return nil
 	}
-	view := &handoffBlockedReview{Reviewer: b.Reviewer, Revision: b.Revision, Axes: b.Axes, Blocking: b.Blocking, Status: "unfixed",
+	view := &handoffBlockedReview{Revision: b.Revision, Status: "unfixed",
 		Round: b.Rounds(), AwaitsDecision: b.AwaitsDecision(), Decision: b.Decision, record: b}
 	p := s.QualityProject(root)
 	// The findings live in the report; state binds them by digest.
 	if v, err := quality.BlockedVerdict(p, b); err == nil {
 		view.Reviewer, view.Axes, view.Blocking = v.Reviewer, v.BlockedAxes, v.Blocking
-	} else if b.Verdict != "" {
+	} else {
 		view.Status, view.Note = "unknown", err.Error()
 		return view
 	}
@@ -295,9 +276,9 @@ func printHandoff(w io.Writer, v handoffView) error {
 			}
 		}
 		if v.Light {
-			fmt.Fprintln(&out, "light change: the spec is the whole plan; no Issue, task receipts or ledger")
+			fmt.Fprintln(&out, "light change: the spec is the whole plan; no Issue or task records")
 		}
-		for _, field := range []struct{ name, path string }{{"spec", v.Spec}, {"design", v.Design}, {"plan", v.Plan}, {"ledger", v.Ledger}, {"report", v.Report}} {
+		for _, field := range []struct{ name, path string }{{"spec", v.Spec}, {"design", v.Design}, {"plan", v.Plan}, {"report", v.Report}} {
 			if field.path != "" {
 				fmt.Fprintf(&out, "%s: %s\n", field.name, field.path)
 			}
@@ -340,19 +321,10 @@ func printHandoff(w io.Writer, v handoffView) error {
 				fmt.Fprintf(&out, "  note: %s\n", b.Note)
 			}
 		}
-		var changed []string
 		for _, task := range v.Tasks {
-			if len(task.ChangedSuites) > 0 {
-				changed = append(changed, fmt.Sprintf("Task %d (%s)", task.ID, strings.Join(task.ChangedSuites, ", ")))
-			}
-		}
-		if len(changed) > 0 {
-			fmt.Fprintf(&out, "suites changed since their receipts: %s\n", strings.Join(changed, "; "))
-		}
-		for _, task := range v.Tasks {
-			fmt.Fprintf(&out, "Task %d: %s (%s)", task.ID, task.Status, task.Path)
-			if task.Receipt != "" {
-				fmt.Fprintf(&out, " receipt %s", task.Receipt)
+			fmt.Fprintf(&out, "Task %d: %s, %s (%s)", task.ID, task.Status, task.Title, task.Path)
+			if task.Commit != "" {
+				fmt.Fprintf(&out, " commit %s", task.Commit)
 			}
 			fmt.Fprintln(&out)
 			if task.Note != "" {
@@ -363,17 +335,7 @@ func printHandoff(w io.Writer, v handoffView) error {
 	if len(v.Acceptance) > 0 {
 		fmt.Fprintln(&out, "acceptance mapping, as the report has it; no test was run for this list:")
 		for _, e := range v.Acceptance {
-			fmt.Fprintf(&out, "  - %s: `%s` `%s`", e.Criterion, e.Suite, e.Test)
-			if e.Unregistered {
-				fmt.Fprint(&out, " (not registered by a task)")
-			}
-			fmt.Fprintln(&out)
-		}
-	}
-	if len(v.CheckedTasks) > 0 {
-		fmt.Fprintln(&out, "tasks closed by CHECK, without a RED; weigh each reason:")
-		for _, c := range v.CheckedTasks {
-			fmt.Fprintf(&out, "  - Task %d: CHECK %s: %s\n", c.Task, c.ID, c.Reason)
+			fmt.Fprintf(&out, "  - %s: `%s` `%s`\n", e.Criterion, e.Suite, e.Test)
 		}
 	}
 	if len(v.Owed) > 0 {

@@ -34,6 +34,9 @@ deferred: []
 ```
 """
 
+# From v0.6.0 to v0.8.0 every run named its stage.
+STAGED = CURRENT.replace("Z: fail; ", "Z verify: fail; ").replace("- Success: true\n", "- Stage: verify; task: 0; success: true\n")
+
 # Before v0.6.0 every run was kept in full, and a named run came first.
 OLD = """# Report
 
@@ -147,7 +150,7 @@ class VerifyStatsTest(unittest.TestCase):
         ago = lambda days: (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
         repo.merge("change-before", 35, OLD)
         repo.merge("change-light", 20, CURRENT, kind="light", state=STATE.format(at=ago(10)))
-        repo.merge("change-late", 20, CURRENT, state=STATE.format(at=ago(2)))
+        repo.merge("change-late", 20, STAGED, state=STATE.format(at=ago(2)))
         repo.merge("change-overdue", 19, CURRENT, state="archived: false\n")
         repo.merge("change-open", 3, CURRENT, state="archived: false\n")
         repo.merge("change-elsewhere", 3, CURRENT, kind="architectural")
@@ -181,6 +184,10 @@ class VerifyStatsTest(unittest.TestCase):
         self.assertEqual({c[0] for c in self.commands}, {"git"})
         self.assertLessEqual({c[3] for c in self.commands}, {"rev-parse", "symbolic-ref", "worktree", "log", "show", "diff"})
         self.assertEqual(before, (repo.git("status", "--porcelain", "--ignored"), repo.git("for-each-ref")))
+
+    def test_reads_runs_that_name_their_stage(self):
+        self.assertEqual(STAGED.count(" verify: "), 2)
+        self.assertEqual(stats.final_runs(STAGED), stats.final_runs(CURRENT))
 
     def test_names_failures_without_a_cause(self):
         repo = Repository(self.root, "shop")

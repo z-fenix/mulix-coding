@@ -132,28 +132,12 @@ func TestKaratePolicyBindsOnlyExplicitEnvironment(t *testing.T) {
 	}
 }
 
-func TestKarateVerifyInputsRejectMissingCaseOrGeneratedOutput(t *testing.T) {
-	for _, mode := range []string{"missing", "generated"} {
-		t.Run(mode, func(t *testing.T) {
-			p := karateFixture(t)
-			c, err := LoadContract(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if mode == "missing" {
-				if err := os.Remove(filepath.Join(p.Root, filepath.FromSlash(karateFinal))); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				put(t, p.Root, runtimeTestsRoot(p)+"/target/karate-agent.log", "run output\n")
-			}
-			if _, err := Fingerprint(p, c, 0); err == nil {
-				t.Fatal("invalid retained final input was allowed")
-			}
-			if _, err := Fingerprint(p, c, 1); err != nil {
-				t.Fatalf("unselected final scope broke a task run: %v", err)
-			}
-		})
+func TestKarateInputsRejectGeneratedOutput(t *testing.T) {
+	p := karateFixture(t)
+	c := mustLoadQualityContract(t, p)
+	put(t, p.Root, runtimeTestsRoot(p)+"/target/karate-agent.log", "run output\n")
+	if _, err := Fingerprint(p, c); err == nil {
+		t.Fatal("generated output was taken as a test")
 	}
 }
 
@@ -175,33 +159,22 @@ func TestKarateReadEventFileRequiresFreshCompleteOutput(t *testing.T) {
 	}
 }
 
-func TestKarateMappingCannotUseSharedSuiteOrOrdinaryFile(t *testing.T) {
+func TestPolicyHasOneKarateSuite(t *testing.T) {
 	p := karateFixture(t)
-	c, err := LoadContract(p)
+	policy, err := LoadPolicy(p.Root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pol, err := LoadPolicy(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := pol.Suites[0]
+	other := policy.Suites[0]
 	other.ID = "second-karate"
-	duplicate := Policy{Schema: pol.Schema, Suites: []Suite{pol.Suites[0], other}}
-	data, err := json.Marshal(duplicate)
+	policy.Suites = append(policy.Suites, other)
+	data, err := json.Marshal(policy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	put(t, p.Root, PolicyPath, string(data))
 	if _, err := LoadPolicy(p.Root); err == nil {
-		t.Fatal("two suites could both run the final Karate scope")
-	}
-	if err := ValidateMapping(c, duplicate); err == nil {
-		t.Fatal("duplicate Karate suite ownership accepted")
-	}
-	c.Cases[0].File = "ordinary.feature"
-	if err := ValidateMapping(c, pol); err == nil {
-		t.Fatal("Karate case escaped the change-owned runtime test directory")
+		t.Fatal("two suites could both run the change's Karate features")
 	}
 }
 

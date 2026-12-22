@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -39,27 +40,24 @@ func TestCheckAmendmentTargetRequiresEarlierUnarchivedScope(t *testing.T) {
 	}
 }
 
-func TestBeginTaskAmendmentRetainsOnlyFinishedPredecessorProvenance(t *testing.T) {
+func TestBeginTaskAmendmentKeepsOnlyThePredecessorsCommits(t *testing.T) {
 	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	const taskDir = ".mulix/.runtime/preferences/issues"
 	s := State{
 		Change: "preferences", Branch: "preferences", Phase: PhaseArchive,
-		ArtifactLayout: RuntimeIssuesLayout, TasksDir: taskDir,
+		TasksDir:    taskDir,
 		DesignTrack: TrackBounded, DesignPath: ".mulix/.runtime/preferences/specs/design.md", DesignApproved: true,
 		VerifyResult: VerifyPass, VerifyFailures: 2, ArchiveConfirmation: ArchiveConfirmed,
 	}
 	first := quality.TaskInput{Number: 4, ArtifactInput: quality.ArtifactInput{Path: taskDir + "/04-preserve.md", SHA256: strings.Repeat("a", 64)}}
 	second := quality.TaskInput{Number: 2, ArtifactInput: quality.ArtifactInput{Path: taskDir + "/02-revise.md", SHA256: strings.Repeat("b", 64)}}
-	kept := quality.RunRecord{ID: "prior-red", Task: 4, Stage: "red", Success: true, Finished: at,
-		Snapshot:       quality.Snapshot{Contract: "original-contract", Source: "original-source", Tests: "original-tests"},
-		ArtifactInputs: []quality.ArtifactInput{first.ArtifactInput}}
-	pending := quality.RunRecord{ID: "pending-retry", Task: 4, Stage: "green", Started: at}
-	affected := quality.RunRecord{ID: "affected-check", Task: 2, Stage: "check", Success: true, Finished: at,
+	kept, affected := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	s.TaskCommits = map[int]string{4: kept, 2: affected}
+	final := quality.RunRecord{ID: "prior-verify", Success: true, Finished: at,
 		Suites: []quality.SuiteResult{{ID: "unit", Passed: 1, Output: "full stream in scratch", StdoutDigest: "original-stdout"}}}
-	final := quality.RunRecord{ID: "prior-verify", Stage: "verify", Success: true, Finished: at}
-	s.QualityRuns = []quality.RunRecord{kept, pending, affected, final}
-	priorReview := quality.ReviewApproval{Reviewer: "previous-review", At: at.Add(-time.Hour)}
-	currentReview := quality.ReviewApproval{Reviewer: "current-review", At: at}
+	s.FinalRun = &final
+	priorReview := quality.ReviewApproval{Verdict: "previous-review", At: at.Add(-time.Hour)}
+	currentReview := quality.ReviewApproval{Verdict: "current-review", At: at}
 	s.ReviewHistory, s.ReviewApproval = []quality.ReviewApproval{priorReview}, &currentReview
 	in := integration.State{
 		Target:    integration.Target{Kind: "local", BaseRef: "refs/heads/main", Repository: t.TempDir()},
@@ -67,7 +65,7 @@ func TestBeginTaskAmendmentRetainsOnlyFinishedPredecessorProvenance(t *testing.T
 	}
 	s.Integration = &in
 
-	const reason = "replace the preference check after preserving the earlier RED"
+	const reason = "replace the preference check and keep the finished setup"
 	s.BeginAmendment(Amendment{
 		From: PhaseArchive, To: PhaseTasks, Reason: reason, At: at,
 		Before:  quality.AmendmentInputs{PlanPath: taskDir, Tasks: []quality.TaskInput{first, second}},
@@ -79,17 +77,17 @@ func TestBeginTaskAmendmentRetainsOnlyFinishedPredecessorProvenance(t *testing.T
 	if !s.DesignApproved || s.DesignTrack != TrackBounded || s.DesignPath == "" {
 		t.Fatal("a Tasks amendment discarded unmodified upstream approval")
 	}
-	if !reflect.DeepEqual(s.QualityRuns, []quality.RunRecord{kept}) {
-		t.Fatalf("finished predecessor evidence was lost, rewritten or joined by a pending/affected run: %+v", s.QualityRuns)
+	if !maps.Equal(s.TaskCommits, map[int]string{4: kept}) || s.FinalRun != nil {
+		t.Fatalf("only the retained predecessor stays finished: %v, %+v", s.TaskCommits, s.FinalRun)
 	}
 	a := s.LatestAmendment()
 	if a == nil || a.From != PhaseArchive || a.To != PhaseTasks || a.Reason != reason || a.At != at || !a.RetainedDesign || a.DesignTrack != TrackBounded || a.PriorCandidate != in.Candidate.OID {
 		t.Fatalf("amendment audit context was lost: %+v", a)
 	}
-	wantAffected := affected
-	wantAffected.Suites = []quality.SuiteResult{{ID: "unit", Passed: 1, StdoutDigest: "original-stdout"}}
-	if !reflect.DeepEqual(a.RetiredRuns, []quality.RunRecord{pending, wantAffected, final}) || affected.Suites[0].Output != "full stream in scratch" {
-		t.Fatalf("historical observations were dropped, altered, or copied with the full stream: %+v", a.RetiredRuns)
+	want := final
+	want.Suites = []quality.SuiteResult{{ID: "unit", Passed: 1, StdoutDigest: "original-stdout"}}
+	if !reflect.DeepEqual(a.RetiredRun, &want) || final.Suites[0].Output != "full stream in scratch" {
+		t.Fatalf("the replaced final run was dropped, altered, or copied with the full stream: %+v", a.RetiredRun)
 	}
 	if s.ReviewApproval != nil || !slices.Equal(s.ReviewHistory, []quality.ReviewApproval{priorReview, currentReview}) {
 		t.Fatalf("old review remained active or its lineage was lost: %+v, %+v", s.ReviewApproval, s.ReviewHistory)
@@ -126,31 +124,30 @@ func TestBeginAmendmentResetsOnlyUpstreamApprovalsItReopens(t *testing.T) {
 
 func TestQualityProjectKeepsStructuralOrderAcrossLaterContentAmendment(t *testing.T) {
 	const root = ".mulix/.runtime/preferences/"
-	s := State{
-		Change: "preferences", ArtifactLayout: RuntimeIssuesLayout, SpecPath: root + "spec.md",
-		TasksDir: root + "issues", DesignPath: root + "specs/design.md", ReportPath: root + "report.md",
-		Amendments: []Amendment{
-			{TaskSet: &quality.TaskSet{Order: []int{3, 1}}},
-			{ApprovedPlan: "new-contract", FirstAffected: 1, Before: quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 3}, {Number: 1}}}},
-		},
+	s := New("preferences", "")
+	s.DesignPath = root + "specs/design.md"
+	s.Amendments = []Amendment{
+		{TaskSet: &quality.TaskSet{Order: []int{3, 1}}},
+		{ApprovedPlan: "new-contract", FirstAffected: 1, Before: quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 3}, {Number: 1}}}},
 	}
 	projectRoot := t.TempDir()
 	p := s.QualityProject(projectRoot)
-	if p.Root != projectRoot || p.Change != "preferences" || p.SpecPath != root+"spec.md" || p.TasksDir != root+"issues" || p.TasksPath != "" || p.ReportPath != root+"report.md" || p.DesignPath != root+"specs/design.md" {
+	if p.Root != projectRoot || p.Change != "preferences" || p.SpecPath != root+"spec.md" || p.TasksDir != root+"issues" || p.ReportPath != root+"report.md" || p.DesignPath != root+"specs/design.md" {
 		t.Fatalf("quality inputs do not identify the owned plan: %+v", p)
 	}
-	if p.TaskSet == nil || !slices.Equal(p.TaskSet.Order, []int{3, 1}) || p.AmendedContract != "new-contract" || !slices.Equal(p.RetainedTasks, []int{3}) {
-		t.Fatalf("later content amendment reset structural order or retained a numeric rather than positional prefix: %+v", p)
+	if p.TaskSet == nil || !slices.Equal(p.TaskSet.Order, []int{3, 1}) {
+		t.Fatalf("later content amendment reset the structural order: %+v", p)
 	}
-	for _, first := range []int{3, 99} {
+	// The prefix follows the plan's order, not the task numbers.
+	for first, want := range map[int]int{1: 1, 3: 0, 99: 0} {
 		s.Amendments[1].FirstAffected = first
-		if got := s.QualityProject(projectRoot).RetainedTasks; len(got) != 0 {
-			t.Errorf("first affected ID %d produced unsupported retained tasks %v", first, got)
+		if got := s.LatestAmendment().RetainedPrefix(); len(got) != want || want == 1 && got[0].Number != 3 {
+			t.Errorf("first affected ID %d retains %v", first, got)
 		}
 	}
 }
 
-func TestArchiveFeedbackRecordsFinalReceiptAndRetainsOnlyTrackablePreparations(t *testing.T) {
+func TestArchiveFeedbackRecordsTheFinalRunAndRetainsOnlyTrackablePreparations(t *testing.T) {
 	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	base := State{Change: "preferences", Phase: PhaseArchive, VerifyFailures: 3, VerifyResult: VerifyPass, ArchiveConfirmation: ArchiveConfirmed}
 	for _, tt := range []struct {
@@ -172,7 +169,7 @@ func TestArchiveFeedbackRecordsFinalReceiptAndRetainsOnlyTrackablePreparations(t
 			if tt.candidate {
 				prepared.Candidate = &integration.Candidate{OID: strings.Repeat("d", 40), ReceiptID: "latest-final"}
 				wantFeedback.CandidateOID, wantFeedback.VerificationID = prepared.Candidate.OID, "latest-final"
-				s.QualityRuns = []quality.RunRecord{{ID: "older-final", Stage: "verify", Success: true}, {ID: "latest-final", Stage: "verify", Success: true}, {ID: "task-check", Task: 1, Stage: "check", Success: true}}
+				s.FinalRun = &quality.RunRecord{ID: "latest-final", Success: true}
 			}
 			if tt.linked {
 				prepared.Request = &integration.Request{ID: "203", Number: "8"}
@@ -184,7 +181,7 @@ func TestArchiveFeedbackRecordsFinalReceiptAndRetainsOnlyTrackablePreparations(t
 				t.Fatal(err)
 			}
 			if !slices.Equal(next.ArchiveFeedback, []ArchiveFeedback{wantFeedback}) {
-				t.Fatalf("feedback was not tied to the candidate and latest final receipt: %+v", next.ArchiveFeedback)
+				t.Fatalf("feedback was not tied to the candidate and the final run: %+v", next.ArchiveFeedback)
 			}
 			if next.Phase != PhaseBuild || next.VerifyFailures != 3 || next.VerifyResult != VerifyPending || next.ArchiveConfirmation != ArchivePending || next.Integration == nil || next.Integration.Target != prepared.Target || next.Integration.Candidate != nil || next.Integration.Request != nil {
 				t.Fatalf("feedback did not reopen the same pending change cleanly: %+v", next)

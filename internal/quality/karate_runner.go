@@ -157,18 +157,14 @@ func inspectKarate(s Suite) (karateTool, error) {
 
 // ExecutionFingerprint additionally binds the actual Java/JAR and explicit
 // environment inputs for Karate. It opens files only, never starts Java, so
-// transition and receipt-only checks cannot run another suite.
-func ExecutionFingerprint(p Project, c Contract, task int) (Snapshot, error) {
-	snap, err := Fingerprint(p, c, task)
+// transitions and checks of a recorded run cannot run another suite.
+func ExecutionFingerprint(p Project, c Contract) (Snapshot, error) {
+	snap, err := Fingerprint(p, c)
 	if err != nil {
 		return snap, err
 	}
-	policy, err := executionPolicy(p, c)
-	if err != nil {
-		return snap, err
-	}
-	for _, suite := range policy.Suites {
-		if suite.Format == KarateFormat && suiteSelected(c, suite.ID, task) {
+	for _, suite := range c.Policy().Suites {
+		if suite.Format == KarateFormat {
 			tool, err := inspectKarate(suite)
 			if err != nil {
 				return snap, err
@@ -189,13 +185,13 @@ type karateInvocation struct {
 	KarateSources string `json:"karate_sources"`
 }
 
-func prepareKarate(p Project, c Contract, s Suite, task int, scratch, runID string) (karateInvocation, error) {
+func prepareKarate(p Project, s Suite, scratch, runID string) (karateInvocation, error) {
 	var inv karateInvocation
 	tool, err := inspectKarate(s)
 	if err != nil {
 		return inv, err
 	}
-	selection, err := karateInputs(p, c, s, task)
+	selection, err := karateInputs(p, s)
 	if err != nil {
 		return inv, err
 	}

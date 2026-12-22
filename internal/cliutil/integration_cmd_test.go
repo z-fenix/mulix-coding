@@ -32,7 +32,7 @@ func initDeliveryGit(t *testing.T, root string) {
 	deliveryGit(t, root, "init", "-q", "-b", "main")
 	deliveryGit(t, root, "config", "core.autocrlf", "false")
 	deliveryGit(t, root, "add", "--", ".mulix/quality.yaml", "go.mod", "value.go", "value_test.go")
-	deliveryGit(t, root, "commit", "-qm", "baseline")
+	deliveryGit(t, root, "commit", "-q", "--allow-empty", "-m", "baseline")
 	deliveryGit(t, root, "switch", "-qc", "feature")
 }
 
@@ -68,9 +68,9 @@ func deliveryInArchive(t *testing.T) string {
 	initMulixRoot(t, root)
 	s := setupQualityCLI(t, root, "quality")
 	initDeliveryGit(t, root)
-	realTaskEvidence(t, root)
+	buildValue(t, root)
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, "docs/changes/"+s.Change+"/report.md", "```mulix-review\nreviewer: fixture reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, s.ReportPath, approvedReport)
 	qualityCommand(t, "verify")
 	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
@@ -79,10 +79,18 @@ func deliveryInArchive(t *testing.T) string {
 
 func commitAndPrepareDelivery(t *testing.T, root string) {
 	t.Helper()
-	deliveryGit(t, root, "add", "--", "value.go")
-	deliveryGit(t, root, "commit", "-qm", "implementation")
+	commitFixture(t, root, "finishing")
 	qualityCommand(t, "verify")
+	commitRecord(t, root)
 	qualityCommand(t, "integration", "prepare")
+}
+
+// commitRecord commits the change's record, which verify last wrote to.
+func commitRecord(t *testing.T, root string) {
+	t.Helper()
+	record := ".mulix/.runtime/quality/"
+	deliveryGit(t, root, "add", "--force", "--", record+"spec.md", record+"issues", record+"report.md")
+	deliveryGit(t, root, "commit", "-qm", "the change's record")
 }
 
 func TestIntegrationRejectsIgnoredGoInputsNeededByVerifiedCandidate(t *testing.T) {
@@ -95,7 +103,8 @@ func TestIntegrationRejectsIgnoredGoInputsNeededByVerifiedCandidate(t *testing.T
 	deliveryGit(t, root, "commit", "-qm", "candidate without its generated input")
 	qualityCommand(t, "verify")
 	recordFixtureReview(t)
-	rejectDeliveryCommand(t, "not committed", "integration", "prepare")
+	commitRecord(t, root)
+	rejectDeliveryCommand(t, "generated.go", "integration", "prepare")
 	if err := os.Remove("generated.go"); err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +113,7 @@ func TestIntegrationRejectsIgnoredGoInputsNeededByVerifiedCandidate(t *testing.T
 	deliveryGit(t, root, "add", "-f", "--", "generated.go")
 	deliveryGit(t, root, "commit", "-qm", "record the generated input used by the suite")
 	qualityCommand(t, "verify")
+	commitRecord(t, root)
 	qualityCommand(t, "integration", "prepare")
 }
 
@@ -126,11 +136,14 @@ func TestIntegrationRequiresAnExactTargetBranch(t *testing.T) {
 func TestIntegrationPreparationAndFastForwardArchive(t *testing.T) {
 	root := deliveryInArchive(t)
 	recordDeliveryTarget(t, "local", "main")
+	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int {return 2} // finishing\n")
+	qualityCommand(t, "verify")
+	recordFixtureReview(t)
 	rejectDeliveryCommand(t, "committed", "integration", "prepare")
-	deliveryGit(t, root, "add", "--", "value.go")
-	deliveryGit(t, root, "commit", "-qm", "implementation")
+	commitFixture(t, root, "finishing")
 	rejectDeliveryCommand(t, "verification", "integration", "prepare")
 	qualityCommand(t, "verify")
+	commitRecord(t, root)
 	qualityCommand(t, "integration", "prepare")
 	qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
 	deliveryGit(t, root, "branch", "wrong-target")
@@ -206,12 +219,12 @@ func prepareLocalArchiveFixture(t *testing.T, root string, options ...string) {
 	qualityCommand(t, append([]string{"state", "set", "archive_confirmation", "confirmed"}, options...)...)
 }
 
-func readyLegacyArchiveFixture(t *testing.T, root, change string, options ...string) {
+func readyArchiveFixture(t *testing.T, root, change string, options ...string) {
 	t.Helper()
 	s := setupQualityCLI(t, root, change)
-	realTaskEvidence(t, root, options...)
+	buildValue(t, root, options...)
 	qualityCommand(t, append([]string{"state", "transition", "build-complete"}, options...)...)
-	qualityCLIFile(t, root, "docs/changes/"+s.Change+"/report.md", "```mulix-review\nreviewer: fixture reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, s.ReportPath, approvedReport)
 	qualityCommand(t, append([]string{"verify"}, options...)...)
 	recordFixtureReview(t, options...)
 	qualityCommand(t, append([]string{"state", "transition", "verify-pass"}, options...)...)

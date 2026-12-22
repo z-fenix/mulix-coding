@@ -3,8 +3,8 @@ package quality
 import (
 	"context"
 	"crypto/sha256"
-	"encoding"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -12,12 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 )
 
-// Snapshot includes physical project identity: copying a receipt into another
+// Snapshot includes physical project identity: copying a run record into another
 // checkout is not evidence that commands ran there.
 type Snapshot struct {
 	Project       string `yaml:"project" json:"project"`
@@ -31,27 +30,7 @@ type Snapshot struct {
 }
 
 func Digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
-func normalizedPlan(data []byte) []byte {
-	re := regexp.MustCompile(`^(- )\[[ X]\]( \*\*Step [0-9]+:.*)$`)
-	var out []string
-	fence := ""
-	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		t := strings.TrimSpace(line)
-		if fence == "" && fenceStart(t) != "" {
-			fence = fenceStart(t)
-		} else if fence != "" && fenceEnd(t, fence) {
-			fence = ""
-		} else if fence == "" {
-			line = re.ReplaceAllString(line, "${1}[ ]${2}")
-		}
-		out = append(out, line)
-	}
-	return []byte(strings.Join(out, "\n"))
-}
-func excluded(p Project, rel string) bool {
-	if rel == p.SpecPath || rel == p.TasksPath || rel == "docs/changes/"+p.Change+"/report.md" {
-		return true
-	}
+func excluded(rel string) bool {
 	// Runtime output stays out of the implementation hash, even on platforms
 	// that resolve case aliases to the same directory.
 	if lower := strings.ToLower(rel); lower == ".mulix/.runtime" || strings.HasPrefix(lower, ".mulix/.runtime/") {
@@ -88,7 +67,7 @@ func sourcePaths(p Project) ([]string, string, error) {
 		if rel == "." {
 			return nil
 		}
-		if excluded(p, rel) {
+		if excluded(rel) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -115,7 +94,7 @@ func hashFiles(p Project, paths []string, allowMissing, stampMissing bool, karat
 	h := sha256.New()
 	for _, rel := range paths {
 		runtimeTest := karate != nil && runtimeTestGroup(p, rel) != ""
-		if rel == "" || (excluded(p, rel) && !runtimeTest) {
+		if rel == "" || (excluded(rel) && !runtimeTest) {
 			continue
 		}
 		if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, "../") {
@@ -148,35 +127,37 @@ func hashFiles(p Project, paths []string, allowMissing, stampMissing bool, karat
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// ArtifactInput identifies an exact file used by a native run, not a path
-// resolved again when rendering a report. It is omitted from legacy receipts.
+// ArtifactInput identifies an exact file used by a run, not a path resolved
+// again when rendering a report.
 type ArtifactInput struct {
 	Path   string `yaml:"path" json:"path"`
 	SHA256 string `yaml:"sha256" json:"sha256"`
 }
 
-type nativeContractVersion struct {
+type contractVersion struct {
 	digest string
+	// plan is the digest of the spec and the task documents alone.
+	plan   string
 	inputs []ArtifactInput
 	policy Policy
-	// planState is the digest's hash state after the spec and task
-	// documents, before the policy.
-	planState []byte
 }
 
-func versionNativeContract(p Project, spec []byte, docs []TaskDocument, policyFiles []policyFile, policy Policy) *nativeContractVersion {
+func versionContract(p Project, spec []byte, docs []TaskDocument, policyFiles []policyFile, policy Policy) *contractVersion {
 	h := sha256.New()
-	io.WriteString(h, "mulix.runtime-issues-contract.v1\x00")
-	v := &nativeContractVersion{policy: policy}
+	io.WriteString(h, "mulix.contract.v2\x00")
+	v := &contractVersion{policy: policy}
 	frame := func(rel string, data []byte) {
-		frameInput(h, rel, data)
+		// Length-frame both fields: moving a file or changing any byte
+		// changes the contract, independently of the source fingerprint.
+		fmt.Fprintf(h, "%d:%s%d:", len(rel), rel, len(data))
+		h.Write(data)
 		v.inputs = append(v.inputs, ArtifactInput{Path: rel, SHA256: Digest(data)})
 	}
 	frame(p.SpecPath, spec)
 	for _, d := range docs {
 		frame(d.Path, d.Markdown)
 	}
-	v.planState, _ = h.(encoding.BinaryMarshaler).MarshalBinary()
+	v.plan = hex.EncodeToString(h.Sum(nil))
 	for _, f := range policyFiles {
 		frame(f.Path, f.Data)
 	}
@@ -184,11 +165,34 @@ func versionNativeContract(p Project, spec []byte, docs []TaskDocument, policyFi
 	return v
 }
 
-func Fingerprint(p Project, c Contract, task int) (Snapshot, error) {
-	return fingerprint(p, c, task, true)
+func isPolicyInput(rel string) bool {
+	return rel == PolicyPath || strings.HasPrefix(rel, PolicyDir+"/")
 }
 
-func fingerprint(p Project, c Contract, task int, stampMissing bool) (Snapshot, error) {
+// suiteDigest identifies what a suite runs. Its preflight only says whether it
+// can: declaring one keeps earlier results valid (ADR 0017).
+func suiteDigest(s Suite) string {
+	s.Preflight = nil
+	data, err := json.Marshal(s)
+	if err != nil {
+		panic(err) // a Suite holds only strings, numbers and slices of them
+	}
+	return Digest(append([]byte("mulix.suite.v1\x00"), data...))
+}
+
+func suiteDigests(p Policy) map[string]string {
+	out := map[string]string{}
+	for _, s := range p.Suites {
+		out[s.ID] = suiteDigest(s)
+	}
+	return out
+}
+
+func Fingerprint(p Project, c Contract) (Snapshot, error) {
+	return fingerprint(p, c, true)
+}
+
+func fingerprint(p Project, c Contract, stampMissing bool) (Snapshot, error) {
 	var s Snapshot
 	root, err := filepath.Abs(p.Root)
 	if err != nil {
@@ -200,31 +204,24 @@ func fingerprint(p Project, c Contract, task int, stampMissing bool) (Snapshot, 
 	}
 	s.Project = Digest([]byte(root))
 	s.Change = p.Change
-	if p.TasksDir != "" {
-		_, live, err := readNativeContract(p)
-		if err != nil {
-			return s, err
-		}
-		if !reflect.DeepEqual(c.declared(), live) {
-			return s, fmt.Errorf("native acceptance contract changed after it was read; retry with the current inputs")
-		}
-		s.Contract = live.native.digest
-	} else {
-		s.Contract, err = ContractVersion(p, c)
-		if err != nil {
-			return s, err
-		}
+	live, err := LoadContract(p)
+	if err != nil {
+		return s, err
 	}
+	if c.version == nil || c.version.digest != live.version.digest || !reflect.DeepEqual(c.version.policy, live.version.policy) {
+		return s, fmt.Errorf("the acceptance contract changed after it was read; retry with the current inputs")
+	}
+	s.Contract = live.version.digest
 	paths, rev, err := sourcePaths(p)
 	if err != nil {
 		return s, err
 	}
-	// The policy is a contract input, bound suite by suite (ADR 0012); a
-	// suite another change adds is not an implementation change.
+	// The policy is a contract input; a suite another change adds is not an
+	// implementation change.
 	paths = slices.DeleteFunc(paths, isPolicyInput)
 	s.Revision = rev
 	if rev != "" {
-		ignored, err := ignoredGoInputs(context.Background(), p, c, task)
+		ignored, err := ignoredGoInputs(context.Background(), p, c)
 		if err != nil {
 			return s, err
 		}
@@ -236,7 +233,7 @@ func fingerprint(p Project, c Contract, task int, stampMissing bool) (Snapshot, 
 	}
 	project := p
 	project.Root = root
-	tests, karateBound, err := fingerprintTestPaths(project, c, task)
+	tests, karateBound, err := fingerprintTestPaths(project, c)
 	if err != nil {
 		return s, err
 	}
@@ -248,30 +245,14 @@ func fingerprint(p Project, c Contract, task int, stampMissing bool) (Snapshot, 
 	return s, err
 }
 
-func fingerprintTestPaths(p Project, c Contract, task int) ([]string, bool, error) {
-	var tests []string
-	for _, tc := range c.SelectedCases(task) {
-		if excluded(p, tc.File) && !karateCasePath(p, tc, tc.Task == 0) {
-			return nil, false, fmt.Errorf("mapped test input is excluded workflow output: %s", tc.File)
+// fingerprintTestPaths lists the change's own Karate files. Every other test
+// is part of the source.
+func fingerprintTestPaths(p Project, c Contract) ([]string, bool, error) {
+	for _, suite := range c.Policy().Suites {
+		if suite.Format == KarateFormat {
+			selection, err := karateInputs(p, suite)
+			return append(selection.Features, selection.Helpers...), err == nil, err
 		}
-		tests = append(tests, tc.File)
 	}
-	policyConfig, err := executionPolicy(p, c)
-	if err != nil {
-		return nil, false, err
-	}
-	karateBound := false
-	for _, suite := range policyConfig.Suites {
-		if suite.Format != KarateFormat || !suiteSelected(c, suite.ID, task) {
-			continue
-		}
-		selection, err := karateInputs(p, c, suite, task)
-		if err != nil {
-			return nil, false, err
-		}
-		karateBound = true
-		tests = append(tests, selection.Features...)
-		tests = append(tests, selection.Helpers...)
-	}
-	return tests, karateBound, nil
+	return nil, false, nil
 }

@@ -33,7 +33,7 @@ func TestCheckCommittedInputsIncludesScopedKarateHelpers(t *testing.T) {
 	}
 	check := func() error {
 		t.Helper()
-		snapshot, err := ExecutionFingerprint(p, c, 0)
+		snapshot, err := ExecutionFingerprint(p, c)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,7 +64,7 @@ func TestCheckCommittedInputsSeparatesTestedBytesFromGitHead(t *testing.T) {
 	}{
 		{"unchanged", func(*testing.T, Project) {}, true},
 		{"local report and control file", func(t *testing.T, p Project) {
-			put(t, p.Root, "docs/changes/001-x/report.md", "local report\n")
+			put(t, p.Root, p.ReportPath, "local report\n")
 			put(t, p.Root, ".mulix/.runtime/001-x/state.yaml", "receipt state\n")
 		}, true},
 		{"unstaged source", func(t *testing.T, p Project) { put(t, p.Root, "value.go", "package fixture\n// not committed\n") }, false},
@@ -84,14 +84,14 @@ func TestCheckCommittedInputsSeparatesTestedBytesFromGitHead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := fixture(t)
 			fixtureGit(t, p, "init", "-q")
-			fixtureGit(t, p, "add", "--", "value.go", "value_test.go", PolicyPath)
+			fixtureGit(t, p, "add", "--", "go.mod", "value.go", "value_test.go", PolicyPath)
 			fixtureGit(t, p, "commit", "-qm", "fixture inputs")
 			c, err := LoadContract(p)
 			if err != nil {
 				t.Fatal(err)
 			}
 			tc.mutate(t, p)
-			snapshot, err := Fingerprint(p, c, 0)
+			snapshot, err := Fingerprint(p, c)
 			if err != nil {
 				t.Fatal(err)
 			}

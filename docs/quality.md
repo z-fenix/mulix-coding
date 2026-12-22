@@ -1,6 +1,6 @@
 # Repository quality and final-artifact qualification
 
-P0 gates individual changes with actual task/suite receipts. P1 checks this
+P0 gates individual changes with an actual final run. P1 checks this
 repository and its final deliverables. Neither authenticates human approval,
 proves arbitrary business assertions, or qualifies a paid model/real host.
 
@@ -109,9 +109,9 @@ bash scripts/smoke-karate.sh
 ```
 
 It runs a disposable project against a loopback service and checks the actual
-JAR invocations: two task-scoped RED/GREEN pairs, no JAR for a non-Karate CHECK,
-final-only coverage and regression rejection, and receipt-only closure. It
-produces no project acceptance claim and does not fetch or publish the JAR.
+JAR invocations: the template's command for a single feature during build, a full
+run of every feature in verify, regression rejection, and an archive that launches
+no runner. It produces no project acceptance claim and does not fetch or publish the JAR.
 
 ## Build, inspect and install artifacts
 

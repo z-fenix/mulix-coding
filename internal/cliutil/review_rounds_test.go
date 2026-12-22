@@ -36,7 +36,7 @@ func (r *reviewRounds) review(verdict string) string {
 
 func (r *reviewRounds) write(verdict string) {
 	r.t.Helper()
-	qualityCLIFile(r.t, r.root, blockedReportPath, verdict)
+	qualityCLIFile(r.t, r.root, qualityReportPath, issueAcceptanceMap+verdict)
 }
 
 func (r *reviewRounds) load() flow.State {
@@ -67,15 +67,14 @@ func (r *reviewRounds) refused(want []string, args ...string) {
 	}
 }
 
-// fix returns to build, changes the source, takes the task's receipt and
-// comes back to verify.
+// fix returns to build, changes the source, commits it for the task and comes
+// back to verify.
 func (r *reviewRounds) fix() {
 	r.t.Helper()
 	r.fixes++
 	qualityCommand(r.t, "state", "transition", "verify-fail")
 	qualityCLIFile(r.t, r.root, "value.go", fmt.Sprintf("package fixture\nfunc Value() int {return 2}\n// fix %d\n", r.fixes))
-	qualityCommand(r.t, "test", "run", "--task", "1", "--stage", "green")
-	closeFixtureTask(r.t, r.root)
+	finishTask(r.t, r.root, 1)
 	qualityCommand(r.t, "state", "transition", "build-complete")
 }
 

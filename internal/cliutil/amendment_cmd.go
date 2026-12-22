@@ -75,7 +75,7 @@ func newAmendmentCmd() *cobra.Command {
 	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (defaults to effective context)")
 	cmd.Flags().StringVar(&reason, "reason", "", "reason for revising the same delivery goal")
-	cmd.Flags().IntVar(&first, "from-task", 0, "earliest affected task ID; retain only independently unchanged predecessors")
+	cmd.Flags().IntVar(&first, "from-task", 0, "earliest affected task ID; the tasks before it keep their recorded commits")
 	cmd.Flags().StringVar(&order, "task-order", "", "desired active task IDs in order, using new for each fresh task")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview without changing state")
 	cmd.Flags().StringVar(&expect, "expect", "", "token for the reviewed amendment")
@@ -129,7 +129,7 @@ func amendmentPreview(ctx context.Context, root string, s flow.State, a flow.Ame
 		}
 		remotePlanVerified = len(verified) > 1
 	}
-	if err := checkApprovedAmendmentInputs(root, s, a.To, in, remotePlanVerified); err != nil {
+	if err := checkApprovedAmendmentInputs(s, a.To, in, remotePlanVerified); err != nil {
 		return a, "", err
 	}
 	if prior := s.LatestAmendment(); prior != nil && prior.TaskSet == nil && len(prior.Before.Tasks) > 0 && !quality.SameTaskSet(prior.Before, in) {
@@ -145,9 +145,6 @@ func amendmentPreview(ctx context.Context, root string, s flow.State, a flow.Ame
 		if bound < 0 {
 			return a, "", fmt.Errorf("earliest affected task ID must be in the existing active plan")
 		}
-		if bound > 0 && (s.ArtifactLayout != flow.RuntimeIssuesLayout || in.Policy.Path == "") {
-			return a, "", fmt.Errorf("retaining predecessors requires an existing native task set and a current quality policy")
-		}
 	}
 	if order != "" {
 		set, common, err := quality.ProposeTaskSet(in.Tasks, s.TaskSet(), order)
@@ -158,9 +155,7 @@ func amendmentPreview(ctx context.Context, root string, s flow.State, a flow.Ame
 		if reopenedTasks {
 			bound = min(bound, len(prior.RetainedPrefix()))
 		}
-		if s.ArtifactLayout == flow.RuntimeIssuesLayout && in.Policy.Path != "" {
-			a.KeepPrefix = min(common, bound)
-		}
+		a.KeepPrefix = min(common, bound)
 	}
 	payload, err := json.Marshal([]any{"mulix.amendment.v2", root, s.Change, s.UpdatedAt, a.From, a.To, a.Reason, a.FirstAffected, a.TaskSet, a.KeepPrefix, in, s.Tracker, s.Integration})
 	if err != nil {
@@ -190,7 +185,7 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 		}
 		fmt.Printf("Active task order: %s\nNew task IDs: %v\nRetire task IDs: %v (%s)\n", formatTaskOrder(a.TaskSet.Order), added, retired, keep)
 	} else if s.Light() {
-		fmt.Println("Upgrade: write the full spec for the human to confirm, then plan its tasks; behavior already written closes by CHECK.")
+		fmt.Println("Upgrade: write the full spec for the human to confirm, then plan its tasks; a task whose work is already committed is recorded with mulix task done.")
 	} else if s.SingleTask {
 		fmt.Println("Replan: the spec was the one task; write the task cards, numbered from 1.")
 	} else {
@@ -214,9 +209,9 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 		for _, task := range prefix {
 			ids = append(ids, task.Number)
 		}
-		fmt.Printf("Eligible to retain: Task IDs %s, only if their inputs and dependencies are unchanged. Retest all other active tasks.\n", formatTaskOrder(ids))
+		fmt.Printf("Keep: the recorded commits of Task IDs %s, whose cards must stay unchanged. Every other active task starts again.\n", formatTaskOrder(ids))
 	} else {
-		fmt.Println("Retest: every active task against the revised inputs.")
+		fmt.Println("Start again: every active task. Where committed work still fits the revised plan, record it with mulix task done N --commit REV.")
 	}
 	if n := len(s.BaselineWaivers); n > 0 {
 		fmt.Printf("Void: %d baseline waiver(s); a failure that remains needs a new decision.\n", n)

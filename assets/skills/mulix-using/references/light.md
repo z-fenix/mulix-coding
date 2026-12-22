@@ -3,7 +3,7 @@
 A light change keeps four floors and drops the rest of the ceremony: a test
 that really passes for every AC, one independent two-axis review, a full pass
 before archive, and a human's merge. It has no spec confirmation, Issue, task
-card, task receipt or ledger; `mulix state show` prints `light: true`. Each
+card or task record; `mulix state show` prints `light: true`. Each
 section below replaces the same step of that phase's skill, and the skill
 applies wherever this page is silent.
 
@@ -30,7 +30,7 @@ for a higher class at any time.
 ## Build
 
 Build it inline with `tdd`, one slice at a time, with the project's own test
-commands instead of `mulix test run`: watch each new test fail for the missing
+commands: watch each new test fail for the missing
 behavior, implement it, watch it pass. Rulings go under the spec's Assumptions.
 
 An AC may become more precise or be joined by another while the conditions
@@ -43,8 +43,7 @@ wrong or incomplete; name them, or say why there are none, under Assumptions.
 Done when every AC has a passing test that asserts it and every such document is
 right, committed when commits are authorized. A blocked review is still one
 batch for one fresh implementer, as
-[review fix](../../mulix-build/references/review-fix.md) says, with the same test
-commands and no receipts.
+[review fix](../../mulix-build/references/review-fix.md) says.
 
 ## Verify
 
@@ -52,10 +51,8 @@ commands and no receipts.
    conditions. If one no longer holds, [upgrade](#upgrade).
 2. Write the acceptance mapping, copying each identity from the project's own
    test output.
-3. Run the two-axis review. No RED vouches for these tests, so the Spec axis
-   gets the mapping and opens **every** mapped test: does it assert the AC, and
-   would it fail without the behavior? It also checks the three conditions
-   against the diff, and that no AC bundles several results.
+3. Run the two-axis review. Besides every mapped test, the Spec axis checks the
+   three conditions against the diff, and that no AC bundles several results.
 4. After the approval, run `mulix verify` once. If only a mapped name was
    wrong, correct it and run again; mapping a different test needs the review
    again. After a real failure and its fix, continue from step 1.
@@ -85,7 +82,7 @@ there, however much is built, and keep the code.
    here on.
 2. Write the full spec with `mulix-specify`. The human confirms it, and it
    leaves by `design-skipped` or `spec-complete`.
-3. In tasks, give the behavior already written tasks of its own. Build closes
-   each with `--stage check --reason "built while the change was light:
-   <commits>"`, which the Spec axis reviews hardest. Everything after takes RED
-   and GREEN as usual; never break working code to get a RED.
+3. In tasks, give the behavior already written tasks of its own. Build records
+   each with the commit that built it: `mulix task done N --commit REV`.
+   Everything after is built test-first as usual; never break working code to
+   get a RED.

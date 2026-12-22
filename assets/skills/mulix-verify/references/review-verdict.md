@@ -36,7 +36,7 @@ findings:
 ```yaml
 deferred:
   - axis: standards
-    finding: 'possible Feature Envy: report.go:41 reads three Receipt fields'
+    finding: 'possible Feature Envy: report.go:41 reads three Run fields'
 ```
 
 A blocked verdict sets `result: blocked`, marks each axis `approved` or

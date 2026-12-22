@@ -10,24 +10,16 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
-func TestOlderChangeNeedsProofOfItsExistingTaskSet(t *testing.T) {
+// A task set nobody approved cannot be amended: finished work does not
+// establish it.
+func TestAmendmentNeedsTheApprovedTaskSet(t *testing.T) {
 	root := chdirTemp(t)
-	s := setupSingleIssueCheck(t, root)
+	initMulixRoot(t, root)
+	setupQualityCLI(t, root, "quality") // in build, with no approval recorded
 	args := []string{"amend", "tasks", "--reason", "update the existing check", "--dry-run"}
-	rejectDeliveryCommand(t, "original task set", args...)
-	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
-	rejectDeliveryCommand(t, "original task set", args...) // a new run is not a historical approval
-	before, err := state.Load(root, s.Change)
-	if err != nil {
-		t.Fatal(err)
-	}
-	before.QualityRuns[0].Schema = "" // simulate the persisted encoding of the actual pre-2A run
-	saveStateForTest(t, root, before)
-	confirmAmendment(t, "tasks", "--reason", "update the existing check")
-	loaded, err := state.Load(root, s.Change)
-	if err != nil || loaded.Phase != flow.PhaseTasks {
-		t.Fatalf("proven older task set could not be amended: %v", err)
-	}
+	rejectDeliveryCommand(t, "no record of the task set that was approved", args...)
+	buildValue(t, root)
+	rejectDeliveryCommand(t, "no record of the task set that was approved", args...)
 }
 
 func TestFirstAmendmentDoesNotAdoptAnAlreadyReducedTaskSet(t *testing.T) {

@@ -7,16 +7,10 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
 
-func unclassified() State {
-	s := New("words", "")
-	s.ArtifactLayout, s.TasksDir = RuntimeIssuesLayout, ".mulix/.runtime/words/issues"
-	return s
-}
-
 // light-ready takes a change straight to build with its spec as the one task,
 // and asks for no confirmation (ADR 0016).
 func TestLightReadyLeadsToBuild(t *testing.T) {
-	s := unclassified()
+	s := New("words", "")
 	if s.Light() || s.QualityProject("root").Light {
 		t.Fatal("a change is not light before light-ready")
 	}
@@ -32,14 +26,13 @@ func TestLightReadyLeadsToBuild(t *testing.T) {
 // A classification only moves up, so light-ready is for a change nothing has
 // classified, published or amended yet.
 func TestOnlyAFreshChangeMayBeLight(t *testing.T) {
-	if err := unclassified().CheckLight(); err != nil {
+	if err := New("words", "").CheckLight(); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
 		name, want string
 		mutate     func(*State)
 	}{
-		{"legacy layout", "needs the runtime-issues-v2 layout", func(s *State) { s.ArtifactLayout = "" }},
 		{"bounded", "already classified bounded", func(s *State) { s.DesignTrack = TrackBounded }},
 		{"architectural", "already classified architectural", func(s *State) { s.DesignTrack = TrackArchitectural }},
 		{"amended", "an amended change is no longer light", func(s *State) { s.DesignTrack = TrackLight; s.Amendments = []Amendment{{}} }},
@@ -47,7 +40,7 @@ func TestOnlyAFreshChangeMayBeLight(t *testing.T) {
 			s.Tracker = &tracker.ChangeBinding{Issues: map[int]tracker.IssueBinding{0: {}}}
 		}},
 	} {
-		s := unclassified()
+		s := New("words", "")
 		tc.mutate(&s)
 		if err := s.CheckLight(); err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "design-skipped") {
 			t.Errorf("%s: CheckLight() = %v, want %q and the other exits", tc.name, err, tc.want)
@@ -58,7 +51,7 @@ func TestOnlyAFreshChangeMayBeLight(t *testing.T) {
 // Outgrowing the light track returns to specify, whose full spec the human has
 // not confirmed yet; no other phase has anything to resume from.
 func TestALightChangeAmendsOnlyToSpecify(t *testing.T) {
-	s := unclassified().AsLight()
+	s := New("words", "").AsLight()
 	s.Phase = PhaseVerify
 	for _, to := range []Phase{PhaseDesign, PhaseTasks} {
 		if err := s.CheckAmendmentTarget(to); err == nil || !strings.Contains(err.Error(), "amend to specify") {

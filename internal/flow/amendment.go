@@ -2,6 +2,7 @@ package flow
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -18,7 +19,7 @@ type Amendment struct {
 	RetainedDesign bool                    `yaml:"retained_design,omitempty"`
 	DesignTrack    DesignTrack             `yaml:"design_track,omitempty"`
 	PriorCandidate string                  `yaml:"prior_candidate,omitempty"`
-	RetiredRuns    []quality.RunRecord     `yaml:"retired_runs,omitempty"`
+	RetiredRun     *quality.RunRecord      `yaml:"retired_run,omitempty"`
 	ApprovedPlan   string                  `yaml:"approved_plan,omitempty"`
 	TaskSet        *quality.TaskSet        `yaml:"task_set,omitempty"`
 	KeepPrefix     int                     `yaml:"keep_prefix,omitempty"`
@@ -58,23 +59,24 @@ func (s *State) BeginAmendment(a Amendment) {
 	}
 	a.RetainedDesign = s.DesignApproved && a.To == PhaseTasks
 	a.DesignTrack = s.DesignTrack
-	var live []quality.RunRecord
-	prefix := a.RetainedPrefix()
-	for _, r := range s.QualityRuns {
-		if !r.Finished.IsZero() && slices.ContainsFunc(prefix, func(t quality.TaskInput) bool { return t.Number == r.Task }) {
-			live = append(live, r)
-			continue
-		}
+	if s.FinalRun != nil {
 		// The original observations and digests are retained, not requalified.
 		// Human-readable suite output already lives in the report and scratch.
+		r := *s.FinalRun
 		r.Suites = slices.Clone(r.Suites)
 		for i := range r.Suites {
 			r.Suites[i].Output = ""
 		}
-		a.RetiredRuns = append(a.RetiredRuns, r)
+		a.RetiredRun = &r
 	}
+	// Only the tasks before the first affected one stay finished.
+	prefix := a.RetainedPrefix()
+	commits := maps.Clone(s.TaskCommits)
+	maps.DeleteFunc(commits, func(n int, _ string) bool {
+		return !slices.ContainsFunc(prefix, func(t quality.TaskInput) bool { return t.Number == n })
+	})
 	s.Amendments = append(s.Amendments, a)
-	s.QualityRuns = live
+	s.TaskCommits, s.FinalRun = commits, nil
 	// A human waived failures and let suites be owed for the plan this
 	// replaces. The retired final run keeps the decisions it used.
 	s.BaselineWaivers = nil

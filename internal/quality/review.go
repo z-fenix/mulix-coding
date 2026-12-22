@@ -4,11 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"time"
 )
 
-// ReviewSubject contains content and scope, not the Git commit or runtime receipt.
+// ReviewSubject contains content and scope, not the Git commit or the final run.
 type ReviewSubject struct {
 	Project  string `yaml:"project" json:"project"`
 	Change   string `yaml:"change" json:"change"`
@@ -20,12 +19,11 @@ type ReviewSubject struct {
 
 // ReviewApproval binds the report's approved verdict to the content it
 // reviewed. The verdict itself lives only in the report (ADR 0010): Verdict
-// is its digest. Reviewer is read from states recorded before that.
+// is its digest.
 type ReviewApproval struct {
-	Subject  ReviewSubject `yaml:"subject" json:"subject"`
-	Verdict  string        `yaml:"verdict,omitempty" json:"verdict,omitempty"`
-	Reviewer string        `yaml:"reviewer,omitempty" json:"reviewer,omitempty"`
-	At       time.Time     `yaml:"at" json:"at"`
+	Subject ReviewSubject `yaml:"subject" json:"subject"`
+	Verdict string        `yaml:"verdict" json:"verdict"`
+	At      time.Time     `yaml:"at" json:"at"`
 }
 
 // Digest identifies a verdict's content: reviewer, result, axes and
@@ -36,7 +34,7 @@ func (v ReviewVerdict) Digest() string {
 }
 
 func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
-	s, err := fingerprint(p, c, 0, false)
+	s, err := fingerprint(p, c, false)
 	if err != nil {
 		return ReviewSubject{}, err
 	}
@@ -54,17 +52,13 @@ func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
 
 // ReviewBlock is a recorded two-axis review that found blocking findings in
 // its subject. It justifies returning to build while that subject is current.
-// Like an approval it binds the report's verdict by digest; Reviewer, Axes
-// and Blocking are read from states recorded before that.
+// Like an approval it binds the report's verdict by digest.
 type ReviewBlock struct {
 	Subject ReviewSubject `yaml:"subject" json:"subject"`
-	Verdict string        `yaml:"verdict,omitempty" json:"verdict,omitempty"`
+	Verdict string        `yaml:"verdict" json:"verdict"`
 	// Revision is the Git commit checked out when the verdict was recorded,
 	// the starting point of the incremental re-review. Empty outside Git.
-	Revision string   `yaml:"revision,omitempty" json:"revision,omitempty"`
-	Reviewer string   `yaml:"reviewer,omitempty" json:"reviewer,omitempty"`
-	Axes     []string `yaml:"axes,omitempty" json:"axes,omitempty"`
-	Blocking []string `yaml:"blocking,omitempty" json:"blocking,omitempty"`
+	Revision string `yaml:"revision,omitempty" json:"revision,omitempty"`
 	// Round counts the reviews in a row that blocked the change; read it with
 	// Rounds. From the second on, Decision is the human's (ADR 0015).
 	Round    int             `yaml:"round,omitempty" json:"round,omitempty"`
@@ -82,42 +76,18 @@ func BlockedVerdict(p Project, block *ReviewBlock) (ReviewVerdict, error) {
 	if err != nil {
 		return v, err
 	}
-	same := v.Digest() == block.Verdict
-	if block.Verdict == "" {
-		same = v.Reviewer == block.Reviewer && slices.Equal(v.Blocking, block.Blocking)
-	}
-	if v.Result != ReviewBlocked || !same {
+	if v.Result != ReviewBlocked || v.Digest() != block.Verdict {
 		return v, fmt.Errorf("the blocked review no longer applies: the report holds a different verdict")
 	}
 	return v, nil
 }
 
-func currentReviewReport(p Project) ([]byte, error) {
-	report, err := VerificationReportPath(p)
-	if err != nil {
-		return nil, err
-	}
-	data, err := ReadProjectFile(p.Root, report)
-	if err != nil {
-		return nil, fmt.Errorf("read review verdict: %w", err)
-	}
-	return data, nil
-}
-
-func CurrentReviewReference(p Project) (string, error) {
-	data, err := currentReviewReport(p)
-	if err != nil {
-		return "", err
-	}
-	return reviewReference(data)
-}
-
 // CurrentReviewVerdict reads the approved or blocked review record in the
 // verification report.
 func CurrentReviewVerdict(p Project) (ReviewVerdict, error) {
-	data, err := currentReviewReport(p)
+	data, err := ReadProjectFile(p.Root, p.ReportPath)
 	if err != nil {
-		return ReviewVerdict{}, err
+		return ReviewVerdict{}, fmt.Errorf("read review verdict: %w", err)
 	}
 	return parseReviewVerdict(data)
 }
@@ -150,16 +120,6 @@ func ValidateContentReview(p Project, c Contract, approval *ReviewApproval) erro
 	}
 	if approval.Subject != subject {
 		return fmt.Errorf("reviewed content or acceptance inputs changed; obtain a new review")
-	}
-	if approval.Verdict == "" {
-		ref, err := CurrentReviewReference(p)
-		if err != nil {
-			return err
-		}
-		if ref != approval.Reviewer {
-			return fmt.Errorf("reviewer no longer matches the recorded approval")
-		}
-		return nil
 	}
 	v, err := CurrentReviewVerdict(p)
 	if err != nil {

@@ -3,8 +3,6 @@ package cliutil
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -21,10 +19,10 @@ type handoffFixtureView struct {
 	Next      string   `json:"next"`
 	Blockers  []string `json:"blockers"`
 	Tasks     []struct {
-		ID      int    `json:"id"`
-		Path    string `json:"path"`
-		Status  string `json:"status"`
-		Receipt string `json:"receipt"`
+		ID     int    `json:"id"`
+		Path   string `json:"path"`
+		Status string `json:"status"`
+		Commit string `json:"commit"`
 	} `json:"tasks"`
 }
 
@@ -41,31 +39,40 @@ func readHandoffFixture(t *testing.T, args ...string) handoffFixtureView {
 	return v
 }
 
-func TestHandoffSkipsClosedHistoricalTaskAndIsReadOnly(t *testing.T) {
+// AC-011: with a cleared context, handoff alone tells which commit finished
+// each task and which task can start now.
+func TestHandoffListsFinishedTasksAndIsReadOnly(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseBuild)
 	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting", "Implement Value"))
-	issueTaskEvidence(t, root)
-	id := mustTaskReceipt(t, 1)
-	ledger := ".mulix/.runtime/issue/sdd/issues/progress.md"
-	body := fmt.Sprintf("# SDD progress — plan: %s\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n", s.TasksDir, id, strings.Repeat("a", 32))
-	qualityCLIFile(t, root, ledger, body)
+	if v := readHandoffFixture(t); v.NextTask != 1 || v.Tasks[0].Status != "ready" || v.Tasks[1].Status != "blocked" {
+		t.Fatalf("a fresh build should start with Task 1: %+v", v)
+	}
+	commit := buildValue(t, root)
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int {return 2}\n// subsequent working-tree change\n")
 	before := trackerRead(t, state.PathFor(root, s.Change))
 	v := readHandoffFixture(t)
-	if v.NextTask != 2 || len(v.Tasks) != 2 || v.Tasks[0].Status != "complete" || v.Tasks[0].Receipt != id || v.Tasks[1].Status != "ready" {
-		t.Fatalf("handoff did not preserve verified work or rejected no forged closure: %+v", v)
+	if v.NextTask != 2 || len(v.Tasks) != 2 || v.Tasks[0].Status != "complete" || v.Tasks[0].Commit != commit || v.Tasks[1].Status != "ready" || !strings.Contains(v.Next, "mulix task done 2") {
+		t.Fatalf("handoff did not keep the finished task: %+v", v)
 	}
-	if trackerRead(t, state.PathFor(root, s.Change)) != before || trackerRead(t, filepath.Join(root, ledger)) != body {
-		t.Fatal("handoff wrote state or progress")
+	if trackerRead(t, state.PathFor(root, s.Change)) != before {
+		t.Fatal("handoff wrote state")
 	}
 	if active, err := state.Active(root); err != nil || active != s.Change {
 		t.Fatal("handoff changed selection")
 	}
+
+	// A commit that left the branch's history finished nothing here.
+	deliveryGit(t, root, "checkout", "-q", "--orphan", "elsewhere")
+	deliveryGit(t, root, "commit", "-q", "--allow-empty", "-m", "another history")
+	if v = readHandoffFixture(t); v.NextTask != 0 || v.Tasks[0].Status != "inspect" || !strings.Contains(v.Next, "Find where the work of Task 1 went") {
+		t.Fatalf("handoff trusted a commit outside the branch: %+v", v)
+	}
 }
 
-func TestHandoffReportsBlockedPredecessorInApprovedOrder(t *testing.T) {
+// The approved order lists the tasks; what can start follows their blockers.
+func TestHandoffKeepsTheApprovedOrder(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
@@ -75,8 +82,8 @@ func TestHandoffReportsBlockedPredecessorInApprovedOrder(t *testing.T) {
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	v := readHandoffFixture(t)
-	if v.NextTask != 0 || len(v.Tasks) != 2 || v.Tasks[0].ID != 2 || v.Tasks[0].Status != "blocked" {
-		t.Fatalf("handoff bypassed the first blocked task: %+v", v)
+	if v.NextTask != 1 || len(v.Tasks) != 2 || v.Tasks[0].ID != 2 || v.Tasks[0].Status != "blocked" {
+		t.Fatalf("handoff lost the approved order or the blocker: %+v", v)
 	}
 }
 
@@ -114,63 +121,8 @@ func TestHandoffDoesNotReadRemoteTracker(t *testing.T) {
 	}
 }
 
-func TestHandoffDoesNotRecommendRecordingAgainstAnUnusableLedger(t *testing.T) {
-	root := chdirTemp(t)
-	s := setupSingleIssueCheck(t, root)
-	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue"))
-	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
-	for _, scenario := range []string{"missing", "wrong owner"} {
-		t.Run(scenario, func(t *testing.T) {
-			ledger := ".mulix/.runtime/issue/sdd/issues/progress.md"
-			if scenario == "wrong owner" {
-				qualityCLIFile(t, root, ledger, "# SDD progress — plan: other/plan\n")
-			} else if err := os.Remove(filepath.Join(root, filepath.FromSlash(ledger))); err != nil {
-				t.Fatal(err) // the first task run wrote it
-			}
-			v := readHandoffFixture(t)
-			if v.NextTask != 0 || len(v.Tasks) != 1 || v.Tasks[0].Status == "record" || v.Tasks[0].Receipt == "" {
-				t.Fatalf("unusable ledger was treated as recordable or evidence was hidden: %+v", v)
-			}
-		})
-	}
-}
-
-func TestHandoffDoesNotTreatMissingRegisteredInputsAsReady(t *testing.T) {
-	root := chdirTemp(t)
-	s := setupSingleIssueCheck(t, root)
-	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue"))
-	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
-	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n")
-	// The receipt registered value_test.go; without it the task cannot be
-	// judged, whatever its receipt says.
-	if err := os.Remove(filepath.Join(root, "value_test.go")); err != nil {
-		t.Fatal(err)
-	}
-	v := readHandoffFixture(t)
-	if v.NextTask != 0 || len(v.Tasks) != 1 || v.Tasks[0].Status != "inspect" {
-		t.Fatalf("unusable registered inputs were labelled ready: %+v", v)
-	}
-}
-
-func TestHandoffUsesCurrentReceiptWithoutRecordingOrRerunning(t *testing.T) {
-	root := chdirTemp(t)
-	s := setupSingleIssueCheck(t, root)
-	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Check Value", "verification", "TestValue"))
-	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
-	id := mustTaskReceipt(t, 1)
-	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n")
-	before := trackerRead(t, state.PathFor(root, s.Change))
-	v := readHandoffFixture(t)
-	if v.NextTask != 1 || len(v.Tasks) != 1 || v.Tasks[0].Status != "record" || v.Tasks[0].Receipt != id {
-		t.Fatalf("current unclosed receipt was not reusable: %+v", v)
-	}
-	if trackerRead(t, state.PathFor(root, s.Change)) != before {
-		t.Fatal("handoff started or recorded work")
-	}
-}
-
 // The ready line is the frontier parallel execution dispatches from: every
-// task whose blockers have verified completion, and no other.
+// unfinished task whose blockers are all finished, and no other.
 func TestHandoffListsTheReadyFrontier(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
@@ -203,12 +155,11 @@ func TestHandoffListsTheReadyFrontier(t *testing.T) {
 // ADR 0010: handoff's next action names the transition, which runs the guard
 // itself, so an agent resuming work does not call `mulix guard` first.
 func TestHandoffNextActionNamesTheTransitionNotGuard(t *testing.T) {
-	t.Run("build with every task closed", func(t *testing.T) {
+	t.Run("build with every task finished", func(t *testing.T) {
 		root := chdirTemp(t)
 		initMulixRoot(t, root)
 		setupQualityCLI(t, root, "quality")
-		realTaskEvidence(t, root)
-		closeFixtureTask(t, root)
+		buildValue(t, root)
 		next := readHandoffBlocked(t).Next
 		if !strings.Contains(next, "mulix state transition build-complete") || strings.Contains(next, "normal build-complete guard") {
 			t.Fatalf("build handoff does not name the build-complete transition: %s", next)

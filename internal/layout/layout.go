@@ -10,17 +10,16 @@ import (
 	"strings"
 )
 
-// SpecsDir holds each change's requirements doc (docs/specs/<change>/
-// spec.md). It's kept apart from ChangesDir because a spec stays useful
-// as a reference long after the change that wrote it is archived.
-const SpecsDir = "docs/specs"
+// SpecsDir and ChangesDir held a change's spec, plan and report before each
+// change owned its runtime directory. mulix writes neither any more; a change ID
+// found there is not reused.
+const (
+	SpecsDir   = "docs/specs"
+	ChangesDir = "docs/changes"
+)
 
-// ChangesDir holds each change's spec-driven process artifacts
-// (docs/changes/<change>/tasks.md, report.md).
-const ChangesDir = "docs/changes"
-
-// RuntimeDir holds each change's state, approved design documents, and
-// retained execution records. Transient material belongs in system scratch.
+// RuntimeDir holds each change's state, spec, task cards, report, approved
+// design documents and authored tests. Transient material belongs in system scratch.
 const RuntimeDir = ".mulix/.runtime"
 
 // Shared is a reserved legacy runtime name, retained for discovery and ignore
@@ -51,13 +50,6 @@ const (
 	// BrainstormDir holds transient visual-companion sessions in scratch.
 	// The name also remains in legacy runtime ignore rules for token safety.
 	BrainstormDir = "brainstorm"
-	// SddDir holds per-plan execution workspaces written by the build
-	// phase's plan executor. tasks.md is the plan, so its workspace is
-	// SddDir/tasks/ (disambiguated by a plan-path marker on collision).
-	// A native plan's runtime workspace keeps only what guards read (its
-	// plan-path marker and ledger); its briefs, task reports and review
-	// packages go under SddDir in scratch (ADR 0010).
-	SddDir = "sdd"
 	// VerificationDir holds transient tooling and per-run evidence in scratch.
 	VerificationDir = "verification"
 	// MigrationsDir holds transient relocation records in scratch.

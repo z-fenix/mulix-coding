@@ -2,7 +2,6 @@ package cliutil
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -60,19 +59,6 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 		}
 		return m[1]
 	}
-	appendLedger := func(line string) {
-		t.Helper()
-		ledger := filepath.Join(root, ".mulix", ".runtime", f.s.Change, "sdd", "issues", "progress.md")
-		file, err := os.OpenFile(ledger, os.O_APPEND|os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer file.Close()
-		if _, err := file.WriteString(line); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	// Specify: register, write the spec, confirm its publication once.
 	mulix("new", "Deliver value", "--global")
 	id, err := state.Active(root)
@@ -104,15 +90,12 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 
 	// Build: one loop per task, committed without asking.
 	mulix("handoff")
-	mulix(issueRunArgs(1, "red", "TestValue")...)
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int { return 2 }\n")
-	mulix(issueRunArgs(1, "green", "TestValue")...)
-	appendLedger("- Task 1: complete\n")
 	commit("value returns two")
+	mulix("task", "done", "1")
 	mulix("handoff")
-	mulix(issueRunArgs(2, "check", "TestExisting")...)
-	appendLedger("- Task 2: complete\n")
 	commit("existing callers keep two")
+	mulix("task", "done", "2")
 	mulix("state", "transition", "build-complete")
 
 	// Verify: map, run, review once, advance.
@@ -162,7 +145,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 		t.Errorf("human stops = %q, want %q", stops, want)
 	}
 	for _, call := range calls {
-		for _, retired := range []string{"guard", "test receipt", "state set execution_method"} {
+		for _, retired := range []string{"guard", "test", "state set execution_method"} {
 			if strings.HasPrefix(call, retired) {
 				t.Errorf("the walk called %q", call)
 			}

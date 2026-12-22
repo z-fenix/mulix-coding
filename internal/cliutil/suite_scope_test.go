@@ -114,9 +114,9 @@ func TestFinalRunReportsSuiteScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	final, ok := quality.Latest(loaded.QualityRuns, 0, "verify")
-	if !ok || len(final.Suites) != 2 || final.Suites[1].Scope != quality.ScopeNone || final.Suites[1].ScopeReason != "no change under web/" {
-		t.Fatalf("the receipt lost the scope: %+v", final)
+	final := loaded.FinalRun
+	if final == nil || len(final.Suites) != 2 || final.Suites[1].Scope != quality.ScopeNone || final.Suites[1].ScopeReason != "no change under web/" {
+		t.Fatalf("the run lost the scope: %+v", final)
 	}
 
 	// Finishing edits a file the suite covers: the same claim is now false.
@@ -132,7 +132,7 @@ func TestFinalRunReportsSuiteScopes(t *testing.T) {
 			t.Fatalf("the run lost its scope:\n%s", out)
 		}
 	}
-	if report := reportText(); !strings.Contains(report, " verify: pass; 2 suite(s), 1 not applicable, 1 reused; unstable: web\n") || !strings.Contains(report, "; failed: web\n") {
+	if report := reportText(); !strings.Contains(report, ": pass; 2 suite(s), 1 not applicable, 1 reused; unstable: web\n") || !strings.Contains(report, "; failed: web\n") {
 		t.Fatalf("the report's history hides the scopes:\n%s", report)
 	}
 }
@@ -150,7 +150,7 @@ func TestFinalRunHandsNamedTestsToSelectedSuites(t *testing.T) {
 	// The suite runs what MULIX_INCLUDE_TESTS names.
 	web(webSelected, webApp, `{"name":"$INCLUDED","status":"pass"}`)
 	out := qualityCommand(t, "verify")
-	for _, want := range []string{"- Named tests: 1 in 1 suite(s), included through MULIX_INCLUDE_TESTS\n", "- AC-001: pass (`web` `web#Page`, not registered by a task; `unit` `fixture#TestValue`)\n"} {
+	for _, want := range []string{"- Named tests: 1 in 1 suite(s), included through MULIX_INCLUDE_TESTS\n", "- AC-001: pass (`web` `web#Page`; `unit` `fixture#TestValue`)\n"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output lacks %q:\n%s", want, out)
 		}
@@ -172,8 +172,7 @@ func TestMissingBaseLeavesStateUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	was, _ := quality.Latest(before.QualityRuns, 0, "verify")
-	is, _ := quality.Latest(after.QualityRuns, 0, "verify")
+	was, is := before.FinalRun, after.FinalRun
 	if !is.Success || is.ID != was.ID || after.VerifyResult != flow.VerifyPass {
 		t.Fatalf("a missing base replaced the earlier result: %+v", is)
 	}

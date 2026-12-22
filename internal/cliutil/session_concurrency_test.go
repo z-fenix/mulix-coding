@@ -45,7 +45,7 @@ func TestSessionCLI_ConcurrentFieldUpdatesPreserveBoth(t *testing.T) {
 	selectForSession(t, s, "A", "X")
 	start := make(chan struct{})
 	done := make(chan error, 2)
-	for _, kv := range [][2]string{{"spec_path", "spec-X"}, {"tasks_path", "tasks-X"}} {
+	for _, kv := range [][2]string{{"spec_approved", "true"}, {"design_track", "architectural"}} {
 		go func(kv [2]string) {
 			<-start
 			out, err := sessionCLIProcess(root, "state", "set", kv[0], kv[1], "--session-id", "A").CombinedOutput()
@@ -62,14 +62,14 @@ func TestSessionCLI_ConcurrentFieldUpdatesPreserveBoth(t *testing.T) {
 		}
 	}
 	loaded, err := state.Load(root, "X")
-	if err != nil || loaded.SpecPath != "spec-X" || loaded.TasksPath != "tasks-X" {
+	if err != nil || !loaded.SpecApproved || loaded.DesignTrack != "architectural" {
 		t.Fatalf("CLI lost a field: %+v %v", loaded, err)
 	}
 }
 func TestSessionCLI_ArchiveRaceDoesNotClearNewActive(t *testing.T) {
 	root, s := sessionProject(t)
 	selectForSession(t, s, "A", "X")
-	readyLegacyArchiveFixture(t, root, "X", "--session-id", "A")
+	readyArchiveFixture(t, root, "X", "--session-id", "A")
 	// The global selection may differ from the session's archived change.
 	if err := state.SetActive(root, "Y"); err != nil {
 		t.Fatal(err)

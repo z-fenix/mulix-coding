@@ -1,18 +1,10 @@
 # Runs
 
-**Mapped tests no task registered** prove an AC like any other: an existing
-test that already asserts it needs no task run. `mulix handoff` and the final
-run mark them `not registered by a task`, since no RED tied them to this change.
-
 **`named tests that did not run`** lists each test a suite does not have
 (`absent`) or skipped, with its AC and the closest names the suite did run. For
 a wrong name, correct the mapping and run `mulix verify` again: the review stays
 approved and the suites that passed are reused. Mapping a different test needs
 the review again. A test that is really missing or skipped is a `verify-fail`.
-
-**A plan that declares its tests** (a legacy `tasks.md` with a `mulix-tests`
-fence) has no mapping: run `mulix verify` before the review instead, and don't
-run it again after approval.
 
 **`preflight failed`** is not a test result: the environment the project's
 preflight checks (databases, ports, buckets) is not up, and nothing was
@@ -35,8 +27,8 @@ outside `## Quality runs`, which later runs rewrite.
 - `unknown`: say what you checked.
 
 When suites failed for different causes, name each suite's. mulix keeps the
-line and checks nothing. Never add one after a green run: that edit stales its
-receipt.
+line and checks nothing. Never add one after a green run: that edit makes it
+stale.
 
 **A suite's scope** is how much of itself it ran in the final run. One that
 declares `impact` in the quality policy reports it: `whole`, `selected`, or not

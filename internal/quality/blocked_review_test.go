@@ -13,16 +13,11 @@ const blockedTwoAxisReview = "```mulix-review\nreviewer: independent reviewer\nr
 // A recorded blocked review justifies verify-fail only while the delivery
 // content is the one reviewed and the report still holds that verdict.
 func TestBlockedReviewAppliesOnlyToItsSubjectAndVerdict(t *testing.T) {
-	p := nativeApprovalFixture(t)
+	p := fixture(t)
 	c := mustLoadQualityContract(t, p)
 	requireQualityError(t, ValidateBlockedReview(p, c, nil), "no blocked review recorded")
 	requireQualityError(t, ValidateBlockedReview(p, c, &ReviewBlock{}), "no blocked review recorded")
 
-	wrongReport := p
-	wrongReport.ReportPath += ".alternate"
-	if _, err := CurrentReviewVerdict(wrongReport); err == nil || !strings.Contains(err.Error(), "verification report must be") {
-		t.Fatalf("verdict read from another report: %v", err)
-	}
 	if _, err := CurrentReviewVerdict(p); err == nil || !strings.Contains(err.Error(), "read review verdict") {
 		t.Fatalf("verdict read without a report: %v", err)
 	}
@@ -36,7 +31,7 @@ func TestBlockedReviewAppliesOnlyToItsSubjectAndVerdict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := &ReviewBlock{Subject: subject, Reviewer: v.Reviewer, Blocking: v.Blocking, At: time.Unix(1_800_000_000, 0).UTC()}
+	block := &ReviewBlock{Subject: subject, Verdict: v.Digest(), At: time.Unix(1_800_000_000, 0).UTC()}
 	if err := ValidateBlockedReview(p, c, block); err != nil {
 		t.Fatalf("current blocked review refused: %v", err)
 	}
@@ -94,9 +89,9 @@ func TestReviewVerdictRules(t *testing.T) {
 			if err != nil || v.Result != tc.result {
 				t.Fatalf("verdict = %+v, %v; want %s", v, err, tc.result)
 			}
-			_, err = reviewReference([]byte(tc.record))
+			err = validateReview([]byte(tc.record))
 			if tc.result == ReviewApproved && err != nil {
-				t.Fatalf("approved verdict has no reviewer reference: %v", err)
+				t.Fatalf("approved verdict is no approval: %v", err)
 			}
 			if tc.result == ReviewBlocked {
 				requireQualityError(t, err, "approved result and no blocking findings")
@@ -107,7 +102,7 @@ func TestReviewVerdictRules(t *testing.T) {
 
 // A two-axis approval with blocking findings is not an approval.
 func TestTwoAxisApprovalRefusesBlockingFindings(t *testing.T) {
-	p := nativeApprovalFixture(t)
+	p := fixture(t)
 	put(t, p.Root, p.ReportPath, "```mulix-review\nreviewer: independent reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking:\n  - 'AC-001: the requested value is lost'\n```\n")
 	if _, err := CurrentReviewVerdict(p); err == nil || !strings.Contains(err.Error(), "approved result and no blocking findings") {
 		t.Fatalf("approval with blocking findings accepted: %v", err)

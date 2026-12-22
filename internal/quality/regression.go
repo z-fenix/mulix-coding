@@ -313,22 +313,10 @@ func RegressionBaseHint(ctx context.Context, root, merged, before string) string
 // regressionUnwaivable names why a failing test of the full backstop can
 // never be waived, or returns "". The command names tests its own way, so a
 // test of the change's with the same identity in any suite counts.
-func regressionUnwaivable(c Contract, records []RunRecord, mapping []AcceptanceEntry, test string) string {
+func regressionUnwaivable(mapping []AcceptanceEntry, test string) string {
 	for _, e := range mapping {
 		if e.Test == test {
 			return fmt.Sprintf("the change maps `%s` `%s` to %s", e.Suite, e.Test, e.Criterion)
-		}
-	}
-	if c.native == nil {
-		for _, tc := range c.SelectedCases(0) {
-			if tc.Test == test {
-				return "the plan maps it to " + tc.Criterion
-			}
-		}
-	}
-	for _, r := range records {
-		if i := slices.IndexFunc(r.Tests, func(t TestRef) bool { return t.Test == test }); r.Task != 0 && i >= 0 {
-			return fmt.Sprintf("Task %d registered `%s` `%s`", r.Task, r.Tests[i].Suite, test)
 		}
 	}
 	return ""
@@ -337,21 +325,21 @@ func regressionUnwaivable(c Contract, records []RunRecord, mapping []AcceptanceE
 // RegressionWaiversInForce are the waivers of the full backstop's failures
 // that still hold: made under the current regression command, for tests that
 // are not the change's own.
-func RegressionWaiversInForce(c Contract, policy Policy, records []RunRecord, mapping []AcceptanceEntry, waivers []BaselineWaiver) []BaselineWaiver {
+func RegressionWaiversInForce(policy Policy, mapping []AcceptanceEntry, waivers []BaselineWaiver) []BaselineWaiver {
 	reg := policy.Regression
 	if reg == nil || len(reg.Command) == 0 {
 		return nil
 	}
 	definition := reg.definition()
 	return slices.DeleteFunc(slices.Clone(waivers), func(w BaselineWaiver) bool {
-		return w.Baseline.Definition != definition || regressionUnwaivable(c, records, mapping, w.Baseline.Test) != ""
+		return w.Baseline.Definition != definition || regressionUnwaivable(mapping, w.Baseline.Test) != ""
 	})
 }
 
 // RegressionWaiverRefusal names why a human cannot waive the full backstop's
 // failure a baseline run observed, or returns "" when that is theirs to decide.
-func RegressionWaiverRefusal(c Contract, records []RunRecord, mapping []AcceptanceEntry, b BaselineResult) string {
-	if why := regressionUnwaivable(c, records, mapping, b.Test); why != "" {
+func RegressionWaiverRefusal(mapping []AcceptanceEntry, b BaselineResult) string {
+	if why := regressionUnwaivable(mapping, b.Test); why != "" {
 		return why
 	}
 	if b.Failed == 0 {
@@ -364,7 +352,7 @@ func RegressionWaiverRefusal(c Contract, records []RunRecord, mapping []Acceptan
 // full backstop: a run on a commit the target branch had before the change
 // merged, which base checks, must show the failure, and the change must not
 // own the test.
-func NewRegressionWaiver(c Contract, policy Policy, records []RunRecord, mapping []AcceptanceEntry, results []BaselineResult, test, issue, reason string, base func(commit string) error) (BaselineWaiver, error) {
+func NewRegressionWaiver(policy Policy, mapping []AcceptanceEntry, results []BaselineResult, test, issue, reason string, base func(commit string) error) (BaselineWaiver, error) {
 	suite, name, ok := strings.Cut(test, ":")
 	if !ok || strings.TrimSpace(name) == "" {
 		return BaselineWaiver{}, fmt.Errorf("test %q must read %s:identity, as mulix baseline run prints it", test, RegressionSuiteID)
@@ -379,7 +367,7 @@ func NewRegressionWaiver(c Contract, policy Policy, records []RunRecord, mapping
 	if reason = oneLine(reason); !concrete(reason) {
 		return BaselineWaiver{}, fmt.Errorf("a waiver needs --reason: why this failure is not the change's")
 	}
-	if why := regressionUnwaivable(c, records, mapping, name); why != "" {
+	if why := regressionUnwaivable(mapping, name); why != "" {
 		return BaselineWaiver{}, fmt.Errorf("`%s` `%s` cannot be waived: %s", suite, name, why)
 	}
 	i := slices.IndexFunc(results, func(b BaselineResult) bool { return b.Suite == suite && b.Test == name })
@@ -393,7 +381,7 @@ func NewRegressionWaiver(c Contract, policy Policy, records []RunRecord, mapping
 	if err := base(baseline.Commit); err != nil {
 		return BaselineWaiver{}, fmt.Errorf("the baseline record of `%s` `%s` no longer fits: %w", suite, name, err)
 	}
-	if why := RegressionWaiverRefusal(c, records, mapping, baseline); why != "" {
+	if why := RegressionWaiverRefusal(mapping, baseline); why != "" {
 		return BaselineWaiver{}, fmt.Errorf("`%s` `%s` cannot be waived: %s", suite, name, why)
 	}
 	return BaselineWaiver{Baseline: baseline, Issue: issue, Reason: reason, At: time.Now().UTC()}, nil
@@ -435,7 +423,7 @@ func RunRegressionBaseline(ctx context.Context, p Project, policy Policy, result
 		return run, err
 	}
 	run.Output = filepath.Join(scratch, id)
-	results, unusable, err := repeatTests(ctx, Project{Root: dir, Change: p.Change}, Contract{}, reg.suite(), tests, head, repeat, scratch, id, log)
+	results, unusable, err := repeatTests(ctx, Project{Root: dir, Change: p.Change}, reg.suite(), tests, head, repeat, scratch, id, log)
 	if err != nil {
 		return run, err
 	}

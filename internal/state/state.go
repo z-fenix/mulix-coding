@@ -20,6 +20,7 @@ import (
 
 	"github.com/z-fenix/mulix-coding/internal/fileutil"
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/layout"
 )
 
@@ -101,26 +102,33 @@ func refuseRetiredWorkflow(path string, data []byte) error {
 	return nil
 }
 
-// retiredRuntimeIssuesLayout is the per-issue layout pinned before ADR 0009.
-const retiredRuntimeIssuesLayout = "runtime-issues-v1"
-
-// refuseRetiredLayout explains why a current-schema state file pinned to the
-// retired runtime-issues-v1 layout no longer loads (ADR 0009). Like
-// refuseRetiredWorkflow it reads leniently, so fields the strict decoder
-// rejects don't hide the reason.
+// refuseRetiredLayout explains why a current-schema state file on an earlier
+// artifact layout no longer loads: runtime-issues-v1 (ADR 0009), or none, for a
+// change that kept its plan in one tasks.md. Like refuseRetiredWorkflow it
+// reads leniently, so fields the strict decoder rejects don't hide the reason.
 func refuseRetiredLayout(path string, data []byte) error {
 	var head struct {
 		Schema         string `yaml:"schema"`
 		ArtifactLayout string `yaml:"artifact_layout"`
 		Archived       bool   `yaml:"archived"`
 	}
-	if yaml.Unmarshal(data, &head) != nil || head.Schema != flow.SchemaVersion || head.ArtifactLayout != retiredRuntimeIssuesLayout {
+	if yaml.Unmarshal(data, &head) != nil || head.Schema != flow.SchemaVersion {
 		return nil
 	}
-	if head.Archived {
-		return fmt.Errorf("%w: state: %s is an archived change on artifact layout %s, which this mulix no longer supports (ADR 0009); read it with an earlier mulix release", ErrInvalidArtifacts, path, retiredRuntimeIssuesLayout)
+	var on string
+	switch head.ArtifactLayout {
+	case "":
+		on = "keeps its plan in one tasks.md file"
+	case "runtime-issues-v1":
+		on = "is pinned to artifact layout runtime-issues-v1"
+	default:
+		return nil
 	}
-	return fmt.Errorf("%w: state: %s is pinned to artifact layout %s, which this mulix no longer supports (ADR 0009); finish the change with an earlier mulix release, or start it again with `mulix new`", ErrInvalidArtifacts, path, retiredRuntimeIssuesLayout)
+	advice := "finish the change with an earlier mulix release, or start it again with `mulix new`"
+	if head.Archived {
+		advice = "it is archived; read it with an earlier mulix release"
+	}
+	return fmt.Errorf("%w: state: %s %s, which this mulix no longer supports; %s", ErrInvalidArtifacts, path, on, advice)
 }
 
 // Load reads and strictly decodes the state file for change under root.
@@ -181,13 +189,14 @@ func decodeStateFile(root, change, path string, data []byte) (flow.State, error)
 	if err := validateArtifacts(root, s); err != nil {
 		return flow.State{}, fmt.Errorf("%w: %w", ErrInvalidArtifacts, err)
 	}
-	if s.ArtifactLayout != "" && s.Change != change {
+	if s.Change != change {
 		return flow.State{}, fmt.Errorf("%w: state: pinned change identity %q does not match %q", ErrInvalidArtifacts, s.Change, change)
 	}
 	return s, nil
 }
 
-// validateArtifacts checks new fields without imposing new rules on untouched legacy records.
+// validateArtifacts checks what the strict decoder cannot: that the change's
+// artifacts are its own, and that its records fit each other.
 func validateArtifacts(root string, s flow.State) error {
 	if err := s.Integration.Validate(s.Archived); err != nil {
 		return fmt.Errorf("state: %w", err)
@@ -196,8 +205,8 @@ func validateArtifacts(root string, s flow.State) error {
 	if err := set.Validate(); err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
-	if s.SingleTask && (s.ArtifactLayout != flow.RuntimeIssuesLayout || (s.DesignTrack != flow.TrackBounded && !s.Light()) || set != nil) {
-		return fmt.Errorf("state: single_task needs a bounded or light %s change without a task order", flow.RuntimeIssuesLayout)
+	if s.SingleTask && (s.DesignTrack != flow.TrackBounded && !s.Light() || set != nil) {
+		return fmt.Errorf("state: single_task needs a bounded or light change without a task order")
 	}
 	if s.DesignTrack == flow.TrackLight && !s.SingleTask && s.Phase != flow.PhaseSpecify {
 		return fmt.Errorf("state: a light change's one task is its spec; it leaves specify by light-ready")
@@ -205,14 +214,12 @@ func validateArtifacts(root string, s flow.State) error {
 	if s.Light() && (len(s.Amendments) != 0 || (s.Tracker != nil && len(s.Tracker.Issues) != 0)) {
 		return fmt.Errorf("state: a light change has no amendment and binds no Issue")
 	}
-	switch s.ArtifactLayout {
-	case "":
-		if s.Tracker != nil || s.TasksDir != "" {
-			return fmt.Errorf("state: tracker and tasks_dir require artifact_layout %q", flow.RuntimeIssuesLayout)
+	for n, oid := range s.TaskCommits {
+		if n < 1 || !gitread.IsOID(oid) {
+			return fmt.Errorf("state: task_commits needs full commit IDs of numbered tasks, not %d: %q", n, oid)
 		}
-		return nil
-	case flow.RuntimeIssuesLayout:
-	default:
+	}
+	if s.ArtifactLayout != flow.RuntimeIssuesLayout {
 		return fmt.Errorf("state: unknown artifact_layout %q; use a compatible mulix version", s.ArtifactLayout)
 	}
 	if s.Change == "" || s.Change == layout.Shared || s.Change == "." || s.Change == ".." || strings.ContainsAny(s.Change, "/\\:") {
@@ -226,7 +233,7 @@ func validateArtifacts(root string, s flow.State) error {
 	}
 	if s.SpecPath != layout.ChangeRuntimePath(s.Change, layout.RuntimeSpecFile) ||
 		s.TasksDir != layout.ChangeRuntimePath(s.Change, layout.RuntimeIssuesDir) ||
-		s.ReportPath != layout.ChangeRuntimePath(s.Change, layout.RuntimeReportFile) || s.TasksPath != "" {
+		s.ReportPath != layout.ChangeRuntimePath(s.Change, layout.RuntimeReportFile) {
 		return fmt.Errorf("state: %s paths must match the owning change's standard runtime paths", flow.RuntimeIssuesLayout)
 	}
 	for slot, m := range s.Tracker.Issues {
@@ -266,10 +273,10 @@ func Save(root string, s flow.State) error {
 
 // SaveTrackerCheckpoint persists a publication intent, positive receipt or
 // binding before the caller continues. It retains all normal validation and
-// is only for a locked, native remote change, not a legacy state write.
+// is only for a locked change with a remote tracker.
 func SaveTrackerCheckpoint(root string, s flow.State) error {
-	if s.ArtifactLayout != flow.RuntimeIssuesLayout || s.Tracker == nil || s.Tracker.Target.Kind == "markdown" || len(s.Tracker.Issues) == 0 {
-		return fmt.Errorf("tracker checkpoint requires a native remote Issue publication")
+	if s.Tracker == nil || s.Tracker.Target.Kind == "markdown" || len(s.Tracker.Issues) == 0 {
+		return fmt.Errorf("tracker checkpoint requires a remote Issue publication")
 	}
 	return save(root, s, func(path string, data []byte, mode os.FileMode) error {
 		return fileutil.WriteFileDurable(root, path, data, mode)
@@ -287,28 +294,22 @@ func save(root string, s flow.State, write func(string, []byte, os.FileMode) err
 		return err
 	}
 	// Once a binding is recorded, no ordinary save can redirect or downgrade it.
-	// Legacy-to-runtime conversion is deliberately not a migration API either.
 	path := PathFor(root, s.Change)
 	if data, err := os.ReadFile(path); err == nil {
 		previous, err := decodeStateFile(root, s.Change, path, data)
 		if err != nil {
 			return err
 		}
-		if s.ArtifactLayout != "" || previous.ArtifactLayout != "" {
-			if previous.ArtifactLayout != s.ArtifactLayout || previous.Tracker == nil || s.Tracker == nil {
-				return fmt.Errorf("state: artifact layout and tracker binding are immutable; create a new change")
-			}
-			oldTarget, newTarget := previous.Tracker.Target, s.Tracker.Target
-			if oldTarget.Kind != newTarget.Kind || oldTarget.Host != newTarget.Host || oldTarget.Project != newTarget.Project || previous.Tracker.RemoteKey != s.Tracker.RemoteKey || (oldTarget.ProjectID != "" && oldTarget.ProjectID != newTarget.ProjectID) {
-				return fmt.Errorf("state: tracker selector, binding key, and verified project ID are immutable; create a new change")
-			}
-			for slot, old := range previous.Tracker.Issues {
-				next, ok := s.Tracker.Issues[slot]
-				changedReceipt := old.Receipt != nil && (next.Receipt == nil || *old.Receipt != *next.Receipt)
-				if !ok || next.Path != old.Path || next.DraftDigest != old.DraftDigest || next.PublishDigest != old.PublishDigest ||
-					changedReceipt || (old.Published() && (next.ID != old.ID || next.Number != old.Number || next.NodeID != old.NodeID)) {
-					return fmt.Errorf("state: Issue slot %d cannot change its path, publication intent, positive create receipt or established identity", slot)
-				}
+		oldTarget, newTarget := previous.Tracker.Target, s.Tracker.Target
+		if oldTarget.Kind != newTarget.Kind || oldTarget.Host != newTarget.Host || oldTarget.Project != newTarget.Project || previous.Tracker.RemoteKey != s.Tracker.RemoteKey || (oldTarget.ProjectID != "" && oldTarget.ProjectID != newTarget.ProjectID) {
+			return fmt.Errorf("state: tracker selector, binding key, and verified project ID are immutable; create a new change")
+		}
+		for slot, old := range previous.Tracker.Issues {
+			next, ok := s.Tracker.Issues[slot]
+			changedReceipt := old.Receipt != nil && (next.Receipt == nil || *old.Receipt != *next.Receipt)
+			if !ok || next.Path != old.Path || next.DraftDigest != old.DraftDigest || next.PublishDigest != old.PublishDigest ||
+				changedReceipt || (old.Published() && (next.ID != old.ID || next.Number != old.Number || next.NodeID != old.NodeID)) {
+				return fmt.Errorf("state: Issue slot %d cannot change its path, publication intent, positive create receipt or established identity", slot)
 			}
 		}
 	} else if !os.IsNotExist(err) {

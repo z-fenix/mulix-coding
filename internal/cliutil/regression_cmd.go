@@ -181,11 +181,11 @@ func localBackstop(ctx context.Context, root string, s flow.State, policy qualit
 	}
 	var waivers []quality.BaselineWaiver
 	if len(s.RegressionWaivers) > 0 {
-		c, _, mapping, err := baselineInputs(root, s)
+		_, _, mapping, err := baselineInputs(root, s)
 		if err != nil {
 			return nil, nil, err
 		}
-		waivers = quality.RegressionWaiversInForce(c, policy, s.QualityRuns, mapping, s.RegressionWaivers)
+		waivers = quality.RegressionWaiversInForce(policy, mapping, s.RegressionWaivers)
 	}
 	var notes []string
 	for _, r := range results {
@@ -277,7 +277,7 @@ func runOutcome(ctx context.Context, client tracker.Client, target tracker.Targe
 // on a commit the target branch had before the change merged.
 func executeRegressionBaseline(cmd *cobra.Command, store *sessionctx.Store, r sessionctx.Resolved, checkout string, repeat int) error {
 	initial, root := *r.State, store.Root()
-	contract, policy, mapping, err := baselineInputs(root, initial)
+	_, policy, mapping, err := baselineInputs(root, initial)
 	if err != nil {
 		return err
 	}
@@ -323,7 +323,7 @@ func executeRegressionBaseline(cmd *cobra.Command, store *sessionctx.Store, r se
 		i := slices.IndexFunc(updated.State.RegressionBaseline, func(b quality.BaselineResult) bool { return b.Test == seen.Test })
 		b := updated.State.RegressionBaseline[i]
 		line := fmt.Sprintf("- `%s` `%s`: %s", b.Suite, b.Test, b)
-		if why := quality.RegressionWaiverRefusal(contract, initial.QualityRuns, mapping, b); why != "" {
+		if why := quality.RegressionWaiverRefusal(mapping, b); why != "" {
 			line += "; cannot be waived: " + why
 		} else {
 			waivable = true
@@ -346,7 +346,7 @@ func executeRegressionBaseline(cmd *cobra.Command, store *sessionctx.Store, r se
 // newRegressionWaiver records a human's waiver of the full backstop's
 // failure, in archive.
 func newRegressionWaiver(ctx context.Context, root string, s *flow.State, test, issue, reason string) (quality.BaselineWaiver, error) {
-	contract, policy, mapping, err := baselineInputs(root, *s)
+	_, policy, mapping, err := baselineInputs(root, *s)
 	if err != nil {
 		return quality.BaselineWaiver{}, err
 	}
@@ -358,7 +358,7 @@ func newRegressionWaiver(ctx context.Context, root string, s *flow.State, test, 
 		}
 		return regressionBase(ctx, root, *s, proof.ResultOID)(commit)
 	}
-	w, err := quality.NewRegressionWaiver(contract, policy, s.QualityRuns, mapping, s.RegressionBaseline, test, issue, reason, base)
+	w, err := quality.NewRegressionWaiver(policy, mapping, s.RegressionBaseline, test, issue, reason, base)
 	if err != nil {
 		return w, err
 	}

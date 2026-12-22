@@ -83,11 +83,7 @@ func newNewCmd() *cobra.Command {
 				}
 			}
 			s := flow.New(nc.Change, branch)
-			s.ArtifactLayout = flow.RuntimeIssuesLayout
 			s.Tracker = binding
-			s.SpecPath = layout.ChangeRuntimePath(nc.Change, layout.RuntimeSpecFile)
-			s.TasksDir = layout.ChangeRuntimePath(nc.Change, layout.RuntimeIssuesDir)
-			s.ReportPath = layout.ChangeRuntimePath(nc.Change, layout.RuntimeReportFile)
 			if projectConfig.IsAutonomous() {
 				s.Autonomous, s.CommitAuthorized = true, true
 			}

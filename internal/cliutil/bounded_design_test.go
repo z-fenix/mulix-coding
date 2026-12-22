@@ -13,7 +13,6 @@ func TestBoundedDesignRestoresInAnotherSessionWithoutMigratingOlderDesign(t *tes
 	root, store := sessionProject(t)
 	s := flow.New("X", "")
 	s.Phase, s.DesignTrack, s.DesignApproved = flow.PhaseDesign, flow.TrackBounded, true
-	s.SpecPath = "docs/specs/X/spec.md"
 	qualityCLIFile(t, root, s.SpecPath, fakeTrackerSpec)
 	saveStateForTest(t, root, s)
 	selectForSession(t, store, "writer", "X")

@@ -24,7 +24,7 @@ type baselineFixture struct {
 	dir      string
 	checkout string
 	waivers  []BaselineWaiver
-	records  []RunRecord
+	last     *RunRecord
 	mapped   []AcceptanceEntry
 }
 
@@ -44,7 +44,7 @@ func newBaselineFixture(t *testing.T) *baselineFixture {
 		t.Skip("Git is required for a checkout of the base commit")
 	}
 	t.Setenv("MULIX_QUALITY_PROCESS", "1")
-	f := &baselineFixture{t: t, p: nativeApprovalFixture(t), dir: t.TempDir(), checkout: filepath.Join(t.TempDir(), "base")}
+	f := &baselineFixture{t: t, p: fixture(t), dir: t.TempDir(), checkout: filepath.Join(t.TempDir(), "base")}
 	f.mapped = []AcceptanceEntry{{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestValue"}}
 	t.Setenv("MULIX_QUALITY_PRINT", f.dir)
 	t.Setenv("MULIX_QUALITY_CHECKOUT", f.checkout)
@@ -111,25 +111,21 @@ func (f *baselineFixture) contract() Contract {
 // final takes a final run as the command does and keeps its record.
 func (f *baselineFixture) final() (RunRecord, error) {
 	f.t.Helper()
-	var opts RunOptions
-	if previous, ok := Latest(f.records, 0, "verify"); ok {
-		opts.Previous = &previous
-	}
-	c := f.contract().ForFinal(f.records, f.mapped).WithWaivers(f.policy, f.records, f.mapped, f.waivers)
-	r, err := RunWith(f.t.Context(), f.p, c, f.policy, 0, "verify", f.t.TempDir(), opts)
-	f.records = append(slices.DeleteFunc(f.records, func(r RunRecord) bool { return r.Task == 0 }), r)
+	c := f.contract().ForFinal(f.mapped).WithWaivers(f.mapped, f.waivers)
+	r, err := Run(f.t.Context(), f.p, c, f.t.TempDir(), RunOptions{Previous: f.last})
+	f.last = &r
 	return r, err
 }
 
 func (f *baselineFixture) baseline(repeat int) (BaselineRun, error) {
 	f.t.Helper()
-	return RunBaseline(f.t.Context(), f.p, f.contract(), f.policy, f.records, f.checkout, repeat, f.t.TempDir(), f.t.Output())
+	return RunBaseline(f.t.Context(), f.p, f.policy, f.last, f.checkout, repeat, f.t.TempDir(), f.t.Output())
 }
 
 func (f *baselineFixture) waive(seen []BaselineResult, tests ...string) {
 	f.t.Helper()
 	for _, test := range tests {
-		w, err := NewBaselineWaiver(f.contract(), f.policy, f.records, f.mapped, seen, seen[0].Commit, test, "77", "fails on main since the calendar change")
+		w, err := NewBaselineWaiver(f.policy, f.mapped, seen, seen[0].Commit, test, "77", "fails on main since the calendar change")
 		if err != nil {
 			f.t.Fatal(err)
 		}
@@ -264,14 +260,14 @@ func TestFinalRunPassesOnWaivedFailures(t *testing.T) {
 		t.Fatalf("a rerun after a green run: %v, reused %v", err, ReusedSuites(fourth))
 	}
 	report := ReportWithRun(ReportWithRun(nil, third), fourth)
-	if want := " verify: pass; 3 suite(s), 1 reused, 2 failure(s) waived\n"; !strings.Contains(string(report), want) {
+	if want := ": pass; 3 suite(s), 1 reused, 2 failure(s) waived\n"; !strings.Contains(string(report), want) {
 		t.Fatalf("history lacks %q:\n%s", want, report)
 	}
 	if want := "- Unused waivers: 1; these tests did not fail in this run\n  - `legacy` `old#Flaky`: "; !strings.Contains(string(report), want) || len(fourth.UsedWaivers()) != 1 {
 		t.Fatalf("report lacks %q:\n%s", want, report)
 	}
 
-	lines := DescribeWaivers(f.p.Root, f.records, f.waivers)
+	lines := DescribeWaivers(f.p.Root, f.last, f.waivers)
 	if len(lines) != 2 || !strings.HasSuffix(lines[0], "(used by final run "+fourth.ID+")") || !strings.HasSuffix(lines[1], ": the test did not fail)") {
 		t.Fatalf("waivers = %q", lines)
 	}
@@ -335,7 +331,7 @@ func TestFinalRunNamesTheBrokenSuiteBehindAWaiver(t *testing.T) {
 	}
 	f.waive(run.Results, "legacy:old#Calendar")
 	f.print("legacy", "change", "exit 137\n"+results("old#Calendar fail"))
-	f.records = nil
+	f.last = nil
 	r, err := f.final()
 	requireRunError(t, r, err, "suite legacy failed (exit 137); waivers do not cover it, because its command was killed or could not run")
 	if run, err := f.baseline(1); err == nil || len(run.Skipped) != 1 || !strings.Contains(err.Error(), "no failing test that could be waived: suite legacy broke in final run "+r.ID) {
@@ -356,9 +352,8 @@ func TestWaiverRefusals(t *testing.T) {
 	changed.Definition, older.Commit = "before", "before"
 	seen := []BaselineResult{
 		result("legacy", "old#Calendar", 1, 3), result("legacy", "old#Passes", 0, 3), result("legacy", "old#Absent", 0, 0), changed, older,
-		result("unit", "fixture#TestValue", 1, 1), result("unit", "fixture#TestTask", 1, 1), result("api", "scenario", 1, 1),
+		result("unit", "fixture#TestValue", 1, 1), result("api", "scenario", 1, 1),
 	}
-	f.records = []RunRecord{{Task: 2, Stage: "red", Tests: []TestRef{{Suite: "unit", Test: "fixture#TestTask"}}}}
 	for _, tc := range []struct{ test, reason, want string }{
 		{"legacy:old#Calendar", "known", ""},
 		{"legacy:old#Calendar", "  \n ", "needs --reason"},
@@ -371,10 +366,9 @@ func TestWaiverRefusals(t *testing.T) {
 		{"legacy:old#Older", "known", "is from before, but the change's base is now base"},
 		{"legacy:old#Changed", "known", "suite legacy changed since the baseline record"},
 		{"unit:fixture#TestValue", "known", "mapped to AC-001"},
-		{"unit:fixture#TestTask", "known", "Task 2 registered it"},
 		{"api:scenario", "known", "Karate scenarios belong to the change"},
 	} {
-		w, err := NewBaselineWaiver(f.contract(), f.policy, f.records, f.mapped, seen, "base", tc.test, "77", tc.reason)
+		w, err := NewBaselineWaiver(f.policy, f.mapped, seen, "base", tc.test, "77", tc.reason)
 		if tc.want == "" {
 			if err != nil || w.Baseline != seen[0] || w.Issue != "77" || w.At.IsZero() {
 				t.Errorf("%s: %+v, %v", tc.test, w, err)
@@ -383,16 +377,10 @@ func TestWaiverRefusals(t *testing.T) {
 			t.Errorf("%s (%q): %v, want %q", tc.test, tc.reason, err, tc.want)
 		}
 	}
-	legacy := f.contract()
-	legacy.native = nil
-	legacy.Cases = []Case{{ID: "TC-001", Task: 1, Criterion: "AC-001", Suite: "legacy", Test: "old#Calendar"}}
-	if _, err := NewBaselineWaiver(legacy, f.policy, nil, nil, seen, "base", "legacy:old#Calendar", "77", "known"); err == nil || !strings.Contains(err.Error(), "the plan maps it to AC-001") {
-		t.Errorf("a planned test was waived: %v", err)
-	}
 }
 
 // A waiver holds until its suite's definition changes or its test becomes the
-// change's own; a receipt that passed on one that no longer holds is void.
+// change's own; a run that passed on one that no longer holds is void.
 func TestWaiversStayInForceOnlyForTheSameSuiteAndTest(t *testing.T) {
 	f := newBaselineFixture(t)
 	f.print("legacy", "change", results("old#Calendar fail"))
@@ -408,7 +396,7 @@ func TestWaiversStayInForceOnlyForTheSameSuiteAndTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	check := func(mapping []AcceptanceEntry) error {
-		return passed.checkWaivers(waiversInForce(f.contract(), f.policy, f.records, mapping, f.waivers))
+		return passed.checkWaivers(waiversInForce(f.policy, mapping, f.waivers))
 	}
 	if err := check(f.mapped); err != nil {
 		t.Fatal(err)
@@ -435,10 +423,10 @@ func TestWaiversStayInForceOnlyForTheSameSuiteAndTest(t *testing.T) {
 		t.Fatalf("merging the target branch voided the waiver: %v", err)
 	}
 
-	// Recording the waiver again makes the old receipt void, and the retry
+	// Recording the waiver again makes the old run void, and the retry
 	// reuses what it passed.
 	f.waivers = AddWaiver(f.waivers, BaselineWaiver{Baseline: f.waivers[0].Baseline, Issue: "78", Reason: "known", At: time.Now()})
-	before, _ := Latest(f.records, 0, "verify")
+	before := *f.last
 	if len(f.waivers) != 1 || before.checkWaivers(f.waivers) == nil {
 		t.Fatalf("the replaced waiver still holds: %+v", f.waivers)
 	}
@@ -459,15 +447,15 @@ func TestWaiversStayInForceOnlyForTheSameSuiteAndTest(t *testing.T) {
 	if r, err := f.final(); err == nil || len(r.Waivers) != 0 {
 		t.Fatalf("a changed suite definition kept the waiver: %+v", r.Waivers)
 	}
-	if lines := DescribeWaivers(f.p.Root, f.records, f.waivers); len(lines) != 1 || !strings.HasSuffix(lines[0], "(void: the suite's definition changed)") {
+	if lines := DescribeWaivers(f.p.Root, f.last, f.waivers); len(lines) != 1 || !strings.HasSuffix(lines[0], "(void: the suite's definition changed)") {
 		t.Fatalf("waivers = %q", lines)
 	}
 	f.setPolicy(nil)
-	if lines := DescribeWaivers(f.p.Root, f.records, f.waivers); !strings.HasSuffix(lines[0], "(not part of the latest final run)") {
+	if lines := DescribeWaivers(f.p.Root, f.last, f.waivers); !strings.HasSuffix(lines[0], "(not part of the latest final run)") {
 		t.Fatalf("waivers = %q", lines)
 	}
 	put(t, f.p.Root, PolicyPath, "schema: unknown\n")
-	if lines := DescribeWaivers(f.p.Root, f.records, f.waivers); !strings.Contains(lines[0], "does not load") {
+	if lines := DescribeWaivers(f.p.Root, f.last, f.waivers); !strings.Contains(lines[0], "does not load") {
 		t.Fatalf("waivers = %q", lines)
 	}
 }
@@ -483,9 +471,9 @@ func TestBaselineRunRefusals(t *testing.T) {
 		}
 	}
 	refuse("run mulix verify first")
-	f.records = []RunRecord{{ID: "pending-x", Stage: "verify"}}
+	f.last = &RunRecord{ID: "pending-x"}
 	refuse("no finished final run")
-	f.records = nil
+	f.last = nil
 	f.print("legacy", "change", results("old#Calendar pass"))
 	if _, err := f.final(); err != nil {
 		t.Fatal(err)
@@ -544,7 +532,7 @@ func TestBaselineRunRefusals(t *testing.T) {
 	refuse("suite legacy changed since final run")
 
 	f.setPolicy(nil)
-	f.records = []RunRecord{{ID: "karate", Stage: "verify", Suites: []SuiteResult{{ID: "api", Format: KarateFormat, Failed: 1, Tests: []TestResult{{Name: "s", Status: "fail"}}}}}}
+	f.last = &RunRecord{ID: "karate", Suites: []SuiteResult{{ID: "api", Format: KarateFormat, Failed: 1, Tests: []TestResult{{Name: "s", Status: "fail"}}}}}
 	if run, err := f.baseline(1); err == nil || len(run.Skipped) != 1 || !strings.Contains(err.Error(), "suite api: Karate scenarios belong to the change") {
 		t.Fatalf("a Karate scenario was not named: %+v, %v", run, err)
 	}
@@ -567,16 +555,16 @@ func TestSuiteEnvHandsOnWaivedTests(t *testing.T) {
 		return BaselineWaiver{Baseline: BaselineResult{Suite: suite, Test: test}}
 	}
 	c := Contract{waivers: []BaselineWaiver{waive("web", "b"), waive("unit", "a"), waive("unit", "b")}}
-	env, err := suiteEnv([]string{"PATH=/bin", WaivedTestsEnv + "=stale"}, c, Suite{ID: "unit"}, 0, "verify")
+	env, err := suiteEnv([]string{"PATH=/bin", WaivedTestsEnv + "=stale"}, c, Suite{ID: "unit"}, finalStage)
 	if err != nil || !slices.Equal(env, []string{"PATH=/bin", WaivedTestsEnv + "=a\nb"}) {
 		t.Fatalf("env = %q, %v", env, err)
 	}
 	c.waivers = append(c.waivers, waive("unit", "two\nlines"))
-	if _, err := suiteEnv(nil, c, Suite{ID: "unit"}, 0, "verify"); err == nil || !strings.Contains(err.Error(), "spans lines") {
+	if _, err := suiteEnv(nil, c, Suite{ID: "unit"}, finalStage); err == nil || !strings.Contains(err.Error(), "spans lines") {
 		t.Fatalf("a multiline identity was handed on: %v", err)
 	}
-	if env, err := suiteEnv([]string{WaivedTestsEnv + "=stale"}, c, Suite{ID: "unit"}, 1, "green"); err != nil || !slices.Equal(env, []string{TestsEnv + "="}) {
-		t.Fatalf("a task run received %q, %v", env, err)
+	if env, err := suiteEnv([]string{WaivedTestsEnv + "=stale"}, c, Suite{ID: "unit"}, baselineStage); err != nil || !slices.Equal(env, []string{TestsEnv + "="}) {
+		t.Fatalf("a baseline run received %q, %v", env, err)
 	}
 }
 

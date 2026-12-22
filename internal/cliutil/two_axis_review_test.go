@@ -14,7 +14,7 @@ func TestV2VerifyRequiresBothReviewAxes(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	setupQualityCLI(t, root, "quality")
-	realTaskEvidence(t, root)
+	buildValue(t, root)
 	s, err := state.Load(root, "quality")
 	if err != nil {
 		t.Fatal(err)
@@ -26,8 +26,8 @@ func TestV2VerifyRequiresBothReviewAxes(t *testing.T) {
 
 	review := func(axes string) {
 		t.Helper()
-		qualityCLIFile(t, root, "docs/changes/quality/report.md",
-			"```mulix-review\nreviewer: independent test reviewer\nresult: approved\n"+axes+"blocking: []\n```\n")
+		qualityCLIFile(t, root, qualityReportPath,
+			issueAcceptanceMap+"```mulix-review\nreviewer: independent test reviewer\nresult: approved\n"+axes+"blocking: []\n```\n")
 	}
 	const approved = "axes:\n  standards: approved\n  spec: approved\n"
 	const specRejected = "axes:\n  standards: approved\n  spec: changes-requested\n"

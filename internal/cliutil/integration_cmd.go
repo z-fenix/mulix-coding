@@ -278,26 +278,23 @@ func showIntegration(s *integration.State) {
 	}
 	fmt.Printf("integration_target: %s\n", s.Target)
 	if s.Candidate != nil {
-		fmt.Printf("integration_candidate: %s (receipt %s)\n", s.Candidate.OID, s.Candidate.ReceiptID)
+		fmt.Printf("integration_candidate: %s (final run %s)\n", s.Candidate.OID, s.Candidate.ReceiptID)
 	}
 	if s.Request != nil {
 		fmt.Printf("integration_request: %s (ID %s)\n", s.Request.Number, s.Request.ID)
 	}
 	if s.Evidence != nil {
-		fmt.Printf("integration_result: %s (verified receipt %s)\n", s.Evidence.ResultOID, s.Evidence.ReceiptID)
+		fmt.Printf("integration_result: %s (verified by final run %s)\n", s.Evidence.ResultOID, s.Evidence.ReceiptID)
 	} else {
 		fmt.Println("integration_result: pending")
 	}
 }
 
-// requireCommittedRecord refuses a native change whose record (spec, task
-// cards, report, authored tests, design) under its runtime directory has
-// changes Git has not committed, so the record lands with the request.
-// state.yaml, which mulix keeps writing, and the sdd/ ledger stay local.
+// requireCommittedRecord refuses a change whose record (spec, task cards,
+// report, authored tests, design) under its runtime directory has changes Git
+// has not committed, so the record lands with the request. state.yaml, which
+// mulix keeps writing, stays local.
 func requireCommittedRecord(ctx context.Context, root string, s flow.State) error {
-	if s.ArtifactLayout != flow.RuntimeIssuesLayout {
-		return nil
-	}
 	dir := layout.ChangeRuntimeDir(s.Change)
 	changed, err := gitread.Output(ctx, root, "diff", "--no-renames", "--relative", "--name-only", "-z", "HEAD", "--", dir)
 	if err == nil {
@@ -307,7 +304,7 @@ func requireCommittedRecord(ctx context.Context, root string, s flow.State) erro
 	}
 	var pending []string
 	for rel := range strings.SplitSeq(string(changed), "\x00") {
-		if rel != "" && rel != dir+"/"+layout.StateFile && !strings.HasPrefix(rel, dir+"/"+layout.SddDir+"/") {
+		if rel != "" && rel != dir+"/"+layout.StateFile {
 			pending = append(pending, rel)
 		}
 	}
@@ -327,16 +324,13 @@ func verifiedCommit(ctx context.Context, root string, s flow.State) (quality.Run
 	if err != nil {
 		return quality.RunRecord{}, err
 	}
-	if err := quality.ValidateTaskEvidence(p, c, s.QualityRuns); err != nil {
-		return quality.RunRecord{}, err
-	}
-	if err := quality.ValidateVerification(p, c, s.QualityRuns, s.ReportPath); err != nil {
+	if err := quality.ValidateVerification(p, c, s.FinalRun); err != nil {
 		return quality.RunRecord{}, err
 	}
 	if err := quality.ValidateContentReview(p, c, s.ReviewApproval); err != nil {
 		return quality.RunRecord{}, err
 	}
-	r, _ := quality.Latest(s.QualityRuns, 0, "verify")
+	r := *s.FinalRun
 	if err := quality.CheckCommittedInputs(ctx, p, c, r.Snapshot); err != nil {
 		return quality.RunRecord{}, err
 	}

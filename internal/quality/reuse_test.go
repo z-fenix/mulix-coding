@@ -53,12 +53,11 @@ func suiteByID(t *testing.T, r RunRecord, id string) SuiteResult {
 // run executed and passed, reruns the rest, and names a suite that failed
 // before and passes now as unstable (ADR 0013).
 func TestFinalRunReusesSuitesPassedOnTheSameInputs(t *testing.T) {
-	p := nativeApprovalFixture(t)
+	p := fixture(t)
 	policy, steadyRuns := reusePolicy(t, p)
-	c := mustLoadQualityContract(t, p).WithAcceptance([]AcceptanceEntry{{Criterion: "AC-001", Suite: "steady", Test: "fixture#TestValue"}})
 	verify := func(previous *RunRecord) RunRecord {
 		t.Helper()
-		r, _ := RunWith(t.Context(), p, c, policy, 0, "verify", t.TempDir(), RunOptions{Previous: previous})
+		r, _ := finalRun(t, p, RunOptions{Previous: previous}, provenBySteady)
 		return r
 	}
 
@@ -81,7 +80,7 @@ func TestFinalRunReusesSuitesPassedOnTheSameInputs(t *testing.T) {
 	if got := ReusedSuites(second); len(got) != 1 || got[0] != "steady" {
 		t.Fatalf("reused suites = %v", got)
 	}
-	// The receipt and the report say how long each suite took; a reused one
+	// The record and the report say how long each suite took; a reused one
 	// keeps its original time.
 	took := suiteByID(t, first, "steady").Seconds
 	if took < 0.1 || steady.Seconds != took || flaky.Seconds < 0.1 {
@@ -127,8 +126,6 @@ func TestFinalRunReusesSuitesPassedOnTheSameInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, p.Root, PolicyPath, string(data))
-	c = mustLoadQualityContract(t, p).WithAcceptance(c.acceptance)
-	policy = changed
 	failedFourth := fourth
 	failedFourth.Success = false
 	fifth := verify(&failedFourth)
@@ -137,22 +134,15 @@ func TestFinalRunReusesSuitesPassedOnTheSameInputs(t *testing.T) {
 	}
 }
 
-// Neither a task run nor a pending record is reused.
-func TestOnlyFinalRunsReuse(t *testing.T) {
-	p := nativeApprovalFixture(t)
-	policy, steadyRuns := reusePolicy(t, p)
-	c := mustLoadQualityContract(t, p).WithAcceptance([]AcceptanceEntry{{Criterion: "AC-001", Suite: "steady", Test: "fixture#TestValue"}})
-	first, _ := RunWith(t.Context(), p, c, policy, 0, "verify", t.TempDir(), RunOptions{})
-	pending := first
-	pending.ID = "pending-x"
-	if r, _ := RunWith(t.Context(), p, c, policy, 0, "verify", t.TempDir(), RunOptions{Previous: &pending}); len(ReusedSuites(r)) != 0 || steadyRuns() != 2 {
+// A run that never finished is not reused.
+func TestPendingRunIsNotReused(t *testing.T) {
+	p := fixture(t)
+	_, steadyRuns := reusePolicy(t, p)
+	first, _ := finalRun(t, p, RunOptions{}, provenBySteady)
+	first.ID = "pending-x"
+	if r, _ := finalRun(t, p, RunOptions{Previous: &first}, provenBySteady); len(ReusedSuites(r)) != 0 || steadyRuns() != 2 {
 		t.Fatalf("a pending record was reused: %+v", r)
 	}
-	task, err := c.ForRun(p, 1, "check", []TestRef{{Suite: "steady", Test: "fixture#TestValue", File: "value_test.go"}}, "the behavior predates the change")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r, err := RunWith(t.Context(), p, task, policy, 1, "check", t.TempDir(), RunOptions{Previous: &first}); err != nil || len(ReusedSuites(r)) != 0 || steadyRuns() != 3 {
-		t.Fatalf("a task run reused results: %v %+v", err, r)
-	}
 }
+
+var provenBySteady = AcceptanceEntry{Criterion: "AC-001", Suite: "steady", Test: "fixture#TestValue"}

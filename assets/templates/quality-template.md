@@ -1,10 +1,10 @@
 # Project quality policy
 
 Create `.mulix/quality.yaml` with the project's real commands before approving
-its first test matrix. This is project-owned configuration: init/update installs
+its first change. This is project-owned configuration: init/update installs
 this reference, never overwrites the policy. Review policy changes like code.
 Every configured suite is mandatory for final `mulix verify`, including suites
-not referenced by a task. Declare unit, integration and final-artifact checks
+no acceptance criterion names. Declare unit, integration and final-artifact checks
 that the project needs; an undeclared suite cannot be discovered automatically.
 
 Suites may also live in `.mulix/quality.d/*.yaml`, each file holding only a
@@ -55,13 +55,8 @@ Formats:
   failures must exit nonzero. Send diagnostic prose to stderr. Adapt the real
   framework's result stream, not an unconditional echo or a summary string.
 
-A task run sets `MULIX_TESTS` for each non-Karate suite it runs: the identities
-it names there, one per line, as the suite reports them. Read it to run only
-those tests, e.g. Surefire `-Dtest=Class#method`, a Vitest name filter, or the
-packages plus `go test -run '^(TestA|TestB)$'`. A command that ignores it runs
-whole. `mulix verify` never sets it: a suite runs whole there unless it declares
-`impact`, so a task's GREEN proves its named tests and regressions elsewhere
-surface at the final run.
+A suite runs whole in `mulix verify` unless it declares `impact`. While building,
+run the project's own test commands; mulix records no result of theirs.
 
 ### Suites that select tests by impact
 
@@ -96,13 +91,11 @@ suites:
 - mulix checks `none` itself. When a file the change touches (committed,
   staged, edited, deleted or untracked) matches `impact.paths`, the run fails
   and lists those files.
-- The final run sets `MULIX_INCLUDE_TESTS` for the suite: the tests the change
-  names there, registered by a task or mapped to a criterion, one per line and
-  possibly none. Run them whatever else is selected; one that is absent or
+- The final run sets `MULIX_INCLUDE_TESTS` for the suite: the tests the
+  acceptance mapping names there, one per line and possibly none. Run them whatever else is selected; one that is absent or
   skipped fails the run.
 
-Task runs set `MULIX_TESTS` as usual and need no scope line. `go-json`
-and Karate suites cannot declare `impact`.
+`go-json` and Karate suites cannot declare `impact`.
 
 A policy with an `impact` suite must also declare `regression`, the full
 backstop below: the final run no longer runs every test.
@@ -139,15 +132,17 @@ suites:
   suite cannot be the only one that proves it. Karate suites cannot declare a
   preflight: their scenarios belong to the change itself.
 
-Adding or changing a preflight keeps task receipts and voids the decision to owe
-that suite.
+Adding or changing a preflight voids the decision to owe that suite.
 
 ### Failures the base branch has too
 
 A test may fail in the final run although the change did not break it. With
 `base` declared, `mulix baseline run --checkout DIR` runs the final run's failing
-tests, through `MULIX_TESTS`, in a worktree of the change's base commit that you
-prepared, and counts how often each failed. A human may then let one through:
+tests in a worktree of the change's base commit that you prepared, and counts how
+often each failed. It names them in `MULIX_TESTS`, one per line, as the suite
+reports them. Read it to run only those tests, e.g. Surefire
+`-Dtest=Class#method`, a Vitest name filter, or the packages plus
+`go test -run '^(TestA|TestB)$'`. A command that ignores it runs whole. A human may then let one through:
 `mulix baseline waive --test SUITE:IDENTITY --issue N --reason "..."`. The final
 run passes when every failure is waived, and lists each one. Changing the
 suite's definition voids its waivers.
@@ -212,24 +207,31 @@ suites:
 Supply the reviewed JAR as an absolute `MULIX_KARATE_JAR` path. The runner
 uses Java 21+ from PATH or an absolute `MULIX_KARATE_JAVA` installation binary;
 it checks the JDK's `release` metadata without launching Java to check a
-receipt. `karate.environment` and `karate.env` are optional. List only the
+recorded run. `karate.environment` and `karate.env` are optional. List only the
 project environment variable names the test needs; provide values separately.
 Mulix owns argv, cwd and output paths for this format. It never downloads a JAR.
 
-Use `.mulix/.runtime/<change>/tests/features/task-N/` for that task's `.feature`
-entries, `features/final/` for final-only entries, and `helpers/` for reusable
+Use `.mulix/.runtime/<change>/tests/features/task-N/` for the `.feature` entries a
+task writes, `features/final/` for the change's own, and `helpers/` for reusable
 `.feature`/`.js`, optionally including `helpers/karate-config.js`. Feature
 includes can use `this:../../helpers/...` from a directly nested task entry.
 Keep reports, logs, credentials and the JAR out of `tests/`.
 
-Name a Karate test `<feature path>#<exact scenario name>` (the expanded
-Outline name), its feature path being root-relative. A task run passes
-`--test <suite>:<feature path>:<feature path>#<scenario>` for its own entries;
-final-only scenarios are named in the report's acceptance mapping. Task
-commands use only the named entries; final verification
-runs all task and final entries, not helpers as standalone cases. It also runs
-all other configured mandatory suites. Read the produced JSONL evidence; a zero
-exit on a dry run, empty scope, or skipped required scenario is not PASS.
+While building, run a feature from the same JAR, with the output in scratch:
+
+```sh
+tests=.mulix/.runtime/<change>/tests
+java -jar "$MULIX_KARATE_JAR" run --no-pom -w "$tests" -g "$tests/helpers" \
+  -f '~html,karate:jsonl' -o "$(mulix context show --field scratch-dir)/verification/karate" \
+  "$tests/features/task-N/name.feature"
+```
+
+Add `-e <environment>` when the policy sets one. Final verification runs every
+feature entry of the change, not helpers as standalone cases, and all other
+configured suites. Name a Karate test in the acceptance mapping as
+`<feature path>#<exact scenario name>` (the expanded Outline name), its feature
+path being root-relative. A zero exit on a dry run, empty scope, or skipped
+required scenario is not PASS.
 
 All suites require executed, non-skipped tests, except one that reports a
 checked `none` scope; mapped tests must be present and
@@ -241,75 +243,3 @@ scratch so it does not change source during the run. Git projects fingerprint
 tracked plus nonignored untracked files; non-Git projects scan regular files.
 Ignored application inputs and external services/dependencies are not fully
 bound: promote important inputs to tracked files and qualify externally in CI.
-
-Build a task one slice at a time: write a test, run `mulix test run --task N
---stage red --test <suite>:<file>:<identity>`, implement, then run `--stage
-green` naming that test and every test the task named before. Every test a RED
-names must fail; a GREEN names every test of its RED and of the task's previous
-GREEN, and the RED's test files may not change before it. A successful RED
-command exits zero because it observed the required failures; the receipt
-retains the subprocess's actual nonzero exit. Spec and plan definitions stay
-stable between a RED and its GREEN. A task receipt binds only the suites it ran:
-adding a suite leaves it valid, and changing one it ran needs only a new GREEN. Keep native step progress in the SDD
-ledger; only legacy `tasks.md` normalizes checkbox-status edits. A task with no
-behavior to drive red, or behavior delivered before the change was registered,
-uses `check` with a concrete `--reason`; `mulix verify` lists those tasks.
-The CLI saves task receipts only to existing state.yaml; `mulix verify` keeps
-its runs in the report's `## Quality runs` section, the latest in full and
-each earlier one on a line. Human prose cannot substitute for execution.
-
-A native change's verification maps its criteria to tests, reviews, then runs
-every suite once. The report is the native change's pinned
-`.mulix/.runtime/<change>/report.md`; a legacy change uses its existing
-`docs/changes/<change>/report.md` and runs step 5 before step 3.
-
-1. For a native change, write the acceptance mapping in the report: under
-   `## Acceptance mapping`, one ``- AC-001: `suite` `test identity` `` line
-   per acceptance criterion, `; ` between tests. Any test a suite runs may
-   prove a criterion, whether or not a task registered it.
-2. Run `mulix handoff`. It prints the mapping, marks the tests no task
-   registered and lists the tasks closed by CHECK, without running a test.
-3. Review the delivery independently on two axes, standards and spec, with
-   that list in hand.
-4. Record the verdict in the report's `mulix-review` fence, editing nothing
-   else in the report, then run `mulix review`:
-
-   ```mulix-review
-   reviewer: actual reviewer identity or review session reference
-   result: approved
-   axes:
-     standards: approved
-     spec: approved
-   blocking: []
-   deferred: []
-   ```
-
-   Blocked: `mulix state transition verify-fail`. Blocked again on a
-   re-review: mulix waits for a human's choice, recorded with
-   `mulix review --decide fix|waive --reason "..."` or `mulix amend`.
-5. Approved: run `mulix verify`. It runs every mandatory suite, whole or in
-   the scope it reports, and judges each AC by its mapped tests. A mapped test
-   that is absent or skipped fails the run, which lists its criterion, suite,
-   identity and the closest names the suite has; after correcting a wrong name,
-   run again. A retry on unchanged inputs reruns only the suites the previous run did not pass
-   and lists the reused ones; `--fresh` reruns all.
-6. Green: `mulix state transition verify-pass`. Red:
-   `mulix state transition verify-fail`.
-
-All mandatory suites and mapped cases must pass against current inputs, except
-for the failures a human waived. The
-native report records the spec and task paths and SHA-256 digests actually
-run against, the checked receipt IDs, and suite results. Editing source,
-tests, spec, policy, task definitions (including file names) or the final
-report invalidates final evidence. If finishing changes the revision after verify-pass, rerun
-`mulix verify` in the not-yet-archived archive phase before `archived`.
-Failed/incomplete retries supersede old successes. A corrective `verify-fail`
-or a new `build-complete` verification cycle invalidates old final verification;
-historical task RED/GREEN provenance remains. Correct the underlying
-failure; do not use `--force` to claim acceptance. Recovery requires an explicit
-`--reason`, records guard overrides and creates no test qualification.
-
-This is local evidence, not cryptographic attestation or proof of integration.
-Review identity is a local claim; semantic assertion quality and reviewer
-independence need human review. A writer controlling policy, adapters and all local files can forge
-claims outside this workflow's assurance boundary.

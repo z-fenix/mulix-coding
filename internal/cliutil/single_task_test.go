@@ -14,9 +14,9 @@ import (
 
 const singleTaskReport = "# Fixture review\n" + issueAcceptanceMap + "```mulix-review\nreviewer: test fixture reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n"
 
-// writeSingleTaskBuild writes the fixture's code and policy, then records
-// Task 1's RED and GREEN and its ledger line.
-func writeSingleTaskBuild(t *testing.T, root string, s flow.State) {
+// writeSingleTaskBuild writes the fixture's code and policy, then finishes
+// Task 1.
+func writeSingleTaskBuild(t *testing.T, root string) {
 	t.Helper()
 	qualityCLIFile(t, root, quality.PolicyPath, issueTaskPolicy)
 	qualityCLIFile(t, root, "go.mod", "module fixture\n\ngo 1.27.0\n")
@@ -26,8 +26,7 @@ import "testing"
 func TestValue(t *testing.T) { if Value()!=2 { t.Fatal("Value must equal two") } }
 func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must be three") } }
 `)
-	issueTaskEvidence(t, root)
-	qualityCLIFile(t, root, ".mulix/.runtime/"+s.Change+"/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n- Task 1: complete\n")
+	buildValue(t, root)
 }
 
 // A bounded change with one task publishes only its spec Issue (ADR 0010):
@@ -75,7 +74,7 @@ func TestSingleTaskPublishesOnlyTheSpecIssue(t *testing.T) {
 		t.Fatalf("there is no task Issue to publish: %v\n%s", err, out)
 	}
 
-	writeSingleTaskBuild(t, f.root, s)
+	writeSingleTaskBuild(t, f.root)
 	issues := f.remote()
 	changed := append([]fakeHostedIssue(nil), issues...)
 	changed[0].Body += "\nEdited after approval.\n"
@@ -106,7 +105,7 @@ func TestSingleTaskPublishesOnlyTheSpecIssue(t *testing.T) {
 }
 
 // Splitting a single-task change during build is a Tasks amendment that
-// plans again from the first card; the derived task's receipts retire.
+// plans again from the first card; the derived task is no longer finished.
 func TestAmendTasksReplansASingleTaskChange(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
@@ -123,7 +122,7 @@ func TestAmendTasksReplansASingleTaskChange(t *testing.T) {
 	s.ExecutionMethod, s.DesignTrack, s.SpecApproved = "", flow.TrackBounded, true
 	saveStateForTest(t, root, s)
 	qualityCommand(t, "state", "transition", "tasks-complete", "--single-task")
-	writeSingleTaskBuild(t, root, s)
+	writeSingleTaskBuild(t, root)
 
 	rejectDeliveryCommand(t, "no task order to revise", "amend", "tasks", "--reason", "split the work", "--task-order", "1,new", "--dry-run")
 	if out := qualityCommand(t, "amend", "tasks", "--reason", "split the work", "--dry-run"); !strings.Contains(out, "Replan: the spec was the one task") {
@@ -131,8 +130,8 @@ func TestAmendTasksReplansASingleTaskChange(t *testing.T) {
 	}
 	confirmAmendment(t, "tasks", "--reason", "split the work")
 	got, err := state.Load(root, s.Change)
-	if err != nil || got.Phase != flow.PhaseTasks || got.SingleTask || len(got.QualityRuns) != 0 {
-		t.Fatalf("the amendment should return to tasks without the single task or its receipts: %+v %v", got, err)
+	if err != nil || got.Phase != flow.PhaseTasks || got.SingleTask || len(got.TaskCommits) != 0 {
+		t.Fatalf("the amendment should return to tasks without the single task or its commit: %+v %v", got, err)
 	}
 
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
@@ -151,8 +150,7 @@ func TestAmendTasksReplansASingleTaskChange(t *testing.T) {
 func TestSingleTaskNeedsABoundedChangeWithoutAPlan(t *testing.T) {
 	bounded := func() flow.State {
 		s := flow.New("solo", "")
-		s.Phase, s.ArtifactLayout, s.DesignTrack = flow.PhaseTasks, flow.RuntimeIssuesLayout, flow.TrackBounded
-		s.Tracker = &tracker.ChangeBinding{Target: tracker.Target{Kind: "markdown"}}
+		s.Phase, s.DesignTrack = flow.PhaseTasks, flow.TrackBounded
 		return s
 	}
 	for _, tc := range []struct {
@@ -162,7 +160,6 @@ func TestSingleTaskNeedsABoundedChangeWithoutAPlan(t *testing.T) {
 		want  string
 	}{
 		{"another event", flow.EventBuildComplete, func(*flow.State) {}, "only for tasks-complete"},
-		{"legacy plan", flow.EventTasksComplete, func(s *flow.State) { s.ArtifactLayout, s.TasksPath = "", "docs/changes/solo/tasks.md" }, "needs a task directory"},
 		{"architectural", flow.EventTasksComplete, func(s *flow.State) { s.DesignTrack = flow.TrackArchitectural }, "the architectural track writes its task cards"},
 		{"task Issue", flow.EventTasksComplete, func(s *flow.State) { s.Tracker.Issues = map[int]tracker.IssueBinding{0: {}, 1: {}} }, "already has a task plan"},
 		{"approved cards", flow.EventTasksComplete, func(s *flow.State) {

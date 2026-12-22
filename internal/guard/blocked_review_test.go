@@ -21,7 +21,7 @@ func verifyFailResult(t *testing.T, root string, s flow.State) Result {
 // ADR 0006: verify-fail accepts a failed final run or a recorded blocked
 // two-axis review of the current content, and nothing else.
 func TestVerifyFailAcceptsCurrentBlockedReview(t *testing.T) {
-	root, s := nativeGuardFixture(t, "none")
+	root, s := buildFixture(t, "none")
 	s.Phase, s.Workflow, s.VerifyResult = flow.PhaseVerify, flow.WorkflowV2, flow.VerifyPass
 	if r := verifyFailResult(t, root, s); r.Pass || !strings.Contains(r.Next, "no blocked review of the current content") {
 		t.Fatalf("green suite without a blocked review accepted: %+v", r)
@@ -33,11 +33,15 @@ func TestVerifyFailAcceptsCurrentBlockedReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	verdict, err := quality.CurrentReviewVerdict(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 	subject, err := quality.CurrentReviewSubject(p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.ReviewBlocked = &quality.ReviewBlock{Subject: subject, Reviewer: "independent reviewer", Blocking: []string{"AC-001: value lost"}, At: time.Unix(1_800_000_000, 0).UTC()}
+	s.ReviewBlocked = &quality.ReviewBlock{Subject: subject, Verdict: verdict.Digest(), At: time.Unix(1_800_000_000, 0).UTC()}
 	if r := verifyFailResult(t, root, s); !r.Pass {
 		t.Fatalf("current blocked review refused: %+v", r)
 	}
@@ -63,7 +67,7 @@ func TestVerifyFailAcceptsCurrentBlockedReview(t *testing.T) {
 // archive for build before a human decided, also with a red final run, and
 // forcing recovery does not replace the decision.
 func TestReturnToBuildAwaitsTheDecisionOnASecondBlock(t *testing.T) {
-	root, s := nativeGuardFixture(t, "none")
+	root, s := buildFixture(t, "none")
 	s.Workflow, s.VerifyResult = flow.WorkflowV2, flow.VerifyFail
 	at := time.Unix(1_800_000_000, 0).UTC()
 	decided := func(event flow.Event) Result {

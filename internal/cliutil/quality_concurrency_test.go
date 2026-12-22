@@ -56,6 +56,8 @@ func TestQualityCLIInterruptedOrChangedExecutionNeverLeavesPass(t *testing.T) {
 			root := chdirTemp(t)
 			initMulixRoot(t, root)
 			s := setupQualityCLI(t, root, "quality")
+			buildValue(t, root)
+			qualityCommand(t, "state", "transition", "build-complete")
 			sync := t.TempDir()
 			t.Setenv("MULIX_QUALITY_SYNC", sync)
 			exe, err := os.Executable()
@@ -71,7 +73,7 @@ func TestQualityCLIInterruptedOrChangedExecutionNeverLeavesPass(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			cmd := NewRootCmd()
-			cmd.SetArgs([]string{"test", "run", "--task", "1", "--stage", "green"})
+			cmd.SetArgs([]string{"verify"})
 			done := make(chan error, 1)
 			go func() { done <- cmd.ExecuteContext(ctx) }()
 			waitQualityReady(t, sync)
@@ -79,18 +81,18 @@ func TestQualityCLIInterruptedOrChangedExecutionNeverLeavesPass(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(loaded.QualityRuns) != 1 || loaded.QualityRuns[0].Success {
+			if loaded.FinalRun == nil || loaded.FinalRun.Success {
 				t.Fatal("attempt not invalidated before process start")
 			}
 			switch scenario {
 			case "cancel":
 				cancel()
 			case "phase":
-				_, err = state.Update(context.Background(), root, s.Change, func(current *flow.State) error { current.Phase = flow.PhaseVerify; return nil }, nil)
+				_, err = state.Update(context.Background(), root, s.Change, func(current *flow.State) error { current.Phase = flow.PhaseBuild; return nil }, nil)
 			case "source":
 				qualityCLIFile(t, root, "value.go", "package fixture\n// changed during execution\n")
 			case "superseded":
-				_, err = state.Update(context.Background(), root, s.Change, func(current *flow.State) error { current.QualityRuns[0].ID = "newer-attempt"; return nil }, nil)
+				_, err = state.Update(context.Background(), root, s.Change, func(current *flow.State) error { current.FinalRun.ID = "newer-attempt"; return nil }, nil)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -110,13 +112,13 @@ func TestQualityCLIInterruptedOrChangedExecutionNeverLeavesPass(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(loaded.QualityRuns) != 1 || loaded.QualityRuns[0].Success {
-				t.Fatal("interrupted attempt left a successful receipt")
+			if loaded.FinalRun == nil || loaded.FinalRun.Success || loaded.VerifyResult == flow.VerifyPass {
+				t.Fatal("interrupted attempt left a passing final run")
 			}
-			if scenario == "cancel" && loaded.QualityRuns[0].Finished.IsZero() {
+			if scenario == "cancel" && loaded.FinalRun.Finished.IsZero() {
 				t.Fatal("cancellation prevented failure persistence")
 			}
-			if scenario == "superseded" && loaded.QualityRuns[0].ID != "newer-attempt" {
+			if scenario == "superseded" && loaded.FinalRun.ID != "newer-attempt" {
 				t.Fatal("old execution overwrote newer attempt")
 			}
 		})

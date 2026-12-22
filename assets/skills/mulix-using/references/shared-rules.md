@@ -17,7 +17,7 @@ link to this page instead of restating them.
 - A preview token that no longer matches means the content changed: show
   the fresh preview and ask again, never reuse the earlier answer.
 - Old logs, handwritten results and passing claims are not evidence: only
-  `mulix test run` and `mulix verify` record receipts.
+  `mulix verify` records a final run.
 - A constitution that is missing, empty or still the template's
   placeholders adds no rule; don't ask about it.
 
@@ -46,8 +46,8 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
   answer follows from the code, the ADRs, the constitution or an existing
   convention, take your recommendation without asking and record it as a
   ruling: under the spec's Assumptions until the spec is confirmed, then as a
-  ledger `- Ruling: <decision>; if wrong: <cost>` line (in a light change, under
-  Assumptions throughout). The spec and task confirmations and the PR's
+  `Ruling: <decision>; if wrong: <cost>` line in the message of the commit that
+  carries it (in a light change, under Assumptions throughout). The spec and task confirmations and the PR's
   Evidence show the rulings for the human to overrule; a question whose answer
   would be your recommendation wastes a stop.
 - Confirmations are explicit answers, recorded in state where the phase
@@ -75,10 +75,10 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
   stops creation.
 - Retained runtime output is only what guards and recovery read:
   `state.yaml`, `spec.md`, `issues/`, `report.md`, approved design files in
-  `specs/`, Karate sources build authors in `tests/`, and the plan's ledger
-  in `sdd/`. Keep command summaries in the ledger or report rather than in
-  new evidence files. Legacy `brainstorm/`, `verification/`, `migrations/`
-  and `_shared/` inside runtime are history, not destinations.
+  `specs/` and Karate sources build authors in `tests/`. Keep command
+  summaries in the report rather than in new evidence files. Earlier `sdd/`,
+  `brainstorm/`, `verification/`, `migrations/` and `_shared/` inside runtime
+  are history, not destinations.
 
 ## Changing approved inputs
 

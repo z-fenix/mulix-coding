@@ -55,7 +55,6 @@ func parseKarateEvents(data []byte, root string, features []string) ([]TestResul
 	pending := map[string]karateCaseEvent{}
 	helpers := map[string]int{}
 	results := map[string]TestResult{}
-	asserted := map[string]bool{}
 	var started, ended bool
 	var summary karateResultSummary
 	scan := bufio.NewScanner(bytes.NewReader(data))
@@ -129,13 +128,13 @@ func parseKarateEvents(data []byte, root string, features []string) ([]TestResul
 			} else if *sc.Passed {
 				status = "pass"
 			}
-			results[id] = TestResult{Name: id, Status: status, Assertion: status == "fail" && asserted[id]}
+			results[id] = TestResult{Name: id, Status: status}
 			if status != "skip" {
 				files[sc.Feature] = true
 			}
 			delete(pending, id)
 		case "ERROR":
-			var failure struct{ Feature, Scenario, Type string }
+			var failure struct{ Feature, Scenario string }
 			if err := json.Unmarshal(event.Data, &failure); err != nil {
 				return nil, fmt.Errorf("invalid Karate error event: %w", err)
 			}
@@ -147,8 +146,6 @@ func parseKarateEvents(data []byte, root string, features []string) ([]TestResul
 			if !open || helpers[id] != 0 {
 				return nil, fmt.Errorf("unaccounted Karate error outside a unique executing scenario")
 			}
-			prior, seen := asserted[id]
-			asserted[id] = failure.Type == "AssertionError" && (!seen || prior)
 		}
 	}
 	if err := scan.Err(); err != nil {

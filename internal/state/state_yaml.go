@@ -123,24 +123,22 @@ func marshalStateYAML(value any) ([]byte, error) {
 }
 
 func encodeStateYAML(s flow.State) ([]byte, error) {
-	if len(s.QualityRuns) == 0 {
+	if s.FinalRun == nil {
 		return marshalStateYAML(s)
 	}
 	// Build the YAML structure without raw argv or output values: the default
 	// emitter can turn leading tabs in multiline strings into invalid blocks.
-	withoutArgvAndOutput := s
-	withoutArgvAndOutput.QualityRuns = slices.Clone(s.QualityRuns)
-	for i, run := range s.QualityRuns {
-		suites := slices.Clone(run.Suites)
-		for j := range suites {
-			if len(suites[j].Command) != 0 {
-				suites[j].Command = []string{}
-			}
-			suites[j].Output = ""
+	run := *s.FinalRun
+	stripped := run
+	stripped.Suites = slices.Clone(run.Suites)
+	for i := range stripped.Suites {
+		if len(stripped.Suites[i].Command) != 0 {
+			stripped.Suites[i].Command = []string{}
 		}
-		withoutArgvAndOutput.QualityRuns[i].Suites = suites
+		stripped.Suites[i].Output = ""
 	}
-	data, err := marshalStateYAML(withoutArgvAndOutput)
+	s.FinalRun = &stripped
+	data, err := marshalStateYAML(s)
 	if err != nil {
 		return nil, err
 	}
@@ -148,32 +146,30 @@ func encodeStateYAML(s flow.State) ([]byte, error) {
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, err
 	}
-	runs := yamlMappingValue(doc.Content[0], "quality_runs")
-	if runs == nil || len(runs.Content) != len(s.QualityRuns) {
-		return nil, fmt.Errorf("could not encode quality run nodes")
+	final := yamlMappingValue(doc.Content[0], "final_run")
+	if final == nil {
+		return nil, fmt.Errorf("could not encode the final run")
 	}
-	for i, run := range s.QualityRuns {
-		suites := yamlMappingValue(runs.Content[i], "suites")
-		if suites == nil || len(suites.Content) != len(run.Suites) {
-			return nil, fmt.Errorf("could not encode quality suite nodes")
+	suites := yamlMappingValue(final, "suites")
+	if suites == nil || len(suites.Content) != len(run.Suites) {
+		return nil, fmt.Errorf("could not encode quality suite nodes")
+	}
+	for i, suite := range run.Suites {
+		node := suites.Content[i]
+		if len(suite.Command) != 0 {
+			command := yamlMappingValue(node, "command")
+			if command == nil || command.Kind != yaml.SequenceNode {
+				return nil, fmt.Errorf("could not encode quality suite command sequence")
+			}
+			command.Style = 0
+			command.Content = make([]*yaml.Node, len(suite.Command))
+			for k, arg := range suite.Command {
+				command.Content[k] = stateStringNode(arg)
+			}
 		}
-		for j, suite := range run.Suites {
-			node := suites.Content[j]
-			if len(suite.Command) != 0 {
-				command := yamlMappingValue(node, "command")
-				if command == nil || command.Kind != yaml.SequenceNode {
-					return nil, fmt.Errorf("could not encode quality suite command sequence")
-				}
-				command.Style = 0
-				command.Content = make([]*yaml.Node, len(suite.Command))
-				for k, arg := range suite.Command {
-					command.Content[k] = stateStringNode(arg)
-				}
-			}
-			if suite.Output != "" {
-				key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "output"}
-				node.Content = append(node.Content, key, stateStringNode(suite.Output))
-			}
+		if suite.Output != "" {
+			key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "output"}
+			node.Content = append(node.Content, key, stateStringNode(suite.Output))
 		}
 	}
 	return marshalStateYAML(&doc)

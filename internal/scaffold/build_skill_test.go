@@ -40,7 +40,7 @@ func TestBuildSkillKeepsMainPathShort(t *testing.T) {
 func TestBuildSkillUpdatesDocumentsBeforeItAdvances(t *testing.T) {
 	const rel = "skills/mulix-build/SKILL.md"
 	body := mulixSkillTexts(t)[rel]
-	requireSkillText(t, rel, body, "every command, field, default and term this change altered", "Fix each document it made wrong or incomplete", "`- Docs: <files, or none and why>` to the ledger")
+	requireSkillText(t, rel, body, "every command, field, default and term this change altered", "Fix each document it made wrong or incomplete", "with none to fix, say why in your report")
 	if docs, leave := strings.Index(body, "**Update the documents.**"), strings.Index(body, "`mulix state transition build-complete`"); docs < 0 || leave < docs {
 		t.Errorf("%s should update the documents before build-complete", rel)
 	}

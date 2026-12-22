@@ -62,7 +62,7 @@ type BaselineWaiver struct {
 	At     time.Time `yaml:"at" json:"at"`
 	// IssueOpenAt is when verify-pass last found Issue open; without it the
 	// waiver counts for nothing in archive. Only the change's state keeps it,
-	// never a receipt.
+	// never a run record.
 	IssueOpenAt time.Time `yaml:"issue_open_at,omitempty" json:"issue_open_at,omitzero"`
 }
 
@@ -93,9 +93,9 @@ func (w BaselineWaiver) String() string {
 }
 
 // unwaivable names why a test of the change can never be waived, or returns
-// "". A RED test fails on the base by design, so waiving one would pass
-// unfinished behavior off as an old failure.
-func unwaivable(c Contract, policy Policy, records []RunRecord, mapping []AcceptanceEntry, suite, test string) string {
+// "". The tests that prove its criteria fail on the base by design, so waiving
+// one would pass unfinished behavior off as an old failure.
+func unwaivable(policy Policy, mapping []AcceptanceEntry, suite, test string) string {
 	for _, s := range policy.Suites {
 		if s.ID == suite && s.Format == KarateFormat {
 			return "Karate scenarios belong to the change"
@@ -106,34 +106,22 @@ func unwaivable(c Contract, policy Policy, records []RunRecord, mapping []Accept
 			return "it is mapped to " + e.Criterion
 		}
 	}
-	if c.native == nil {
-		for _, tc := range c.SelectedCases(0) {
-			if tc.Suite == suite && tc.Test == test {
-				return "the plan maps it to " + tc.Criterion
-			}
-		}
-	}
-	for _, r := range records {
-		if r.Task != 0 && slices.ContainsFunc(r.Tests, func(t TestRef) bool { return t.Suite == suite && t.Test == test }) {
-			return fmt.Sprintf("Task %d registered it", r.Task)
-		}
-	}
 	return ""
 }
 
 // WithWaivers attaches the waivers the final run may pass on: those whose
 // suite is still defined as it was, for tests that are not the change's own.
-func (c Contract) WithWaivers(policy Policy, records []RunRecord, mapping []AcceptanceEntry, waivers []BaselineWaiver) Contract {
-	c.waivers = waiversInForce(c, policy, records, mapping, waivers)
+func (c Contract) WithWaivers(mapping []AcceptanceEntry, waivers []BaselineWaiver) Contract {
+	c.waivers = waiversInForce(c.Policy(), mapping, waivers)
 	return c
 }
 
-func waiversInForce(c Contract, policy Policy, records []RunRecord, mapping []AcceptanceEntry, waivers []BaselineWaiver) []BaselineWaiver {
+func waiversInForce(policy Policy, mapping []AcceptanceEntry, waivers []BaselineWaiver) []BaselineWaiver {
 	definitions := suiteDigests(policy)
 	var out []BaselineWaiver
 	for _, w := range waivers {
 		b := w.Baseline
-		if definitions[b.Suite] == b.Definition && unwaivable(c, policy, records, mapping, b.Suite, b.Test) == "" {
+		if definitions[b.Suite] == b.Definition && unwaivable(policy, mapping, b.Suite, b.Test) == "" {
 			w.IssueOpenAt = time.Time{}
 			out = append(out, w)
 		}
@@ -245,10 +233,10 @@ func waiverSummary(r RunRecord) string {
 
 // DescribeWaivers lists a change's waivers, one line each, with what the
 // latest final run made of it.
-func DescribeWaivers(root string, records []RunRecord, waivers []BaselineWaiver) []string {
+func DescribeWaivers(root string, final *RunRecord, waivers []BaselineWaiver) []string {
 	policy, err := LoadPolicy(root)
 	definitions := suiteDigests(policy)
-	final, ran := Latest(records, 0, "verify")
+	ran := final != nil
 	var out []string
 	for _, w := range waivers {
 		status := "not part of the latest final run"
@@ -271,7 +259,7 @@ func DescribeWaivers(root string, records []RunRecord, waivers []BaselineWaiver)
 // on base, the change's base commit now, must show the failure, and the change
 // must not own the test. A test that failed on an older base may pass on the
 // one merged since, and its failure is then the change's.
-func NewBaselineWaiver(c Contract, policy Policy, records []RunRecord, mapping []AcceptanceEntry, results []BaselineResult, base, test, issue, reason string) (BaselineWaiver, error) {
+func NewBaselineWaiver(policy Policy, mapping []AcceptanceEntry, results []BaselineResult, base, test, issue, reason string) (BaselineWaiver, error) {
 	suite, name, ok := strings.Cut(test, ":")
 	if !ok || suite == "" || strings.TrimSpace(name) == "" {
 		return BaselineWaiver{}, fmt.Errorf("test %q must read suite:identity, as mulix baseline run prints it", test)
@@ -288,14 +276,14 @@ func NewBaselineWaiver(c Contract, policy Policy, records []RunRecord, mapping [
 	if i >= 0 {
 		baseline = results[i]
 	}
-	if why := unwaivable(c, policy, records, mapping, suite, name); why == "" && i < 0 {
+	if why := unwaivable(policy, mapping, suite, name); why == "" && i < 0 {
 		return BaselineWaiver{}, fmt.Errorf("`%s` `%s` has no baseline record; run mulix baseline run --checkout DIR first", suite, name)
 	} else if why == "" && baseline.Commit != base {
 		return BaselineWaiver{}, fmt.Errorf("the baseline record of `%s` `%s` is from %s, but the change's base is now %s; run mulix baseline run in a worktree of that commit", suite, name, baseline.Commit, base)
 	} else if why == "" && baseline.Definition != definition {
 		return BaselineWaiver{}, fmt.Errorf("suite %s changed since the baseline record of `%s`; run mulix verify and mulix baseline run again", suite, name)
 	}
-	if why := baseline.WaiverRefusal(c, policy, records, mapping); why != "" {
+	if why := baseline.WaiverRefusal(policy, mapping); why != "" {
 		return BaselineWaiver{}, fmt.Errorf("`%s` `%s` cannot be waived: %s", suite, name, why)
 	}
 	return BaselineWaiver{Baseline: baseline, Issue: issue, Reason: reason, At: time.Now().UTC()}, nil
@@ -343,8 +331,8 @@ type BaselineRun struct {
 
 // WaiverRefusal names why a human cannot waive the test a base run observed,
 // or returns "" when that is theirs to decide.
-func (b BaselineResult) WaiverRefusal(c Contract, policy Policy, records []RunRecord, mapping []AcceptanceEntry) string {
-	if why := unwaivable(c, policy, records, mapping, b.Suite, b.Test); why != "" {
+func (b BaselineResult) WaiverRefusal(policy Policy, mapping []AcceptanceEntry) string {
+	if why := unwaivable(policy, mapping, b.Suite, b.Test); why != "" {
 		return why
 	}
 	if b.Failed == 0 {
@@ -357,13 +345,12 @@ func (b BaselineResult) WaiverRefusal(c Contract, policy Policy, records []RunRe
 // those, on the change's base commit. The caller prepares checkout, a worktree
 // of that commit with its dependencies installed, and keeps it: mulix only
 // checks that it is what it should be (ADR 0015).
-func RunBaseline(ctx context.Context, p Project, c Contract, policy Policy, records []RunRecord, checkout string, repeat int, scratch string, log io.Writer) (BaselineRun, error) {
+func RunBaseline(ctx context.Context, p Project, policy Policy, final *RunRecord, checkout string, repeat int, scratch string, log io.Writer) (BaselineRun, error) {
 	var run BaselineRun
 	if repeat < 1 || repeat > MaxBaselineRepeat {
 		return run, fmt.Errorf("--repeat must be 1..%d", MaxBaselineRepeat)
 	}
-	final, ok := Latest(records, 0, "verify")
-	if !ok || strings.HasPrefix(final.ID, "pending-") {
+	if final == nil || strings.HasPrefix(final.ID, "pending-") {
 		return run, fmt.Errorf("no finished final run to compare; run mulix verify first")
 	}
 	failing := map[string][]TestRef{}
@@ -419,7 +406,7 @@ func RunBaseline(ctx context.Context, p Project, c Contract, policy Policy, reco
 		if len(tests) == 0 {
 			continue
 		}
-		results, unusable, err := repeatTests(ctx, base, c, suite, tests, run.Commit, repeat, scratch, id, log)
+		results, unusable, err := repeatTests(ctx, base, suite, tests, run.Commit, repeat, scratch, id, log)
 		if err != nil {
 			return run, err
 		}
@@ -438,8 +425,8 @@ func RunBaseline(ctx context.Context, p Project, c Contract, policy Policy, reco
 // tests named in it, and counts how each came out. A run that gives no usable
 // result counts for nothing: unusable says how many did and why, and when all
 // did there are no results.
-func repeatTests(ctx context.Context, base Project, c Contract, suite Suite, tests []TestRef, commit string, repeat int, scratch, id string, log io.Writer) ([]BaselineResult, string, error) {
-	c.named = tests
+func repeatTests(ctx context.Context, base Project, suite Suite, tests []TestRef, commit string, repeat int, scratch, id string, log io.Writer) ([]BaselineResult, string, error) {
+	c := Contract{named: tests}
 	results := make([]BaselineResult, len(tests))
 	for i, t := range tests {
 		results[i] = BaselineResult{Suite: t.Suite, Test: t.Test, Definition: suiteDigest(suite), Commit: commit}
@@ -447,7 +434,7 @@ func repeatTests(ctx context.Context, base Project, c Contract, suite Suite, tes
 	unusable, why := 0, ""
 	for n := range repeat {
 		fmt.Fprintf(log, "baseline: suite %s, run %d of %d\n", suite.ID, n+1, repeat)
-		r := executeSuite(ctx, base, c, suite, 0, baselineStage, scratch, fmt.Sprintf("%s-%d", id, n+1), Snapshot{})
+		r := executeSuite(ctx, base, c, suite, baselineStage, scratch, fmt.Sprintf("%s-%d", id, n+1), Snapshot{})
 		if err := ctx.Err(); err != nil {
 			return nil, "", err
 		}

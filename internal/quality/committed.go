@@ -27,14 +27,14 @@ func CheckCommittedInputs(ctx context.Context, p Project, c Contract, expected S
 	if err != nil || !same {
 		return fmt.Errorf("verification must match the current committed Git revision")
 	}
-	ignored, err := ignoredGoInputs(ctx, p, c, 0)
+	ignored, err := ignoredGoInputs(ctx, p, c)
 	if err != nil {
 		return err
 	}
 	if len(ignored) > 0 {
 		return fmt.Errorf("Go input is ignored and not committed: %q", ignored[0])
 	}
-	tests, _, err := fingerprintTestPaths(p, c, 0)
+	tests, _, err := fingerprintTestPaths(p, c)
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func CheckCommittedInputs(ctx context.Context, p Project, c Contract, expected S
 	for _, path := range tests {
 		selectedTests[path], paths[path] = true, true
 	}
-	inScope := func(path string) bool { return selectedTests[path] || !excluded(p, path) }
+	inScope := func(path string) bool { return selectedTests[path] || !excluded(path) }
 	tree, err := gitread.Output(ctx, p.Root, "ls-tree", "-rz", head, "--", ".")
 	if err != nil {
 		return err
@@ -121,7 +121,7 @@ func CheckCommittedInputs(ctx context.Context, p Project, c Contract, expected S
 			return fmt.Errorf("working tree bytes differ from the committed input: %q", path)
 		}
 	}
-	live, err := ExecutionFingerprint(p, c, 0)
+	live, err := ExecutionFingerprint(p, c)
 	if err != nil {
 		return err
 	}

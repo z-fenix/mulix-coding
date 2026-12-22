@@ -137,7 +137,7 @@ func TestOwedSuiteIsPaidAfterTheMerge(t *testing.T) {
 	for _, want := range []string{
 		"- Suite legacy: owed, not run: " + owedReason + "\n",
 		"  - Preflight: [",
-		"- AC-001: pass (`unit` `fixture#TestValue`; `legacy` `old#Calendar` not run, its suite is owed, not registered by a task)\n",
+		"- AC-001: pass (`unit` `fixture#TestValue`; `legacy` `old#Calendar` not run, its suite is owed)\n",
 		"note: suite legacy did not run, so not every suite passed; the change owes it: " + owedReason,
 	} {
 		if !strings.Contains(out, want) {
@@ -268,9 +268,9 @@ func TestFailedSuiteCannotBeOwed(t *testing.T) {
 
 	// An attempt that never finished does not wash the failure away.
 	s := o.f.load()
-	failed, _ := quality.Latest(s.QualityRuns, 0, "verify")
+	failed := *s.FinalRun
 	s.SuiteFailures = quality.AddSuiteFailures(s.SuiteFailures, failed)
-	replaceRun(&s, quality.RunRecord{Schema: quality.RunRecordSchema, ID: "pending-x", Stage: "verify", Started: failed.Started})
+	s.FinalRun = &quality.RunRecord{ID: "pending-x", Started: failed.Started}
 	saveStateForTest(t, o.f.root, s)
 	o.refused(t, acceptOwed(), "in final run "+failed.ID)
 

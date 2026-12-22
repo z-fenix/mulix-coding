@@ -128,7 +128,7 @@ func withRemoteChange(cmd *cobra.Command, change string, access sessionctx.Acces
 	}
 	root := store.Root()
 	check := func(s flow.State) error {
-		if s.Change != r.Change || s.ArtifactLayout != flow.RuntimeIssuesLayout || s.Tracker == nil || s.Tracker.Target.Kind == "markdown" {
+		if s.Change != r.Change || s.Tracker == nil || s.Tracker.Target.Kind == "markdown" {
 			return fmt.Errorf("tracker commands require a change with a pinned remote tracker")
 		}
 		return use(root, s)
@@ -747,7 +747,7 @@ func verifiedTarget(ctx context.Context, s flow.State) (tracker.Target, error) {
 // checkTrackerSync is the same read-only check used by guard and by a
 // transition holding the owning change lock. It cannot be overridden.
 func checkTrackerSync(ctx context.Context, root string, s flow.State, event flow.Event) ([]verifiedTrackerSnapshot, error) {
-	if s.ArtifactLayout != flow.RuntimeIssuesLayout || s.Light() {
+	if s.Light() {
 		// A light change has no Issue to compare (ADR 0016).
 		return nil, nil
 	}
@@ -849,7 +849,7 @@ func newTrackerCloseCmd() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
 		Use: "close <spec|task-N|all>", Short: "Separately authorize closing one eligible bound Issue, or writing the archive timeline",
-		Long: "Task close requires active Build, a current GREEN/CHECK receipt and its matching ledger line. " +
+		Long: "Task close requires active Build and the task's recorded commit (mulix task done). " +
 			"Spec close requires an already archived --change. all writes an already archived --change's timeline under one token: " +
 			"a needs-triage Issue for the review's deferred findings, a Landed comment and closure for each task Issue still open, then the spec Issue's summary and closure. " +
 			"Run --dry-run, obtain authorization, then pass its token to --expect. " +
@@ -896,7 +896,7 @@ func newTrackerCloseCmd() *cobra.Command {
 					if slot == 0 {
 						fmt.Fprintln(out, "Eligibility: change already archived locally.")
 					} else {
-						fmt.Fprintf(out, "Eligibility: current %s receipt %s and matching Build ledger entry.\n", view.Stage, view.Receipt)
+						fmt.Fprintf(out, "Eligibility: finished by commit %s.\n", view.Commit)
 					}
 					fmt.Fprintf(out, "Token: %s\n", token)
 					return nil
@@ -926,7 +926,7 @@ type closureView struct {
 	Path                      string
 	Issue                     tracker.Issue
 	LocalDigest, RemoteDigest string
-	Stage, Receipt            string
+	Commit                    string
 	AmendmentEpoch            int
 }
 
@@ -944,8 +944,8 @@ func prepareClosure(ctx context.Context, root string, s flow.State, slot int) (c
 	if !b.Issues[slot].Published() {
 		return closureView{}, fmt.Errorf("%s has no verified Issue binding", tracker.SlotName(slot))
 	}
-	// Task receipts bind the entire native contract, so a task close must
-	// recheck the parent spec and every task, not merely the Issue it writes.
+	// A task is finished against the whole approved plan, so a task close
+	// rechecks the parent spec and every task, not merely the Issue it writes.
 	verified, err := verifyTrackerSnapshots(ctx, root, s, slot != 0)
 	if err != nil {
 		return closureView{}, err
@@ -959,24 +959,9 @@ func prepareClosure(ctx context.Context, root string, s flow.State, slot int) (c
 		Path: selected.doc.Path, Issue: selected.issue, LocalDigest: tracker.BodyDigest(string(selected.doc.Markdown)), RemoteDigest: b.Issues[slot].BodyDigest,
 		AmendmentEpoch: len(s.Amendments)}
 	if slot != 0 {
-		r, err := guard.ValidateTaskClosure(root, s, slot)
-		if err != nil {
+		if v.Commit, err = guard.TaskCommit(ctx, root, s, slot); err != nil {
 			return closureView{}, err
 		}
-		// A retained receipt attests to the original task and its approved
-		// predecessors, not later tasks created by a new amendment.
-		attested := verified
-		p := s.QualityProject(root)
-		if slices.Contains(p.RetainedTasks, slot) && !quality.UnderApprovedPlan(r, p.AmendedContract) {
-			attested = verified[:i+1]
-		}
-		for _, snap := range attested {
-			doc := snap.doc
-			if !slices.Contains(r.ArtifactInputs, quality.ArtifactInput{Path: doc.Path, SHA256: quality.Digest(doc.Markdown)}) {
-				return closureView{}, fmt.Errorf("task receipt does not attest to the verified %s snapshot", tracker.SlotName(doc.Number))
-			}
-		}
-		v.Stage, v.Receipt = r.Stage, r.ID
 	}
 	if err := recheckTrackerInputs(root, s, verified); err != nil {
 		return closureView{}, err

@@ -34,9 +34,9 @@ func TestArchiveFeedbackInvalidatesAnInFlightFinalRun(t *testing.T) {
 	initDeliveryGit(t, root)
 	t.Setenv("MULIX_QUALITY_SYNC", sync)
 	qualityCLIFile(t, sync, "release", "")
-	realTaskEvidence(t, root)
+	buildValue(t, root)
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: fixture reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, qualityReportPath, approvedReport)
 	qualityCommand(t, "verify")
 	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
@@ -57,7 +57,7 @@ func TestArchiveFeedbackInvalidatesAnInFlightFinalRun(t *testing.T) {
 	select {
 	case err := <-done:
 		if err == nil {
-			t.Fatal("pre-feedback final run became a successful post-feedback receipt")
+			t.Fatal("pre-feedback final run became a successful post-feedback run")
 		}
 	case <-time.After(12 * time.Second):
 		t.Fatal("final run did not exit after releasing the fixture")
@@ -66,7 +66,7 @@ func TestArchiveFeedbackInvalidatesAnInFlightFinalRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := quality.Latest(s.QualityRuns, 0, "verify"); r.Success || s.VerifyResult != flow.VerifyPending {
+	if s.FinalRun != nil && s.FinalRun.Success || s.VerifyResult != flow.VerifyPending {
 		t.Fatal("returning to the original phase revived the invalidated run")
 	}
 }
@@ -115,12 +115,8 @@ func TestArchiveFeedbackReopensImplementationWithoutTestFailure(t *testing.T) {
 	if after.Integration == nil || !after.Integration.Target.Equal(before.Integration.Target) || after.Integration.Candidate != nil || after.Integration.Request != nil {
 		t.Fatal("feedback lost its target or retained stale integration preparation")
 	}
-	oldVerify, _ := quality.Latest(before.QualityRuns, 0, "verify")
-	newVerify, _ := quality.Latest(after.QualityRuns, 0, "verify")
-	oldGreen, _ := quality.Latest(before.QualityRuns, 1, "green")
-	newGreen, _ := quality.Latest(after.QualityRuns, 1, "green")
-	if oldVerify.ID != newVerify.ID || newVerify.Success || newGreen.ID != oldGreen.ID || !newGreen.Success {
-		t.Fatal("feedback did not retire verification while retaining task provenance")
+	if after.FinalRun == nil || after.FinalRun.ID != before.FinalRun.ID || after.FinalRun.Success || len(after.TaskCommits) != 1 || after.TaskCommits[1] != before.TaskCommits[1] {
+		t.Fatal("feedback did not retire verification while keeping the finished task")
 	}
 	if !strings.Contains(trackerRead(t, state.PathFor(root, "quality")), "review requested a smaller implementation") {
 		t.Fatal("feedback did not retain the reason")

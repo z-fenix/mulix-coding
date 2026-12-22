@@ -79,7 +79,7 @@ var gatedTools = map[string]bool{"Write": true, "Edit": true}
 // state.yaml stays CLI-only; this is a Write/Edit policy, not a sandbox.
 var runtimeWritable = map[flow.Phase][]string{
 	flow.PhaseDesign: {layout.DesignDir},
-	flow.PhaseBuild:  {layout.SddDir, layout.TestsDir},
+	flow.PhaseBuild:  {layout.TestsDir},
 }
 
 // Decide applies the phase whitelist to req against root/s. root is the
@@ -100,7 +100,7 @@ func Decide(root string, s flow.State, req Request) Decision {
 	if s.Archived {
 		return Decision{Reason: "Archived changes cannot be written.", Next: "Select an unarchived change."}
 	}
-	if set := s.TaskSet(); s.ArtifactLayout == flow.RuntimeIssuesLayout && set != nil {
+	if set := s.TaskSet(); set != nil {
 		for _, task := range set.Retired {
 			if matchesSnapshotPath(root, rel, task.Path) {
 				return Decision{Reason: "A retired task document is historical and read-only.", Next: "Use an active task ID for new work."}
@@ -109,7 +109,7 @@ func Decide(root string, s flow.State, req Request) Decision {
 	}
 	// Classify published snapshots before the phase whitelist. On a
 	// case-insensitive volume even the runtime prefix can be case-aliased.
-	if s.ArtifactLayout == flow.RuntimeIssuesLayout && s.Tracker != nil {
+	if s.Tracker != nil {
 		for _, issue := range s.Tracker.Issues {
 			if issue.Published() && matchesSnapshotPath(root, rel, issue.Path) {
 				return Decision{Reason: "A published Issue snapshot is read-only to Write/Edit.", Next: "Use mulix tracker preview and separately authorized tracker apply for this bound snapshot."}
@@ -125,25 +125,12 @@ func Decide(root string, s flow.State, req Request) Decision {
 		return Decision{Allow: true}
 	}
 
-	allowed, unrestricted := allowedPrefixes(s)
-	if unrestricted {
+	// Source code and tests are written in build, and only there.
+	if s.Phase == flow.PhaseBuild {
 		return Decision{Allow: true}
 	}
-	if len(allowed) == 0 {
-		return Decision{
-			Allow:  false,
-			Reason: fmt.Sprintf("Phase %q permits no file writes.", s.Phase),
-			Next:   "Finish this phase's CLI step (e.g. `mulix state transition`) before writing files.",
-		}
-	}
-	for _, prefix := range allowed {
-		if isUnder(rel, prefix) {
-			return Decision{Allow: true}
-		}
-	}
 	return Decision{
-		Allow:  false,
-		Reason: fmt.Sprintf("Phase %q only permits writes under %s; %s is outside that.", s.Phase, strings.Join(allowed, ", "), rel),
+		Reason: fmt.Sprintf("Phase %q writes only the change's own files under %s; %s is outside that.", s.Phase, layout.ChangeRuntimeDir(s.Change), rel),
 		Next:   fmt.Sprintf("If this write is legitimate, advance out of %q via `mulix state transition` first (guards enforce readiness).", s.Phase),
 	}
 }
@@ -188,21 +175,19 @@ func decideRuntime(s flow.State, rel string) Decision {
 			Next:   "Use `mulix state set` / `mulix state transition <event>` (which runs guards) instead of editing state files by hand.",
 		}
 	}
-	if s.ArtifactLayout == flow.RuntimeIssuesLayout {
-		switch s.Phase {
-		case flow.PhaseSpecify:
-			if samePath(rel, path.Join(own, layout.RuntimeSpecFile)) {
-				return Decision{Allow: true}
-			}
-		case flow.PhaseTasks:
-			parent, name := path.Split(rel)
-			if samePath(strings.TrimSuffix(parent, "/"), path.Join(own, layout.RuntimeIssuesDir)) && name != "" && strings.HasSuffix(name, ".md") {
-				return Decision{Allow: true}
-			}
-		case flow.PhaseVerify:
-			if samePath(rel, path.Join(own, layout.RuntimeReportFile)) {
-				return Decision{Allow: true}
-			}
+	switch s.Phase {
+	case flow.PhaseSpecify:
+		if samePath(rel, path.Join(own, layout.RuntimeSpecFile)) {
+			return Decision{Allow: true}
+		}
+	case flow.PhaseTasks:
+		parent, name := path.Split(rel)
+		if samePath(strings.TrimSuffix(parent, "/"), path.Join(own, layout.RuntimeIssuesDir)) && name != "" && strings.HasSuffix(name, ".md") {
+			return Decision{Allow: true}
+		}
+	case flow.PhaseVerify:
+		if samePath(rel, path.Join(own, layout.RuntimeReportFile)) {
+			return Decision{Allow: true}
 		}
 	}
 	for _, sub := range runtimeWritable[s.Phase] {
@@ -227,7 +212,7 @@ func decideRuntime(s flow.State, rel string) Decision {
 	return Decision{
 		Allow:  false,
 		Reason: reason,
-		Next:   "Retained runtime artifacts belong to their phase: design docs under specs/ in design, execution workspaces under sdd/ in build. Query mulix context show --field scratch-dir for temporary companion, diagnostic, verification or migration output.",
+		Next:   "Retained runtime artifacts belong to their phase: design docs under specs/ in design, authored Karate tests under tests/ in build. Query mulix context show --field scratch-dir for temporary companion, diagnostic, verification or migration output.",
 	}
 }
 
@@ -254,52 +239,6 @@ func domainDocWritable(root string, s flow.State, rel string) bool {
 		}
 	}
 	return false
-}
-
-// allowedPrefixes returns the set of slash-separated, root-relative path
-// prefixes writable in s.Phase outside .mulix/.runtime/, or
-// unrestricted=true when every path is writable (the build phase: that's
-// where source code and tests actually get written).
-//
-// The spec (docs/specs/<change>/spec.md, the requirements doc) and the
-// change's process artifacts (docs/changes/<change>/tasks.md, report.md)
-// live in two separate directories, so which one is writable depends on
-// the phase: specify edits spec.md, tasks and verify write the
-// change directory. The design phase writes only under .mulix/.runtime/
-// (see runtimeWritable) — its output is the design doc, not docs/.
-func allowedPrefixes(s flow.State) (prefixes []string, unrestricted bool) {
-	if s.ArtifactLayout == flow.RuntimeIssuesLayout && s.Phase != flow.PhaseBuild {
-		return nil, false
-	}
-	switch s.Phase {
-	case flow.PhaseSpecify:
-		return []string{specDirFor(s)}, false
-	case flow.PhaseTasks, flow.PhaseVerify:
-		return []string{changeDirFor(s)}, false
-	case flow.PhaseBuild:
-		return nil, true
-	default:
-		return []string{}, false
-	}
-}
-
-// specDirFor returns the directory holding the change's spec.md,
-// preferring the state-recorded spec path (once it exists) and falling
-// back to the docs/specs/<change>/ convention before spec.md has been
-// written (relevant early in the specify phase, before spec_path is
-// recorded).
-func specDirFor(s flow.State) string {
-	if s.SpecPath != "" {
-		return path.Dir(filepath.ToSlash(s.SpecPath))
-	}
-	return layout.SpecsDir + "/" + s.Change
-}
-
-// changeDirFor returns the change's process-artifact directory,
-// docs/changes/<change>/. It's fixed by convention rather than read from
-// state, so a mis-set tasks_path can't widen what the phase may write.
-func changeDirFor(s flow.State) string {
-	return layout.ChangesDir + "/" + s.Change
 }
 
 // relativeSlash makes p relative to root (if p is absolute) and normalizes

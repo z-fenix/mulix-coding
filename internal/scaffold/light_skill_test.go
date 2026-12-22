@@ -72,11 +72,11 @@ func TestLightSpecifyLeavesWithoutAStop(t *testing.T) {
 	}
 }
 
-// A light build takes no receipts, and both build and verify stop to upgrade a
+// A light build records no tasks, and both build and verify stop to upgrade a
 // change that outgrew its conditions (AC-019).
 func TestLightBuildAndVerifyStopToUpgrade(t *testing.T) {
 	requireSkillText(t, lightPage, lightSection(t, "Build"),
-		"`tdd`", "[update the documents](../../mulix-build/SKILL.md#advance)", "the project's own test commands instead of `mulix test run`", "Dropping or weakening one", "ask the human first",
+		"`tdd`", "[update the documents](../../mulix-build/SKILL.md#advance)", "the project's own test commands", "Dropping or weakening one", "ask the human first",
 	)
 	texts := mulixSkillTexts(t)
 	requireSkillText(t, "mulix-build", texts["skills/mulix-build/SKILL.md"], "stop to [upgrade]", "as soon as it outgrows a condition")
@@ -84,18 +84,17 @@ func TestLightBuildAndVerifyStopToUpgrade(t *testing.T) {
 	requireSkillText(t, lightPage, lightSection(t, "Verify"), "If one no longer holds, [upgrade](#upgrade)")
 	requireSkillText(t, lightPage, lightSection(t, "Upgrade"),
 		"mulix amend specify --reason", "The human confirms it", "`design-skipped` or `spec-complete`",
-		"--stage check --reason \"built while the change was light", "never break working code to get a RED",
+		"mulix task done N --commit REV", "never break working code to get a RED",
 	)
 	const amendment = "skills/mulix-using/references/amendment.md"
 	requireSkillText(t, amendment, texts[amendment], "A light change can return only to `specify`", "](light.md#upgrade)")
 }
 
-// A light verify maps, reviews, then runs once; the Spec axis opens every
-// mapped test, since no RED vouches for any (AC-017).
-func TestLightVerifyReviewsEveryMappedTestThenRunsOnce(t *testing.T) {
+// A light verify maps, reviews against its conditions, then runs once.
+func TestLightVerifyReviewsTheConditionsThenRunsOnce(t *testing.T) {
 	section := lightSection(t, "Verify")
 	last := -1
-	for _, step := range []string{"Write the acceptance mapping", "Run the two-axis review", "opens **every** mapped test: does it assert the AC", "run `mulix verify` once"} {
+	for _, step := range []string{"Write the acceptance mapping", "Run the two-axis review", "checks the three conditions against the diff", "run `mulix verify` once"} {
 		at := strings.Index(section, step)
 		if at <= last {
 			t.Errorf("a light verify should reach %q after the step before it", step)

@@ -11,17 +11,18 @@
   "required_tests": {
     "all": [
       "github.com/z-fenix/mulix-coding/internal/quality#TestRunKarateValidatesStructuredScenarioEvidence",
-      "github.com/z-fenix/mulix-coding/internal/cliutil#TestQualityCLITaskReceiptLivesInStateAndRequiresCurrentInputs",
+      "github.com/z-fenix/mulix-coding/internal/guard#TestBuildCompleteNeedsACommitForEveryTask",
+      "github.com/z-fenix/mulix-coding/internal/cliutil#TestTaskDoneRecordsTheCommitThatFinishedATask",
       "github.com/z-fenix/mulix-coding/internal/cliutil#TestBoundedAutonomousChangeWaitsForTheHumanFourTimes",
       "github.com/z-fenix/mulix-coding/internal/scaffold#TestNewCreatesChangeOwnedRuntimeTests",
       "github.com/z-fenix/mulix-coding/internal/quality#TestRunRejectsFalseSuccess",
       "github.com/z-fenix/mulix-coding/internal/quality#TestRunRejectsOutputOverflowDespiteFailingMappedTest",
-      "github.com/z-fenix/mulix-coding/internal/quality#TestRunRejectsREDWithUnrelatedPackageBuildFailure",
-      "github.com/z-fenix/mulix-coding/internal/quality#TestRunActualProcessRedGreenAndVerification",
-      "github.com/z-fenix/mulix-coding/internal/quality#TestEvidenceVerificationBindsCurrentSourceAndReport",
-      "github.com/z-fenix/mulix-coding/internal/quality#TestContractRejectsIncompleteAndAmbiguousMappings",
+      "github.com/z-fenix/mulix-coding/internal/quality#TestRunRejectsUnrelatedPackageBuildFailure",
+      "github.com/z-fenix/mulix-coding/internal/quality#TestRunJudgesTheActualProcess",
+      "github.com/z-fenix/mulix-coding/internal/quality#TestVerificationBindsCurrentSourceAndReport",
+      "github.com/z-fenix/mulix-coding/internal/quality#TestCheckAcceptanceMap",
       "github.com/z-fenix/mulix-coding/internal/quality#FuzzAcceptanceBlock",
-      "github.com/z-fenix/mulix-coding/internal/cliutil#TestQualityCLIRealRedGreenVerifyAndStaleEvidence",
+      "github.com/z-fenix/mulix-coding/internal/cliutil#TestQualityCLIBuildVerifyAndStaleEvidence",
       "github.com/z-fenix/mulix-coding/internal/cliutil#TestQualityCLIInterruptedOrChangedExecutionNeverLeavesPass",
       "github.com/z-fenix/mulix-coding/internal/cliutil#TestQualityCLICancelledAfterFinalSuiteCannotPersistPass",
       "github.com/z-fenix/mulix-coding/internal/cliutil#TestQualityCLIVerificationCannotSurviveCorrectivePhaseCycle",
@@ -51,10 +52,8 @@
     {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestUpdateReview_WindowsMetadataPathIdentity", "os": ["linux", "darwin"], "reason": "native Windows path identity"},
     {"test": "github.com/z-fenix/mulix-coding/internal/fileutil#TestWriteFile_AppliesRequestedPermissions", "os": ["windows"], "reason": "Windows has no Unix permission bits"},
     {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestInit_ScriptsAreExecutable", "os": ["windows"], "reason": "Windows has no executable permission bit"},
-    {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestSessionScripts_BrainstormRejectsRelativeTempRoot", "os": ["windows"], "reason": "Unix TMPDIR semantics"},
     {"test": "github.com/z-fenix/mulix-coding/internal/cliutil#TestContextCLI_RelativeTempRootProducesNoPath", "os": ["windows"], "reason": "host expands relative temporary roots"},
     {"test": "github.com/z-fenix/mulix-coding/internal/sessionctx#TestScratchDir_RelativeTempRootIsRejected", "os": ["windows"], "reason": "host expands relative temporary roots"},
-    {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestVendorPatches_ResolveContextInsteadOfReadingActive", "os": ["linux", "darwin", "windows"], "reason": "set MULIX_SUPERPOWERS_SOURCE to matching upstream for regeneration proof"},
     {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestMattPocockSync_RegeneratesPinnedBundle", "os": ["linux", "darwin", "windows"], "reason": "set MULIX_MATTPOCOCK_SOURCE to the pinned mattpocock/skills checkout for regeneration proof"}
   ]
 }

@@ -9,7 +9,7 @@ import (
 
 func reportRun(id string, success bool, suites ...SuiteResult) RunRecord {
 	started := time.Date(2026, 12, 15, 1, 2, 3, 0, time.UTC)
-	r := RunRecord{ID: id, Stage: "verify", Started: started, Finished: started.Add(time.Minute), Success: success, Suites: suites}
+	r := RunRecord{ID: id, Started: started, Finished: started.Add(time.Minute), Success: success, Suites: suites}
 	if !success && len(suites) == 0 {
 		r.Error = "execution started\nbut has not completed"
 	}
@@ -41,8 +41,8 @@ func TestReportKeepsTheLatestRunInFull(t *testing.T) {
 		"A note written after the first run.\n",
 		reviewFence,
 		QualityRunsHeading + "\n\n" + qualityRunsIntro + "\n\n",
-		"- `old1` 2026-12-15T01:02:03Z verify: fail; 3 suite(s); failed: api, db\n",
-		"- `old2` 2026-12-15T01:02:03Z verify: fail; 0 suite(s); execution started but has not completed\n",
+		"- `old1` 2026-12-15T01:02:03Z: fail; 3 suite(s); failed: api, db\n",
+		"- `old2` 2026-12-15T01:02:03Z: fail; 0 suite(s); execution started but has not completed\n",
 		"\n### Quality run new1\n",
 	} {
 		if !strings.Contains(once, want) {
@@ -63,7 +63,7 @@ func TestReportKeepsTheLatestRunInFull(t *testing.T) {
 	reused.ReusedFrom, reused.ReusedStarted = "new1", time.Now()
 	fixed := SuiteResult{ID: "api", Passed: 3, FailedBefore: "new1"}
 	twice := string(ReportWithRun([]byte(once), reportRun("new2", true, reused, fixed)))
-	if !strings.Contains(twice, "- `new1` 2026-12-15T01:02:03Z verify: fail; 2 suite(s); failed: api\n") ||
+	if !strings.Contains(twice, "- `new1` 2026-12-15T01:02:03Z: fail; 2 suite(s); failed: api\n") ||
 		strings.Count(twice, "### Quality run ") != 1 || !strings.Contains(twice, "### Quality run new2\n") {
 		t.Fatalf("the second rewrite did not fold the first:\n%s", twice)
 	}
@@ -74,7 +74,7 @@ func TestReportKeepsTheLatestRunInFull(t *testing.T) {
 		t.Fatalf("the latest run says nothing of its suites' times:\n%s", twice)
 	}
 	third := string(ReportWithRun([]byte(twice), reportRun("new3", true, passing)))
-	if !strings.Contains(third, "- `new2` 2026-12-15T01:02:03Z verify: pass; 2 suite(s), 1 reused; unstable: api\n") {
+	if !strings.Contains(third, "- `new2` 2026-12-15T01:02:03Z: pass; 2 suite(s), 1 reused; unstable: api\n") {
 		t.Fatalf("the history line lost reuse or instability:\n%s", third)
 	}
 	// Lines come oldest first.
@@ -99,8 +99,8 @@ func TestReportHistoryCountsSuitesThatDidNotApply(t *testing.T) {
 	report = ReportWithRun(report, reportRun("new2", false, unit, refused))
 	third := string(ReportWithRun(report, reportRun("new3", true, unit)))
 	for _, want := range []string{
-		"- `new1` 2026-12-15T01:02:03Z verify: pass; 3 suite(s), 2 not applicable, 1 reused; unstable: web\n",
-		"- `new2` 2026-12-15T01:02:03Z verify: fail; 2 suite(s); failed: web\n",
+		"- `new1` 2026-12-15T01:02:03Z: pass; 3 suite(s), 2 not applicable, 1 reused; unstable: web\n",
+		"- `new2` 2026-12-15T01:02:03Z: fail; 2 suite(s); failed: web\n",
 	} {
 		if !strings.Contains(third, want) {
 			t.Fatalf("history lacks %q:\n%s", want, third)
@@ -128,20 +128,20 @@ func TestReportStartsTheSectionInAnEmptyReport(t *testing.T) {
 }
 
 // Text someone wrote inside the section stays, above it; a block without a
-// stage line folds to an unknown result; a long failure is shortened; a
+// success line folds to an unknown result; a long failure is shortened; a
 // suite with only an error counts as failed.
 func TestReportSectionKeepsForeignTextAndFoldsOddBlocks(t *testing.T) {
 	long := strings.Repeat("环境未就绪 ", 60)
 	report := "# Report\n\n" + QualityRunsHeading + "\n\nA note inside the section.\n\n### Quality run odd\n\n- Started: 2026-12-15T01:02:03Z\n- Suite db: exit 0; passed 1, failed 0, skipped 0\n  - Error: connection refused\n" +
-		Summary(RunRecord{ID: "long", Stage: "verify", Error: long})
+		Summary(RunRecord{ID: "long", Error: long})
 	got := string(ReportWithRun([]byte(report), reportRun("new", true, SuiteResult{ID: "unit", Passed: 1})))
 	if !strings.Contains(got, "A note inside the section.\n\n"+QualityRunsHeading) {
 		t.Fatalf("foreign text inside the section was dropped or not moved above it:\n%s", got)
 	}
-	if !strings.Contains(got, "- `odd` 2026-12-15T01:02:03Z ?: ?; 1 suite(s); failed: db\n") {
+	if !strings.Contains(got, "- `odd` 2026-12-15T01:02:03Z: ?; 1 suite(s); failed: db\n") {
 		t.Fatalf("the odd block did not fold:\n%s", got)
 	}
-	if !strings.Contains(got, "verify: fail; 0 suite(s); 环境未就绪") || !strings.Contains(got, "…\n") || strings.Contains(got, long) {
+	if !strings.Contains(got, ": fail; 0 suite(s); 环境未就绪") || !strings.Contains(got, "…\n") || strings.Contains(got, long) {
 		t.Fatalf("the long failure was not shortened:\n%s", got)
 	}
 }

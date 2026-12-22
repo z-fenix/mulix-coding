@@ -28,7 +28,6 @@ func TestReviewRoundsCountBlockedContent(t *testing.T) {
 		{"the same decided review again", &ReviewBlock{Subject: a, Verdict: "v", Round: 2, Decision: fix(false), At: at}, a, "v", 2, true},
 		{"unchanged after its fix round", &ReviewBlock{Subject: a, Verdict: "v", Round: 2, Decision: fix(true), At: at}, a, "v", 2, false},
 		{"still blocked after its fix round", &ReviewBlock{Subject: a, Verdict: "v", Round: 2, Decision: fix(true), At: at}, b, "w", 3, false},
-		{"a record from before mulix counted", &ReviewBlock{Subject: a, Verdict: "v", At: at}, b, "w", 2, false},
 		{"after an amendment", &ReviewBlock{Subject: a, Verdict: "v", Amended: true, At: at}, b, "w", 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,7 +50,7 @@ func TestReviewRoundsCountBlockedContent(t *testing.T) {
 }
 
 func TestReviewDecisionAnswersTheRecordedVerdict(t *testing.T) {
-	p := nativeApprovalFixture(t)
+	p := fixture(t)
 	at := time.Unix(1_800_000_000, 0).UTC()
 	put(t, p.Root, p.ReportPath, blockedTwoAxisReview)
 	v, err := CurrentReviewVerdict(p)

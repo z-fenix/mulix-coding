@@ -23,7 +23,7 @@ func TestPrepareRequiresTheCommittedRecord(t *testing.T) {
 	qualityCLIFile(t, f.root, quality.PolicyPath, issueTaskPolicy)
 	qualityCommand(t, "state", "transition", "tasks-complete", "--single-task")
 	s := f.load()
-	writeSingleTaskBuild(t, f.root, s)
+	writeSingleTaskBuild(t, f.root)
 	qualityCommand(t, "state", "transition", "build-complete")
 	qualityCLIFile(t, f.root, s.ReportPath, singleTaskReport)
 
@@ -32,7 +32,7 @@ func TestPrepareRequiresTheCommittedRecord(t *testing.T) {
 	deliveryGit(t, f.root, "commit", "-q", "--allow-empty", "-m", "base")
 	deliveryGit(t, f.root, "switch", "-qc", "feature")
 	deliveryGit(t, f.root, "add", "-A", "--", ".", ":(exclude).mulix/.runtime")
-	deliveryGit(t, f.root, "commit", "-qm", "delivery")
+	deliveryGit(t, f.root, "commit", "-q", "--allow-empty", "-m", "delivery")
 	verified := deliveryGit(t, f.root, "rev-parse", "HEAD")
 	qualityCommand(t, "verify")
 	recordFixtureReview(t)
@@ -54,8 +54,8 @@ func TestPrepareRequiresTheCommittedRecord(t *testing.T) {
 	if err == nil || !strings.Contains(out, "commit the change's record") || !strings.Contains(out, dir+"report.md") || !strings.Contains(out, dir+"spec.md") {
 		t.Fatalf("prepare should name the uncommitted record: %v\n%s", err, out)
 	}
-	if strings.Contains(out, "state.yaml") || strings.Contains(out, "/sdd/") {
-		t.Fatalf("state.yaml and the sdd/ ledger stay local:\n%s", out)
+	if strings.Contains(out, "state.yaml") {
+		t.Fatalf("state.yaml stays local:\n%s", out)
 	}
 
 	deliveryGit(t, f.root, "add", "-A", "--", ".mulix/.runtime", ":(exclude)"+dir+"state.yaml")

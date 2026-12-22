@@ -30,7 +30,7 @@ func newScopeFixture(t *testing.T) *scopeFixture {
 		t.Skip("Git is required to compare a change with its base")
 	}
 	t.Setenv("MULIX_QUALITY_PROCESS", "1")
-	f := &scopeFixture{t: t, p: nativeApprovalFixture(t), dir: t.TempDir()}
+	f := &scopeFixture{t: t, p: fixture(t), dir: t.TempDir()}
 	t.Setenv("MULIX_QUALITY_PRINT", f.dir)
 	f.setPolicy("main", "web/**", "shared")
 	put(t, f.p.Root, ".gitignore", "/.mulix/.runtime/\nignored/\n")
@@ -86,13 +86,12 @@ func (f *scopeFixture) received(suite string) string {
 	return string(data)
 }
 
-func (f *scopeFixture) final(opts RunOptions, records []RunRecord, mapped ...AcceptanceEntry) (RunRecord, error) {
+func (f *scopeFixture) final(opts RunOptions, mapped ...AcceptanceEntry) (RunRecord, error) {
 	f.t.Helper()
 	if len(mapped) == 0 {
-		mapped = []AcceptanceEntry{{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestValue"}}
+		mapped = []AcceptanceEntry{provenByUnit}
 	}
-	c := mustLoadQualityContract(f.t, f.p).ForFinal(records, mapped)
-	return RunWith(f.t.Context(), f.p, c, f.policy, 0, "verify", f.t.TempDir(), opts)
+	return finalRun(f.t, f.p, opts, mapped...)
 }
 
 func requireRunError(t *testing.T, r RunRecord, err error, want ...string) {
@@ -212,7 +211,7 @@ func TestParseResultsReadsOneScopeLine(t *testing.T) {
 // passing one; a suite that declares no impact runs whole as before.
 func TestFinalRunRecordsEachSuitesScope(t *testing.T) {
 	f := newScopeFixture(t)
-	r, err := f.final(RunOptions{}, nil)
+	r, err := f.final(RunOptions{})
 	if err != nil || !r.Success {
 		t.Fatalf("final run: %v", err)
 	}
@@ -238,14 +237,14 @@ func TestFinalRunRecordsEachSuitesScope(t *testing.T) {
 	}
 
 	f.print("web", `{"scope":"selected","reason":"web/app.ts"}`+"\n"+`{"name":"web#App","status":"pass"}`+"\n")
-	if r, err = f.final(RunOptions{}, nil); err != nil || suiteByID(t, r, "web").Scope != ScopeSelected {
+	if r, err = f.final(RunOptions{}); err != nil || suiteByID(t, r, "web").Scope != ScopeSelected {
 		t.Fatalf("selected run: %v %+v", err, r)
 	}
 	if summary = withoutTimes(Summary(r)); !strings.Contains(summary, "- Suite web: exit 0; passed 1, failed 0, skipped 0\n  - Scope: selected: web/app.ts\n") {
 		t.Fatalf("summary hides the selection:\n%s", summary)
 	}
 	f.print("web", `{"scope":"whole"}`+"\n"+`{"name":"web#App","status":"pass"}`+"\n")
-	if r, err = f.final(RunOptions{}, nil); err != nil || !strings.Contains(Summary(r), "  - Scope: whole\n") {
+	if r, err = f.final(RunOptions{}); err != nil || !strings.Contains(Summary(r), "  - Scope: whole\n") {
 		t.Fatalf("whole run: %v\n%s", err, Summary(r))
 	}
 }
@@ -276,7 +275,7 @@ func TestNotApplicableIsRefusedWhenTheChangeTouchesTheSuite(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newScopeFixture(t)
 			tc.edit(f)
-			r, err := f.final(RunOptions{}, nil)
+			r, err := f.final(RunOptions{})
 			requireRunError(t, r, err, append(tc.want, "web", "not applicable")...)
 			web := suiteByID(t, r, "web")
 			if web.passed() || strings.Contains(web.Error, "value.go") || strings.Contains(web.Error, "moved.ts") {
@@ -295,11 +294,11 @@ func TestNotApplicableIsRefusedWhenTheChangeTouchesTheSuite(t *testing.T) {
 		git(f, "commit", "-qam", "someone else's change")
 		git(f, "switch", "-q", "change")
 		put(t, f.p.Root, "ignored/web.ts", "build output\n")
-		if r, err := f.final(RunOptions{}, nil); err != nil || !r.Success {
+		if r, err := f.final(RunOptions{}); err != nil || !r.Success {
 			t.Fatalf("before merging main: %v", err)
 		}
 		git(f, "merge", "-q", "--no-edit", "main")
-		if r, err := f.final(RunOptions{}, nil); err != nil || !r.Success {
+		if r, err := f.final(RunOptions{}); err != nil || !r.Success {
 			t.Fatalf("after merging main: %v", err)
 		}
 	})
@@ -329,83 +328,57 @@ func TestImpactSuiteMustReportItsScope(t *testing.T) {
 			f := newScopeFixture(t)
 			f.print("unit", tc.unit)
 			f.print("web", tc.web)
-			r, err := f.final(RunOptions{}, nil)
+			r, err := f.final(RunOptions{})
 			requireRunError(t, r, err, tc.want)
 		})
 	}
 	t.Run("none with a failing exit", func(t *testing.T) {
 		f := newScopeFixture(t)
 		t.Setenv("MULIX_QUALITY_PRINT_EXIT", "web")
-		r, err := f.final(RunOptions{}, nil)
+		r, err := f.final(RunOptions{})
 		requireRunError(t, r, err, "suite web failed (exit 3)")
 	})
 }
 
-// The final run hands a selected suite the tests the change names there, and
-// each must run: a criterion mapped to an existing test needs its result.
+// The final run hands a suite that selects by impact the tests the mapping
+// names there, and each must run.
 func TestFinalRunIncludesTheChangesTests(t *testing.T) {
 	const app, page = `{"name":"web#App","status":"pass"}` + "\n", `{"name":"web#Page","status":"pass"}` + "\n"
 	const selected = `{"scope":"selected","reason":"named tests"}` + "\n"
 	f := newScopeFixture(t)
 	t.Setenv(IncludeTestsEnv, "stale\nfrom the caller")
-	task := RunRecord{Task: 1, Stage: "green", Success: true, Tests: []TestRef{
-		{Suite: "web", Test: "web#App", File: "web/app.ts"}, {Suite: "unit", Test: "fixture#TestValue", File: "value_test.go"}}}
-	mapping := []AcceptanceEntry{{Criterion: "AC-001", Suite: "web", Test: "web#Page"}, {Criterion: "AC-001", Suite: "web", Test: "web#App"}}
+	mapping := []AcceptanceEntry{{Criterion: "AC-001", Suite: "web", Test: "web#Page"}, provenByUnit, provenByWeb}
 
 	f.print("web", selected+app+page)
-	r, err := f.final(RunOptions{}, []RunRecord{task}, mapping...)
+	r, err := f.final(RunOptions{}, mapping...)
 	if err != nil || !r.Success {
 		t.Fatalf("final run: %v", err)
 	}
-	if got := f.received("web"); got != "tests=false \ninclude=true web#App\nweb#Page" {
+	if got := f.received("web"); got != "tests=false \ninclude=true web#Page\nweb#App" {
 		t.Fatalf("web received %q", got)
 	}
 	if got := f.received("unit"); got != "tests=false \ninclude=false " {
 		t.Fatalf("unit, which runs whole, received %q", got)
 	}
 	if len(r.Tests) != 2 || !strings.Contains(Summary(r), "- Named tests: 2 in 1 suite(s), included through MULIX_INCLUDE_TESTS\n") {
-		t.Fatalf("the receipt does not name the included tests: %+v\n%s", r.Tests, Summary(r))
+		t.Fatalf("the record does not name the included tests: %+v\n%s", r.Tests, Summary(r))
 	}
 
 	// Absent or skipped, whatever the criterion's other tests did.
 	f.print("web", selected+page)
-	r, err = f.final(RunOptions{}, []RunRecord{task}, mapping...)
+	r, err = f.final(RunOptions{}, mapping...)
 	requireRunError(t, r, err, "did not run: AC-001 `web` `web#App` (absent)")
 	f.print("web", selected+page+`{"name":"web#App","status":"skip"}`+"\n")
-	r, err = f.final(RunOptions{}, []RunRecord{task}, mapping...)
+	r, err = f.final(RunOptions{}, mapping...)
 	requireRunError(t, r, err, "`web` `web#App` (skipped)")
 	f.print("web", notWeb)
-	r, err = f.final(RunOptions{}, []RunRecord{task}, AcceptanceEntry{Criterion: "AC-001", Suite: "unit", Test: "fixture#TestValue"})
-	requireRunError(t, r, err, "did not run: `web` `web#App` (absent)")
+	r, err = f.final(RunOptions{}, provenByUnit, provenByWeb)
+	requireRunError(t, r, err, "did not run: AC-001 `web` `web#App` (absent)")
 
 	// With no named test there the variable is set, and empty.
 	f.received("web")
-	if _, err = f.final(RunOptions{}, nil); err != nil || f.received("web") != "tests=false \ninclude=true " {
+	if _, err = f.final(RunOptions{}); err != nil || f.received("web") != "tests=false \ninclude=true " {
 		t.Fatalf("a suite without named tests: %v", err)
-	}
-}
-
-func TestTaskRunsNeedNoScope(t *testing.T) {
-	const app = `{"name":"web#App","status":"pass"}` + "\n"
-	f := newScopeFixture(t)
-	put(t, f.p.Root, "web/app.ts", "export const app = 2\n")
-	for name, out := range map[string]string{"without a scope line": app, "with one": `{"scope":"selected","reason":"named"}` + "\n" + app} {
-		t.Run(name, func(t *testing.T) {
-			f.print("web", out)
-			c := mustLoadQualityContract(t, f.p)
-			ref := TestRef{Suite: "web", Test: "web#App", File: "web/app.ts"}
-			run, err := c.ForRun(f.p, 1, "green", []TestRef{ref}, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			r, err := Run(t.Context(), f.p, run, f.policy, 1, "green", t.TempDir())
-			if err != nil || suiteByID(t, r, "web").Scope != "" || r.Base != "" {
-				t.Fatalf("task run: %v %+v", err, r)
-			}
-			if got := f.received("web"); got != "tests=true web#App\ninclude=false " {
-				t.Fatalf("web received %q", got)
-			}
-		})
 	}
 }
 
@@ -416,11 +389,11 @@ func TestRetryReusesScopedSuites(t *testing.T) {
 	failedUnit := strings.Replace(wholeUnit, "pass", "skip", 1)
 	f := newScopeFixture(t)
 	f.print("unit", failedUnit)
-	first, err := f.final(RunOptions{}, nil)
+	first, err := f.final(RunOptions{})
 	requireRunError(t, first, err, "unit")
 	f.received("web")
 	f.print("unit", wholeUnit)
-	second, err := f.final(RunOptions{Previous: &first}, nil)
+	second, err := f.final(RunOptions{Previous: &first})
 	if err != nil || f.received("web") != "" {
 		t.Fatalf("the retry ran web again: %v", err)
 	}
@@ -433,16 +406,16 @@ func TestRetryReusesScopedSuites(t *testing.T) {
 
 	f.print("unit", failedUnit)
 	f.print("web", web)
-	first, _ = f.final(RunOptions{}, nil)
+	first, _ = f.final(RunOptions{})
 	f.received("web")
-	second, _ = f.final(RunOptions{Previous: &first}, nil)
+	second, _ = f.final(RunOptions{Previous: &first})
 	if f.received("web") != "" || !strings.Contains(Summary(second), "(reused from run "+first.ID) || !strings.Contains(Summary(second), "  - Scope: selected: web/\n") {
 		t.Fatalf("the retry did not carry the selection over:\n%s", Summary(second))
 	}
 	// The mapping now names a test the earlier selection left out.
 	f.print("unit", wholeUnit)
 	f.print("web", web+`{"name":"web#Page","status":"pass"}`+"\n")
-	third, err := f.final(RunOptions{Previous: &first}, nil, AcceptanceEntry{Criterion: "AC-001", Suite: "web", Test: "web#Page"})
+	third, err := f.final(RunOptions{Previous: &first}, AcceptanceEntry{Criterion: "AC-001", Suite: "web", Test: "web#Page"})
 	if err != nil || len(ReusedSuites(third)) != 0 || f.received("web") == "" {
 		t.Fatalf("the retry reused a selection without the mapped test: %v %v", err, ReusedSuites(third))
 	}
@@ -451,7 +424,7 @@ func TestRetryReusesScopedSuites(t *testing.T) {
 func TestFinalRunNeedsAReadableBase(t *testing.T) {
 	f := newScopeFixture(t)
 	f.setPolicy("origin/gone", "web/**")
-	r, err := f.final(RunOptions{}, nil)
+	r, err := f.final(RunOptions{})
 	requireRunError(t, r, err, `base "origin/gone"`, "fetch")
 	if len(r.Suites) != 0 {
 		t.Fatalf("suites ran without a base: %+v", r.Suites)
@@ -468,24 +441,10 @@ func TestFinalRunNeedsAReadableBase(t *testing.T) {
 	}
 }
 
-// A plan that declares its tests has no registered ones: its cases are what
-// a selected suite must include.
-func TestLegacyFinalRunIncludesDeclaredCases(t *testing.T) {
-	c := Contract{Cases: []Case{{ID: "TC-001", Task: 1, Suite: "web", Test: "web#App"}, {ID: "TC-002", Task: 1, Suite: "unit", Test: "fixture#TestValue"}}}
-	s := Suite{ID: "web", Format: "json", Impact: &Impact{Paths: []string{"web/**"}}}
-	env, err := suiteEnv([]string{"PATH=/bin", IncludeTestsEnv + "=stale"}, c, s, 0, "verify")
-	if err != nil || !slices.Equal(env, []string{"PATH=/bin", IncludeTestsEnv + "=web#App"}) {
-		t.Fatalf("env = %q, %v", env, err)
-	}
-	if c.ForFinal(nil, nil).included != nil {
-		t.Fatal("a legacy contract registered tests")
-	}
-}
-
-// The receipt itself must be consistent: an edited one is not evidence.
-func TestScopedReceiptsAreJudgedAgain(t *testing.T) {
+// The record itself must be consistent: an edited one is not evidence.
+func TestScopedRecordsAreJudgedAgain(t *testing.T) {
 	f := newScopeFixture(t)
-	r, err := f.final(RunOptions{}, nil)
+	r, err := f.final(RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

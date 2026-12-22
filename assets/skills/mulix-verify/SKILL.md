@@ -8,10 +8,9 @@ description: Use when the active change is in the verify phase, or archive evide
 The [shared rules](../mulix-using/references/shared-rules.md) apply throughout
 (including [evidence before claims](../mulix-using/references/shared-rules.md#evidence-before-claims)).
 
-Read the spec, the approved task files, the owning ledger and
-`.mulix/memory/constitution.md`, then run `mulix handoff`: a blocked review
-it lists makes this a re-review. A change with `light: true` has no task
-receipts and may have to stop and upgrade: follow
+Read the spec, the approved task files and `.mulix/memory/constitution.md`,
+then run `mulix handoff`: a blocked review it lists makes this a re-review. A
+change with `light: true` may have to stop and upgrade: follow
 [light changes](../mulix-using/references/light.md#verify) along with this page.
 
 ## Map the acceptance criteria
@@ -23,11 +22,9 @@ additional gate, run its procedure and record its inputs and actual results.
 
 Write the acceptance mapping in `report_path`: under `## Acceptance mapping`,
 one ``- AC-001: `suite` `test identity` `` line per acceptance criterion, `; `
-between tests. Map any test a suite runs; copy its identity from a receipt or
-the suite's own output. Run `mulix handoff` again: it lists the mapping, marks
-each test no task registered, and lists the tasks closed by CHECK. The mapping
-is ready when no `report:` note is left. No suite runs before the review, except
-for a [plan that declares its tests](references/runs.md).
+between tests. Map any test a suite runs; copy its identity from the suite's own
+output. Run `mulix handoff` again: the mapping is ready when no `report:` note is
+left. No suite runs before the review.
 
 ## Review once, on two axes
 
@@ -38,17 +35,17 @@ for a [plan that declares its tests](references/runs.md).
    outside this change, stop and ask; never stage, commit, stash or switch.
 3. Give each axis a fresh subagent that reviews directly: its own axis, no
    `two-axis-review` call, no further agents. Without subagents, run the axes
-   one after the other here. Spec gets the mapping and the CHECK tasks as
-   `mulix handoff` lists them, and judges what the runner cannot: whether each
-   test asserts its AC, above all one marked `not registered by a task`;
-   missing, wrong or extra behavior; whether each CHECK reason and ledger
-   ruling holds.
+   one after the other here. Spec gets the mapping as `mulix handoff` lists it
+   and judges what the runner cannot. It opens **every** mapped test: does it
+   assert its AC, and would it fail without the behavior? It looks for missing,
+   wrong or extra behavior, and whether each `Ruling:` line in the change's
+   commits holds.
    **Re-review:** give both axes the handoff's blocking findings, or a red
    final run's failing suites, and the diff since the revision that block or
    run recorded; they confirm each resolved and review only that increment.
 4. Classify each finding after you open its citation:
    [review verdict](references/review-verdict.md). Edit `report_path`
-   only inside the `mulix-review` fence; any other edit stales the receipt.
+   only inside the `mulix-review` fence; any other edit makes an existing final run stale.
 
    ```mulix-review
    reviewer: both review session references
