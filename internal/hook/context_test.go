@@ -33,7 +33,7 @@ func TestDecideContext_WindowsAliasesAndCaseUseSamePolicy(t *testing.T) {
 	}
 	s.Phase = flow.PhaseSpecify
 	r.Phase = s.Phase
-	d := DecideContext(root, r, Request{ToolName: "Write", ToolInput: ToolInput{FilePath: filepath.Join(raw, "docs", "specs", "X", "spec.md")}})
+	d := DecideContext(root, r, Request{ToolName: "Write", ToolInput: ToolInput{FilePath: filepath.Join(raw, ".mulix", ".runtime", "X", "spec.md")}})
 	if !d.Allow {
 		t.Fatalf("own spec through root alias denied: %+v", d)
 	}

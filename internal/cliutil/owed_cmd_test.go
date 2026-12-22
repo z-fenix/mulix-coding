@@ -2,6 +2,7 @@ package cliutil
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,7 +89,13 @@ func (m mergedChange) sessionStart(t *testing.T) string {
 	if err := runSessionStart(t.Context(), m.f.root, "", payload, &out, &diagnostics); err != nil {
 		t.Fatal(err)
 	}
-	return out.String()
+	var printed struct {
+		HookSpecificOutput struct{ AdditionalContext string }
+	}
+	if err := json.Unmarshal(out.Bytes(), &printed); err != nil {
+		t.Fatalf("session start printed %q: %v", out.String(), err)
+	}
+	return printed.HookSpecificOutput.AdditionalContext
 }
 
 const owedReason = "this machine has no stack"

@@ -137,7 +137,7 @@ func TestFailureOfEverySuiteMayBeWaived(t *testing.T) {
 // command removed the archived change's worktree and branch (AC-025, AC-026).
 func TestMergedChangeIsShownEverywhereUntilItIsCleanedUp(t *testing.T) {
 	m := mergedChangeIn(t, "", true)
-	tree, id := deliveryGit(t, m.f.root, "rev-parse", "--show-toplevel"), m.f.s.Change
+	tree, id := filepath.FromSlash(deliveryGit(t, m.f.root, "rev-parse", "--show-toplevel")), m.f.s.Change
 	branch := deliveryGit(t, tree, "branch", "--show-current")
 	first, _, _ := strings.Cut(deliveryGit(t, tree, "worktree", "list", "--porcelain"), "\n")
 	root := strings.TrimPrefix(first, "worktree ")
