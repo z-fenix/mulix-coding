@@ -366,6 +366,54 @@ func TestWorktreesListsEveryCheckoutOfTheRepository(t *testing.T) {
 	}
 }
 
+// Git lists a submodule's main checkout by its repository under the
+// superproject's .git/modules; what reads it there would miss it.
+func TestWorktreesNamesTheMainCheckoutOfASubmodule(t *testing.T) {
+	root, _ := gitWorktree(t)
+	super := filepath.Dir(root)
+	fixtureGit(t, super, "init", "-q", "-b", "main")
+	fixtureGit(t, super, "submodule", "--quiet", "add", "--name", "app", "https://example.invalid/app.git", "./"+filepath.Base(root))
+	fixtureGit(t, super, "submodule", "--quiet", "absorbgitdirs")
+	if info, err := os.Stat(filepath.Join(super, ".git", "modules", "app")); err != nil || !info.IsDir() {
+		t.Fatalf("the fixture is no submodule: %v", err)
+	}
+	other := filepath.Join(t.TempDir(), "other tree")
+	fixtureGit(t, root, "worktree", "add", "-q", "--detach", other)
+	for _, dir := range []string{root, other} {
+		tops, err := gitread.Worktrees(t.Context(), dir)
+		if err != nil || len(tops) != 2 {
+			t.Fatalf("Worktrees(%s) = %q, %v; want both checkouts", dir, tops, err)
+		}
+		for i, want := range []string{root, other} {
+			a, errA := os.Stat(tops[i])
+			b, errB := os.Stat(want)
+			if errA != nil || errB != nil || !os.SameFile(a, b) {
+				t.Errorf("from %s, worktree %d = %q, want %q", dir, i, tops[i], want)
+			}
+		}
+	}
+}
+
+// A bare repository has no main checkout; it stays listed itself.
+func TestWorktreesKeepsABareRepository(t *testing.T) {
+	root, _ := gitWorktree(t)
+	bare, tree := filepath.Join(t.TempDir(), "bare.git"), filepath.Join(t.TempDir(), "tree")
+	if err := os.Rename(filepath.Join(root, ".git"), bare); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, bare, "config", "core.bare", "true")
+	fixtureGit(t, bare, "worktree", "add", "-q", "--detach", tree)
+	tops, err := gitread.Worktrees(t.Context(), tree)
+	if err != nil || len(tops) != 2 {
+		t.Fatalf("Worktrees = %q, %v; want the repository and its worktree", tops, err)
+	}
+	a, errA := os.Stat(tops[0])
+	b, errB := os.Stat(bare)
+	if errA != nil || errB != nil || !os.SameFile(a, b) {
+		t.Errorf("first = %q, want %q", tops[0], bare)
+	}
+}
+
 func TestUncommittedListsTheWholeWorktree(t *testing.T) {
 	root, _ := gitWorktree(t)
 	write := func(rel, data string) {

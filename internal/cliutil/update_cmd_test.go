@@ -105,6 +105,28 @@ func TestUpdateWaitsForOpenV2ChangesInEveryWorktree(t *testing.T) {
 	}
 }
 
+// A submodule's main checkout counts too, from itself and from a worktree.
+func TestUpdateWaitsForOpenV2ChangesInASubmodule(t *testing.T) {
+	root := chdirTemp(t)
+	qualityCommand(t, "_setup", "--host", "claude", "--tracker", "markdown")
+	deliveryGit(t, root, "init", "-q", "-b", "main")
+	deliveryGit(t, root, "config", "core.autocrlf", "false")
+	deliveryGit(t, root, "add", "-A")
+	deliveryGit(t, root, "commit", "-qm", "project")
+	asSubmodule(t, root)
+	other := filepath.Join(t.TempDir(), "other")
+	deliveryGit(t, root, "worktree", "add", "-q", "--detach", other)
+	writeTestFile(t, state.PathFor(root, "2026-12-01-open"), "schema: mulix.state.v2\nworkflow: v2\nchange: 2026-12-01-open\nphase: archive\narchived: false\n")
+	for _, dir := range []string{root, other} {
+		if err := os.Chdir(dir); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := runPresetCLI(t, "update"); err == nil || !strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), "2026-12-01-open in ") {
+			t.Errorf("update in %s ignored the main checkout's open v2 change: %v\n%s", dir, err, out)
+		}
+	}
+}
+
 func cliConflictFixture(t *testing.T) (string, string, string) {
 	t.Helper()
 	dir := chdirTemp(t)

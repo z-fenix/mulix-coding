@@ -136,11 +136,20 @@ func TestFailureOfEverySuiteMayBeWaived(t *testing.T) {
 // show in any of them, at session start and in mulix status, until one
 // command removed the archived change's worktree and branch (AC-025, AC-026).
 func TestMergedChangeIsShownEverywhereUntilItIsCleanedUp(t *testing.T) {
-	m := mergedChangeIn(t, "", true)
+	for _, of := range []string{"worktree", "submodule"} {
+		t.Run(of, func(t *testing.T) { mergedChangeIsShownUntilItIsCleanedUp(t, of) })
+	}
+}
+
+func mergedChangeIsShownUntilItIsCleanedUp(t *testing.T, of string) {
+	m := mergedChangeIn(t, "", of)
 	tree, id := filepath.FromSlash(deliveryGit(t, m.f.root, "rev-parse", "--show-toplevel")), m.f.s.Change
 	branch := deliveryGit(t, tree, "branch", "--show-current")
 	first, _, _ := strings.Cut(deliveryGit(t, tree, "worktree", "list", "--porcelain"), "\n")
 	root := strings.TrimPrefix(first, "worktree ")
+	if of == "submodule" {
+		root = deliveryGit(t, deliveryGit(t, tree, "config", "core.worktree"), "rev-parse", "--show-toplevel")
+	}
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}

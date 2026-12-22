@@ -210,6 +210,16 @@ class VerifyStatsTest(unittest.TestCase):
         repo.merge("change-a", 2, (CURRENT + BLOCKED).replace("\n", "\r\n"))
         self.assertLines(self.count(repo.root, "--no-prs"), "their causes change 1, environment 1", "blocked verdicts merged 1 with 2 finding(s)", "suite api median 61.5s, longest 61.5s, 1 run(s)")
 
+    def test_reads_the_states_in_a_submodules_main_checkout(self):
+        repo = Repository(self.root, "shop")
+        repo.git("init", "-q", "--separate-git-dir", str(self.root / "modules"))
+        repo.git("config", "core.worktree", str(repo.root))
+        repo.merge("change-open", 3, CURRENT, state="archived: false\n")
+        tree = self.root / "tree"
+        repo.git("worktree", "add", "-q", "--detach", str(tree))
+        for checkout in (repo.root, tree):
+            self.assertLines(self.count(checkout, "--branch", "main", "--no-prs"), "owed suites 1: open 1")
+
     def test_counts_code_prs_without_a_report_across_repositories(self):
         shop, web = Repository(self.root, "shop"), Repository(self.root, "web")
         merged = shop.merge("change-a", 2, CURRENT, value="package shop\n")
