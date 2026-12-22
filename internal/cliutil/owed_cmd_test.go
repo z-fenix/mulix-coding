@@ -137,7 +137,7 @@ func TestOwedSuiteIsPaidAfterTheMerge(t *testing.T) {
 	for _, want := range []string{
 		"- Suite legacy: owed, not run: " + owedReason + "\n",
 		"  - Preflight: [",
-		"- AC-001: pass (`unit` `fixture#TestValue`; `legacy` `old#Calendar` not run, its suite is owed, not registered by a task)\n",
+		"- AC-001: pass (`unit` `fixture#TestValue`; `legacy` `old#Calendar` not run, its suite is owed)\n",
 		"note: suite legacy did not run, so not every suite passed; the change owes it: " + owedReason,
 	} {
 		if !strings.Contains(out, want) {

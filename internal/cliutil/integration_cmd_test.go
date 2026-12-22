@@ -81,10 +81,16 @@ func commitAndPrepareDelivery(t *testing.T, root string) {
 	t.Helper()
 	commitFixture(t, root, "finishing")
 	qualityCommand(t, "verify")
+	commitRecord(t, root)
+	qualityCommand(t, "integration", "prepare")
+}
+
+// commitRecord commits the change's record, which verify last wrote to.
+func commitRecord(t *testing.T, root string) {
+	t.Helper()
 	record := ".mulix/.runtime/quality/"
 	deliveryGit(t, root, "add", "--force", "--", record+"spec.md", record+"issues", record+"report.md")
 	deliveryGit(t, root, "commit", "-qm", "the change's record")
-	qualityCommand(t, "integration", "prepare")
 }
 
 func TestIntegrationRejectsIgnoredGoInputsNeededByVerifiedCandidate(t *testing.T) {
@@ -97,7 +103,8 @@ func TestIntegrationRejectsIgnoredGoInputsNeededByVerifiedCandidate(t *testing.T
 	deliveryGit(t, root, "commit", "-qm", "candidate without its generated input")
 	qualityCommand(t, "verify")
 	recordFixtureReview(t)
-	rejectDeliveryCommand(t, "not committed", "integration", "prepare")
+	commitRecord(t, root)
+	rejectDeliveryCommand(t, "generated.go", "integration", "prepare")
 	if err := os.Remove("generated.go"); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +113,7 @@ func TestIntegrationRejectsIgnoredGoInputsNeededByVerifiedCandidate(t *testing.T
 	deliveryGit(t, root, "add", "-f", "--", "generated.go")
 	deliveryGit(t, root, "commit", "-qm", "record the generated input used by the suite")
 	qualityCommand(t, "verify")
+	commitRecord(t, root)
 	qualityCommand(t, "integration", "prepare")
 }
 
@@ -135,6 +143,7 @@ func TestIntegrationPreparationAndFastForwardArchive(t *testing.T) {
 	commitFixture(t, root, "finishing")
 	rejectDeliveryCommand(t, "verification", "integration", "prepare")
 	qualityCommand(t, "verify")
+	commitRecord(t, root)
 	qualityCommand(t, "integration", "prepare")
 	qualityCommand(t, "state", "set", "archive_confirmation", "confirmed")
 	deliveryGit(t, root, "branch", "wrong-target")

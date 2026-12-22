@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -71,12 +72,26 @@ func TestBuildCompleteNeedsACommitForEveryTask(t *testing.T) {
 	}
 }
 
-// A light change has no task to record: its spec is the work, and verify reads
-// the delivered content (ADR 0016).
+// A light change has no task to record, but its spec keeps the light shape:
+// a sixth criterion makes it bounded or architectural (ADR 0016).
 func TestALightChangeLeavesBuildWithoutTaskCommits(t *testing.T) {
-	s := flow.New("words", "").AsLight()
-	if r := checkTasksCommitted(t.TempDir(), s); !r.Pass {
+	root, s := buildFixture(t)
+	s = s.AsLight()
+	spec := func(criteria int) string {
+		var out strings.Builder
+		out.WriteString("# Spec: words\n\n## Problem Statement\n\nWords are wrong.\n\n## Acceptance criteria\n\n")
+		for i := range criteria {
+			fmt.Fprintf(&out, "- **AC-%03d** Word %d reads right.\n", i+1, i+1)
+		}
+		return out.String() + "\n## Testing Decisions\n\n- **words**: reads them.\n\n## Assumptions\n\n- **Classification**: light.\n"
+	}
+	writeFile(t, root, s.SpecPath, spec(quality.MaxLightCriteria))
+	if r := checkTasksCommitted(root, s); !r.Pass {
 		t.Fatalf("a light change needs no task commit: %+v", r)
+	}
+	writeFile(t, root, s.SpecPath, spec(quality.MaxLightCriteria+1))
+	if r := checkTasksCommitted(root, s); r.Pass || !strings.Contains(r.Next, "at most 5 acceptance criteria") {
+		t.Fatalf("a spec that is no longer light left build: %+v", r)
 	}
 }
 
