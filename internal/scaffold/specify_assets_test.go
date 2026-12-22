@@ -20,12 +20,12 @@ func TestSpecTemplateUsesMattSpecSections(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Templates follow the checkout's line endings (CRLF on Windows).
-	v2 := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	if !strings.HasPrefix(v2, "# Spec: ") {
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	if !strings.HasPrefix(text, "# Spec: ") {
 		t.Error("the spec template should open with its `# Spec: ` Issue title")
 	}
 	var headings []string
-	for line := range strings.SplitSeq(v2, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if h, ok := strings.CutPrefix(line, "## "); ok {
 			headings = append(headings, h)
 		}
@@ -33,23 +33,23 @@ func TestSpecTemplateUsesMattSpecSections(t *testing.T) {
 	if !slices.Equal(headings, quality.SpecSections) {
 		t.Errorf("spec template sections = %q, want %q", headings, quality.SpecSections)
 	}
-	if !regexp.MustCompile(`(?m)^- \*\*AC-001\*\* \(US 1\) `).MatchString(v2) {
+	if !regexp.MustCompile(`(?m)^- \*\*AC-001\*\* \(US 1\) `).MatchString(text) {
 		t.Error("the spec template should show an acceptance criterion hung on a user story")
 	}
 	for _, stale := range []string{"mulix-acceptance", "<!--", "FR-001", "Clarifications"} {
-		if strings.Contains(v2, stale) {
+		if strings.Contains(text, stale) {
 			t.Errorf("the spec template should not carry %q", stale)
 		}
 	}
-	if _, notes, _ := strings.Cut(v2, "\n## Further Notes\n"); !strings.Contains(notes, "### Assumptions") || !strings.Contains(notes, "**Classification**") {
-		t.Error("the spec template records the classification under Further Notes' Assumptions")
+	if _, notes, _ := strings.Cut(text, "\n## Further Notes\n"); !strings.Contains(notes, "### Assumptions") || strings.Contains(text, "Classification") {
+		t.Error("the spec template records rulings under Further Notes' Assumptions, and no class")
 	}
-	if _, err := fs.Stat(assets.Templates, "templates/v1"); err == nil {
-		t.Error("the retired workflow v1 templates should no longer ship (ADR 0007)")
+	if _, err := fs.Stat(assets.Templates, "templates/light-spec-template.md"); err == nil {
+		t.Error("every change writes the same spec")
 	}
 }
 
-func TestSpecifySkillKeepsV2MainPathShort(t *testing.T) {
+func TestSpecifySkillKeepsItsMainPathShort(t *testing.T) {
 	body, err := fs.ReadFile(assets.Skills, "skills/mulix-specify/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestSpecifySkillKeepsV2MainPathShort(t *testing.T) {
 	}
 	// Questions are for product decisions; Mulix's bookkeeping is decided and
 	// listed under Assumptions for the one spec confirmation (#57).
-	for _, want := range []string{"`grilling`", "`domain-modeling`", "spec_approved", "design-skipped", "Testing Decisions", "references/remote.md", "only about the\n  product", "never ask it as a question", "under Assumptions", "Reproduce a reported defect", "`diagnosing-bugs`"} {
+	for _, want := range []string{"`grilling`", "`domain-modeling`", "`codebase-design`", "spec_approved", "transition single-task", "transition spec-complete", "Testing Decisions", "references/remote.md", "only about the\n  product", "never ask it as a question", "under Assumptions", "Reproduce a reported defect", "`diagnosing-bugs`"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-specify SKILL.md should mention %s", want)
 		}
@@ -71,39 +71,28 @@ func TestSpecifySkillKeepsV2MainPathShort(t *testing.T) {
 			t.Errorf("linked reference %s is missing: %v", m[1], err)
 		}
 	}
-	if _, err := fs.Stat(assets.Skills, "skills/mulix-clarify"); err == nil {
-		t.Error("the retired clarify phase skill should no longer ship (ADR 0007)")
+	for _, retired := range []string{"skills/mulix-clarify", "skills/mulix-design", "skills/mulix-using/references/light.md"} {
+		if _, err := fs.Stat(assets.Skills, retired); err == nil {
+			t.Errorf("%s belongs to a flow mulix no longer has (ADR 0018)", retired)
+		}
 	}
 }
 
-func TestDesignSkillKeepsV2MainPathShort(t *testing.T) {
-	body, err := fs.ReadFile(assets.Skills, "skills/mulix-design/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lines := strings.Count(string(body), "\n"); lines > 80 {
-		t.Errorf("mulix-design SKILL.md has %d lines, want at most 80", lines)
-	}
-	for _, want := range []string{"`grilling`", "`codebase-design`", "references/builder-check.md", "design-approved", "architectural"} {
-		if !strings.Contains(string(body), want) {
-			t.Errorf("mulix-design SKILL.md should mention %s", want)
+// One flow (ADR 0018): no skill or template sorts changes into classes, names
+// the design phase or picks an executor.
+func TestSkillsKnowOneFlow(t *testing.T) {
+	retired := regexp.MustCompile(`\blight (change|spec|track)\b|light-ready|\bbounded\b|\b[Aa]rchitectural\b|design-(skipped|approved)|\bdesign_\w+|design phase|mulix-design|execution_method`)
+	for p, text := range mulixSkillTexts(t) {
+		if m := retired.FindString(text); m != "" {
+			t.Errorf("%s still names %q", p, m)
 		}
 	}
-	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
-		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-design", m[1])); err != nil {
-			t.Errorf("linked reference %s is missing: %v", m[1], err)
-		}
-	}
-	amend, err := fs.ReadFile(assets.Skills, "skills/mulix-using/references/amendment.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(amend), "bounded change amended to design becomes architectural") {
-		t.Error("the amendment reference should state that the track only moves up")
-	}
-	if strings.Contains(string(amend), "clarify") {
-		t.Error("the amendment reference should not name the retired clarify phase")
-	}
+	const using = "skills/mulix-using/SKILL.md"
+	requireSkillText(t, using, mulixSkillTexts(t)[using],
+		"Only pure documentation, or a chore that touches no product code, may ship without a registered change",
+		"all changes follow one flow", "with a single task, the spec is the task",
+		"`spec-complete`, or `single-task` straight to build",
+	)
 }
 
 // Task cards are the task Issue: title and three sections (ADR 0009).
@@ -112,28 +101,28 @@ func TestTaskTemplateAndSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v2 := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	// The template is the task Issue's skeleton (ADR 0009): its title and
 	// three sections; the writing guidance lives in mulix-tasks.
-	if !strings.HasPrefix(v2, "# [area]: ") {
-		t.Error("v2 task cards open with the `<area>: <behavior>` title")
+	if !strings.HasPrefix(text, "# [area]: ") {
+		t.Error("task cards open with the `<area>: <behavior>` title")
 	}
 	var sections []string
-	for line := range strings.SplitSeq(v2, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if heading, ok := strings.CutPrefix(line, "## "); ok {
 			sections = append(sections, heading)
 		}
 	}
 	if !slices.Equal(sections, quality.TaskSections) {
-		t.Errorf("v2 task card sections = %v, want %v", sections, quality.TaskSections)
+		t.Errorf("task card sections = %v, want %v", sections, quality.TaskSections)
 	}
 	for _, unwanted := range []string{"mulix-tests", "**Blocked by:**", "## Task", "## Parent", "<!--", "--test"} {
-		if strings.Contains(v2, unwanted) {
-			t.Errorf("v2 task cards are a bare skeleton without %q", unwanted)
+		if strings.Contains(text, unwanted) {
+			t.Errorf("task cards are a bare skeleton without %q", unwanted)
 		}
 	}
-	if !strings.Contains(v2, "- [ ] AC-001 ") || !strings.HasSuffix(v2, "\n"+quality.NoBlockers+"\n") {
-		t.Error("v2 task cards quote their criteria and default to no blockers")
+	if !strings.Contains(text, "- [ ] AC-001 ") || !strings.HasSuffix(text, "\n"+quality.NoBlockers+"\n") {
+		t.Error("task cards quote their criteria and default to no blockers")
 	}
 
 	body, err := fs.ReadFile(assets.Skills, "skills/mulix-tasks/SKILL.md")
@@ -145,9 +134,7 @@ func TestTaskTemplateAndSkill(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-tasks SKILL.md has %d lines, want at most 80", lines)
 	}
-	// A bounded change one task delivers writes no card and confirms nothing:
-	// the spec is Task 1 and its Issue the ticket (ADR 0010).
-	for _, want := range []string{"single fresh context window", "`# <area>: <behavior>`", "`- [ ] AC-NNN <text>`", quality.NoBlockers, "`## Parent`", "mulix tracker publish tasks --dry-run", "references/remote.md", "`mulix state transition tasks-complete --single-task`, with no confirmation"} {
+	for _, want := range []string{"single fresh context window", "`# <area>: <behavior>`", "`- [ ] AC-NNN <text>`", quality.NoBlockers, "`## Parent`", "mulix tracker publish tasks --dry-run", "references/remote.md"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-tasks SKILL.md should mention %s", want)
 		}
@@ -164,7 +151,7 @@ func TestTaskTemplateAndSkill(t *testing.T) {
 	}
 }
 
-func TestArchiveSkillKeepsV2MainPathShort(t *testing.T) {
+func TestArchiveSkillKeepsItsMainPathShort(t *testing.T) {
 	body, err := fs.ReadFile(assets.Skills, "skills/mulix-archive/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +159,7 @@ func TestArchiveSkillKeepsV2MainPathShort(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-archive SKILL.md has %d lines, want at most 80", lines)
 	}
-	// Archive defaults to a PR and asks once (ADR 0010).
+	// Archive defaults to a PR and asks once.
 	for _, want := range []string{"`pr`", "Summary", "Evidence", "Merge Danger", "mulix tracker close all --change", "`/retro`", "Ask once: push and open a PR", "mulix integration link"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-archive SKILL.md should mention %s", want)
@@ -185,10 +172,10 @@ func TestArchiveSkillKeepsV2MainPathShort(t *testing.T) {
 	}
 }
 
-// Every v2 phase skill keeps its main path short and links only references
+// Every phase skill keeps its main path short and links only references
 // that ship with it.
-func TestV2PhaseSkillsStayShortWithResolvableReferences(t *testing.T) {
-	for _, name := range []string{"mulix-using", "mulix-specify", "mulix-design", "mulix-tasks", "mulix-build", "mulix-verify", "mulix-archive"} {
+func TestPhaseSkillsStayShortWithResolvableReferences(t *testing.T) {
+	for _, name := range []string{"mulix-using", "mulix-specify", "mulix-tasks", "mulix-build", "mulix-verify", "mulix-archive"} {
 		body, err := fs.ReadFile(assets.Skills, "skills/"+name+"/SKILL.md")
 		if err != nil {
 			t.Fatal(err)
@@ -206,7 +193,7 @@ func TestV2PhaseSkillsStayShortWithResolvableReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"`prototype`", "`research`", "scratch-dir", "never a repository branch", "/clear", "mulix handoff", "design-skipped", "`two-axis-review`", "{{SKILLS_DIR}}", "references/session-context.md", "references/shared-rules.md"} {
+	for _, want := range []string{"`prototype`", "`research`", "scratch-dir", "never a repository branch", "/clear", "mulix handoff", "single-task", "`two-axis-review`", "{{SKILLS_DIR}}", "references/session-context.md", "references/shared-rules.md"} {
 		if !strings.Contains(string(using), want) {
 			t.Errorf("mulix-using should mention %s", want)
 		}

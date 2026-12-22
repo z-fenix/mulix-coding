@@ -31,73 +31,10 @@ const (
 	ArchiveConfirmed ArchiveConfirmation = "confirmed"
 )
 
-// DesignTrack is the impact class specify gives the change: how much design
-// process it needs before tasks. There is no spike track: exploration is not
-// registered as a delivery change, so its output is code that ships.
-type DesignTrack string
-
-const (
-	// TrackLight is a bounded change of one task and few criteria that keeps
-	// only the four floors (ADR 0016): no task records and no Issues.
-	TrackLight         DesignTrack = "light"
-	TrackBounded       DesignTrack = "bounded"
-	TrackArchitectural DesignTrack = "architectural"
-)
-
-// DesignTracks lists every valid track, lowest first: a change only moves up.
-var DesignTracks = []DesignTrack{TrackLight, TrackBounded, TrackArchitectural}
-
-// Valid reports whether t is a known track.
-func (t DesignTrack) Valid() bool {
-	return slices.Contains(DesignTracks, t)
-}
-
-// ExecutionMethod is how the build phase executes the tasks, chosen by the
-// human at the start of the build phase.
-type ExecutionMethod string
-
-const (
-	// ExecSubagentDriven: a fresh implementer subagent per plan task, a
-	// task review after each, a whole-branch review at the end.
-	ExecSubagentDriven ExecutionMethod = "subagent-driven"
-	// ExecInline: every plan task implemented in the session itself, one
-	// whole-branch review at the end.
-	ExecInline ExecutionMethod = "inline"
-	// ExecParallel: a fresh implementer per ready task, each in its own
-	// worktree at once, integrated one at a time in the main checkout. Only
-	// with commit authorization.
-	ExecParallel ExecutionMethod = "parallel"
-)
-
-// Execution is the method build uses: the recorded choice, or the track's
-// default (ADR 0010): inline for a light or bounded change, a fresh subagent
-// per task for an architectural one. Parallel is only ever chosen explicitly.
-func (s State) Execution() ExecutionMethod {
-	if s.ExecutionMethod != "" {
-		return s.ExecutionMethod
-	}
-	switch s.DesignTrack {
-	case TrackLight, TrackBounded:
-		return ExecInline
-	case TrackArchitectural:
-		return ExecSubagentDriven
-	}
-	return ""
-}
-
-// ExecutionMethods lists every valid execution method.
-var ExecutionMethods = []ExecutionMethod{ExecSubagentDriven, ExecInline, ExecParallel}
-
-// Valid reports whether m is a known execution method.
-func (m ExecutionMethod) Valid() bool {
-	return slices.Contains(ExecutionMethods, m)
-}
-
 // State is the full persisted record for one change/feature moving through
 // the mulix workflow. One State lives at
-// .mulix/.runtime/<change-id>/state.yaml, next to the design and execution
-// artifacts the design and build phases produce for that change. Unknown
-// fields on disk are treated as errors by the state package's loader
+// .mulix/.runtime/<change-id>/state.yaml, next to the change's spec, task
+// cards, report and authored tests. Unknown fields on disk are treated as errors by the state package's loader
 // (strict decoding): the state file is data the
 // tooling trusts, not free-form notes.
 type State struct {
@@ -115,35 +52,18 @@ type State struct {
 	SpecPath   string `yaml:"spec_path,omitempty"`
 	ReportPath string `yaml:"report_path,omitempty"`
 
-	// SpecApproved records the human's confirmation of the spec. For a
-	// bounded change it also approves the design the spec records.
+	// SpecApproved records the human's confirmation of the spec.
 	SpecApproved bool `yaml:"spec_approved,omitempty"`
-
-	// An empty DesignPath is still readable for changes that passed Design
-	// before bounded approvals required a durable short design.
-	DesignTrack    DesignTrack `yaml:"design_track,omitempty"`
-	DesignPath     string      `yaml:"design_path,omitempty"`
-	DesignApproved bool        `yaml:"design_approved,omitempty"`
-	// SingleTask marks a bounded change whose one task is its spec (ADR
-	// 0010): tasks-complete --single-task records it, the task directory
-	// holds no card and the tracker binds no task Issue. light-ready records
-	// it for every light change. An amendment clears it, so the tasks phase
-	// plans again.
+	// SingleTask marks a change whose one task is its spec: the task
+	// directory holds no card and the tracker binds no Issue. The single-task
+	// exit records it. An amendment clears it, so the plan is made again.
 	SingleTask bool `yaml:"single_task,omitempty"`
 
-	// ExecutionMethod is the human's choice, at the start of the build
-	// phase, of how the tasks get executed.
-	ExecutionMethod ExecutionMethod `yaml:"execution_method,omitempty"`
 	// CommitAuthorized records the human's one-time permission, given with
 	// the task confirmation or else in build, to commit completed tasks
 	// locally on the change's branch. It never covers pushing, opening a
 	// request or merging.
 	CommitAuthorized bool `yaml:"commit_authorized,omitempty"`
-	// Autonomous is pinned by mulix new from the project's tracker setting
-	// (ADR 0005): the agent publishes, synchronizes and closes this change's
-	// Issues and commits locally without asking, so CommitAuthorized starts
-	// true. Pushing, opening a request and merging still need the human.
-	Autonomous bool `yaml:"autonomous,omitempty"`
 
 	VerifyResult   VerifyResult             `yaml:"verify_result,omitempty"`
 	VerifyFailures int                      `yaml:"verify_failures"`
@@ -280,38 +200,23 @@ func (s *State) RecordTaskCommit(n int, oid string) {
 // state.Load refuses changes on an earlier one.
 const RuntimeIssuesLayout = "runtime-issues-v2"
 
-// Light reports whether the change is delivered as a light one (ADR 0016). An
-// amended light change is not: it keeps the track only until it leaves
-// specify again as bounded or architectural.
-func (s State) Light() bool {
-	return s.DesignTrack == TrackLight && s.SingleTask
-}
-
-// AsLight returns s classified light, its spec being its one task.
-func (s State) AsLight() State {
-	s.DesignTrack, s.SingleTask = TrackLight, true
-	return s
-}
-
-// CheckLight reports why s may no longer be classified light: the track only
-// moves up, and a published spec or an amendment belongs to the full flow.
-func (s State) CheckLight() error {
-	const exits = "leave specify by design-skipped (bounded) or spec-complete (architectural)"
+// CheckSingleTask reports why the spec of s cannot be its one task: a change
+// that already has a task plan or a published Issue keeps them.
+func (s State) CheckSingleTask() error {
+	const plan = "leave specify by spec-complete and plan the change in tasks"
 	switch {
-	case len(s.Amendments) != 0:
-		return fmt.Errorf("an amended change is no longer light; %s", exits)
-	case s.DesignTrack != "":
-		return fmt.Errorf("this change is already classified %s, and the classification only moves up; %s", s.DesignTrack, exits)
+	case s.TaskSet() != nil || s.ApprovedInputs != nil && len(s.ApprovedInputs.Tasks) > 0:
+		return fmt.Errorf("this change already has a task plan; %s", plan)
 	case s.Tracker != nil && len(s.Tracker.Issues) != 0:
-		return fmt.Errorf("a light change has no Issue, but this one's spec is published; %s", exits)
+		return fmt.Errorf("a single-task change has no Issue, but this one's spec is published; %s", plan)
 	}
 	return nil
 }
 
 // QualityProject supplies the pinned inputs to every quality consumer.
 func (s State) QualityProject(root string) quality.Project {
-	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, TasksDir: s.TasksDir, ReportPath: s.ReportPath, DesignPath: s.DesignPath,
-		SingleTask: s.SingleTask, Light: s.Light(), TaskSet: s.TaskSet(), Waivers: s.BaselineWaivers, Owed: s.OwedSuites}
+	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, TasksDir: s.TasksDir, ReportPath: s.ReportPath,
+		SingleTask: s.SingleTask, TaskSet: s.TaskSet(), Waivers: s.BaselineWaivers, Owed: s.OwedSuites}
 	if s.Phase == PhaseArchive {
 		// Only verify-pass checks tracking Issues, so a final run taken after
 		// it may pass on the waivers it confirmed, and on no other.
@@ -329,7 +234,7 @@ func New(change, branch string) State {
 		Change:         change,
 		Branch:         branch,
 		Phase:          PhaseSpecify,
-		Workflow:       WorkflowV2,
+		Workflow:       WorkflowV3,
 		ArtifactLayout: RuntimeIssuesLayout,
 		Tracker:        &tracker.ChangeBinding{Target: tracker.Target{Kind: "markdown"}},
 		SpecPath:       layout.ChangeRuntimePath(change, layout.RuntimeSpecFile),

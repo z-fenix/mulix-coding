@@ -1,6 +1,7 @@
 package scaffold
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -21,7 +22,7 @@ var mattPocockLeafSkills = []string{
 	"writing-for-agents",
 }
 
-// Superpowers skills that served only the retired workflow v1 (ADR 0007).
+// Superpowers skills that served only the retired workflow v1.
 // The Matt Pocock leaf skills replace them.
 var retiredSuperpowersSkills = []string{
 	"brainstorming", "requesting-code-review", "systematic-debugging",
@@ -168,9 +169,42 @@ func TestUpdate_FromPreMattPocockInstallAddsLeafSkills(t *testing.T) {
 	}
 }
 
-// A project installed with the superpowers executors loses them on update
-// (ADR 0010). A file its team edited stays as the team's own, no longer
-// managed, and update still succeeds.
+// A project installed with the design phase and the light track loses their
+// files on update (AC-004). One its team edited stays and is reported.
+func TestUpdate_RemovesTheRetiredFlowsFiles(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if _, err := Init(InitOptions{Root: root, Hosts: []Host{HostClaude, HostCodex}}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	const edited = ".agents/skills/mulix-design/SKILL.md"
+	shipped := []string{edited, ".claude/skills/mulix-design/SKILL.md", ".claude/skills/mulix-using/references/light.md", ".agents/skills/mulix-using/references/light.md", ".mulix/templates/light-spec-template.md"}
+	for _, rel := range shipped {
+		writeProjectFile(t, root, rel, "old\n")
+		writeProjectFile(t, root, ".mulix/.installed/"+rel, "old\n")
+		recordVendorForTest(t, root, rel, "old\n")
+	}
+	writeProjectFile(t, root, edited, "old\nLocal team note.\n")
+	res, err := Update(UpdateOptions{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range shipped {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); (err == nil) != (rel == edited) {
+			t.Errorf("%s: %v", rel, err)
+		}
+	}
+	if got := readProjectFile(t, root, edited); got != "old\nLocal team note.\n" {
+		t.Errorf("update changed the edited file: %q", got)
+	}
+	if reported := fmt.Sprintf("%+v", res); len(res.Removed) != len(shipped)-1 || !strings.Contains(reported, edited) {
+		t.Errorf("update should report the edited file: %s", reported)
+	}
+}
+
+// A project installed with the superpowers executors loses them on update.
+// A file its team edited stays as the team's own, no longer managed, and
+// update still succeeds.
 func TestUpdate_RetiresExecutorSkills(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

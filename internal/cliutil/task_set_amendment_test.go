@@ -78,17 +78,11 @@ func TestTaskSetCanChangeInTasksAfterAnEarlierAmendment(t *testing.T) {
 	spec := trackerRead(t, filepath.Join(root, filepath.FromSlash(s.SpecPath)))
 	qualityCLIFile(t, root, s.SpecPath, spec+"\nPreserve this behavior for every caller.\n")
 	qualityCommand(t, "state", "set", "spec_approved", "true")
-	qualityCommand(t, "state", "set", "design_track", "architectural")
 	qualityCommand(t, "state", "transition", "spec-complete")
-	design := ".mulix/.runtime/issue/specs/revised.md"
-	qualityCLIFile(t, root, design, "# Revised design\nKeep the public interface.\n")
-	qualityCommand(t, "state", "set", "design_path", design)
-	qualityCommand(t, "state", "set", "design_approved", "true")
-	qualityCommand(t, "state", "transition", "design-approved")
-	confirmAmendment(t, "tasks", "--task-order", "2,new", "--reason", "replace Task 1 under the approved design")
+	confirmAmendment(t, "tasks", "--task-order", "2,new", "--reason", "replace Task 1 under the approved spec")
 	qualityCLIFile(t, root, s.TasksDir+"/03-replacement.md", issueTaskText(3, "Replacement", "code", "TestValue"))
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	if view := qualityCommand(t, "state", "show"); !strings.Contains(view, "task_order:    2,3") || !strings.Contains(view, "approved=true path="+design) {
+	if view := qualityCommand(t, "state", "show"); !strings.Contains(view, "task_order:    2,3") || !strings.Contains(view, "spec_approved: true") {
 		t.Fatalf("structural follow-up lost the accepted inputs:\n%s", view)
 	}
 }

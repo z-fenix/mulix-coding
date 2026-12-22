@@ -9,13 +9,10 @@ package guard
 import (
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/z-fenix/mulix-coding/internal/fileutil"
 	"github.com/z-fenix/mulix-coding/internal/flow"
-	"github.com/z-fenix/mulix-coding/internal/layout"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 )
 
@@ -61,9 +58,7 @@ type checkFunc func(root string, s flow.State) Result
 // checksByName supplies the implementations; flow.Table alone decides
 // which checks a transition needs and in what order.
 var checksByName = map[string]checkFunc{
-	"design-approved":          checkDesignApproved,
 	"tasks-have-task-sections": checkTasksHaveSections,
-	"execution-method-chosen":  checkExecutionMethodChosen,
 	"tasks-committed":          checkTasksCommitted,
 	"verification-failed":      checkVerifyResultFail,
 	"archive-confirmed":        checkArchiveConfirmed,
@@ -77,8 +72,7 @@ var checksByName = map[string]checkFunc{
 	"review-approval-current":       checkReviewApproval,
 	"amendment-current":             checkAmendmentReadiness,
 	"spec-approved":                 checkSpecApproved,
-	"design-track-bounded":          checkBoundedTrack,
-	"light-change-allowed":          checkLightChange,
+	"spec-is-the-task":              checkSpecIsTheTask,
 }
 
 // Run executes the legal transition's declared checks. Illegal events and
@@ -124,34 +118,6 @@ func checkTasksHaveSections(root string, s flow.State) Result {
 	return qualityResult(name, err)
 }
 
-func checkDesignApproved(root string, s flow.State) Result {
-	const name = "design-approved"
-	if !s.DesignTrack.Valid() {
-		return Result{Name: name, Next: fmt.Sprintf("design_track is %q; spec-complete records the architectural track that leads to design.", s.DesignTrack)}
-	}
-	want := layout.ChangeRuntimePath(s.Change, layout.DesignDir)
-	rel := filepath.ToSlash(s.DesignPath)
-	if rel == "" || !isUnder(path.Clean(rel), want) {
-		return Result{Name: name, Next: fmt.Sprintf("The %s track needs a written design under %s/, recorded with `mulix state set design_path <path>`.", s.DesignTrack, want)}
-	}
-	data, err := quality.ReadProjectFile(root, rel)
-	if err != nil || strings.TrimSpace(string(data)) == "" {
-		return Result{Name: name, Next: fmt.Sprintf("Use a nonblank, regular design file owned by this change: %s.", rel)}
-	}
-	if !s.DesignApproved {
-		return Result{Name: name, Next: "Present the exact written design, wait for explicit approval, then `mulix state set design_approved true`."}
-	}
-	return Result{Name: name, Pass: true}
-}
-
-func checkExecutionMethodChosen(_ string, s flow.State) Result {
-	const name = "execution-method-chosen"
-	if !s.Execution().Valid() {
-		return Result{Name: name, Pass: false, Next: fmt.Sprintf("execution_method is %q and design_track %q gives no default; record one with `mulix state set execution_method <method>`.", s.ExecutionMethod, s.DesignTrack)}
-	}
-	return Result{Name: name, Pass: true}
-}
-
 // checkVerifyResultFail accepts a failed final run or, for a two-axis review
 // (ADR 0006), a recorded blocked review of the current delivery content.
 func checkVerifyResultFail(root string, s flow.State) Result {
@@ -187,7 +153,7 @@ func checkReviewDecided(_ string, s flow.State) Result {
 
 // checkArchiveConfirmed asks for the human's archive choice only where no
 // forge records one: a linked PR or MR that the forge reports merged is that
-// choice (ADR 0010), and the transition's archive evidence requires the merge.
+// choice (ADR 0018), and the transition's archive evidence requires the merge.
 // A local merge still needs the explicit confirmation.
 func checkArchiveConfirmed(_ string, s flow.State) Result {
 	if s.ArchiveConfirmation == flow.ArchiveConfirmed {
@@ -203,14 +169,7 @@ func checkArchiveConfirmed(_ string, s flow.State) Result {
 	}
 }
 
-// isUnder reports whether rel is exactly prefix or nested under it,
-// segment-aware.
-func isUnder(rel, prefix string) bool {
-	prefix = strings.TrimSuffix(prefix, "/")
-	return rel == prefix || strings.HasPrefix(rel, prefix+"/")
-}
-
-// checkSpecApproved requires the human's confirmation of the exact v2 spec.
+// checkSpecApproved requires the human's confirmation of the exact spec.
 func checkSpecApproved(_ string, s flow.State) Result {
 	const name = "spec-approved"
 	if s.SpecApproved {
@@ -219,33 +178,18 @@ func checkSpecApproved(_ string, s flow.State) Result {
 	return Result{Name: name, Next: "Present the spec (on a remote tracker, the exact `mulix tracker publish spec --dry-run` content). Once the human confirms it, run `mulix state set spec_approved true`."}
 }
 
-// checkBoundedTrack keeps design-skipped, which records the bounded track,
-// from moving a change down: a confirmed or amended architectural change
-// stays architectural and goes through design.
-func checkBoundedTrack(_ string, s flow.State) Result {
-	const name = "design-track-bounded"
-	if s.CanDowngradeTrack() {
-		return Result{Name: name, Pass: true}
+// checkSpecIsTheTask admits a change to the single-task exit: its spec is the
+// whole plan, so it has no task card, no approved task set and no Issue, and
+// the quality policy must hold already. Whether one task really delivers it is
+// the agent's and the review's to judge. A refused change is planned in tasks,
+// so recovery cannot force this exit.
+func checkSpecIsTheTask(root string, s flow.State) Result {
+	err := s.CheckSingleTask()
+	if err == nil {
+		s.SingleTask = true
+		_, err = quality.LoadContract(s.QualityProject(root))
 	}
-	return Result{Name: name, Next: "This change is architectural and the design track only moves up; take spec-complete to design."}
-}
-
-// checkLightChange admits a change to light-ready (ADR 0016): it was never
-// classified, published or amended, its spec has the light shape with few
-// criteria, and the quality policy holds. Whether its impact is really
-// bounded is the review's to judge. A refused change takes another exit, so
-// recovery cannot force this one.
-func checkLightChange(root string, s flow.State) Result {
-	const name = "light-change-allowed"
-	r := qualityResult(name, s.CheckLight())
-	if r.Pass {
-		r = checkAcceptanceCriteria(root, s.AsLight())
-		r.Name = name
-	}
-	if r.Pass {
-		_, err := quality.LoadContract(s.AsLight().QualityProject(root))
-		r = qualityResult(name, err)
-	}
+	r := qualityResult("spec-is-the-task", err)
 	r.BlocksRecovery = !r.Pass
 	return r
 }

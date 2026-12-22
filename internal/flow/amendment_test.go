@@ -20,15 +20,14 @@ func TestCheckAmendmentTargetRequiresEarlierUnarchivedScope(t *testing.T) {
 		wantErr  string
 	}{
 		{name: "revise accepted scope", from: PhaseArchive, to: PhaseSpecify},
-		{name: "revisit design", from: PhaseVerify, to: PhaseDesign},
 		{name: "revisit tasks", from: PhaseBuild, to: PhaseTasks},
 		{name: "archived history", from: PhaseArchive, to: PhaseTasks, archived: true, wantErr: "read-only"},
 		{name: "implementation feedback", from: PhaseArchive, to: PhaseBuild, wantErr: "build recovery"},
 		{name: "unknown target", from: PhaseArchive, to: "other", wantErr: "amend to specify"},
 		{name: "same phase", from: PhaseTasks, to: PhaseTasks, wantErr: "earlier phase"},
-		{name: "later phase", from: PhaseDesign, to: PhaseTasks, wantErr: "earlier phase"},
-		{name: "retired clarify phase", from: PhaseBuild, to: "clarify", wantErr: "amend to specify"},
-		{name: "unknown current phase", from: "other", to: PhaseDesign, wantErr: "earlier phase"},
+		{name: "later phase", from: PhaseSpecify, to: PhaseTasks, wantErr: "earlier phase"},
+		{name: "retired design phase", from: PhaseBuild, to: "design", wantErr: "amend to specify or tasks"},
+		{name: "unknown current phase", from: "other", to: PhaseTasks, wantErr: "earlier phase"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := State{Change: "preferences", Phase: tt.from, Archived: tt.archived}
@@ -45,8 +44,7 @@ func TestBeginTaskAmendmentKeepsOnlyThePredecessorsCommits(t *testing.T) {
 	const taskDir = ".mulix/.runtime/preferences/issues"
 	s := State{
 		Change: "preferences", Branch: "preferences", Phase: PhaseArchive,
-		TasksDir:    taskDir,
-		DesignTrack: TrackBounded, DesignPath: ".mulix/.runtime/preferences/specs/design.md", DesignApproved: true,
+		TasksDir: taskDir, SpecApproved: true,
 		VerifyResult: VerifyPass, VerifyFailures: 2, ArchiveConfirmation: ArchiveConfirmed,
 	}
 	first := quality.TaskInput{Number: 4, ArtifactInput: quality.ArtifactInput{Path: taskDir + "/04-preserve.md", SHA256: strings.Repeat("a", 64)}}
@@ -74,14 +72,14 @@ func TestBeginTaskAmendmentKeepsOnlyThePredecessorsCommits(t *testing.T) {
 	if s.Change != "preferences" || s.Branch != "preferences" || s.Phase != PhaseTasks || s.VerifyResult != VerifyPending || s.VerifyFailures != 2 || s.ArchiveConfirmation != ArchivePending {
 		t.Fatalf("revision abandoned the change, counted a failure, or kept final approval: %+v", s)
 	}
-	if !s.DesignApproved || s.DesignTrack != TrackBounded || s.DesignPath == "" {
-		t.Fatal("a Tasks amendment discarded unmodified upstream approval")
+	if !s.SpecApproved {
+		t.Fatal("a Tasks amendment discarded the unmodified spec's confirmation")
 	}
 	if !maps.Equal(s.TaskCommits, map[int]string{4: kept}) || s.FinalRun != nil {
 		t.Fatalf("only the retained predecessor stays finished: %v, %+v", s.TaskCommits, s.FinalRun)
 	}
 	a := s.LatestAmendment()
-	if a == nil || a.From != PhaseArchive || a.To != PhaseTasks || a.Reason != reason || a.At != at || !a.RetainedDesign || a.DesignTrack != TrackBounded || a.PriorCandidate != in.Candidate.OID {
+	if a == nil || a.From != PhaseArchive || a.To != PhaseTasks || a.Reason != reason || a.At != at || a.PriorCandidate != in.Candidate.OID {
 		t.Fatalf("amendment audit context was lost: %+v", a)
 	}
 	want := final
@@ -97,42 +95,16 @@ func TestBeginTaskAmendmentKeepsOnlyThePredecessorsCommits(t *testing.T) {
 	}
 }
 
-func TestBeginAmendmentResetsOnlyUpstreamApprovalsItReopens(t *testing.T) {
-	for _, tt := range []struct {
-		to           Phase
-		retainDesign bool
-	}{
-		{PhaseSpecify, false}, {PhaseDesign, false}, {PhaseTasks, true},
-	} {
-		t.Run(string(tt.to), func(t *testing.T) {
-			const design = ".mulix/.runtime/preferences/specs/design.md"
-			s := State{Phase: PhaseBuild, DesignApproved: true, DesignTrack: TrackArchitectural, DesignPath: design}
-			if s.LatestAmendment() != nil {
-				t.Fatal("a new change has amendment history")
-			}
-			s.BeginAmendment(Amendment{From: PhaseBuild, To: tt.to})
-			if s.DesignApproved != tt.retainDesign || s.LatestAmendment().RetainedDesign != tt.retainDesign {
-				t.Fatalf("unexpected approval retention for %s: %+v", tt.to, s)
-			}
-			// The track only moves up, so it survives either way.
-			if s.DesignTrack != TrackArchitectural || tt.retainDesign && s.DesignPath != design || !tt.retainDesign && s.DesignPath != "" {
-				t.Fatalf("approval and retained design file disagree: %+v", s)
-			}
-		})
-	}
-}
-
 func TestQualityProjectKeepsStructuralOrderAcrossLaterContentAmendment(t *testing.T) {
 	const root = ".mulix/.runtime/preferences/"
 	s := New("preferences", "")
-	s.DesignPath = root + "specs/design.md"
 	s.Amendments = []Amendment{
 		{TaskSet: &quality.TaskSet{Order: []int{3, 1}}},
 		{ApprovedPlan: "new-contract", FirstAffected: 1, Before: quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 3}, {Number: 1}}}},
 	}
 	projectRoot := t.TempDir()
 	p := s.QualityProject(projectRoot)
-	if p.Root != projectRoot || p.Change != "preferences" || p.SpecPath != root+"spec.md" || p.TasksDir != root+"issues" || p.ReportPath != root+"report.md" || p.DesignPath != root+"specs/design.md" {
+	if p.Root != projectRoot || p.Change != "preferences" || p.SpecPath != root+"spec.md" || p.TasksDir != root+"issues" || p.ReportPath != root+"report.md" {
 		t.Fatalf("quality inputs do not identify the owned plan: %+v", p)
 	}
 	if p.TaskSet == nil || !slices.Equal(p.TaskSet.Order, []int{3, 1}) {
@@ -196,35 +168,18 @@ func TestArchiveFeedbackRecordsTheFinalRunAndRetainsOnlyTrackablePreparations(t 
 // Returning to specify reopens the spec, so its confirmation no longer holds.
 func TestAmendingToSpecifyWithdrawsSpecConfirmation(t *testing.T) {
 	s := New("words", "")
-	s.Phase, s.SpecApproved, s.DesignTrack = PhaseTasks, true, TrackBounded
+	s.Phase, s.SpecApproved = PhaseTasks, true
 	s.BeginAmendment(Amendment{From: PhaseTasks, To: PhaseSpecify, Reason: "acceptance changed"})
-	if s.SpecApproved || s.Phase != PhaseSpecify || s.DesignTrack != TrackBounded {
-		t.Fatalf("amendment to specify withdraws the confirmation and keeps the track: %+v", s)
+	if s.SpecApproved || s.Phase != PhaseSpecify {
+		t.Fatalf("amendment to specify withdraws the confirmation: %+v", s)
+	}
+	if s.LatestAmendment().Reason != "acceptance changed" {
+		t.Fatal("the amendment was not recorded")
 	}
 	s = New("words", "")
-	s.Phase, s.SpecApproved, s.DesignTrack = PhaseBuild, true, TrackBounded
+	s.Phase, s.SpecApproved = PhaseBuild, true
 	s.BeginAmendment(Amendment{From: PhaseBuild, To: PhaseTasks, Reason: "reorder"})
 	if !s.SpecApproved {
 		t.Fatal("amending tasks keeps the confirmed spec")
-	}
-}
-
-func TestAmendmentTargetsAndTrackRatchet(t *testing.T) {
-	for _, to := range []Phase{PhaseSpecify, PhaseDesign, PhaseTasks} {
-		s := State{Change: "words", Phase: PhaseBuild, Workflow: WorkflowV2}
-		if err := s.CheckAmendmentTarget(to); err != nil {
-			t.Errorf("may amend to %s: %v", to, err)
-		}
-	}
-	for _, tc := range []struct{ from, want DesignTrack }{
-		{TrackBounded, TrackArchitectural},
-		{TrackArchitectural, TrackArchitectural},
-	} {
-		s := New("words", "")
-		s.Phase, s.DesignTrack, s.DesignApproved, s.DesignPath = PhaseBuild, tc.from, true, "design.md"
-		s.BeginAmendment(Amendment{From: PhaseBuild, To: PhaseDesign, Reason: "hidden complexity"})
-		if s.DesignTrack != tc.want || s.DesignApproved || s.DesignPath != "" {
-			t.Errorf("%s amended to design: track %q approved %v path %q, want track %q and a fresh design", tc.from, s.DesignTrack, s.DesignApproved, s.DesignPath, tc.want)
-		}
 	}
 }

@@ -45,20 +45,11 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("tracker:       %s\n", s.Tracker.Target.Kind)
 		fmt.Printf("tasks_dir:     %s\n", s.TasksDir)
 		fmt.Printf("spec_path:     %s\n", s.SpecPath)
-		fmt.Printf("design:        track=%s approved=%v path=%s\n", s.DesignTrack, s.DesignApproved, s.DesignPath)
 		fmt.Printf("spec_approved: %v\n", s.SpecApproved)
-		if s.Light() {
-			fmt.Println("light:         true (the spec is the whole plan: no confirmation, Issue or task records)")
-		} else if s.SingleTask {
-			fmt.Println("single_task:   true (the spec is Task 1; its Issue is the ticket)")
-		}
-		if s.ExecutionMethod == "" && s.Execution() != "" {
-			fmt.Printf("execution:     %s (default for the %s track)\n", s.Execution(), s.DesignTrack)
-		} else {
-			fmt.Printf("execution:     %s\n", s.ExecutionMethod)
+		if s.SingleTask {
+			fmt.Println("single_task:   true (the spec is Task 1; no task card and no Issue)")
 		}
 		fmt.Printf("commit_authorized: %v\n", s.CommitAuthorized)
-		fmt.Printf("autonomous:    %v\n", s.Autonomous)
 		fmt.Printf("report_path:   %s\n", s.ReportPath)
 		result := string(s.VerifyResult)
 		if final := s.FinalRun; final != nil && s.VerifyResult == flow.VerifyPass {
@@ -153,7 +144,7 @@ func writableState(r sessionctx.Resolved, current flow.State) error {
 
 func newStateTransitionCmd() *cobra.Command {
 	var change string
-	var force, singleTask bool
+	var force bool
 	var reason string
 	cmd := &cobra.Command{Use: "transition <event>", Short: "Check guards and advance state under the change lock", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
@@ -172,11 +163,6 @@ func newStateTransitionCmd() *cobra.Command {
 			event := flow.Event(args[0])
 			if _, ok := flow.Find(s.Phase, event); !ok {
 				return fmt.Errorf("event %q is not legal from phase %q", event, s.Phase)
-			}
-			if singleTask {
-				if err := planSingleTask(s, event); err != nil {
-					return err
-				}
 			}
 			// Remote synchronization is an invariant, not recovery readiness.
 			// Check it on the locked state before reporting or auditing any override.
@@ -257,15 +243,14 @@ func newStateTransitionCmd() *cobra.Command {
 				s.GuardOverrides = append(s.GuardOverrides, flow.GuardOverride{Event: event, Phase: s.Phase, Reason: strings.TrimSpace(reason), Checks: checks, At: time.Now().UTC()})
 				fmt.Println("WARNING: readiness overridden for recovery; no test evidence or release qualification was created")
 			}
-			if event == flow.EventTasksComplete && s.LatestAmendment() != nil {
-				p := s.QualityProject(store.Root())
-				c, err := quality.LoadContract(p)
+			if a := s.LatestAmendment(); a != nil && (event == flow.EventTasksComplete || event == flow.EventSingleTask) {
+				build := *s
+				build.Phase, build.SingleTask = flow.PhaseBuild, event == flow.EventSingleTask
+				c, err := quality.LoadContract(build.QualityProject(store.Root()))
 				if err != nil {
 					return err
 				}
-				s.LatestAmendment().ApprovedPlan = c.PlanVersion()
-				build := *s
-				build.Phase = flow.PhaseBuild
+				a.ApprovedPlan = c.PlanVersion()
 				if err := guard.CheckAmendment(store.Root(), build); err != nil {
 					return err
 				}
@@ -312,24 +297,7 @@ func newStateTransitionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&change, "change", "", "change id (must match a session's effective context)")
 	cmd.Flags().BoolVar(&force, "force", false, "skip readiness guards for a legal transition (recovery only)")
 	cmd.Flags().StringVar(&reason, "reason", "", "required explanation when --force bypasses failed readiness")
-	cmd.Flags().BoolVar(&singleTask, "single-task", false, "tasks-complete only: the bounded change's spec is its one task, with no card and no task Issue")
 	return cmd
-}
-
-// planSingleTask makes a bounded change's spec its one task (ADR 0010): the
-// spec Issue is the ticket, so no card is written and no task Issue published.
-func planSingleTask(s *flow.State, event flow.Event) error {
-	if event != flow.EventTasksComplete {
-		return fmt.Errorf("--single-task is only for tasks-complete")
-	}
-	if s.DesignTrack != flow.TrackBounded {
-		return fmt.Errorf("--single-task is for a bounded change; the %s track writes its task cards", s.DesignTrack)
-	}
-	if s.TaskSet() != nil || len(s.Tracker.Issues) > 1 || (s.ApprovedInputs != nil && len(s.ApprovedInputs.Tasks) > 0) {
-		return fmt.Errorf("this change already has a task plan; keep its cards and run tasks-complete without --single-task")
-	}
-	s.SingleTask = true
-	return nil
 }
 
 func newStateSelectCmd() *cobra.Command {
@@ -362,7 +330,7 @@ func newStateSetFieldCmd() *cobra.Command {
 	var change string
 	cmd := &cobra.Command{
 		Use: "set <field> <value>", Short: "Set an allowed field without changing phase",
-		Long: "Set design_track, design_path, design_approved, execution_method, spec_approved (specify only), commit_authorized (tasks or build only) or archive_confirmation. The specify exits record design_track, and execution_method defaults to the track's (inline for light and bounded, subagent-driven for architectural). mulix verify records verify_result. Use transition to advance phases.",
+		Long: "Set spec_approved (specify only), commit_authorized (tasks or build only) or archive_confirmation. mulix verify records verify_result. Use transition to advance phases.",
 		Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
@@ -391,23 +359,6 @@ func newStateSetFieldCmd() *cobra.Command {
 
 func setField(s *flow.State, field, value string) error {
 	switch field {
-	case "design_track":
-		track := flow.DesignTrack(value)
-		if track == flow.TrackLight {
-			return fmt.Errorf("mulix state transition light-ready records the light track, once the spec qualifies")
-		}
-		if !track.Valid() {
-			return fmt.Errorf("design_track must be %s or %s, got %q", flow.TrackBounded, flow.TrackArchitectural, value)
-		}
-		if s.Light() {
-			return fmt.Errorf("a light change moves up through mulix amend specify, so that the human confirms its full spec")
-		}
-		if track == flow.TrackBounded && !s.CanDowngradeTrack() {
-			return fmt.Errorf("the design track only moves up: a confirmed or amended architectural change stays architectural")
-		}
-		s.DesignTrack = track
-	case "design_path":
-		s.DesignPath = value
 	case "spec_approved":
 		if s.Phase != flow.PhaseSpecify {
 			return fmt.Errorf("record spec confirmation in specify, not %s", s.Phase)
@@ -419,7 +370,7 @@ func setField(s *flow.State, field, value string) error {
 		s.SpecApproved = b
 	case "commit_authorized":
 		// Tasks takes it with the task confirmation; build asks when that
-		// confirmation did not happen (a bounded local change has none).
+		// confirmation did not happen (a single-task change has none).
 		if s.Phase != flow.PhaseTasks && s.Phase != flow.PhaseBuild {
 			return fmt.Errorf("record commit authorization with the task confirmation or in build, not %s", s.Phase)
 		}
@@ -428,21 +379,6 @@ func setField(s *flow.State, field, value string) error {
 			return err
 		}
 		s.CommitAuthorized = b
-	case "design_approved":
-		b, err := parseBool(value)
-		if err != nil {
-			return err
-		}
-		s.DesignApproved = b
-	case "execution_method":
-		if !flow.ExecutionMethod(value).Valid() {
-			return fmt.Errorf("execution_method must be one of %v, got %q", flow.ExecutionMethods, value)
-		}
-		// Parallel integrates each task as commits on the change's branch.
-		if flow.ExecutionMethod(value) == flow.ExecParallel && !s.CommitAuthorized {
-			return fmt.Errorf("parallel execution needs commit_authorized: true, because each task is integrated as commits")
-		}
-		s.ExecutionMethod = flow.ExecutionMethod(value)
 	case "archive_confirmation":
 		switch value {
 		case string(flow.ArchivePending), string(flow.ArchiveConfirmed):

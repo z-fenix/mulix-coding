@@ -116,7 +116,7 @@ func TestOwedSuitesNeedAHumanAndArePaidBeforeArchive(t *testing.T) {
 }
 
 // Only a spec gap, a standards breach with an effect, or an unresolved
-// constitution gate blocks; every other breach is deferred (ADR 0016).
+// constitution gate blocks; every other breach is deferred.
 func TestReviewBlocksOnlyOnSpecGapsAndHarmfulBreaches(t *testing.T) {
 	texts := mulixSkillTexts(t)
 	const ref = "skills/mulix-verify/references/review-verdict.md"
@@ -144,7 +144,7 @@ func TestReviewBlocksOnlyOnSpecGapsAndHarmfulBreaches(t *testing.T) {
 }
 
 // A failed final run gets its cause in the report, outside the section the
-// runner rewrites and before the next run (ADR 0016).
+// runner rewrites and before the next run.
 func TestFailedFinalRunRecordsItsCause(t *testing.T) {
 	texts := mulixSkillTexts(t)
 	const rel = "skills/mulix-verify/SKILL.md"
@@ -162,7 +162,7 @@ func TestBuildSkillFixesBlockedReviewInOneBatch(t *testing.T) {
 
 	const ref = "skills/mulix-build/references/review-fix.md"
 	requireSkillText(t, ref, readSkillAsset(t, ref),
-		"one fresh implementer", "whatever `execution_method`", "/clear", "mulix handoff",
+		"one fresh implementer", "serially on the", "/clear", "mulix handoff",
 		"watch it fail", "Task ID", "amendment", "build-complete",
 	)
 }

@@ -41,7 +41,7 @@ func prepareV2Verification(t *testing.T, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Workflow = flow.WorkflowV2
+	s.Workflow = flow.WorkflowV3
 	saveStateForTest(t, root, s)
 	qualityCommand(t, "state", "transition", "build-complete")
 	initDeliveryGit(t, root)
@@ -94,7 +94,7 @@ func TestV2BlockedReviewReturnsToBuild(t *testing.T) {
 	if s.Phase != flow.PhaseBuild || s.VerifyFailures != 1 || s.ReviewApproval != nil {
 		t.Fatalf("verify-fail did not return to build as a failure: phase %s, failures %d, approval %+v", s.Phase, s.VerifyFailures, s.ReviewApproval)
 	}
-	// State keeps only the binding; the findings stay in the report (ADR 0010).
+	// State keeps only the binding; the findings stay in the report.
 	if b := s.ReviewBlocked; b == nil || b.Verdict == "" {
 		t.Fatalf("blocked review was not kept, as a binding only, for the fix: %+v", s.ReviewBlocked)
 	}

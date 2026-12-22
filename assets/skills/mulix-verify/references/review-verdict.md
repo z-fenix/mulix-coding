@@ -75,7 +75,7 @@ never your own, also in an autonomous change:
 - **A waiver:** `mulix review --decide waive --reason "<their reason>"`. Then
   move every blocking finding, word for word, to `deferred`, each with a
   `waiver:` that contains that reason, approve both axes and run `mulix review`.
-- **An amendment:** `mulix amend`, when the spec, design or tasks are what is
+- **An amendment:** `mulix amend`, when the spec or the tasks are what is
   wrong. The rounds start over.
 
 Decide while the report still holds the recorded blocked verdict: the decision

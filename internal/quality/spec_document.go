@@ -19,17 +19,9 @@ var SpecSections = []string{
 	"Implementation Decisions", "Testing Decisions", "Out of Scope", "Further Notes",
 }
 
-// LightSpecSections are a light change's spec sections, in order (ADR 0016).
-// Its criteria hang on no user story.
-var LightSpecSections = []string{"Problem Statement", "Acceptance criteria", "Testing Decisions", "Assumptions"}
-
-// MaxLightCriteria is the most acceptance criteria a light change may have.
-const MaxLightCriteria = 5
-
 var (
 	storyLine        = regexp.MustCompile(`^([0-9]+)\.[ \t]+\S`)
 	criterionLine    = regexp.MustCompile(`^- \*\*(AC-[0-9]{3,})\*\* \((US [0-9]+(?:, US [0-9]+)*)\) (.+)$`)
-	lightCriterion   = regexp.MustCompile(`^- \*\*(AC-[0-9]{3,})\*\* (.+)$`)
 	storyReference   = regexp.MustCompile(`US ([0-9]+)`)
 	bindingMarkerRow = regexp.MustCompile(`^<!-- mulix:issue:[0-9a-f]+:(spec|task-[1-9][0-9]*) -->$`)
 )
@@ -64,18 +56,6 @@ func SplitTitle(md string) (title, header, body string, ok bool) {
 }
 
 func validateNativeSpec(data []byte) ([]Criterion, error) {
-	return parseNativeSpec(data, false)
-}
-
-func validateLightSpec(data []byte) ([]Criterion, error) {
-	criteria, err := parseNativeSpec(data, true)
-	if err == nil && len(criteria) > MaxLightCriteria {
-		return nil, fmt.Errorf("a light change has at most %d acceptance criteria, this spec has %d: it is bounded or architectural and needs the full spec", MaxLightCriteria, len(criteria))
-	}
-	return criteria, err
-}
-
-func parseNativeSpec(data []byte, light bool) ([]Criterion, error) {
 	title, _, body, ok := SplitTitle(string(data))
 	if !ok {
 		return nil, fmt.Errorf("spec must open with its H1 title, e.g. `# Spec: <outcome>`")
@@ -137,16 +117,11 @@ func parseNativeSpec(data []byte, light bool) ([]Criterion, error) {
 			if !strings.HasPrefix(line, "- ") {
 				continue
 			}
-			var id, refs, expected string
-			if m := criterionLine.FindStringSubmatch(line); m != nil && !light {
-				id, refs, expected = m[1], m[2], strings.TrimSpace(m[3])
-			} else if !light {
+			m := criterionLine.FindStringSubmatch(line)
+			if m == nil {
 				return nil, fmt.Errorf("acceptance criterion must read `- **AC-NNN** (US n) <observable result>`: %q", t)
-			} else if l := lightCriterion.FindStringSubmatch(line); l != nil && m == nil {
-				id, expected = l[1], strings.TrimSpace(l[2])
-			} else {
-				return nil, fmt.Errorf("a light change's acceptance criterion must read `- **AC-NNN** <observable result>`, without a user story: %q", t)
 			}
+			id, refs, expected := m[1], m[2], strings.TrimSpace(m[3])
 			if ids[id] {
 				return nil, fmt.Errorf("duplicate acceptance criterion %s", id)
 			}
@@ -161,14 +136,10 @@ func parseNativeSpec(data []byte, light bool) ([]Criterion, error) {
 			criteria = append(criteria, Criterion{ID: id, Requirement: refs, Expected: expected})
 		}
 	}
-	want, kind := SpecSections, "spec"
-	if light {
-		want, kind = LightSpecSections, "a light change's spec"
+	if !slices.Equal(sections, SpecSections) {
+		return nil, fmt.Errorf("spec sections must be, in order: %s; found: %s", strings.Join(SpecSections, ", "), strings.Join(sections, ", "))
 	}
-	if !slices.Equal(sections, want) {
-		return nil, fmt.Errorf("%s sections must be, in order: %s; found: %s", kind, strings.Join(want, ", "), strings.Join(sections, ", "))
-	}
-	if len(storyOrder) == 0 && !light {
+	if len(storyOrder) == 0 {
 		return nil, fmt.Errorf("spec has no user stories")
 	}
 	if len(criteria) == 0 {

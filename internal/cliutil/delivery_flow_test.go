@@ -15,11 +15,11 @@ import (
 
 var flowToken = regexp.MustCompile(`(?mi)^token: ([0-9a-f]{16,})$`)
 
-// AC-011: a bounded, autonomous GitHub change with two tasks waits for the
-// human only to confirm the spec, confirm the tasks, push and open the PR,
-// and merge it. The walk runs the commands the phase skills prescribe, in
-// their order, against the fake forge, and counts them (ADR 0010).
-func TestBoundedAutonomousChangeWaitsForTheHumanFourTimes(t *testing.T) {
+// A GitHub change with two tasks waits for the human only to confirm the spec,
+// confirm the tasks, push and open the PR, and merge it. The walk runs the
+// commands the phase skills prescribe, in their order, against the fake
+// forge, and counts them.
+func TestTwoTaskChangeWaitsForTheHumanFourTimes(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("Git is required for the delivery walk")
 	}
@@ -68,8 +68,8 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	t.Setenv("MULIX_TRACKER_WORKFLOW_CHANGE", id)
 	f.s.Change = id
 	f.s = f.load()
-	if show := mulix("state", "show"); !regexp.MustCompile(`(?m)^autonomous:\s+true$`).MatchString(show) || !regexp.MustCompile(`(?m)^commit_authorized:\s+true$`).MatchString(show) {
-		t.Fatalf("a GitHub project's new change should be autonomous:\n%s", show)
+	if show := mulix("state", "show"); !regexp.MustCompile(`(?m)^commit_authorized:\s+true$`).MatchString(show) {
+		t.Fatalf("a GitHub project's new change should commit without asking:\n%s", show)
 	}
 	if branch := deliveryGit(t, root, "branch", "--show-current"); branch != "feat/"+id {
 		t.Fatalf("new should create the change's branch, on %q", branch)
@@ -79,7 +79,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	human("confirm the spec")
 	mulix("tracker", "publish", "spec", "--expect", token(preview))
 	mulix("state", "set", "spec_approved", "true")
-	mulix("state", "transition", "design-skipped")
+	mulix("state", "transition", "spec-complete")
 
 	// Tasks: write the cards, confirm their publication once.
 	f.writeTwoTasks()
@@ -145,11 +145,11 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 		t.Errorf("human stops = %q, want %q", stops, want)
 	}
 	for _, call := range calls {
-		for _, retired := range []string{"guard", "test", "state set execution_method"} {
+		for _, retired := range []string{"guard", "test"} {
 			if strings.HasPrefix(call, retired) {
 				t.Errorf("the walk called %q", call)
 			}
 		}
 	}
-	t.Logf("AC-011 walk: %d human stops, %d mulix calls", len(stops), len(calls))
+	t.Logf("walk: %d human stops, %d mulix calls", len(stops), len(calls))
 }

@@ -206,8 +206,7 @@ func TestWaivedReviewFindingsMoveToDeferred(t *testing.T) {
 	}
 }
 
-// A red final run is no way past the stop, also in an autonomous change; an
-// amendment is one, and starts the count over (AC-019, AC-022).
+// A red final run is no way past the stop; an amendment is one, and starts the count over (AC-019, AC-022).
 func TestSecondBlockStopsARedRunUntilAnAmendment(t *testing.T) {
 	root, s, _, _ := waiverInVerify(t)
 	load := func() flow.State {
@@ -219,7 +218,6 @@ func TestSecondBlockStopsARedRunUntilAnAmendment(t *testing.T) {
 		return loaded
 	}
 	planned := load()
-	planned.Autonomous = true
 	if err := recordApprovedInputs(root, &planned, flow.EventTasksComplete); err != nil {
 		t.Fatal(err)
 	}

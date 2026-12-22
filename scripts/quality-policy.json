@@ -13,7 +13,7 @@
       "github.com/z-fenix/mulix-coding/internal/quality#TestRunKarateValidatesStructuredScenarioEvidence",
       "github.com/z-fenix/mulix-coding/internal/guard#TestBuildCompleteNeedsACommitForEveryTask",
       "github.com/z-fenix/mulix-coding/internal/cliutil#TestTaskDoneRecordsTheCommitThatFinishedATask",
-      "github.com/z-fenix/mulix-coding/internal/cliutil#TestBoundedAutonomousChangeWaitsForTheHumanFourTimes",
+      "github.com/z-fenix/mulix-coding/internal/cliutil#TestTwoTaskChangeWaitsForTheHumanFourTimes",
       "github.com/z-fenix/mulix-coding/internal/scaffold#TestNewCreatesChangeOwnedRuntimeTests",
       "github.com/z-fenix/mulix-coding/internal/quality#TestRunRejectsFalseSuccess",
       "github.com/z-fenix/mulix-coding/internal/quality#TestRunRejectsOutputOverflowDespiteFailingMappedTest",

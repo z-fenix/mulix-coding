@@ -22,7 +22,7 @@ func verifyFailResult(t *testing.T, root string, s flow.State) Result {
 // two-axis review of the current content, and nothing else.
 func TestVerifyFailAcceptsCurrentBlockedReview(t *testing.T) {
 	root, s := buildFixture(t, "none")
-	s.Phase, s.Workflow, s.VerifyResult = flow.PhaseVerify, flow.WorkflowV2, flow.VerifyPass
+	s.Phase, s.Workflow, s.VerifyResult = flow.PhaseVerify, flow.WorkflowV3, flow.VerifyPass
 	if r := verifyFailResult(t, root, s); r.Pass || !strings.Contains(r.Next, "no blocked review of the current content") {
 		t.Fatalf("green suite without a blocked review accepted: %+v", r)
 	}
@@ -68,7 +68,7 @@ func TestVerifyFailAcceptsCurrentBlockedReview(t *testing.T) {
 // forcing recovery does not replace the decision.
 func TestReturnToBuildAwaitsTheDecisionOnASecondBlock(t *testing.T) {
 	root, s := buildFixture(t, "none")
-	s.Workflow, s.VerifyResult = flow.WorkflowV2, flow.VerifyFail
+	s.Workflow, s.VerifyResult = flow.WorkflowV3, flow.VerifyFail
 	at := time.Unix(1_800_000_000, 0).UTC()
 	decided := func(event flow.Event) Result {
 		t.Helper()

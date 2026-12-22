@@ -20,7 +20,7 @@ func newAmendmentCmd() *cobra.Command {
 	var change, expect, reason, order string
 	var dryRun bool
 	var first int
-	cmd := &cobra.Command{Use: "amend <specify|design|tasks>", Short: "Confirm a same-goal amendment to an earlier phase", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "amend <specify|tasks>", Short: "Confirm a same-goal amendment to an earlier phase", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if dryRun == (expect != "") {
 			return fmt.Errorf("use --dry-run to review the amendment and --expect TOKEN to confirm it")
 		}
@@ -106,7 +106,7 @@ func amendmentPreview(ctx context.Context, root string, s flow.State, a flow.Ame
 		}
 		if s.ApprovedInputs != nil {
 			// The confirmed draft order replaces the former active inventory,
-			// not the already-approved specification or design.
+			// not the already-approved specification.
 			approved := *s.ApprovedInputs
 			approved.Tasks = nil
 			s.ApprovedInputs = &approved
@@ -184,25 +184,13 @@ func printAmendment(change string, s flow.State, a flow.Amendment, token string)
 			keep += "; tracker publish tasks then closes their Issues as not planned"
 		}
 		fmt.Printf("Active task order: %s\nNew task IDs: %v\nRetire task IDs: %v (%s)\n", formatTaskOrder(a.TaskSet.Order), added, retired, keep)
-	} else if s.Light() {
-		fmt.Println("Upgrade: write the full spec for the human to confirm, then plan its tasks; a task whose work is already committed is recorded with mulix task done.")
 	} else if s.SingleTask {
-		fmt.Println("Replan: the spec was the one task; write the task cards, numbered from 1.")
+		fmt.Println("Replan: the spec was the one task. A task whose work is already committed is recorded with mulix task done.")
 	} else {
 		fmt.Println("Preserve: the existing task set and order.")
 	}
-	if a.To == flow.PhaseDesign && s.DesignTrack == flow.TrackBounded {
-		fmt.Println("Reclassify: bounded -> architectural (the design track only moves up)")
-	}
-	if s.Light() {
-		fmt.Println("Reclassify: light -> bounded or architectural (the design track only moves up)")
-	} else if a.To == flow.PhaseSpecify && s.DesignTrack != "" {
-		fmt.Printf("Reconfirm: the revised spec; the design track stays %s\n", s.DesignTrack)
-	}
-	if a.To == flow.PhaseSpecify || a.To == flow.PhaseDesign {
-		fmt.Println("Reapprove: revised design and affected specification/plan.")
-	} else if s.DesignApproved {
-		fmt.Println("Preserve: the unchanged design approval; review the revised plan before execution.")
+	if a.To == flow.PhaseSpecify {
+		fmt.Println("Reconfirm: the revised spec and the plan that follows from it.")
 	}
 	if prefix := a.RetainedPrefix(); len(prefix) > 0 {
 		var ids []int

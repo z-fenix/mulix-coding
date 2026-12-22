@@ -78,10 +78,8 @@ func reviewedForgeChange(t *testing.T, policy, checkout string) (f trackerFixtur
 	f.s.Change = id
 	f.s = f.load()
 	qualityCLIFile(t, root, f.s.SpecPath, fakeTrackerSpec)
-	f.publishSpec()
 	qualityCommand(t, "state", "set", "spec_approved", "true")
-	qualityCommand(t, "state", "transition", "design-skipped")
-	qualityCommand(t, "state", "transition", "tasks-complete", "--single-task")
+	qualityCommand(t, "state", "transition", "single-task")
 	rejectDeliveryCommand(t, "belong to an active verify phase", "baseline", "run", "--checkout", checkout)
 	rejectDeliveryCommand(t, "the full backstop runs once the change merged", "regression", "run", "--checkout", checkout)
 	buildValue(t, root)
@@ -127,13 +125,11 @@ func TestWaivedBaselineFailureReachesArchive(t *testing.T) {
 		t.Fatalf("the baseline run changed the checkout: %s", status)
 	}
 
-	// The change's own tests, its own Issue and half-made decisions.
-	own := f.load().Tracker.Issues[0].Number
+	// The change's own tests and half-made decisions.
 	for _, tc := range []struct{ want, test, issue, reason string }{
 		{"mapped to AC-001", "unit:fixture#TestValue", "77", "known"},
 		{"needs --issue", "legacy:old#Calendar", "", "known"},
 		{"must be an Issue number", "legacy:old#Calendar", "soon", "known"},
-		{"this change's own spec", "legacy:old#Calendar", "#" + own, "known"},
 		{"needs --reason", "legacy:old#Calendar", "77", ""},
 	} {
 		rejectDeliveryCommand(t, tc.want, "baseline", "waive", "--test", tc.test, "--issue", tc.issue, "--reason", tc.reason)
@@ -334,7 +330,7 @@ func TestVerifyPassConfirmsWaiverIssues(t *testing.T) {
 func TestTrackingIssueForms(t *testing.T) {
 	root := t.TempDir()
 	qualityCLIFile(t, root, "docs/calendar.md", "Fails on main.\n")
-	remote := flow.State{Tracker: &tracker.ChangeBinding{Target: tracker.Target{Kind: "github"}, Issues: map[int]tracker.IssueBinding{2: {Number: "12"}}}}
+	remote := flow.State{Tracker: &tracker.ChangeBinding{Target: tracker.Target{Kind: "github"}, Issues: map[int]tracker.IssueBinding{0: {Number: "11"}, 2: {Number: "12"}}}}
 	for _, tc := range []struct {
 		s                 flow.State
 		issue, want, fail string
@@ -343,6 +339,7 @@ func TestTrackingIssueForms(t *testing.T) {
 		{remote, "77", "77", ""},
 		{remote, "077", "", "Issue number"},
 		{remote, "#", "", "Issue number"},
+		{remote, "#11", "", "this change's own spec"},
 		{remote, "12", "", "this change's own task-2"},
 		{flow.State{}, "docs/calendar.md", "docs/calendar.md", ""},
 		{flow.State{}, "docs/missing.md", "docs/missing.md", "names a project file"},

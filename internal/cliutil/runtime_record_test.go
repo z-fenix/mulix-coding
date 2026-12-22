@@ -1,8 +1,6 @@
 package cliutil
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,18 +8,13 @@ import (
 )
 
 // TestPrepareRequiresTheCommittedRecord: the change's record (spec, cards,
-// report, authored tests, design) lands with the request, and committing it
+// report, authored tests) lands with the request, and committing it
 // after the final verification keeps that verification current.
 func TestPrepareRequiresTheCommittedRecord(t *testing.T) {
 	f := newTrackerFixture(t)
-	f.publishSpec()
 	qualityCommand(t, "state", "set", "spec_approved", "true")
-	qualityCommand(t, "state", "transition", "design-skipped")
-	if err := os.MkdirAll(filepath.Join(f.root, filepath.FromSlash(f.s.TasksDir)), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	qualityCLIFile(t, f.root, quality.PolicyPath, issueTaskPolicy)
-	qualityCommand(t, "state", "transition", "tasks-complete", "--single-task")
+	qualityCommand(t, "state", "transition", "single-task")
 	s := f.load()
 	writeSingleTaskBuild(t, f.root)
 	qualityCommand(t, "state", "transition", "build-complete")

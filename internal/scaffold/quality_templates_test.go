@@ -13,12 +13,11 @@ func TestInstalledVerifiableAcceptanceContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for rel, required := range map[string][]string{
-		".mulix/templates/spec-template.md":       {"# Spec: ", "## Acceptance criteria", "- **AC-001** (US 1) "},
-		".mulix/templates/light-spec-template.md": {"# Spec: ", "- **AC-001** [", "## Assumptions", "**Classification**: light"},
-		".mulix/templates/quality-template.md":    {"mulix.quality.v1", "go-json", "timeout_seconds", ".mulix/quality.yaml", "mandatory", "base: origin/main", "impact:", `{"scope":"whole|selected|none","reason":"..."}`, "MULIX_INCLUDE_TESTS", "mulix owed accept --suite stack", "mulix owed run --checkout DIR", "Karate suites cannot declare a preflight", `java -jar "$MULIX_KARATE_JAR" run`},
-		".claude/skills/mulix-build/SKILL.md":     {"mulix task done N", "--commit REV", "mulix handoff"},
-		".claude/skills/mulix-verify/SKILL.md":    {"mulix verify", "mulix-review", "blocking: []"},
-		".claude/skills/mulix-archive/SKILL.md":   {"mulix verify", "--reason", "current"},
+		".mulix/templates/spec-template.md":     {"# Spec: ", "## Acceptance criteria", "- **AC-001** (US 1) "},
+		".mulix/templates/quality-template.md":  {"mulix.quality.v1", "go-json", "timeout_seconds", ".mulix/quality.yaml", "mandatory", "base: origin/main", "impact:", `{"scope":"whole|selected|none","reason":"..."}`, "MULIX_INCLUDE_TESTS", "mulix owed accept --suite stack", "mulix owed run --checkout DIR", "Karate suites cannot declare a preflight", `java -jar "$MULIX_KARATE_JAR" run`},
+		".claude/skills/mulix-build/SKILL.md":   {"mulix task done N", "--commit REV", "mulix handoff"},
+		".claude/skills/mulix-verify/SKILL.md":  {"mulix verify", "mulix-review", "blocking: []"},
+		".claude/skills/mulix-archive/SKILL.md": {"mulix verify", "--reason", "current"},
 	} {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {

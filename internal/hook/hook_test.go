@@ -150,26 +150,21 @@ func TestDecide_StateFileNeverDirectlyWritable(t *testing.T) {
 	}
 }
 
-func TestDecide_DesignPhaseWritesOnlyRuntimeDesignDirs(t *testing.T) {
+// The design is written in the spec; there is no design file to write.
+func TestDecide_SpecifyPhaseWritesOnlyTheSpec(t *testing.T) {
 	s := flow.New("add-login", "")
-	s.Phase = flow.PhaseDesign
-
-	for _, p := range []string{
-		".mulix/.runtime/add-login/specs/2026-01-01-login-design.md",
-	} {
-		if d := Decide("/repo", s, req("Write", p)); !d.Allow {
-			t.Fatalf("expected %s to be writable in design, got: %+v", p, d)
-		}
+	if d := Decide("/repo", s, req("Write", ".mulix/.runtime/add-login/spec.md")); !d.Allow {
+		t.Fatalf("expected the spec to be writable in specify, got: %+v", d)
 	}
 	for _, p := range []string{
+		".mulix/.runtime/add-login/specs/2026-01-01-login-design.md",
 		".mulix/.runtime/add-login/brainstorm/123-456/content/layout.html",
 		".mulix/.runtime/add-login/sdd/tasks/progress.md",
 		".mulix/.runtime/add-login/issues/01-task.md",
-		".mulix/.runtime/add-login/spec.md",
 		"src/main.go",
 	} {
 		if d := Decide("/repo", s, req("Write", p)); d.Allow {
-			t.Fatalf("expected %s to be blocked in design", p)
+			t.Fatalf("expected %s to be blocked in specify", p)
 		}
 	}
 }
@@ -290,9 +285,9 @@ func indexOf(haystack, needle string) int {
 	return -1
 }
 
-// Registered glossary and ADR locations open only for a v2 change in
-// specify or design, and only while the registration is valid.
-func TestDomainDocsWritableOnlyInSpecifyAndDesign(t *testing.T) {
+// Registered glossary and ADR locations open only in specify, and only while
+// the registration is valid.
+func TestDomainDocsWritableOnlyInSpecify(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".mulix"), 0o755); err != nil {
 		t.Fatal(err)
@@ -302,17 +297,14 @@ func TestDomainDocsWritableOnlyInSpecifyAndDesign(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := flow.New("2026-11-30-words", "")
-	for _, phase := range []flow.Phase{flow.PhaseSpecify, flow.PhaseDesign} {
-		s.Phase = phase
-		for _, p := range []string{"docs/GLOSSARY.md", filepath.Join(root, "docs", "adr", "0002-x.md")} {
-			if d := Decide(root, s, req("Edit", p)); !d.Allow {
-				t.Errorf("%s should permit %s: %+v", phase, p, d)
-			}
+	for _, p := range []string{"docs/GLOSSARY.md", filepath.Join(root, "docs", "adr", "0002-x.md")} {
+		if d := Decide(root, s, req("Edit", p)); !d.Allow {
+			t.Errorf("specify should permit %s: %+v", p, d)
 		}
-		for _, p := range []string{"docs/adr", "docs/GLOSSARY.md.bak", "src/main.go"} {
-			if d := Decide(root, s, req("Write", p)); d.Allow {
-				t.Errorf("%s must deny %s", phase, p)
-			}
+	}
+	for _, p := range []string{"docs/adr", "docs/GLOSSARY.md.bak", "src/main.go"} {
+		if d := Decide(root, s, req("Write", p)); d.Allow {
+			t.Errorf("specify must deny %s", p)
 		}
 	}
 	s.Phase = flow.PhaseTasks

@@ -13,7 +13,7 @@ import (
 
 const loopSpec = "# Spec: value returns two\n\n## Problem Statement\n\nNo value.\n\n## Solution\n\nReturn two.\n\n## User Stories\n\n1. As a caller, I want two, so that I can use it.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Value returns two.\n\n## Implementation Decisions\n\n- None.\n\n## Testing Decisions\n\n- **Value seam**: the function.\n\n## Out of Scope\n\n- None.\n\n## Further Notes\n\n- None.\n"
 
-// loopProject writes a bounded native change in build, at root inside repo,
+// loopProject writes a change in build, at root inside repo,
 // with a Go suite whose tests pass.
 func loopProject(t *testing.T, root, change string, cards map[string]string) flow.State {
 	t.Helper()
@@ -23,7 +23,7 @@ func loopProject(t *testing.T, root, change string, cards map[string]string) flo
 		t.Setenv(key, temp)
 	}
 	s := flow.New(change, "")
-	s.Phase, s.DesignTrack = flow.PhaseBuild, flow.TrackBounded
+	s.Phase = flow.PhaseBuild
 	files := map[string]string{
 		s.SpecPath:            loopSpec,
 		".mulix/quality.yaml": "schema: mulix.quality.v1\nsuites:\n  - id: unit\n    format: go-json\n    cwd: .\n    command: [go, test, -json, -count=1, .]\n",
@@ -104,7 +104,7 @@ func TestBuildLoopRecordsCommits(t *testing.T) {
 	}
 }
 
-// A single-task change has no card (ADR 0010): handoff names the spec as
+// A single-task change has no card: handoff names the spec as
 // Task 1, and the loop records it like any task.
 func TestSingleTaskIsRecordedLikeAny(t *testing.T) {
 	root := cliProject(t, HostClaude)

@@ -30,20 +30,21 @@ tracker, ask whether to merge locally, open a PR or keep the work.
 
 ## Write the PR body
 
-**REQUIRED SUB-SKILL:** `pr` for a PR or MR body, in the glossary's terms. A
-light change [lists its ACs too](../mulix-using/references/light.md#pull-request).
+**REQUIRED SUB-SKILL:** `pr` for a PR or MR body, in the glossary's terms.
 - **Summary:** the smallest view that shows the change.
+- **Acceptance**, for a single-task change: every AC in the spec's words, its
+  final result and the tests that prove it.
 - **Evidence:** from `report_path`, the final run, each suite's scope, each
   waived failure's full line and each `Not run before the merge` line of
   `integration prepare`; the review's `deferred` findings, and every `Ruling:`
   line of the change's commits. No more.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
-- **Closes:** the `Closes #N` lines of `integration prepare`, if any.
+- **Closes:** the `Closes #N` lines of `integration prepare`, or the Issue a
+  single-task change came from.
 
 A PR or kept work is not archival: stay in archive until it merges, keeping the
 verified candidate checkout even after a squash. Review and verify a local merge
-that differs from the tested revision. Older pending work may use `--adopt` on
-prepare or link; it never invents approval or a merge.
+that differs from the tested revision.
 
 ## Archive
 
@@ -75,6 +76,5 @@ mulix tracker close all --change ID --expect TOKEN
 ```
 
 It writes the timeline: a `needs-triage` Issue for the review's `deferred`
-findings, with a textual `## Parent`; a `Landed in <sha> (PR #X)` comment and
-closure for each open task Issue; then the spec Issue's summary and closure.
-After a failure, a fresh dry run plans what is left.
+findings, a `Landed in <sha> (PR #X)` comment and closure for each open task
+Issue, then the spec Issue's. After a failure, a fresh dry run plans the rest.

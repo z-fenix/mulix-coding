@@ -84,51 +84,74 @@ func nativeFootprint(root, change string) bool {
 	return err == nil && info.Mode().IsDir()
 }
 
-// refuseRetiredWorkflow explains why a current-schema state file that
-// records workflow v1, or no workflow (state written before versions were
-// recorded), no longer loads. It reads leniently so the v1-only fields the
-// strict decoder now rejects don't hide the reason.
-func refuseRetiredWorkflow(path string, data []byte) error {
-	var head struct {
-		Schema   string `yaml:"schema"`
-		Workflow string `yaml:"workflow"`
-	}
-	if yaml.Unmarshal(data, &head) != nil || head.Schema != flow.SchemaVersion {
-		return nil
-	}
-	if head.Workflow == "" || head.Workflow == "v1" {
-		return fmt.Errorf("state: %s follows workflow v1, which this mulix no longer supports (ADR 0007); finish the change with an earlier mulix release, or start it again with `mulix new`", path)
-	}
-	return nil
+// RetiredWorkflowError reports a change on a workflow this mulix no longer
+// follows (ADR 0018). It is finished with the mulix that does, not migrated.
+type RetiredWorkflowError struct {
+	Path     string
+	Workflow flow.Workflow
+	Archived bool
 }
 
-// refuseRetiredLayout explains why a current-schema state file on an earlier
-// artifact layout no longer loads: runtime-issues-v1 (ADR 0009), or none, for a
-// change that kept its plan in one tasks.md. Like refuseRetiredWorkflow it
-// reads leniently, so fields the strict decoder rejects don't hide the reason.
-func refuseRetiredLayout(path string, data []byte) error {
-	var head struct {
-		Schema         string `yaml:"schema"`
-		ArtifactLayout string `yaml:"artifact_layout"`
-		Archived       bool   `yaml:"archived"`
+func (e *RetiredWorkflowError) Error() string {
+	release := "an earlier mulix release"
+	if e.Workflow == workflowV2 {
+		release = "mulix v0.8.0"
 	}
-	if yaml.Unmarshal(data, &head) != nil || head.Schema != flow.SchemaVersion {
+	advice := "finish the change with " + release
+	if e.Archived {
+		advice = "the change is archived: select another one, or read it with " + release
+	}
+	return fmt.Sprintf("state: %s follows workflow %s, which this mulix no longer supports; %s", e.Path, e.Workflow, advice)
+}
+
+const workflowV2 flow.Workflow = "v2"
+
+// retiredWorkflow recognizes a current-schema state file of an earlier
+// workflow; before versions were recorded that was v1. It reads only the
+// top-level lines it needs, so fields the strict decoder now rejects don't
+// hide the reason.
+func retiredWorkflow(path string, data []byte) *RetiredWorkflowError {
+	head := map[string]string{}
+	for line := range strings.Lines(string(data)) {
+		for _, key := range []string{"schema", "workflow", "archived"} {
+			if value, ok := strings.CutPrefix(line, key+":"); ok {
+				head[key] = strings.Trim(strings.TrimSpace(value), `"'`)
+			}
+		}
+	}
+	if head["schema"] != flow.SchemaVersion {
 		return nil
 	}
-	var on string
-	switch head.ArtifactLayout {
+	e := &RetiredWorkflowError{Path: path, Workflow: flow.Workflow(head["workflow"]), Archived: head["archived"] == "true"}
+	switch e.Workflow {
 	case "":
-		on = "keeps its plan in one tasks.md file"
-	case "runtime-issues-v1":
-		on = "is pinned to artifact layout runtime-issues-v1"
+		e.Workflow = "v1"
+	case "v1", workflowV2:
 	default:
 		return nil
 	}
-	advice := "finish the change with an earlier mulix release, or start it again with `mulix new`"
-	if head.Archived {
-		advice = "it is archived; read it with an earlier mulix release"
+	return e
+}
+
+// OpenOnV2 lists root's changes that workflow v2 has not archived yet. This
+// mulix refuses them, so their project waits with updating (ADR 0018).
+func OpenOnV2(root string) ([]string, error) {
+	changes, err := List(root)
+	if err != nil {
+		return nil, err
 	}
-	return fmt.Errorf("%w: state: %s %s, which this mulix no longer supports; %s", ErrInvalidArtifacts, path, on, advice)
+	var open []string
+	for _, change := range changes {
+		path := PathFor(root, change)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("state: reading %s: %w", path, err)
+		}
+		if e := retiredWorkflow(path, data); e != nil && e.Workflow == workflowV2 && !e.Archived {
+			open = append(open, change)
+		}
+	}
+	return open, nil
 }
 
 // Load reads and strictly decodes the state file for change under root.
@@ -149,13 +172,10 @@ func Load(root, change string) (flow.State, error) {
 }
 
 func decodeStateFile(root, change, path string, data []byte) (flow.State, error) {
-	if err := refuseRetiredWorkflow(path, data); err != nil {
+	if err := retiredWorkflow(path, data); err != nil {
 		if nativeArtifactFields(data) {
 			return flow.State{}, fmt.Errorf("%w: %w", ErrInvalidArtifacts, err)
 		}
-		return flow.State{}, err
-	}
-	if err := refuseRetiredLayout(path, data); err != nil {
 		return flow.State{}, err
 	}
 	s, err := decodeState(data)
@@ -205,14 +225,8 @@ func validateArtifacts(root string, s flow.State) error {
 	if err := set.Validate(); err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
-	if s.SingleTask && (s.DesignTrack != flow.TrackBounded && !s.Light() || set != nil) {
-		return fmt.Errorf("state: single_task needs a bounded or light change without a task order")
-	}
-	if s.DesignTrack == flow.TrackLight && !s.SingleTask && s.Phase != flow.PhaseSpecify {
-		return fmt.Errorf("state: a light change's one task is its spec; it leaves specify by light-ready")
-	}
-	if s.Light() && (len(s.Amendments) != 0 || (s.Tracker != nil && len(s.Tracker.Issues) != 0)) {
-		return fmt.Errorf("state: a light change has no amendment and binds no Issue")
+	if s.SingleTask && (set != nil || s.Tracker != nil && len(s.Tracker.Issues) != 0) {
+		return fmt.Errorf("state: a single-task change has no task order and binds no Issue")
 	}
 	for n, oid := range s.TaskCommits {
 		if n < 1 || !gitread.IsOID(oid) {
@@ -239,9 +253,6 @@ func validateArtifacts(root string, s flow.State) error {
 	for slot, m := range s.Tracker.Issues {
 		if slot == 0 && m.Path == s.SpecPath {
 			continue
-		}
-		if s.SingleTask {
-			return fmt.Errorf("state: a single-task change binds only its spec Issue, not slot %d", slot)
 		}
 		if !set.Active(slot) {
 			retired, ok := set.RetiredTask(slot)

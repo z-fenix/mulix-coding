@@ -28,8 +28,7 @@ change() { mulix state show --session-id "$1" | sed -n 's/^change: *//p'; }
 a=$(change session-A)
 b=$(change session-B)
 # --force here only constructs phase fixtures; guard behavior is tested in e2e.
-for event in spec-complete; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-A >/dev/null; done
-for event in spec-complete design-approved tasks-complete; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-B >/dev/null; done
+for event in spec-complete tasks-complete; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-B >/dev/null; done
 expect_hook() {
   local id=$1 path=$2 expected=$3 out code
   if out=$(printf '{"session_id":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$id" "$path" | mulix hook 2>"$work/hook-error"); then code=0; else code=$?; fi
@@ -42,8 +41,8 @@ expect_hook session-C src/code.go 2
 mulix state select "$b" --global --session-id session-A >/dev/null
 expect_hook session-A src/code.go 2
 expect_hook session-C src/code.go 0
-expect_hook session-A ".mulix/.runtime/$a/specs/design.md" 0
-expect_hook session-B ".mulix/.runtime/$a/specs/design.md" 2
+expect_hook session-A ".mulix/.runtime/$a/spec.md" 0
+expect_hook session-B ".mulix/.runtime/$a/spec.md" 2
 expect_hook session-B .mulix/context.json 2
 expect_hook session-B .mulix/sessions/other.json 2
 scratch_a=$(mulix context show --field scratch-dir --session-id session-A)
@@ -53,10 +52,9 @@ if command -v cygpath >/dev/null 2>&1; then
   scratch_a=$(cygpath -m "$scratch_a")
   scratch_b=$(cygpath -m "$scratch_b")
 fi
-expect_hook session-A "$scratch_a/brainstorm/session/content/a.html" 0
 expect_hook session-B "$scratch_b/verification/tests.log" 0
 expect_hook session-B "$scratch_a/verification/tests.log" 2
-expect_hook session-A "$scratch_b/brainstorm/session/content/a.html" 2
+expect_hook session-A "$scratch_b/verification/tests.log" 2
 if command -v sha256sum >/dev/null 2>&1; then
   digest=$(printf session-A | sha256sum)
 else

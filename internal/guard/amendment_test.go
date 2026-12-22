@@ -23,10 +23,6 @@ func beginGuardAmendment(t *testing.T, root string, s *flow.State, to flow.Phase
 func amendedFixture(t *testing.T) (string, flow.State) {
 	t.Helper()
 	root, s := buildFixture(t, "none", "Task 1", "none")
-	s.DesignApproved = true
-	s.DesignTrack = flow.TrackBounded
-	s.DesignPath = ".mulix/.runtime/value/specs/design.md"
-	writeFile(t, root, s.DesignPath, "# Approved return value design\n")
 	beginGuardAmendment(t, root, &s, flow.PhaseTasks, &quality.TaskSet{Order: []int{1, 3, 2}}, 1)
 	writeFile(t, root, taskPath(s, 3), taskCard(3, "Task 1", "Check the value through the public entry point."))
 	return root, s
@@ -58,12 +54,6 @@ func TestStructuralAmendmentGuardAcceptsOnlyTheConfirmedScope(t *testing.T) {
 			name: "Task amendment cannot revise the spec", wantErr: "specification changed outside",
 			change: func(t *testing.T, root string, s *flow.State) {
 				writeFile(t, root, s.SpecPath, fixtureSpec+"Add an unconfirmed prerequisite.\n")
-			},
-		},
-		{
-			name: "unapproved design content", wantErr: "retained design changed",
-			change: func(t *testing.T, root string, s *flow.State) {
-				writeFile(t, root, s.DesignPath, "# Different design\n")
 			},
 		},
 		{

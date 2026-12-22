@@ -24,13 +24,16 @@ func qualityCLIFile(t *testing.T, root, rel, text string) {
 	}
 }
 
+// valueSpec is the fixtures' spec: one criterion a test can map.
+const valueSpec = nativeSpecHead + "Value returns exactly two." + nativeSpecTail
+
 // setupQualityCLI is a change in build with one task card, one suite and its
 // acceptance mapping written.
 func setupQualityCLI(t *testing.T, root, change string) flow.State {
 	t.Helper()
 	s := flow.New(change, "")
-	s.Phase, s.ExecutionMethod = flow.PhaseBuild, flow.ExecInline
-	qualityCLIFile(t, root, s.SpecPath, v2SpecFixture)
+	s.Phase = flow.PhaseBuild
+	qualityCLIFile(t, root, s.SpecPath, valueSpec)
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
 	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap)
 	qualityCLIFile(t, root, quality.PolicyPath, "schema: mulix.quality.v1\nsuites:\n  - id: unit\n    command: [go, test, -json, -count=1, ./...]\n    cwd: .\n    format: go-json\n    timeout_seconds: 30\n")
@@ -212,8 +215,8 @@ const issueAcceptanceMap = "## Acceptance mapping\n\n- AC-001: `unit` `fixture#T
 func setupIssueQualityCLI(t *testing.T, root, change string, phase flow.Phase) flow.State {
 	t.Helper()
 	s := flow.New(change, "")
-	s.Phase, s.ExecutionMethod = phase, flow.ExecInline
-	qualityCLIFile(t, root, s.SpecPath, v2SpecFixture)
+	s.Phase = phase
+	qualityCLIFile(t, root, s.SpecPath, valueSpec)
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
 	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting"))
 	qualityCLIFile(t, root, quality.PolicyPath, issueTaskPolicy)
@@ -272,7 +275,7 @@ func TestIssueTaskContract(t *testing.T) {
 			case "numbering gap":
 				body = issueTaskText(3, "Check Existing", "verification", "TestExisting")
 			case "uncovered criterion":
-				qualityCLIFile(t, root, s.SpecPath, strings.Replace(v2SpecFixture, "Value returns exactly two.\n", "Value returns exactly two.\n- **AC-002** (US 1) Value is never negative.\n", 1))
+				qualityCLIFile(t, root, s.SpecPath, strings.Replace(valueSpec, "Value returns exactly two.\n", "Value returns exactly two.\n- **AC-002** (US 1) Value is never negative.\n", 1))
 			default:
 				if tc.old == "" {
 					body += tc.replacement

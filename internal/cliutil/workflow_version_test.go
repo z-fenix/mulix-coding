@@ -41,13 +41,13 @@ func TestWorkflowVersionIsPinnedAtRegistration(t *testing.T) {
 		}
 	}
 
-	expectWorkflow("v2")
+	expectWorkflow("v3")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`(?m)^workflow: v2$`).Match(data) {
-		t.Fatalf("state file should pin workflow v2:\n%s", data)
+	if !regexp.MustCompile(`(?m)^workflow: v3$`).Match(data) {
+		t.Fatalf("state file should pin workflow v3:\n%s", data)
 	}
 
 	if out, err := runPresetCLI(t, "state", "set", "workflow", "v1"); err == nil {
@@ -58,21 +58,21 @@ func TestWorkflowVersionIsPinnedAtRegistration(t *testing.T) {
 	}
 
 	for _, retired := range [][]byte{
-		regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(data, nil),
-		regexp.MustCompile(`(?m)^workflow: v2$`).ReplaceAll(data, []byte("workflow: v1")),
+		regexp.MustCompile(`(?m)^workflow: v3\n`).ReplaceAll(data, nil),
+		regexp.MustCompile(`(?m)^workflow: v3$`).ReplaceAll(data, []byte("workflow: v1")),
 		// v1-only fields must not hide the reason behind a strict decode error.
-		regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(data, []byte("clarify_skipped: true\n")),
+		regexp.MustCompile(`(?m)^workflow: v3\n`).ReplaceAll(data, []byte("clarify_skipped: true\n")),
 	} {
 		if err := os.WriteFile(path, retired, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		out, err := runPresetCLI(t, "state", "show")
-		if err == nil || !strings.Contains(err.Error(), "follows workflow v1, which this mulix no longer supports") || !strings.Contains(err.Error(), "mulix new") {
+		if err == nil || !strings.Contains(err.Error(), "follows workflow v1, which this mulix no longer supports") || !strings.Contains(err.Error(), "finish the change with an earlier mulix release") {
 			t.Fatalf("a retired v1 change must fail to load with the reason, got err=%v out=%s", err, out)
 		}
 	}
 
-	unknown := regexp.MustCompile(`(?m)^workflow: v2$`).ReplaceAll(data, []byte("workflow: v9"))
+	unknown := regexp.MustCompile(`(?m)^workflow: v3$`).ReplaceAll(data, []byte("workflow: v9"))
 	if err := os.WriteFile(path, unknown, 0o644); err != nil {
 		t.Fatal(err)
 	}

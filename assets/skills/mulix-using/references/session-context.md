@@ -34,7 +34,7 @@ Details behind `mulix-using`. Read the part you need.
 ## Resolve the delivery phase
 
 For the selected delivery change, use `mulix handoff` on resume to find the
-spec, approved design, active plan, finished tasks, and the next local action
+spec, active plan, finished tasks, and the next local action
 or blocker. It reads what is recorded without selecting a change, running
 tests or querying the tracker. Read the referenced inputs before acting.
 For approval flags and tracker details use `mulix state show`; follow the
@@ -46,8 +46,8 @@ default tracker:
 | `runtime-issues-v2`, `markdown` | Use the pinned `spec_path`, `tasks_dir` and `report_path`. All artifacts are local. |
 | `runtime-issues-v2`, `github` or `gitlab` | Same pinned paths. Publish only through the phase's `mulix tracker publish` dry run and authorized `--expect` command. Once bound, the Issue body is authoritative and its local snapshot is read-only to ordinary writers. |
 
-For a remote change, the forward guards require the verified project and
-current spec Issue from `spec-complete`; `tasks-complete` through `archived`
+For a remote change with several tasks, the forward guards require the verified
+project and current spec Issue from `spec-complete`; `tasks-complete` through `archived`
 also require an exact, current binding for every task document.
 `verify-fail` is local recovery, not forward acceptance.
 
@@ -63,8 +63,7 @@ SessionStart, `CODEX_SESSION_ID` that Codex gives every shell command, or
 explicit `--session-id '<host-id>'` when neither is inherited.
 Explicit identity overrides the environment. No identity means global use;
 an empty/invalid supplied identity is an error, not permission to guess one.
-For bundled helpers that query context themselves (including the visual
-companion), pass the same host identity as `MULIX_SESSION_ID` in the helper's
+For helpers that query context themselves, pass the same host identity as `MULIX_SESSION_ID` in the helper's
 environment if SessionStart did not export it. A flag on a previous CLI
 call is not inherited by the helper.
 

@@ -273,7 +273,7 @@ func checkLocalIssue(root, file string) error {
 
 // confirmWaiverIssues requires, when verify-pass accepts the final run, that
 // the tracking Issue of every waiver it passed on exists and is open, the same
-// time other remote checks happen (ADR 0010). An unused waiver stays
+// time other remote checks happen. An unused waiver stays
 // unconfirmed when its Issue is not open. An Issue may close once the failure
 // is fixed, so nothing asks again after that: archive counts only the waivers
 // confirmed here.

@@ -43,12 +43,10 @@ const (
 	RuntimeSpecFile   = "spec.md"
 	RuntimeIssuesDir  = "issues"
 	RuntimeReportFile = "report.md"
-	// DesignDir holds the design doc approved in the design phase.
-	DesignDir = "specs"
 	// TestsDir holds authored Karate cases and executable helpers, never output.
 	TestsDir = "tests"
-	// BrainstormDir holds transient visual-companion sessions in scratch.
-	// The name also remains in legacy runtime ignore rules for token safety.
+	// BrainstormDir held visual-companion sessions of earlier versions. Their
+	// session keys stay ignored by Git.
 	BrainstormDir = "brainstorm"
 	// VerificationDir holds transient tooling and per-run evidence in scratch.
 	VerificationDir = "verification"

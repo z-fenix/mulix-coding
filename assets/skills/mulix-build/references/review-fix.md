@@ -13,10 +13,10 @@ blocking finding, there is no batch: this change doesn't touch them.
 
 ## One implementer
 
-Give the whole batch to one fresh implementer, whatever `execution_method`
-the change recorded; `parallel` runs it serially on the change branch. With
-subagents, dispatch one with the handoff's findings. Without them, `/clear`,
-run `mulix handoff` and work from its list, not from the review conversation.
+Give the whole batch to one fresh implementer, which works serially on the
+change branch. With subagents, dispatch one with the handoff's findings.
+Without them, `/clear`, run `mulix handoff` and work from its list, not from
+the review conversation.
 
 ## Each finding
 

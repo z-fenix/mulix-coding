@@ -1,10 +1,9 @@
 # Parallel execution over the ready frontier
 
-Use this when state records `execution_method: parallel`. Only the human
-chooses it; record that choice with `mulix state set execution_method
-parallel`. It is the human's permission for the worktrees below and needs
-`commit_authorized: true`, because each task arrives as commits. Each
-implementer is a fresh subagent, briefed with pointers as build's loop is.
+Use this when `mulix handoff` lists several ready tasks. It needs the human's
+permission for the worktrees below and `commit_authorized: true`, because each
+task arrives as commits. At most three implementers run at once, each a fresh
+subagent briefed with pointers as build's loop is.
 
 ## Read the frontier
 

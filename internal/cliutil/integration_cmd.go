@@ -113,7 +113,7 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 				return fmt.Errorf("use integration link --adopt for a previously merged forge request")
 			}
 			// The remote tracker is checked at the archived transition, not
-			// here (ADR 0010).
+			// here.
 			result, err := verifiedCommit(ctx, root, *s)
 			head := ""
 			if err == nil {

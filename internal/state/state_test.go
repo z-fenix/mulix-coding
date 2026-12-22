@@ -18,7 +18,7 @@ import (
 func TestSaveThenLoad_RoundTrips(t *testing.T) {
 	root := t.TempDir()
 	s := flow.New("add-login", "feat/add-login")
-	s.DesignPath = ".mulix/.runtime/add-login/specs/design.md"
+	s.SpecApproved, s.SingleTask = true, true
 	s.RecordTaskCommit(2, strings.Repeat("a", 40))
 
 	if err := Save(root, s); err != nil {
@@ -29,7 +29,7 @@ func TestSaveThenLoad_RoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if loaded.Change != s.Change || loaded.Phase != s.Phase || loaded.DesignPath != s.DesignPath || !maps.Equal(loaded.TaskCommits, s.TaskCommits) {
+	if loaded.Change != s.Change || loaded.Phase != s.Phase || loaded.SpecApproved != s.SpecApproved || loaded.SingleTask != s.SingleTask || !maps.Equal(loaded.TaskCommits, s.TaskCommits) {
 		t.Fatalf("round trip mismatch: got %+v, want fields from %+v", loaded, s)
 	}
 	if loaded.UpdatedAt.IsZero() {

@@ -14,7 +14,7 @@ import (
 )
 
 // newReviewCmd records the report's actual review verdict, bound to the
-// delivery content it reviewed. One command does it (ADR 0010): the binding
+// delivery content it reviewed. One command does it: the binding
 // is the content at recording time, and the remote tracker is checked at the
 // next transition, not here.
 func newReviewCmd() *cobra.Command {

@@ -60,11 +60,6 @@ func TestContentReviewBindsDeliveryInputsNotVerificationReportProse(t *testing.T
 			},
 			func(s ReviewSubject) string { return s.Contract },
 		},
-		{
-			"approved design", p.DesignPath,
-			func(text string) string { return text + "Check negative as well as nonnegative inputs.\n" },
-			func(s ReviewSubject) string { return s.Design },
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			editQualityInput(t, p, tc.path, tc.edit)
@@ -89,11 +84,6 @@ func TestContentReviewRequiresCurrentRecordedVerdictAndReviewer(t *testing.T) {
 	undated.At = time.Time{}
 	requireQualityError(t, ValidateContentReview(p, c, &undated), "no content-bound approval")
 
-	t.Run("reviewed design is unavailable", func(t *testing.T) {
-		missing := p
-		missing.DesignPath += ".missing"
-		requireQualityError(t, ValidateContentReview(missing, c, &approval), "review design")
-	})
 	t.Run("cached contract no longer matches disk", func(t *testing.T) {
 		editQualityInput(t, p, p.SpecPath, func(text string) string { return text + "\nThe input is supplied by the caller.\n" })
 		requireQualityError(t, ValidateContentReview(p, c, &approval), "acceptance contract changed after it was read")
@@ -111,7 +101,7 @@ func TestContentReviewRequiresCurrentRecordedVerdictAndReviewer(t *testing.T) {
 	requireQualityError(t, ValidateContentReview(p, c, &approval), "read review verdict")
 }
 
-// State binds the report's verdict by digest (ADR 0010).
+// State binds the report's verdict by digest (ADR 0018).
 func TestReviewBindingsFollowTheReportVerdict(t *testing.T) {
 	p := fixture(t)
 	put(t, p.Root, p.ReportPath, approvedReviewFixture)

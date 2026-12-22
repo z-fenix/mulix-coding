@@ -47,11 +47,6 @@ func TestBlockedReviewAppliesOnlyToItsSubjectAndVerdict(t *testing.T) {
 		requireQualityError(t, ValidateBlockedReview(p, c, block), "read review verdict")
 		put(t, p.Root, p.ReportPath, blockedTwoAxisReview)
 	})
-	t.Run("reviewed design is unavailable", func(t *testing.T) {
-		missing := p
-		missing.DesignPath += ".missing"
-		requireQualityError(t, ValidateBlockedReview(missing, c, block), "review design")
-	})
 	t.Run("delivery content changed", func(t *testing.T) {
 		editQualityInput(t, p, "value.go", func(text string) string { return text + "\n// changed after the blocked review\n" })
 		requireQualityError(t, ValidateBlockedReview(p, mustLoadQualityContract(t, p), block), "the blocked review no longer applies")

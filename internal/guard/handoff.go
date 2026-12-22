@@ -28,15 +28,13 @@ type HandoffTask struct {
 }
 
 // HandoffTasks says of every active task, in the plan's order, whether it is
-// finished, can start now or waits for another. A light change has no tasks to
-// list.
+// finished, can start now or waits for another.
 func HandoffTasks(ctx context.Context, root string, s flow.State) ([]HandoffTask, error) {
 	if err := CheckAmendment(root, s); err != nil {
 		return nil, err
 	}
-	p := s.QualityProject(root)
-	docs, err := quality.ReadTaskDocuments(p)
-	if err != nil || p.Light {
+	docs, err := quality.ReadTaskDocuments(s.QualityProject(root))
+	if err != nil {
 		return nil, err
 	}
 	complete := map[int]bool{}

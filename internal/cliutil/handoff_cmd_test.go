@@ -14,7 +14,6 @@ type handoffFixtureView struct {
 	Change    string   `json:"change"`
 	NextTask  int      `json:"next_task"`
 	LocalOnly bool     `json:"local_only"`
-	Light     bool     `json:"light"`
 	Plan      string   `json:"plan"`
 	Next      string   `json:"next"`
 	Blockers  []string `json:"blockers"`
@@ -112,8 +111,8 @@ func TestHandoffDoesNotReadRemoteTracker(t *testing.T) {
 	calls := f.calls("calls")
 	t.Setenv("MULIX_TRACKER_WORKFLOW_OFFLINE", "1")
 	view := readHandoffFixture(t)
-	// The blockers come from the local titles; no executor is recorded yet.
-	if len(view.Tasks) != 2 || view.Tasks[0].Status != "ready" || view.Tasks[1].Status != "ready" || view.NextTask != 0 {
+	// The blockers come from the local titles.
+	if len(view.Tasks) != 2 || view.Tasks[0].Status != "ready" || view.Tasks[1].Status != "ready" || view.NextTask != 1 {
 		t.Fatalf("published tasks nothing blocks are not ready: %+v", view)
 	}
 	if f.calls("calls") != calls {
@@ -152,7 +151,7 @@ func TestHandoffListsTheReadyFrontier(t *testing.T) {
 	}
 }
 
-// ADR 0010: handoff's next action names the transition, which runs the guard
+// Handoff's next action names the transition, which runs the guard
 // itself, so an agent resuming work does not call `mulix guard` first.
 func TestHandoffNextActionNamesTheTransitionNotGuard(t *testing.T) {
 	t.Run("build with every task finished", func(t *testing.T) {

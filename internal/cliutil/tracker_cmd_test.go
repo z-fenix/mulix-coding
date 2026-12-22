@@ -1090,7 +1090,7 @@ func TestApplyRecoversMetadataForIdenticalSnapshot(t *testing.T) {
 }
 
 // One new task publishes in one command; a batch of more keeps its reviewed
-// preview and token (ADR 0010).
+// preview and token.
 func TestPublishTasksNeedsATokenOnlyForABatch(t *testing.T) {
 	f := newTrackerFixture(t)
 	f.publishSpec()

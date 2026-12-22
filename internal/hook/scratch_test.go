@@ -30,7 +30,7 @@ func TestDecideContext_ScratchAndNoChangePolicy(t *testing.T) {
 			path string
 			want bool
 		}{
-			{filepath.Join(scratch, "brainstorm", "content", "screen.html"), phase == flow.PhaseDesign},
+			{filepath.Join(scratch, "brainstorm", "content", "screen.html"), false},
 			{filepath.Join(scratch, "verification", "tests.log"), phase == flow.PhaseBuild || phase == flow.PhaseVerify},
 			{filepath.Join(scratch, "sdd", "issues", "task-1-report.md"), false},
 			{filepath.Join(scratch, "migrations", "manifest.json"), phase == flow.PhaseBuild || phase == flow.PhaseVerify},
@@ -90,10 +90,9 @@ func TestDecideContext_ScratchSymlinkOwnership(t *testing.T) {
 			s.Phase = flow.PhaseBuild
 			switch scenario {
 			case "own-root-alias":
-				mkdir(filepath.Join(foreign, "brainstorm"))
+				mkdir(filepath.Join(foreign, "migrations"))
 				link(foreign, own)
-				s.Phase = flow.PhaseDesign
-				paths = []string{filepath.Join(own, "brainstorm", "screen.html"), filepath.Join(foreign, "brainstorm", "screen.html")}
+				paths = []string{filepath.Join(own, "migrations", "manifest.json"), filepath.Join(foreign, "migrations", "manifest.json")}
 			case "foreign-root-escape":
 				link(outside, foreign)
 				paths = []string{filepath.Join(foreign, "verification", "tests.log")}

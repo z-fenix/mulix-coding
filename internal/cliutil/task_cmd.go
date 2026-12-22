@@ -51,9 +51,6 @@ the first.`,
 				if s.Phase != flow.PhaseBuild || s.Archived {
 					return fmt.Errorf("tasks are finished in an active build phase; this change is in %s", s.Phase)
 				}
-				if s.Light() {
-					return fmt.Errorf("a light change has no tasks to record; run mulix state transition build-complete once its work is committed")
-				}
 				if err := guard.CheckAmendment(root, *s); err != nil {
 					return err
 				}

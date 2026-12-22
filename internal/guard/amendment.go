@@ -39,11 +39,8 @@ func CheckAmendment(root string, s flow.State) error {
 	if in.Spec.Path != before.Spec.Path {
 		return fmt.Errorf("amendment must keep the original specification path")
 	}
-	if (a.To == flow.PhaseDesign || a.To == flow.PhaseTasks) && in.Spec != before.Spec {
+	if a.To == flow.PhaseTasks && in.Spec != before.Spec {
 		return fmt.Errorf("specification changed outside this amendment; return to specify")
-	}
-	if a.RetainedDesign && (!s.DesignApproved || s.DesignTrack != a.DesignTrack || in.Design != before.Design) {
-		return fmt.Errorf("retained design changed outside this amendment; return to design")
 	}
 	if prefix := a.RetainedPrefix(); len(prefix) > 0 {
 		for i, prior := range prefix {

@@ -40,25 +40,20 @@ type handoffView struct {
 	Change   string        `json:"change,omitempty"`
 	Phase    flow.Phase    `json:"phase,omitempty"`
 	Workflow flow.Workflow `json:"workflow,omitempty"`
-	// CommitAuthorized is reported for v2 changes in build only.
+	// CommitAuthorized is reported in build only.
 	CommitAuthorized *bool               `json:"commit_authorized,omitempty"`
 	Source           sessionctx.Source   `json:"source"`
 	LocalOnly        bool                `json:"local_only"`
 	Archived         bool                `json:"archived"`
 	Spec             string              `json:"spec,omitempty"`
-	Design           string              `json:"design,omitempty"`
-	DesignApproved   bool                `json:"design_approved"`
 	Plan             string              `json:"plan,omitempty"`
 	Report           string              `json:"report,omitempty"`
 	Next             string              `json:"next"`
 	NextTask         int                 `json:"next_task,omitempty"`
 	Blockers         []string            `json:"blockers,omitempty"`
 	Tasks            []guard.HandoffTask `json:"tasks,omitempty"`
-	// Light marks a light change: the spec is its whole plan, so it lists no
-	// tasks (ADR 0016).
-	Light bool `json:"light,omitempty"`
 	// Ready is the frontier: every unfinished task whose blockers are all
-	// finished. Parallel execution dispatches from it.
+	// finished.
 	Ready []int `json:"ready,omitempty"`
 	// ReviewBlocked is listed until an approval replaces it or the change
 	// is archived.
@@ -103,10 +98,9 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 		authorized := s.CommitAuthorized
 		v.CommitAuthorized = &authorized
 	}
-	v.Archived, v.Spec, v.Design, v.DesignApproved = s.Archived, s.SpecPath, s.DesignPath, s.DesignApproved
-	v.Plan, v.Report = s.TasksDir, s.ReportPath
-	if s.Light() {
-		v.Light, v.Plan = true, ""
+	v.Archived, v.Spec, v.Report = s.Archived, s.SpecPath, s.ReportPath
+	if !s.SingleTask {
+		v.Plan = s.TasksDir
 	}
 	if s.Archived {
 		v.Next = "Archived change: read historical evidence only."
@@ -134,11 +128,6 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 				lost = append(lost, fmt.Sprintf("Task %d", task.ID))
 			}
 		}
-		if !s.Execution().Valid() {
-			v.Blockers = append(v.Blockers, "No recorded executor; use the Build skill's selection rules.")
-			v.Next = "Use the normal Build setup to select an executor before resuming tasks."
-			return v
-		}
 		if len(lost) > 0 {
 			v.Next = fmt.Sprintf("Find where the work of %s went before starting other tasks.", strings.Join(lost, ", "))
 			return v
@@ -150,9 +139,6 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 		}
 		v.Next = "Every task is finished. Advance with mulix state transition build-complete; it runs the guard itself."
 		fix := "test-first, commit it, then run mulix state transition build-complete"
-		if v.Light {
-			v.Next = "Build the spec's criteria test-first with the project's own test commands, then run mulix state transition build-complete."
-		}
 		if b := v.ReviewBlocked; b != nil && b.Status == "unfixed" && !b.record.Waived() {
 			v.Next = fmt.Sprintf("Fix the %s from the blocked review in one batch, %s.", blockingCount(b), fix)
 		}
@@ -275,10 +261,7 @@ func printHandoff(w io.Writer, v handoffView) error {
 				fmt.Fprintln(&out, "commits: not authorized; ask once before committing task work")
 			}
 		}
-		if v.Light {
-			fmt.Fprintln(&out, "light change: the spec is the whole plan; no Issue or task records")
-		}
-		for _, field := range []struct{ name, path string }{{"spec", v.Spec}, {"design", v.Design}, {"plan", v.Plan}, {"report", v.Report}} {
+		for _, field := range []struct{ name, path string }{{"spec", v.Spec}, {"plan", v.Plan}, {"report", v.Report}} {
 			if field.path != "" {
 				fmt.Fprintf(&out, "%s: %s\n", field.name, field.path)
 			}

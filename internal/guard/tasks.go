@@ -38,12 +38,11 @@ func InHistory(ctx context.Context, root string, n int, oid string) error {
 }
 
 // checkTasksCommitted requires a commit on the change's branch for every task
-// of the plan. A light change has no task to record (ADR 0016), but its spec
-// must still have the light shape.
+// of the plan.
 func checkTasksCommitted(root string, s flow.State) Result {
 	const name = "tasks-committed"
 	c, err := quality.LoadContract(s.QualityProject(root))
-	if err != nil || s.Light() {
+	if err != nil {
 		return qualityResult(name, err)
 	}
 	var missing []string

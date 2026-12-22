@@ -87,7 +87,7 @@ func newTrackerPublishCmd() *cobra.Command {
 					fmt.Fprintf(out, "Token: %s\n", token)
 					return nil
 				}
-				// A single task needs no preview to compare (ADR 0010); the spec
+				// One task needs no preview to compare; the spec
 				// and a batch of several are confirmed through their token.
 				if expect == "" && (p.Scope != "tasks" || len(p.Items) > 1) {
 					return fmt.Errorf("this %s plan needs review: run tracker publish %s --dry-run, then pass its token to --expect", p.Scope, p.Scope)
@@ -406,8 +406,8 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 	if s.Archived {
 		return publicationPlan{}, fmt.Errorf("archived changes cannot be published")
 	}
-	if s.Light() {
-		return publicationPlan{}, fmt.Errorf("a light change publishes no Issue: its PR lists the acceptance criteria")
+	if s.SingleTask {
+		return publicationPlan{}, fmt.Errorf("a single-task change publishes no Issue: its PR lists the acceptance criteria")
 	}
 	if scope == "" {
 		switch s.Phase {
@@ -418,9 +418,6 @@ func preparePublication(ctx context.Context, root string, s flow.State, scope st
 		default:
 			return publicationPlan{}, fmt.Errorf("use an explicit spec or tasks selector to recover a pending publication outside its initial phase")
 		}
-	}
-	if scope == "tasks" && s.SingleTask {
-		return publicationPlan{}, fmt.Errorf("a single-task change publishes no task Issue: its spec Issue is the ticket")
 	}
 	b, c := *s.Tracker, tracker.Client{}
 	set := s.TaskSet()
@@ -735,10 +732,10 @@ func checkWorkflowTarget(ctx context.Context, c tracker.Client, target tracker.T
 }
 
 // verifiedTarget is the change's tracker project with its verified ID. A
-// publication verifies a project setup left pending; a light change publishes
-// nothing, so it is verified when first needed.
+// publication verifies a project setup left pending; a single-task change
+// publishes nothing, so it is verified when first needed.
 func verifiedTarget(ctx context.Context, s flow.State) (tracker.Target, error) {
-	if s.Tracker.Target.ProjectID != "" || !s.Light() {
+	if s.Tracker.Target.ProjectID != "" || !s.SingleTask {
 		return s.Tracker.Target, nil
 	}
 	return (tracker.Client{}).Probe(ctx, s.Tracker.Target)
@@ -747,13 +744,13 @@ func verifiedTarget(ctx context.Context, s flow.State) (tracker.Target, error) {
 // checkTrackerSync is the same read-only check used by guard and by a
 // transition holding the owning change lock. It cannot be overridden.
 func checkTrackerSync(ctx context.Context, root string, s flow.State, event flow.Event) ([]verifiedTrackerSnapshot, error) {
-	if s.Light() {
-		// A light change has no Issue to compare (ADR 0016).
+	if s.SingleTask {
+		// It has no Issue to compare.
 		return nil, nil
 	}
 	var requireTasks bool
 	switch event {
-	case flow.EventSpecComplete, flow.EventDesignSkipped, flow.EventDesignApproved:
+	case flow.EventSpecComplete:
 	case flow.EventTasksComplete, flow.EventBuildComplete, flow.EventVerifyPass, flow.EventArchived:
 		requireTasks = true
 	default:

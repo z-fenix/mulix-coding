@@ -9,9 +9,7 @@ The [shared rules](../mulix-using/references/shared-rules.md) apply throughout
 (including [evidence before claims](../mulix-using/references/shared-rules.md#evidence-before-claims)).
 
 Read the spec, the approved task files and `.mulix/memory/constitution.md`,
-then run `mulix handoff`: a blocked review it lists makes this a re-review. A
-change with `light: true` may have to stop and upgrade: follow
-[light changes](../mulix-using/references/light.md#verify) along with this page.
+then run `mulix handoff`: a blocked review it lists makes this a re-review.
 
 ## Map the acceptance criteria
 
