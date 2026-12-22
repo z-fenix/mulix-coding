@@ -339,6 +339,33 @@ func TestWorktreeNamesItsTopAndThePathInIt(t *testing.T) {
 	}
 }
 
+func TestWorktreesListsEveryCheckoutOfTheRepository(t *testing.T) {
+	root, _ := gitWorktree(t)
+	other, gone := filepath.Join(t.TempDir(), "other tree"), filepath.Join(t.TempDir(), "gone")
+	for _, dir := range []string{other, gone} {
+		fixtureGit(t, root, "worktree", "add", "-q", "--detach", dir)
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{root, other} {
+		tops, err := gitread.Worktrees(t.Context(), dir)
+		if err != nil || len(tops) != 2 {
+			t.Fatalf("Worktrees(%s) = %q, %v; want the two that exist", dir, tops, err)
+		}
+		for i, want := range []string{root, other} {
+			a, errA := os.Stat(tops[i])
+			b, errB := os.Stat(want)
+			if errA != nil || errB != nil || !os.SameFile(a, b) {
+				t.Errorf("worktree %d = %q, want %q", i, tops[i], want)
+			}
+		}
+	}
+	if _, err := gitread.Worktrees(t.Context(), t.TempDir()); err == nil {
+		t.Fatal("a directory outside any repository was accepted")
+	}
+}
+
 func TestUncommittedListsTheWholeWorktree(t *testing.T) {
 	root, _ := gitWorktree(t)
 	write := func(rel, data string) {

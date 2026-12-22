@@ -21,11 +21,9 @@ func fixture(t *testing.T) Project {
 		Change:     change,
 		SpecPath:   layout.ChangeRuntimePath(change, layout.RuntimeSpecFile),
 		TasksDir:   layout.ChangeRuntimePath(change, layout.RuntimeIssuesDir),
-		DesignPath: layout.ChangeRuntimePath(change, "specs/design.md"),
 		ReportPath: layout.ChangeRuntimePath(change, layout.RuntimeReportFile),
 	}
 	put(t, p.Root, p.SpecPath, specFixture)
-	put(t, p.Root, p.DesignPath, "# Approved design\nPreserve the requested value without changing the API.\n")
 	put(t, p.Root, p.TasksDir+"/01-value.md", nativeTaskCard("value: the requested value comes back unchanged"))
 	put(t, p.Root, PolicyPath, policyFixture)
 	put(t, p.Root, "go.mod", "module fixture\n\ngo 1.27.0\n")

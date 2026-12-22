@@ -2,7 +2,11 @@ package flow
 
 import (
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/z-fenix/mulix-coding/internal/quality"
+	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
 
 func TestApply_LegalTransitionAdvancesPhase(t *testing.T) {
@@ -13,8 +17,8 @@ func TestApply_LegalTransitionAdvancesPhase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if next.Phase != PhaseDesign {
-		t.Fatalf("expected phase %q, got %q", PhaseDesign, next.Phase)
+	if next.Phase != PhaseTasks {
+		t.Fatalf("expected phase %q, got %q", PhaseTasks, next.Phase)
 	}
 	// Apply must not mutate the original.
 	if s.Phase != PhaseSpecify {
@@ -85,11 +89,11 @@ func TestApply_BuildCompleteResetsVerifyResultToPending(t *testing.T) {
 	}
 }
 
-func TestNew_RecordsWorkflowV2(t *testing.T) {
-	if s := New("x", ""); s.Workflow != WorkflowV2 || !s.Workflow.Valid() {
-		t.Fatalf("new change workflow = %q, want %q", s.Workflow, WorkflowV2)
+func TestNew_RecordsWorkflowV3(t *testing.T) {
+	if s := New("x", ""); s.Workflow != WorkflowV3 || !s.Workflow.Valid() {
+		t.Fatalf("new change workflow = %q, want %q", s.Workflow, WorkflowV3)
 	}
-	for _, w := range []Workflow{"", "v1", "v3"} {
+	for _, w := range []Workflow{"", "v1", "v2", "v4"} {
 		if w.Valid() {
 			t.Fatalf("workflow %q must not be valid", w)
 		}
@@ -102,9 +106,9 @@ func TestFind_UnknownEventFromPhase(t *testing.T) {
 	}
 }
 
-func TestNextEvents_SpecifyLeadsToDesignTasksOrBuild(t *testing.T) {
-	if events := NextEvents(PhaseSpecify); !slices.Equal(events, []Event{EventSpecComplete, EventDesignSkipped, EventLightReady}) {
-		t.Fatalf("expected [spec-complete design-skipped light-ready] from specify, got %v", events)
+func TestNextEvents_SpecifyLeadsToTasksOrBuild(t *testing.T) {
+	if events := NextEvents(PhaseSpecify); !slices.Equal(events, []Event{EventSpecComplete, EventSingleTask}) {
+		t.Fatalf("expected [spec-complete single-task] from specify, got %v", events)
 	}
 }
 
@@ -135,10 +139,10 @@ func TestPhaseValid(t *testing.T) {
 	}
 }
 
-func TestTable_WalksSixPhasesInOrder(t *testing.T) {
+func TestTable_WalksFivePhasesInOrder(t *testing.T) {
 	s := New("x", "")
-	path := []Event{EventSpecComplete, EventDesignApproved, EventTasksComplete, EventBuildComplete, EventVerifyPass}
-	want := []Phase{PhaseDesign, PhaseTasks, PhaseBuild, PhaseVerify, PhaseArchive}
+	path := []Event{EventSpecComplete, EventTasksComplete, EventBuildComplete, EventVerifyPass}
+	want := []Phase{PhaseTasks, PhaseBuild, PhaseVerify, PhaseArchive}
 	for i, e := range path {
 		var err error
 		s, err = Apply(s, e)
@@ -149,44 +153,52 @@ func TestTable_WalksSixPhasesInOrder(t *testing.T) {
 			t.Fatalf("after %s: phase %q, want %q", e, s.Phase, want[i])
 		}
 	}
-	if len(Phases) != 6 || Phase("clarify").Valid() {
-		t.Fatalf("expected 6 phases without clarify, got %v", Phases)
+	if s.SingleTask || s.QualityProject("root").SingleTask {
+		t.Fatal("a change with task cards is not a single task")
+	}
+	if len(Phases) != 5 || Phase("clarify").Valid() || Phase("design").Valid() {
+		t.Fatalf("expected 5 phases without clarify and design, got %v", Phases)
 	}
 }
 
-func TestNextEvents_DesignHasNoSkip(t *testing.T) {
-	events := NextEvents(PhaseDesign)
-	if len(events) != 1 || events[0] != EventDesignApproved {
-		t.Fatalf("expected only [design-approved] from design, got %v", events)
+// single-task takes a change straight to build with its spec as the one task.
+func TestSingleTaskLeadsToBuild(t *testing.T) {
+	next, err := Apply(New("words", ""), EventSingleTask)
+	if err != nil || next.Phase != PhaseBuild || !next.SingleTask || !next.QualityProject("root").SingleTask {
+		t.Fatalf("single-task: %+v (%v)", next, err)
 	}
 }
 
-func TestDesignSkippedLeadsToTasks(t *testing.T) {
-	next, err := Apply(New("x", ""), EventDesignSkipped)
-	if err != nil || next.Phase != PhaseTasks {
-		t.Fatalf("expected design-skipped to reach tasks, got %q (%v)", next.Phase, err)
+// A spec is its change's one task only while nothing else holds the plan.
+func TestOnlyAChangeWithoutAPlanIsASingleTask(t *testing.T) {
+	if err := New("words", "").CheckSingleTask(); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// The track picks the executor unless one is recorded (ADR 0010); parallel
-// is only ever an explicit choice.
-func TestExecutionDefaultsFromTheTrack(t *testing.T) {
 	for _, tc := range []struct {
-		track    DesignTrack
-		recorded ExecutionMethod
-		want     ExecutionMethod
+		name, want string
+		mutate     func(*State)
 	}{
-		{"", "", ""},
-		{TrackLight, "", ExecInline},
-		{TrackBounded, "", ExecInline},
-		{TrackArchitectural, "", ExecSubagentDriven},
-		{TrackBounded, ExecParallel, ExecParallel},
-		{TrackArchitectural, ExecInline, ExecInline},
+		{"task order", "already has a task plan", func(s *State) {
+			s.Amendments = []Amendment{{TaskSet: &quality.TaskSet{Order: []int{1, 2}}}}
+		}},
+		{"approved cards", "already has a task plan", func(s *State) {
+			s.ApprovedInputs = &quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 1}}}
+		}},
+		{"published", "this one's spec is published", func(s *State) {
+			s.Tracker = &tracker.ChangeBinding{Issues: map[int]tracker.IssueBinding{0: {}}}
+		}},
 	} {
-		s := New("x", "")
-		s.DesignTrack, s.ExecutionMethod = tc.track, tc.recorded
-		if got := s.Execution(); got != tc.want {
-			t.Errorf("track %q recorded %q: Execution() = %q, want %q", tc.track, tc.recorded, got, tc.want)
+		s := New("words", "")
+		tc.mutate(&s)
+		if err := s.CheckSingleTask(); err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "spec-complete") {
+			t.Errorf("%s: CheckSingleTask() = %v, want %q and the other exit", tc.name, err, tc.want)
 		}
+	}
+	// An amendment by itself leaves the spec free to be the task again.
+	s := New("words", "")
+	s.Phase, s.SingleTask, s.SpecApproved = PhaseBuild, true, true
+	s.BeginAmendment(Amendment{From: PhaseBuild, To: PhaseSpecify, Reason: "acceptance changed"})
+	if err := s.CheckSingleTask(); err != nil || s.SingleTask || s.SpecApproved {
+		t.Fatalf("an amended single task needs only its confirmation again: %+v (%v)", s, err)
 	}
 }

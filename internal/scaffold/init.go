@@ -47,8 +47,8 @@ const runtimeIgnoreHeader = "# Written by mulix init."
 // committed out of git: visual-companion sessions (they hold a session
 // key), the shared scratch directory, and each change's state.yaml, which
 // mulix keeps rewriting after the record is committed. The spec, task cards,
-// report, authored tests and design docs stay trackable: they're the
-// change's record, and archive commits them.
+// report and authored tests stay trackable: they're the change's record, and
+// archive commits them.
 const runtimeGitignore = runtimeIgnoreHeader + "\n*/" + layout.BrainstormDir + "/\n/" + layout.Shared + "/\n*/" + layout.StateFile + "\n"
 
 // Init materializes .mulix/ (templates, shared constitution, the runtime

@@ -111,9 +111,8 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
                 return cases(new.pop())
 
             put(spec, '# Spec: the API keeps its behavior\n\n## Problem Statement\n\nAPI behavior can drift.\n\n## Solution\n\nKeep each endpoint\'s value.\n\n## User Stories\n\n1. As a client, I want each endpoint unchanged, so that I keep working.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Each endpoint returns its specified value.\n\n## Implementation Decisions\n\n- None.\n\n## Testing Decisions\n\n- **HTTP seam**: Karate scenarios against the local service.\n\n## Out of Scope\n\n- New endpoints.\n\n## Further Notes\n\n- None.\n')
-            # Workflow v2: a bounded change's confirmed spec is its design.
             state_set('spec_approved', 'true')
-            transition('design-skipped')
+            transition('spec-complete')
             first = 'features/task-1/first case.feature'
             second = 'features/task-2/second.feature'
             final = 'features/final/integration.feature'

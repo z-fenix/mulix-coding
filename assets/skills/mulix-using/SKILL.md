@@ -30,8 +30,9 @@ to put a current mulix first on PATH.
   [intake](references/intake.md) first.
 
 Only pure documentation, or a chore that touches no product code, may ship
-without a registered change. Everything else is at least a
-[light change](references/light.md): a short spec, straight to build.
+without a registered change. Everything else is a change, and all changes
+follow one flow: with a single task, the spec is the task and leads straight
+to build.
 
 Ask which of the three only when intent is unclear and changes the route.
 **Promotion** registers delivery for a spike the human decided to ship: its
@@ -45,8 +46,7 @@ Invoke the current phase's skill before acting. Every phase follows the
 
 | Phase | Skill | Uses | Leaves by |
 |---|---|---|---|
-| specify | `mulix-specify` | `grilling`, `domain-modeling` | `light-ready` (light: to build), `design-skipped` (bounded: to tasks), `spec-complete` |
-| design | `mulix-design` | `grilling`, `codebase-design` | `design-approved` (architectural only) |
+| specify | `mulix-specify` | `grilling`, `domain-modeling`, `codebase-design` | `spec-complete`, or `single-task` straight to build |
 | tasks | `mulix-tasks` | vertical slices | `tasks-complete` |
 | build | `mulix-build` | `tdd`, a fresh context per task | `build-complete` |
 | verify | `mulix-verify` | `two-axis-review` | `verify-pass` / `verify-fail` |
@@ -71,7 +71,8 @@ Keep one session from specify to archive while its context stays small.
 ## Red flags
 
 - "Code first, backfill the phases later": routing around the gates is a bug.
-- "Too small for the flow": that is what the light class is for.
+- "Too small for the flow": one task skips the breakdown and the Issues, not
+  the spec, the review or the final run.
 - "The guard will catch it": guards check recorded evidence, not whether the
   work is right.
 - "The handoff says done, but I remember otherwise": after `/clear` or

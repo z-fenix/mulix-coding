@@ -60,10 +60,9 @@ func TestSetupRegistersDomainDocLocations(t *testing.T) {
 	}
 }
 
-// Glossary and ADR writes are part of a change's specify and design
-// conversation. Everything else keeps the phase whitelist, and a retired v1
+// Glossary and ADR writes are part of a change's specify conversation. Everything else keeps the phase whitelist, and a retired v1
 // change gains nothing from the registration.
-func TestHookPermitsRegisteredDomainDocsOnlyInSpecifyAndDesign(t *testing.T) {
+func TestHookPermitsRegisteredDomainDocsOnlyInSpecify(t *testing.T) {
 	root := chdirTemp(t)
 	writeTestFile(t, filepath.Join(root, "docs", "GLOSSARY.md"), "# Glossary\n")
 	if out, err := runPresetCLI(t, "_setup", "--dir", root, "--host", "claude", "--tracker", "markdown"); err != nil {
@@ -85,7 +84,7 @@ func TestHookPermitsRegisteredDomainDocsOnlyInSpecifyAndDesign(t *testing.T) {
 		t.Helper()
 		data := regexp.MustCompile(`(?m)^phase: \w+$`).ReplaceAll(original, []byte("phase: "+phase))
 		if !workflow {
-			data = regexp.MustCompile(`(?m)^workflow: v2\n`).ReplaceAll(data, nil)
+			data = regexp.MustCompile(`(?m)^workflow: v3\n`).ReplaceAll(data, nil)
 		}
 		if err := os.WriteFile(statePath, data, 0o644); err != nil {
 			t.Fatal(err)
@@ -102,17 +101,15 @@ func TestHookPermitsRegisteredDomainDocsOnlyInSpecifyAndDesign(t *testing.T) {
 	domainDocs := []string{"docs/GLOSSARY.md", filepath.Join(root, "docs", "adr", "0004-new-decision.md")}
 	elsewhere := []string{"docs/notes.md", "docs/adr", "src/main.go", "docs/adr/../plan.md", "GLOSSARY.md"}
 
-	for _, phase := range []string{"specify", "design"} {
-		setState(phase, true)
-		for _, p := range domainDocs {
-			if !decide(p) {
-				t.Errorf("%s should permit %s", phase, p)
-			}
+	setState("specify", true)
+	for _, p := range domainDocs {
+		if !decide(p) {
+			t.Errorf("specify should permit %s", p)
 		}
-		for _, p := range elsewhere {
-			if decide(p) {
-				t.Errorf("%s must still deny %s", phase, p)
-			}
+	}
+	for _, p := range elsewhere {
+		if decide(p) {
+			t.Errorf("specify must still deny %s", p)
 		}
 	}
 	for _, phase := range []string{"tasks", "verify"} {

@@ -16,11 +16,6 @@ findings. Pass stable task IDs, not positions, to task and Issue commands.
 `inspect` marks a task whose commit this branch lost: find the commit that
 holds its work and record that one.
 
-**Light change** (`light: true`): it has no tasks to record. Follow
-[light changes](../mulix-using/references/light.md#build) in place of the next
-two sections, and stop to [upgrade](../mulix-using/references/light.md#upgrade)
-it as soon as it outgrows a condition.
-
 If state shows `commit_authorized: false`, ask the human once whether you may
 commit each completed task on this change's branch: a task is finished by its
 commit, so build cannot end without them. On a clear yes run
@@ -30,15 +25,12 @@ must refer to the same checkout.
 
 ## Give each task a fresh context
 
-`mulix state show` prints the executor the track picked:
-
-- **subagent-driven** (architectural): dispatch one fresh subagent per task
-  with pointers, not copies: its card, the spec and the loop below. It runs
-  the loop and reports DONE with its commit IDs and rulings, or what blocks
-  it.
-- **inline** (bounded): run the loop yourself, one task at a time.
-- **parallel**, only when the human asks for it:
-  [parallel](references/parallel.md) builds ready tasks at once in worktrees.
+- **One task:** run the loop below yourself, in this session.
+- **Several tasks:** dispatch one fresh subagent per task with pointers, not
+  copies: its card, the spec and the loop below. It runs the loop and reports
+  DONE with its commit IDs and rulings, or what blocks it. Ready tasks that
+  touch nothing in common can run at the same time, at most three:
+  [in worktrees](references/parallel.md).
 
 If a task would exceed the approved scope or acceptance, or the plan needs a
 substantive change, stop for a new decision instead of editing approved inputs.

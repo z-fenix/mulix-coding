@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// A bounded change with one task has no card (ADR 0010): the spec is Task 1,
-// covering every criterion, and the only snapshot the tracker compares.
+// A single-task change has no card: the spec is Task 1, covering every
+// criterion.
 func TestSingleTaskPlanIsTheSpec(t *testing.T) {
 	p := Project{Root: t.TempDir(), Change: "001-x", SpecPath: ".mulix/.runtime/001-x/spec.md", TasksDir: ".mulix/.runtime/001-x/issues", SingleTask: true}
 	put(t, p.Root, p.SpecPath, specFixture)
@@ -51,7 +51,7 @@ func TestSingleTaskPlanIsTheSpec(t *testing.T) {
 	}
 
 	p.SingleTask = false
-	if _, err := LoadContract(p); err == nil || !strings.Contains(err.Error(), "tasks-complete --single-task") {
-		t.Fatalf("an empty plan should name the single-task route: %v", err)
+	if _, err := LoadContract(p); err == nil || !strings.Contains(err.Error(), "write at least 01-short-name.md") {
+		t.Fatalf("an empty plan should ask for its first card: %v", err)
 	}
 }

@@ -156,16 +156,10 @@ func TestParallelExecutionNeedsCommitAuthorization(t *testing.T) {
 	if err := os.WriteFile(statePath, inBuild, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := runPresetCLI(t, "state", "set", "execution_method", "parallel"); err == nil || !strings.Contains(out+err.Error(), "commit_authorized") {
-		t.Fatalf("parallel accepted without commit authorization: %v %s", err, out)
-	}
 	if out, err := runPresetCLI(t, "state", "set", "commit_authorized", "true"); err != nil {
 		t.Fatalf("authorize commits: %v %s", err, out)
 	}
-	if out, err := runPresetCLI(t, "state", "set", "execution_method", "parallel"); err != nil {
-		t.Fatalf("parallel refused after commit authorization: %v %s", err, out)
-	}
-	if out, err := runPresetCLI(t, "state", "show"); err != nil || !strings.Contains(out, "execution:     parallel") {
+	if out, err := runPresetCLI(t, "state", "show"); err != nil || !strings.Contains(out, "commit_authorized: true") {
 		t.Fatalf("state show: %v %s", err, out)
 	}
 }

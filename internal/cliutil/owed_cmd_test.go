@@ -237,10 +237,8 @@ func TestOwedSuiteIsPaidAfterTheMerge(t *testing.T) {
 	if show := qualityCommand(t, "state", "show", "--change", id); !strings.Contains(show, "verify_result: pass without 1 owed suite(s)") || !strings.Contains(show, "owed_paid:     `legacy` passed on "+o.merged) {
 		t.Fatalf("state show after archive:\n%s", show)
 	}
-	preview := qualityCommand(t, "tracker", "close", "all", "--change", id, "--dry-run")
-	qualityCommand(t, "tracker", "close", "all", "--change", id, "--expect", trackerTestToken.FindStringSubmatch(preview)[1])
-	if notes := strings.Join(o.f.remote()[0].Notes, "\n"); !strings.Contains(notes, "Suites that did not run before the merge and passed after it:\n\n- `legacy` passed on "+o.merged+": passed 1, skipped 0\n") {
-		t.Fatalf("the spec Issue's summary hides the owed suite:\n%s", notes)
+	if out := qualityCommand(t, "tracker", "close", "all", "--change", id, "--dry-run"); !strings.Contains(out, "Nothing to write: a single-task change has no Issue to close") {
+		t.Fatalf("a single-task change planned Issue writes:\n%s", out)
 	}
 }
 

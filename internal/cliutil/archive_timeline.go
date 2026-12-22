@@ -69,8 +69,8 @@ func runCloseAll(cmd *cobra.Command, change string, dryRun bool, expect string) 
 		if err != nil {
 			return err
 		}
-		if s.Light() && (plan.Triage == nil || plan.Triage.Number != "") {
-			fmt.Fprint(cmd.OutOrStdout(), "Nothing to write: a light change has no Issue to close")
+		if s.SingleTask && (plan.Triage == nil || plan.Triage.Number != "") {
+			fmt.Fprint(cmd.OutOrStdout(), "Nothing to write: a single-task change has no Issue to close")
 			if plan.Triage == nil {
 				fmt.Fprintln(cmd.OutOrStdout(), ", and its review deferred no findings.")
 			} else {
@@ -111,8 +111,8 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 	if s.Integration == nil || s.Integration.Evidence == nil {
 		return archivePlan{}, fmt.Errorf("the archive has no integration record to report")
 	}
-	if s.Light() {
-		return prepareLightTimeline(ctx, root, s)
+	if s.SingleTask {
+		return prepareSingleTaskTimeline(ctx, root, s)
 	}
 	b, c := s.Tracker, tracker.Client{}
 	if !b.Issues[0].Published() {
@@ -184,10 +184,10 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 	return plan, nil
 }
 
-// prepareLightTimeline plans the one Issue a light change may need: the
-// follow-up for its review's deferred findings, whose parent is the request
-// that delivered it (ADR 0016). The change has no Issue to close.
-func prepareLightTimeline(ctx context.Context, root string, s flow.State) (archivePlan, error) {
+// prepareSingleTaskTimeline plans the one Issue a single-task change may
+// need: the follow-up for its review's deferred findings, whose parent is the
+// request that delivered it. The change has no Issue to close.
+func prepareSingleTaskTimeline(ctx context.Context, root string, s flow.State) (archivePlan, error) {
 	plan := archivePlan{Change: s.Change, Key: s.Tracker.RemoteKey, Phase: s.Phase, Target: s.Tracker.Target, Landed: landedLine(s)}
 	review, err := quality.CurrentReviewVerdict(s.QualityProject(root))
 	if err != nil {

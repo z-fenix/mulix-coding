@@ -78,8 +78,7 @@ var gatedTools = map[string]bool{"Write": true, "Edit": true}
 // files and verification output belong in the resolved system scratch directory.
 // state.yaml stays CLI-only; this is a Write/Edit policy, not a sandbox.
 var runtimeWritable = map[flow.Phase][]string{
-	flow.PhaseDesign: {layout.DesignDir},
-	flow.PhaseBuild:  {layout.TestsDir},
+	flow.PhaseBuild: {layout.TestsDir},
 }
 
 // Decide applies the phase whitelist to req against root/s. root is the
@@ -212,16 +211,16 @@ func decideRuntime(s flow.State, rel string) Decision {
 	return Decision{
 		Allow:  false,
 		Reason: reason,
-		Next:   "Retained runtime artifacts belong to their phase: design docs under specs/ in design, authored Karate tests under tests/ in build. Query mulix context show --field scratch-dir for temporary companion, diagnostic, verification or migration output.",
+		Next:   "Retained runtime artifacts belong to their phase: spec.md in specify, task cards under issues/ in tasks, authored Karate tests under tests/ in build and report.md in verify. Query mulix context show --field scratch-dir for temporary diagnostic, verification or migration output.",
 	}
 }
 
 // domainDocWritable permits the registered glossary files and ADR
-// directories while a change is in specify or design, so terms and
-// decisions are recorded as the conversation settles them. A missing,
-// malformed or unsafe registration grants nothing.
+// directories while a change is in specify, so terms and decisions are
+// recorded as the conversation settles them. A missing, malformed or unsafe
+// registration grants nothing.
 func domainDocWritable(root string, s flow.State, rel string) bool {
-	if s.Phase != flow.PhaseSpecify && s.Phase != flow.PhaseDesign {
+	if s.Phase != flow.PhaseSpecify {
 		return false
 	}
 	registered, err := domain.Load(root)

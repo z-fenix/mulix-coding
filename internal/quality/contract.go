@@ -24,14 +24,12 @@ const PolicyPath = ".mulix/quality.yaml"
 const PolicyDir = ".mulix/quality.d"
 
 type Project struct {
-	Root, Change, SpecPath           string
-	TasksDir, ReportPath, DesignPath string
-	TaskSet                          *TaskSet
-	// SingleTask derives the plan's one task from the spec (ADR 0010):
-	// TasksDir then holds no card.
+	Root, Change, SpecPath string
+	TasksDir, ReportPath   string
+	TaskSet                *TaskSet
+	// SingleTask makes the spec the plan's one task: TasksDir then holds no
+	// card.
 	SingleTask bool
-	// Light is a single-task plan whose spec has the light shape (ADR 0016).
-	Light bool
 	// Waivers are the human's recorded waivers of failures the change's base
 	// commit has too (ADR 0015).
 	Waivers []BaselineWaiver
@@ -194,13 +192,6 @@ func ValidateSpec(p Project) ([]Criterion, error) {
 	data, err := ReadProjectFile(p.Root, p.SpecPath)
 	if err != nil {
 		return nil, err
-	}
-	return validateSpecFor(p, data)
-}
-
-func validateSpecFor(p Project, data []byte) ([]Criterion, error) {
-	if p.Light {
-		return validateLightSpec(data)
 	}
 	return validateNativeSpec(data)
 }

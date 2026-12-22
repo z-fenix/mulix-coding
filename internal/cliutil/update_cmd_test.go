@@ -13,6 +13,7 @@ import (
 
 	"github.com/z-fenix/mulix-coding/assets"
 	"github.com/z-fenix/mulix-coding/internal/scaffold"
+	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
 func registerCLIVendorFixture(t *testing.T, rel, vendor string) {
@@ -50,6 +51,57 @@ func TestUpdate_NoOpSucceeds(t *testing.T) {
 	out, err := runPresetCLI(t, "update")
 	if err != nil || !strings.Contains(out, "0 conflicted") || !strings.Contains(out, "0 blocked") {
 		t.Fatalf("no-op: %v %s", err, out)
+	}
+}
+
+// While a worktree of the repository holds a change workflow v2 has not
+// archived, update and setup change no file and name every such change
+// (AC-003).
+func TestUpdateWaitsForOpenV2ChangesInEveryWorktree(t *testing.T) {
+	root := chdirTemp(t)
+	qualityCommand(t, "_setup", "--host", "claude", "--tracker", "markdown")
+	installed := filepath.Join(root, ".claude", "skills", "mulix-build", "SKILL.md")
+	writeTestFile(t, installed, "an earlier release's skill\n")
+	deliveryGit(t, root, "init", "-q", "-b", "main")
+	deliveryGit(t, root, "config", "core.autocrlf", "false")
+	deliveryGit(t, root, "add", "-A")
+	deliveryGit(t, root, "commit", "-qm", "project")
+	other := filepath.Join(t.TempDir(), "other")
+	deliveryGit(t, root, "worktree", "add", "-q", "--detach", other)
+	v2 := func(dir, change, archived string) string {
+		path := state.PathFor(dir, change)
+		writeTestFile(t, path, "schema: mulix.state.v2\nworkflow: v2\nchange: "+change+"\nphase: build\narchived: "+archived+"\n")
+		return path
+	}
+	open := v2(other, "2026-12-01-elsewhere", "false")
+	v2(root, "2026-12-02-done", "true")
+
+	record := trackerRead(t, filepath.Join(root, ".mulix", "install-state.json"))
+	for _, args := range [][]string{{"update"}, {"update", "--force"}, {"_setup", "--host", "claude", "--tracker", "markdown", "--force"}} {
+		out, err := runPresetCLI(t, args...)
+		if err == nil {
+			t.Fatalf("%v ignored an open v2 change:\n%s", args, out)
+		}
+		for _, want := range []string{"nothing was changed", "2026-12-01-elsewhere in ", filepath.Base(filepath.Dir(other)) + string(filepath.Separator) + "other", "mulix v0.8.0"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%v: %q lacks %q", args, err, want)
+			}
+		}
+		if strings.Contains(err.Error(), "2026-12-02-done") {
+			t.Errorf("%v: an archived change holds nothing up: %v", args, err)
+		}
+		if trackerRead(t, installed) != "an earlier release's skill\n" || trackerRead(t, filepath.Join(root, ".mulix", "install-state.json")) != record {
+			t.Fatalf("%v changed the project", args)
+		}
+		if status := deliveryGit(t, root, "status", "--porcelain", "--", ":(exclude).mulix/.runtime"); status != "" {
+			t.Fatalf("%v changed files:\n%s", args, status)
+		}
+	}
+
+	v2(other, "2026-12-01-elsewhere", "true")
+	qualityCommand(t, "update", "--force")
+	if trackerRead(t, installed) == "an earlier release's skill\n" || !strings.Contains(trackerRead(t, open), "workflow: v2\n") {
+		t.Fatal("update should follow once every v2 change is archived, and leave those alone")
 	}
 }
 

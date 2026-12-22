@@ -7,7 +7,7 @@ import (
 )
 
 // recordFixtureReview binds the report's verdict to the current content; one
-// command does it (ADR 0010).
+// command does it.
 func recordFixtureReview(t *testing.T, options ...string) {
 	t.Helper()
 	qualityCommand(t, append([]string{"review"}, options...)...)

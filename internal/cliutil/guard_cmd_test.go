@@ -6,7 +6,7 @@ import (
 )
 
 // An agent that reads `mulix --help` must learn that `state transition`
-// runs the guard itself, so it does not call `mulix guard` first (ADR 0010).
+// runs the guard itself, so it does not call `mulix guard` first.
 // guard stays listed: it is the human's read-only diagnosis.
 func TestGuardHelpSaysTransitionRunsTheGuard(t *testing.T) {
 	help, err := runPresetCLI(t, "--help")

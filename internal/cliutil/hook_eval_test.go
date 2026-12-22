@@ -193,7 +193,7 @@ func TestHookCLILegacyModeRejectsInvalidNativeArtifacts(t *testing.T) {
 func TestHookEval_SessionBindingAndDynamicFallback(t *testing.T) {
 	root, s := sessionProject(t)
 	x, _ := state.Load(root, "X")
-	x.Phase = flow.PhaseDesign
+	x.Phase = flow.PhaseSpecify
 	saveStateForTest(t, root, x)
 	y, _ := state.Load(root, "Y")
 	y.Phase = flow.PhaseBuild
@@ -371,10 +371,10 @@ func codexPatch(lines ...string) string {
 func TestHookEval_CodexApplyPatchChecksEveryPath(t *testing.T) {
 	root, s := sessionProject(t)
 	x, _ := state.Load(root, "X")
-	x.Phase = flow.PhaseDesign
+	x.Phase = flow.PhaseSpecify
 	saveStateForTest(t, root, x)
 	selectForSession(t, s, "A", "X")
-	design := ".mulix/.runtime/X/specs/design.md"
+	spec := ".mulix/.runtime/X/spec.md"
 	sub := filepath.Join(root, "sub")
 	if err := os.Mkdir(sub, 0o755); err != nil {
 		t.Fatal(err)
@@ -388,15 +388,15 @@ func TestHookEval_CodexApplyPatchChecksEveryPath(t *testing.T) {
 	for _, tc := range []struct {
 		name, cwd, patch, denied string
 	}{
-		{"allowed design doc", root, codexPatch("*** Add File: "+design, "+# Design"), ""},
-		{"one source file among allowed", root, codexPatch("*** Update File: "+design, "@@", "+more", "*** Add File: src/code.go", "+package src"), "src/code.go"},
-		{"move target outside phase", root, codexPatch("*** Update File: "+design, "*** Move to: src/moved.go", "@@", "+x"), "src/moved.go"},
+		{"allowed spec", root, codexPatch("*** Add File: "+spec, "+# Spec"), ""},
+		{"one source file among allowed", root, codexPatch("*** Update File: "+spec, "@@", "+more", "*** Add File: src/code.go", "+package src"), "src/code.go"},
+		{"move target outside phase", root, codexPatch("*** Update File: "+spec, "*** Move to: src/moved.go", "@@", "+x"), "src/moved.go"},
 		{"delete outside phase", root, codexPatch("*** Delete File: src/old.go"), "src/old.go"},
 		{"absolute source path", root, codexPatch("*** Add File: "+filepath.Join(root, "src", "abs.go"), "+x"), "abs.go"},
 		{"relative to request cwd", sub, codexPatch("*** Add File: ../src/code.go", "+x"), "src/code.go"},
-		{"allowed relative to request cwd", sub, codexPatch("*** Add File: ../"+design, "+x"), ""},
+		{"allowed relative to request cwd", sub, codexPatch("*** Add File: ../"+spec, "+x"), ""},
 		{"no file header", root, "not a patch", ""},
-		{"cwd spelled through a symlink", alias, codexPatch("*** Add File: "+design, "+x"), ""},
+		{"cwd spelled through a symlink", alias, codexPatch("*** Add File: "+spec, "+x"), ""},
 		{"source through a symlinked cwd", alias, codexPatch("*** Add File: src/code.go", "+x"), "src/code.go"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -417,7 +417,7 @@ func TestHookEval_CodexApplyPatchChecksEveryPath(t *testing.T) {
 func TestHookCLI_CodexOutputContract(t *testing.T) {
 	root, s := sessionProject(t)
 	x, _ := state.Load(root, "X")
-	x.Phase = flow.PhaseDesign
+	x.Phase = flow.PhaseSpecify
 	saveStateForTest(t, root, x)
 	selectForSession(t, s, "A", "X")
 	invoke := func(patch string) (int, string, string) {
@@ -451,7 +451,7 @@ func TestHookCLI_CodexOutputContract(t *testing.T) {
 	if code != 0 || resp.HookSpecificOutput.HookEventName != "PreToolUse" || resp.HookSpecificOutput.PermissionDecision != "deny" || !strings.Contains(resp.HookSpecificOutput.PermissionDecisionReason, "src/code.go") {
 		t.Fatalf("deny: exit %d stdout %q", code, stdout)
 	}
-	code, stdout, _ = invoke(codexPatch("*** Add File: .mulix/.runtime/X/specs/design.md", "+x"))
+	code, stdout, _ = invoke(codexPatch("*** Add File: .mulix/.runtime/X/spec.md", "+x"))
 	if code != 0 || strings.TrimSpace(stdout) != "" {
 		t.Fatalf("allow: exit %d stdout %q", code, stdout)
 	}

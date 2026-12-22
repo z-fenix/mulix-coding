@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # End-to-end smoke test: install mulix into a throwaway git repo and walk
 # one change through every phase, exercising the hook, the guards, and the
-# commands as the skills would call them. It runs twice: a bounded
-# change (specify straight to tasks) and an architectural change (through
-# design), unless MULIX_SMOKE_FLOW selects one.
+# commands as the skills would call them. It runs twice: a change with
+# several tasks, and one whose spec is its single task and that goes from
+# specify straight to build, unless MULIX_SMOKE_FLOW selects one.
 #
 # Usage: scripts/smoke-e2e.sh [path-to-mulix-binary]
 set -euo pipefail
 [ -n "${SMOKE_TRACE:-}" ] && set -x
 if [ -z "${MULIX_SMOKE_FLOW:-}" ]; then
-  MULIX_SMOKE_FLOW=bounded bash "$0" "$@"
-  MULIX_SMOKE_FLOW=architectural bash "$0" "$@"
+  MULIX_SMOKE_FLOW=several bash "$0" "$@"
+  MULIX_SMOKE_FLOW=single bash "$0" "$@"
   exit
 fi
 flow=$MULIX_SMOKE_FLOW
-case "$flow" in bounded|architectural) ;; *) echo "MULIX_SMOKE_FLOW must be bounded or architectural" >&2; exit 2 ;; esac
+case "$flow" in several|single) ;; *) echo "MULIX_SMOKE_FLOW must be several or single" >&2; exit 2 ;; esac
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -131,16 +131,19 @@ plan="$change_dir/issues"
 report="$change_dir/report.md"
 test -d "$plan"
 test -f "$change_dir/state.yaml"
-# A change registered before workflow versions carries no version and reads
-# as workflow v1, which this mulix refuses (ADR 0007).
+# A change on an earlier workflow is refused, not misread: before versions
+# were recorded that was v1.
 cp "$change_dir/state.yaml" "$work/state.yaml"
-grep -vx 'workflow: v2' "$work/state.yaml" > "$change_dir/state.yaml"
-expect_fail mulix state show
+for earlier in '/^workflow: v3$/d' 's/^workflow: v3$/workflow: v2/'; do
+  sed "$earlier" "$work/state.yaml" > "$change_dir/state.yaml"
+  expect_fail mulix state show
+done
+expect_fail mulix update   # an open v2 change needs the installed release
 cat "$work/state.yaml" > "$change_dir/state.yaml"
 # Capture before matching: grep -q exits early, and under pipefail the
 # writer's SIGPIPE would fail the smoke whenever it loses that race.
-shown=$(mulix state show); grep -qx "workflow: *v2" <<<"$shown"
-handed=$(mulix handoff); grep -qx "workflow: v2" <<<"$handed"
+shown=$(mulix state show); grep -qx "workflow: *v3" <<<"$shown"
+handed=$(mulix handoff); grep -qx "workflow: v3" <<<"$handed"
 mulix new "Add greeting" >/dev/null
 IFS= read -r second < .mulix/active
 [ "$second" = "$c-2" ]
@@ -165,8 +168,6 @@ scratch=$(mulix context show --field scratch-dir)
 if command -v cygpath >/dev/null 2>&1; then scratch=$(cygpath -m "$scratch"); fi
 cat > "$spec" <<EOF
 # Spec: a greeting CLI and a value of two
-
-> Change: \`$c\` · Classification: $flow
 
 ## Problem Statement
 
@@ -203,55 +204,54 @@ Value returns two and the CLI prints hello.
 
 ### Assumptions
 
-- **Classification**: $flow, chosen by the smoke flow.
+- **Tasks**: $flow, chosen by the smoke flow.
 EOF
-expect_fail mulix state transition clarify-complete   # the clarify phase is retired
-if [ "$flow" = bounded ]; then
-expect_fail mulix state transition design-skipped     # spec not confirmed yet
+for retired in clarify-complete design-skipped light-ready; do
+  expect_fail mulix state transition "$retired"
+done
+expect_fail mulix state transition spec-complete      # spec not confirmed yet
+expect_fail mulix state transition single-task
 expect_fail mulix state set commit_authorized true    # commits are authorized in build
 mulix state set spec_approved true >/dev/null
-mulix state transition design-skipped >/dev/null      # records the bounded track
-[ "$(phase)" = tasks ]
-shown=$(mulix state show); grep -q '^design: *track=bounded ' <<<"$shown"
-else
-expect_fail mulix state transition spec-complete      # spec not confirmed yet
-mulix state set spec_approved true >/dev/null
-mulix state transition spec-complete >/dev/null       # records the architectural track
-[ "$(phase)" = design ]
-shown=$(mulix state show); grep -q '^design: *track=architectural ' <<<"$shown"
+expect_fail mulix state transition single-task        # no quality policy yet
 
-step design
-expect_hook allow ".mulix/.runtime/$c/specs/2026-01-01-greeting-design.md"
-expect_hook allow "GLOSSARY.md"
-expect_hook deny ".mulix/.runtime/$c/brainstorm/1-2/content/a.html"
-state_before_spike=$(git hash-object --no-filters "$change_dir/state.yaml")
-expect_hook deny "$scratch/spike/demo.go"
-[ "$(git hash-object --no-filters "$change_dir/state.yaml")" = "$state_before_spike" ]
-[ "$(< .mulix/active)" = "$c" ]
-expect_hook allow "$scratch/brainstorm/session/content/a.html"
-expect_hook deny "$scratch/verification/tests.log"
-expect_hook deny "$plan/01-greeter.md"
-expect_hook deny "$spec"
-expect_fail mulix state transition design-approved
-mkdir -p ".mulix/.runtime/$c/specs"
-echo "# Design" > ".mulix/.runtime/$c/specs/2026-01-01-greeting-design.md"
-mulix state set design_path ".mulix/.runtime/$c/specs/2026-01-01-greeting-design.md" >/dev/null
-expect_fail mulix state transition design-approved   # not approved yet
-mulix state set design_approved true >/dev/null
-mulix state transition design-approved >/dev/null
-fi
+write_policy() {
+cat > .mulix/quality.yaml <<'EOF'
+schema: mulix.quality.v1
+suites:
+  - id: unit
+    command: [go, test, -json, -count=1, -run, '^TestValue$', .]
+    cwd: .
+    format: go-json
+    timeout_seconds: 120
+  - id: integration
+    command: [go, test, -json, -count=1, -run, '^TestGreetingCLI$', .]
+    cwd: .
+    format: go-json
+    timeout_seconds: 120
+EOF
+}
 
 # Executors use runtime-dir; companion tools use scratch-dir. Their actual
 # process/env behavior is exercised by TestSessionScripts_*.
 runtime=$(mulix context show --field runtime-dir)
 case "$runtime" in *"$c") ;; *) printf 'FAIL: runtime context is %s\n' "$runtime" >&2; exit 1 ;; esac
 
+if [ "$flow" = several ]; then
+mulix state transition spec-complete >/dev/null
+[ "$(phase)" = tasks ]
+
 step tasks
-expect_hook deny "GLOSSARY.md"            # domain docs close after design
+expect_hook deny "$spec"
+expect_hook deny "GLOSSARY.md"            # domain docs close after specify
+state_before_spike=$(git hash-object --no-filters "$change_dir/state.yaml")
+expect_hook deny "$scratch/spike/demo.go"
+expect_hook deny "$scratch/verification/tests.log"
+[ "$(git hash-object --no-filters "$change_dir/state.yaml")" = "$state_before_spike" ]
+[ "$(< .mulix/active)" = "$c" ]
 expect_hook allow "$plan/01-greeter.md"
 expect_hook deny "$plan/nested/01-greeter.md"
 expect_hook deny "docs/changes/$c/tasks.md"
-expect_hook deny "$change_dir/specs/2026-01-01-greeting-design.md"
 cat > "$plan/01-greeter.md" <<'EOF'
 # greeting: Value returns two
 
@@ -288,25 +288,24 @@ The CLI prints hello, proved by `fixture#TestGreetingCLI` in cli_test.go.
 
 - greeting: Value returns two
 EOF
-cat > .mulix/quality.yaml <<'EOF'
-schema: mulix.quality.v1
-suites:
-  - id: unit
-    command: [go, test, -json, -count=1, -run, '^TestValue$', .]
-    cwd: .
-    format: go-json
-    timeout_seconds: 120
-  - id: integration
-    command: [go, test, -json, -count=1, -run, '^TestGreetingCLI$', .]
-    cwd: .
-    format: go-json
-    timeout_seconds: 120
-EOF
+write_policy
 mulix state transition tasks-complete >/dev/null
+card="$plan/01-greeter.md"
+else
+write_policy
+mulix state transition single-task >/dev/null
+[ -z "$(find "$plan" -mindepth 1 -print)" ]   # the spec is the task: no card
+card=$spec
+fi
+[ "$(phase)" = build ]
+shown=$(mulix state show)
+if grep -Eq '^(design|light|autonomous|execution)[a-z_]*:' <<<"$shown"; then
+  printf 'FAIL: state show names a retired class or executor:\n%s\n' "$shown" >&2; exit 1
+fi
 
 step build
 expect_hook allow "src/main.go"
-expect_hook deny "$plan/01-greeter.md"
+expect_hook deny "$card"
 expect_hook deny "$change_dir/sdd/issues/progress.md"
 expect_hook deny "$scratch/sdd/issues/task-1-report.md"
 expect_hook allow ".mulix/.runtime/$c/tests/features/task-1/api.feature"
@@ -315,7 +314,6 @@ expect_hook allow "$scratch/verification/tests.log"
 expect_hook deny ".mulix/.runtime/$c/verification/tests.log"
 expect_hook deny ".mulix/.runtime/$c/migrations/manifest.json"
 expect_hook deny ".mulix/.runtime/$c/state.yaml"
-expect_hook deny ".mulix/.runtime/$c/specs/2026-01-01-greeting-design.md"
 # Each task is built test-first with the project's own commands, committed, and
 # recorded with the commit that finished it; no progress file exists.
 base_branch=$(git branch --show-current)
@@ -326,8 +324,7 @@ commit_work() {
 }
 expect_fail mulix state transition build-complete   # no task is finished
 expect_fail mulix test run --task 1 --stage red     # retired with its receipts
-shown=$(mulix state show); grep -q '^execution: .*(default for the '"$flow"' track)$' <<<"$shown"
-cp "$plan/01-greeter.md" "$work/card-before.md"
+cp "$card" "$work/card-before.md"
 printf 'module fixture\n\ngo 1.27.0\n' > go.mod
 printf 'package fixture\nfunc Value() int { return 0 }\n' > value.go
 cp "$work/value_test.go" value_test.go
@@ -338,13 +335,20 @@ open_task=$(mulix guard build-complete 2>&1 || true)
 grep -Fq 'mulix task done 1' <<<"$open_task"   # passing tests alone finish nothing
 commit_work 'value returns two'
 expect_fail mulix task done 3                       # not a task of this change
+if [ "$flow" = several ]; then
 mulix task done 1 >/dev/null
-cmp "$work/card-before.md" "$plan/01-greeter.md"
+cmp "$work/card-before.md" "$card"
 handoff=$(mulix handoff)
 grep -Fq "commit $(git rev-parse HEAD)" <<<"$handoff"
 grep -Fq "ready: Task 2" <<<"$handoff"
 grep -Fq "($plan/02-cli.md)" <<<"$handoff"
 expect_fail mulix state transition build-complete   # Task 2 is not finished
+else
+handoff=$(mulix handoff)
+grep -Fq "ready: Task 1" <<<"$handoff"
+grep -Fq "($spec)" <<<"$handoff"
+expect_fail mulix task done 2                       # the spec is the only task
+fi
 mkdir -p cmd/greet
 printf 'package main\nimport "fmt"\nfunc main(){fmt.Print("")}\n' > cmd/greet/main.go
 cat > cli_test.go <<'EOF'
@@ -362,7 +366,7 @@ expect_fail go test -count=1 -run '^TestGreetingCLI$' .
 printf 'package main\nimport "fmt"\nfunc main(){fmt.Print("hello")}\n' > cmd/greet/main.go
 go test -count=1 -run '^TestGreetingCLI$' . >/dev/null
 commit_work 'the CLI prints hello'
-mulix task done 2 >/dev/null
+if [ "$flow" = several ]; then mulix task done 2 >/dev/null; else mulix task done 1 >/dev/null; fi
 mulix state transition build-complete >/dev/null
 
 step verify
@@ -398,8 +402,10 @@ expect_fail mulix state set verify_result pass   # retired: verification is the 
 expect_fail mulix state transition verify-pass   # no verification yet
 mulix verify >/dev/null
 grep -Fq -- "- Input \"$spec\": SHA-256 " "$report"
+if [ "$flow" = several ]; then
 grep -Fq -- "- Input \"$plan/01-greeter.md\": SHA-256 " "$report"
 grep -Fq -- "- Input \"$plan/02-cli.md\": SHA-256 " "$report"
+fi
 record_review() { mulix review >/dev/null; }
 expect_fail mulix state transition verify-pass  # the report's verdict is not bound yet
 record_review
@@ -446,7 +452,7 @@ test ! -e "$plan/tasks.md"
 test -d "$change_dir/tests"
 [ -z "$(find "$change_dir/tests" -mindepth 1 -print)" ] # non-Karate fixture creates only the empty source directory
 while IFS= read -r dir; do
-  case "$(basename "$dir")" in specs|tests|issues) ;; *) printf 'FAIL: extra runtime directory %s\n' "$dir" >&2; exit 1 ;; esac
+  case "$(basename "$dir")" in tests|issues) ;; *) printf 'FAIL: extra runtime directory %s\n' "$dir" >&2; exit 1 ;; esac
 done < <(find "$change_dir" -mindepth 1 -maxdepth 1 -type d)
 
 step "legacy git hygiene"

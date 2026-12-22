@@ -10,33 +10,29 @@ import (
 	"slices"
 )
 
-// Workflow is the phase-rule version a change was registered under. v2 is
-// the only one left: the seven-phase v1 flow was retired (ADR 0007), and
-// the state loader refuses a change that records v1 or no workflow.
+// Workflow is the phase-rule version a change was registered under. v3 is the
+// only one this mulix follows (ADR 0018); the state loader refuses a change on
+// an earlier one.
 type Workflow string
 
-// WorkflowV2 is the flow every change follows (ADR 0003).
-const WorkflowV2 Workflow = "v2"
+// WorkflowV3 is the flow every change follows.
+const WorkflowV3 Workflow = "v3"
 
 // Valid reports whether w is the supported workflow version.
 func (w Workflow) Valid() bool {
-	return w == WorkflowV2
+	return w == WorkflowV3
 }
 
 // Phase is one step of the mulix workflow.
 type Phase string
 
 const (
-	// PhaseSpecify asks before it writes, then classifies the change as
-	// bounded or architectural.
+	// PhaseSpecify asks before it writes the spec, design included.
 	PhaseSpecify Phase = "specify"
-	// PhaseDesign gives an architectural change its full design and
-	// explicit approval; a bounded change skips it.
-	PhaseDesign Phase = "design"
-	// PhaseTasks slices the approved scope into "## Task N" task cards.
+	// PhaseTasks slices the spec into task cards. A change one task delivers
+	// skips it: its spec is the task.
 	PhaseTasks Phase = "tasks"
-	// PhaseBuild executes the tasks under tdd, inline, subagent-driven or
-	// in parallel.
+	// PhaseBuild builds each task test-first and commits it.
 	PhaseBuild   Phase = "build"
 	PhaseVerify  Phase = "verify"
 	PhaseArchive Phase = "archive"
@@ -46,7 +42,6 @@ const (
 // validation and for rendering progress.
 var Phases = []Phase{
 	PhaseSpecify,
-	PhaseDesign,
 	PhaseTasks,
 	PhaseBuild,
 	PhaseVerify,
@@ -63,15 +58,11 @@ func (p Phase) Valid() bool {
 type Event string
 
 const (
-	// EventSpecComplete leaves specify for design: an architectural change.
+	// EventSpecComplete leaves specify for tasks.
 	EventSpecComplete Event = "spec-complete"
-	// EventDesignSkipped leaves specify for tasks: a bounded change's
-	// confirmed spec is its short design.
-	EventDesignSkipped Event = "design-skipped"
-	// EventLightReady leaves specify for build: a light change, whose spec is
-	// its one task and needs no confirmation of its own (ADR 0016).
-	EventLightReady      Event = "light-ready"
-	EventDesignApproved  Event = "design-approved"
+	// EventSingleTask leaves specify for build: one task delivers the change
+	// and the spec is that task, with no card and no Issue.
+	EventSingleTask      Event = "single-task"
 	EventTasksComplete   Event = "tasks-complete"
 	EventBuildComplete   Event = "build-complete"
 	EventVerifyPass      Event = "verify-pass"
@@ -94,45 +85,23 @@ type Transition struct {
 	Effect func(s *State)
 }
 
-// Table is the full set of legal transitions. Specify asks before it
-// writes, so a confirmed spec leaves for design (architectural) or straight
-// for tasks (bounded); a light change's leaves for build.
+// Table is the full set of legal transitions. A confirmed spec leaves for
+// tasks, or straight for build when one task delivers it.
 var Table = []Transition{
 	{
 		Event:     EventSpecComplete,
 		From:      PhaseSpecify,
-		To:        PhaseDesign,
-		GuardRefs: []string{"acceptance-criteria-present", "spec-approved", "amendment-current"},
-		// The exit records the classification (ADR 0010); the track only
-		// moves up, so this exit is always open.
-		Effect: func(s *State) {
-			s.DesignTrack = TrackArchitectural
-		},
-	},
-	{
-		Event:     EventDesignSkipped,
-		From:      PhaseSpecify,
 		To:        PhaseTasks,
-		GuardRefs: []string{"acceptance-criteria-present", "spec-approved", "design-track-bounded", "amendment-current"},
-		Effect: func(s *State) {
-			s.DesignTrack = TrackBounded
-		},
+		GuardRefs: []string{"acceptance-criteria-present", "spec-approved", "amendment-current"},
 	},
 	{
-		Event:     EventLightReady,
+		Event:     EventSingleTask,
 		From:      PhaseSpecify,
 		To:        PhaseBuild,
-		GuardRefs: []string{"light-change-allowed"},
+		GuardRefs: []string{"acceptance-criteria-present", "spec-approved", "spec-is-the-task", "amendment-current"},
 		Effect: func(s *State) {
-			*s = s.AsLight()
+			s.SingleTask = true
 		},
-	},
-	{
-		// Design has no skip event: it ends in an explicit approval.
-		Event:     EventDesignApproved,
-		From:      PhaseDesign,
-		To:        PhaseTasks,
-		GuardRefs: []string{"design-approved", "amendment-current"},
 	},
 	{
 		Event:     EventTasksComplete,
@@ -144,7 +113,7 @@ var Table = []Transition{
 		Event:     EventBuildComplete,
 		From:      PhaseBuild,
 		To:        PhaseVerify,
-		GuardRefs: []string{"execution-method-chosen", "tasks-committed", "amendment-current"},
+		GuardRefs: []string{"tasks-committed", "amendment-current"},
 		Effect: func(s *State) {
 			s.invalidateVerification()
 		},

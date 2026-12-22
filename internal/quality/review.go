@@ -3,7 +3,6 @@ package quality
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"time"
 )
 
@@ -14,11 +13,10 @@ type ReviewSubject struct {
 	Contract string `yaml:"contract" json:"contract"`
 	Source   string `yaml:"source" json:"source"`
 	Tests    string `yaml:"tests" json:"tests"`
-	Design   string `yaml:"design,omitempty" json:"design,omitempty"`
 }
 
 // ReviewApproval binds the report's approved verdict to the content it
-// reviewed. The verdict itself lives only in the report (ADR 0010): Verdict
+// reviewed. The verdict itself lives only in the report (ADR 0018): Verdict
 // is its digest.
 type ReviewApproval struct {
 	Subject ReviewSubject `yaml:"subject" json:"subject"`
@@ -38,16 +36,7 @@ func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
 	if err != nil {
 		return ReviewSubject{}, err
 	}
-	subject := ReviewSubject{Project: s.Project, Change: s.Change, Contract: s.Contract, Source: s.Source, Tests: s.Tests}
-	if p.DesignPath != "" {
-		rel := filepath.ToSlash(p.DesignPath)
-		design, err := ReadProjectFile(p.Root, rel)
-		if err != nil {
-			return ReviewSubject{}, fmt.Errorf("review design: %w", err)
-		}
-		subject.Design = Digest(append([]byte(rel+"\x00"), design...))
-	}
-	return subject, nil
+	return ReviewSubject{Project: s.Project, Change: s.Change, Contract: s.Contract, Source: s.Source, Tests: s.Tests}, nil
 }
 
 // ReviewBlock is a recorded two-axis review that found blocking findings in

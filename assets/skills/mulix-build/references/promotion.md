@@ -8,7 +8,7 @@ then apply the prototype source this task needs, watch the test pass, and review
 the result: a separately built prototype is not production code written ahead of
 its test, so it can be reused after that failure without rewriting it.
 
-This rule applies to every executor, ahead of generic TDD cleanup guidance. When
+This rule applies ahead of generic TDD cleanup guidance. When
 dispatching an implementer, pass the prototype's location and this rule with the
 task brief. Keep the original prototype outside the delivery workspace; its logs,
 pass claims and approvals do not count.

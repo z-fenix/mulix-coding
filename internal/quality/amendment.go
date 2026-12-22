@@ -15,7 +15,6 @@ type TaskInput struct {
 type AmendmentInputs struct {
 	Spec     ArtifactInput `yaml:"spec" json:"spec"`
 	Criteria []Criterion   `yaml:"criteria,omitempty" json:"criteria,omitempty"`
-	Design   ArtifactInput `yaml:"design,omitempty" json:"design,omitempty"`
 	PlanPath string        `yaml:"plan_path,omitempty" json:"plan_path,omitempty"`
 	Tasks    []TaskInput   `yaml:"tasks,omitempty" json:"tasks,omitempty"`
 }
@@ -37,14 +36,7 @@ func readAmendmentInputs(p Project, allowReserved bool) (AmendmentInputs, error)
 		return in, fmt.Errorf("read amendment spec: %w", err)
 	}
 	in.Spec = ArtifactInput{Path: p.SpecPath, SHA256: Digest(spec)}
-	in.Criteria, _ = validateSpecFor(p, spec)
-	if p.DesignPath != "" {
-		design, err := ReadProjectFile(p.Root, p.DesignPath)
-		if err != nil {
-			return in, fmt.Errorf("read amendment design: %w", err)
-		}
-		in.Design = ArtifactInput{Path: p.DesignPath, SHA256: Digest(design)}
-	}
+	in.Criteria, _ = validateNativeSpec(spec)
 	in.PlanPath = p.TasksDir
 	if in.PlanPath == "" {
 		return in, nil

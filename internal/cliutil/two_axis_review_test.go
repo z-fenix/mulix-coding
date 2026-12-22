@@ -19,7 +19,7 @@ func TestV2VerifyRequiresBothReviewAxes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Workflow = flow.WorkflowV2
+	s.Workflow = flow.WorkflowV3
 	saveStateForTest(t, root, s)
 	qualityCommand(t, "state", "transition", "build-complete")
 	initDeliveryGit(t, root)

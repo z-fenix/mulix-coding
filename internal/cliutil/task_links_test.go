@@ -50,7 +50,7 @@ func TestV2TaskPublicationLinksSubIssuesAndBlockers(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			f := newTrackerFixtureFor(t, kind)
 			s := f.load()
-			s.Workflow = flow.WorkflowV2
+			s.Workflow = flow.WorkflowV3
 			saveStateForTest(t, f.root, s)
 			f.publishSpec()
 			f.writeTwoTasks()
@@ -62,7 +62,7 @@ func TestV2TaskPublicationLinksSubIssuesAndBlockers(t *testing.T) {
 			}
 			qualityCLIFile(t, f.root, f.s.TasksDir+"/02-existing.md", blocked)
 			s = f.load()
-			s.Phase, s.DesignTrack, s.SpecApproved = flow.PhaseTasks, flow.TrackBounded, true
+			s.Phase, s.SpecApproved = flow.PhaseTasks, true
 			saveStateForTest(t, f.root, s)
 
 			preview := f.success("publish", "tasks", "--dry-run")
@@ -125,7 +125,7 @@ func TestTaskPublicationRefusesADraftedParentSection(t *testing.T) {
 	f.publishSpec()
 	f.writeTwoTasks()
 	s := f.load()
-	s.Phase, s.DesignTrack, s.SpecApproved = flow.PhaseTasks, flow.TrackBounded, true
+	s.Phase, s.SpecApproved = flow.PhaseTasks, true
 	saveStateForTest(t, f.root, s)
 	body := issueTaskText(2, "Check Existing", "verification", "TestExisting")
 	qualityCLIFile(t, f.root, f.s.TasksDir+"/02-existing.md", strings.Replace(body, "## What to build", "## Parent\n\nSpec: value returns two #1\n\n## What to build", 1))

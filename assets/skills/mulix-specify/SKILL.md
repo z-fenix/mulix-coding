@@ -1,6 +1,6 @@
 ---
 name: mulix-specify
-description: Use when the active change is in the specify phase, to write the functional spec before any design or code.
+description: Use when the active change is in the specify phase, to settle the open questions and write the spec, design included, before any code.
 ---
 
 # Specify phase
@@ -25,25 +25,18 @@ request before writing anything. An empty request is not a feature: ask for one.
   ADR or a convention leaves it open. Stop when none is; use stated defaults
   for the rest and record them as assumptions.
 - Decide Mulix's own bookkeeping yourself; never ask it as a question: the
-  classification, glossary and ADR edits, docs the change makes stale. List
+  number of tasks, glossary and ADR edits, docs the change makes stale. List
   each with its reason under Assumptions, where the human can overrule it.
 - Update the glossary and ADRs as terms and decisions settle; the hook permits
   the registered domain files in this phase. Add an ADR only for a decision
   that is hard to reverse, surprising without context and a real trade-off.
 - Agree the test seams: the public interfaces acceptance tests will drive.
   Prefer existing seams and the highest one that works.
-- Classify by impact yourself. **bounded**: no change to a public interface,
-  permission boundary, data migration or deployment contract. **light**: also
-  one task delivers it and at most five ACs cover it. Otherwise
-  **architectural**; when in doubt, the higher class.
+- Settle the design here too; there is no phase for it later. Use
+  `codebase-design` when the change adds or reshapes a module's interface.
 - Size the change to merge in five or six tasks; for a larger request, propose
   as a scope question which part ships first as its own change.
-- Once nothing material is open, write the spec. Its confirmation below, or a
-  light change's merge, is the shared understanding `grilling` waits for.
-
-**Light change:** write its short spec and leave by `light-ready`, as
-[light changes](../mulix-using/references/light.md#specify) say. The rest of
-this page is for the other two classes.
+- Then write the spec; its confirmation below is what `grilling` waits for.
 
 ## Write the spec
 
@@ -56,25 +49,32 @@ paths or record of the questions; the glossary's terms, the project's language.
 - **User Stories:** numbered, each in the template's form.
 - **Acceptance criteria:** `- **AC-001** (US 2) <observable result>`; every
   user story needs one, and none says "matches the implementation".
-- **Implementation Decisions:** module-level decisions and the ADRs they
-  rely on, without file paths. For a bounded change this is the short design.
-- **Testing Decisions:** the agreed seams, each with what it catches and
-  misses.
+- **Implementation Decisions:** the design: modules and the interfaces between
+  them, failure handling, any migration and the ADRs behind it; no file paths.
+- **Testing Decisions:** the agreed seams, what each catches and misses.
 - **Further Notes:** open gates and their owners, then `### Assumptions`.
 
 ## Confirm once and leave
 
-Present the exact spec. On a GitHub or GitLab tracker present the
-`mulix tracker publish spec --dry-run` preview instead: confirming that content
-also authorizes publishing it, as [remote specs](references/remote.md)
-describes. After the human's clear yes:
+Count the tasks: one when a single fresh context can build and test the whole
+change, several otherwise.
 
-```sh
-mulix state set spec_approved true
-mulix state transition design-skipped    # bounded: straight to tasks
-```
+- **One task:** present the exact spec. After the human's clear yes the spec is
+  Task 1, with no task card and no Issue, and build starts:
 
-An architectural change uses `spec-complete` instead, which leads to design.
+  ```sh
+  mulix state set spec_approved true
+  mulix state transition single-task
+  ```
+
+- **Several tasks:** on a GitHub or GitLab tracker present and publish the spec
+  as [remote specs](references/remote.md) describes, else the file. Then:
+
+  ```sh
+  mulix state set spec_approved true
+  mulix state transition spec-complete
+  ```
+
 The guards check the spec's form, not whether it is complete and valuable.
 Editing the spec after confirmation needs a new confirmation; once it has left
 specify, it is an amendment.

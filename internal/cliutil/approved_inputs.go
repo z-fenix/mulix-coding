@@ -14,13 +14,11 @@ func recordApprovedInputs(root string, s *flow.State, event flow.Event) error {
 		approved = *s.ApprovedInputs
 	}
 	switch event {
-	case flow.EventSpecComplete, flow.EventDesignSkipped:
-		p.DesignPath, p.TasksDir = "", ""
-	case flow.EventDesignApproved:
+	case flow.EventSpecComplete:
 		p.TasksDir = ""
+	case flow.EventSingleTask:
+		p.SingleTask = true
 	case flow.EventTasksComplete:
-	case flow.EventLightReady:
-		p = s.AsLight().QualityProject(root)
 	default:
 		return nil
 	}
@@ -28,17 +26,11 @@ func recordApprovedInputs(root string, s *flow.State, event flow.Event) error {
 	if err != nil {
 		return fmt.Errorf("record approved inputs: %w", err)
 	}
-	if (event == flow.EventDesignApproved || event == flow.EventTasksComplete) && approved.Spec.Path != "" && current.Spec != approved.Spec {
-		return fmt.Errorf("specification changed after approval; return to the earliest affected phase")
-	}
-	if event == flow.EventTasksComplete && approved.Design.Path != "" && current.Design != approved.Design {
-		return fmt.Errorf("design changed after approval; return to design")
+	if event == flow.EventTasksComplete && approved.Spec.Path != "" && current.Spec != approved.Spec {
+		return fmt.Errorf("specification changed after approval; return to specify")
 	}
 	approved.Spec, approved.Criteria = current.Spec, current.Criteria
-	if event == flow.EventDesignApproved || event == flow.EventTasksComplete {
-		approved.Design = current.Design
-	}
-	if event == flow.EventTasksComplete || event == flow.EventLightReady {
+	if event != flow.EventSpecComplete {
 		approved.PlanPath, approved.Tasks = current.PlanPath, current.Tasks
 	}
 	s.ApprovedInputs = &approved
@@ -51,11 +43,8 @@ func checkApprovedAmendmentInputs(s flow.State, to flow.Phase, current quality.A
 		if len(approved.Tasks) > 0 && !quality.SameTaskSet(*approved, current) {
 			return fmt.Errorf("restore the approved task set before amending the change")
 		}
-		if (to == flow.PhaseDesign || to == flow.PhaseTasks) && approved.Spec.Path != "" && approved.Spec != current.Spec {
+		if to == flow.PhaseTasks && approved.Spec.Path != "" && approved.Spec != current.Spec {
 			return fmt.Errorf("specification differs from the approved version; amend from specify instead")
-		}
-		if to == flow.PhaseTasks && approved.Design.Path != "" && approved.Design != current.Design {
-			return fmt.Errorf("design differs from the approved version; amend from design or specify instead")
 		}
 	}
 	// A single-task plan is the approved spec itself: it has no card to restore.

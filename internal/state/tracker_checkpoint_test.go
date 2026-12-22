@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
 
@@ -248,10 +249,12 @@ func TestNativeStateRejectsInvalidMetadata(t *testing.T) {
 		{"wrong report", func(s *flow.State) { s.ReportPath = "other/report.md" }},
 		{"unnumbered task commit", func(s *flow.State) { s.RecordTaskCommit(0, strings.Repeat("a", 40)) }},
 		{"abbreviated task commit", func(s *flow.State) { s.RecordTaskCommit(1, "abc1234") }},
-		{"light without its one task", func(s *flow.State) { s.DesignTrack, s.Phase = flow.TrackLight, flow.PhaseBuild }},
-		{"amended light", func(s *flow.State) { *s = s.AsLight(); s.Amendments = []flow.Amendment{{}} }},
-		{"light with an Issue", func(s *flow.State) {
-			*s = s.AsLight()
+		{"single task with a task order", func(s *flow.State) {
+			s.SingleTask = true
+			s.Amendments = []flow.Amendment{{TaskSet: &quality.TaskSet{Order: []int{1, 2}}}}
+		}},
+		{"single task with an Issue", func(s *flow.State) {
+			s.SingleTask = true
 			s.Tracker.Target.ProjectID = "42"
 			s.Tracker.Issues = map[int]tracker.IssueBinding{0: {Path: s.SpecPath, DraftDigest: strings.Repeat("a", 64), PublishDigest: strings.Repeat("b", 64)}}
 		}},

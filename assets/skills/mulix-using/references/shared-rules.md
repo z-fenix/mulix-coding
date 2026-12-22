@@ -47,22 +47,20 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
   convention, take your recommendation without asking and record it as a
   ruling: under the spec's Assumptions until the spec is confirmed, then as a
   `Ruling: <decision>; if wrong: <cost>` line in the message of the commit that
-  carries it (in a light change, under Assumptions throughout). The spec and task confirmations and the PR's
-  Evidence show the rulings for the human to overrule; a question whose answer
-  would be your recommendation wastes a stop.
+  carries it. The spec and task confirmations and the PR's Evidence show the
+  rulings for the human to overrule; a question whose answer would be your
+  recommendation wastes a stop.
 - Confirmations are explicit answers, recorded in state where the phase
   says so. Silence is not a yes.
 - Commits need `commit_authorized: true`. Each push, PR and merge needs its
   own authorization; no confirmation of content grants it.
-- **Autonomous:** when `mulix state show` reports `autonomous: true`,
+- **Autonomous:** when `.mulix/tracker.json` says `"autonomous": true`,
   commits and the change's own Issue writes (publishing, editing and closing
   them) need no authorization of their own: the confirmation of the content
-  they carry, where there is one, is enough. Push, PR and merge still wait
-  for the human.
+  they carry is enough. Push, PR and merge still wait for the human.
 - A test seam that neither the spec's Testing Decisions nor a confirmed
   task card names needs the human's confirmation before a test relies on
-  it. A change to acceptance goes back to specify, except as
-  [light changes](light.md#build) allow.
+  it. A change to acceptance goes back to specify.
 - A sub-skill never commits, publishes or moves on by itself: the phase
   skill decides, and the next phase's skill takes over after its gate.
 
@@ -70,15 +68,13 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
 
 - Temporary material goes under `mulix context show --field scratch-dir`,
   queried with the current session identity, in private directories:
-  `verification/` for ad-hoc logs and build output, `brainstorm/` for
-  design companions, and `migrations/` for migration material. A query error
-  stops creation.
+  `verification/` for ad-hoc logs and build output, and `migrations/` for
+  migration material. A query error stops creation.
 - Retained runtime output is only what guards and recovery read:
-  `state.yaml`, `spec.md`, `issues/`, `report.md`, approved design files in
-  `specs/` and Karate sources build authors in `tests/`. Keep command
-  summaries in the report rather than in new evidence files. Earlier `sdd/`,
-  `brainstorm/`, `verification/`, `migrations/` and `_shared/` inside runtime
-  are history, not destinations.
+  `state.yaml`, `spec.md`, `issues/`, `report.md` and Karate sources build
+  authors in `tests/`. Keep command summaries in the report rather than in new
+  evidence files. Earlier `specs/`, `sdd/`, `brainstorm/`, `verification/`,
+  `migrations/` and `_shared/` inside runtime are history, not destinations.
 
 ## Changing approved inputs
 

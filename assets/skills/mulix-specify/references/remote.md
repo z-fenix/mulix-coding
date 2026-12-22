@@ -1,7 +1,7 @@
 # Specs on a GitHub or GitLab tracker
 
-Local Markdown changes skip this page. On a remote tracker the bound Issue
-body is the authoritative spec; the local file is a gate snapshot.
+Local Markdown and single-task changes skip this page. On a remote tracker the
+bound Issue body is the authoritative spec; the local file is a gate snapshot.
 
 Tokens, drift and Issue-write authorization follow the
 [shared rules](../../mulix-using/references/shared-rules.md).

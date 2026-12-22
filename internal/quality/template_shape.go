@@ -13,13 +13,7 @@ import (
 // form of its story and acceptance lines, with no mulix-* fence or template
 // comment. Bracketed placeholders count as content, so the shipped skeleton
 // passes. It returns nil for a template a spec can be written from.
-func SpecTemplateProblems(data []byte) []string { return specTemplateProblems(data, false) }
-
-// LightSpecTemplateProblems is SpecTemplateProblems for a light change's spec
-// (ADR 0016): four sections, and criteria without user stories.
-func LightSpecTemplateProblems(data []byte) []string { return specTemplateProblems(data, true) }
-
-func specTemplateProblems(data []byte, light bool) []string {
+func SpecTemplateProblems(data []byte) []string {
 	var p problems
 	title, _, body, ok := SplitTitle(string(data))
 	if !ok {
@@ -47,14 +41,6 @@ func specTemplateProblems(data []byte, light bool) []string {
 				return
 			}
 			m := criterionLine.FindStringSubmatch(line)
-			if light {
-				if m != nil || lightCriterion.FindStringSubmatch(line) == nil {
-					p.add(fmt.Sprintf("a light change's acceptance criteria must read `- **AC-NNN** <observable result>`, without a user story: %q", strings.TrimSpace(line)))
-					return
-				}
-				criteria++
-				return
-			}
 			if m == nil {
 				p.add(fmt.Sprintf("acceptance criteria must read `- **AC-NNN** (US n) <observable result>`: %q", strings.TrimSpace(line)))
 				return
@@ -66,13 +52,6 @@ func specTemplateProblems(data []byte, light bool) []string {
 			}
 		}
 	})
-	if light {
-		p.sections(sections, LightSpecSections)
-		if criteria == 0 {
-			p.add("Acceptance criteria needs a `- **AC-001** …` line")
-		}
-		return p.list
-	}
 	p.sections(sections, SpecSections)
 	if len(storyOrder) == 0 {
 		p.add("User Stories needs a numbered story line, e.g. `1. As a [actor], …`")

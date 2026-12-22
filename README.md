@@ -32,38 +32,32 @@ not carry over.
 
 ### Workflow
 
-`mulix new` pins `workflow: v2` in the change's state
-([ADR 0003](docs/adr/0003-delivery-flow-v2.md)):
+Every change follows one flow
+([ADR 0018](docs/adr/0018-one-flow-on-matts-skills.md)); `mulix new` pins it as
+`workflow: v3` in the change's state:
 
 ```
-specify → [design] → tasks → build → verify → archive
+specify → [tasks] → build → verify → archive
 ```
 
 | Phase   | What happens | Artifact |
 |---------|--------------|----------|
-| specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open, then writes once with no separate shared-understanding check; the agent decides the classification and other bookkeeping itself and lists them under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
-| design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
-| tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded change one task delivers writes no card (`tasks-complete --single-task`: the spec is Task 1 and its Issue the ticket); a bounded local plan self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir`, none for a single task |
-| build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd` with the project's own test commands, then a commit that `mulix task done` records; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it; the documents the change affects are updated before it leaves build | code, tests and one recorded commit per task |
+| specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open and settles the design, with `codebase-design` where an interface changes; the agent decides the bookkeeping itself and lists it under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
+| tasks   | only with several tasks: vertical slices with `Blocked by`, seams and module-level interfaces, confirmed once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous project already has it) | per-task Markdown in `tasks_dir` |
+| build   | a single task in the build session, several with a fresh subagent and worktree each and independent ones in parallel, at most three: `tdd` with the project's own test commands, then a commit that `mulix task done` records; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it; the documents the change affects are updated before it leaves build | code, tests and one recorded commit per task |
 | verify  | acceptance mapping, then one `two-axis-review` (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when a re-review blocks again | `report_path` and the current final run |
-| archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, pass each owed suite after it, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
+| archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, pass each owed suite after it, then close every bound Issue with one authorization, or none in an autonomous project | Git or PR/MR integration evidence |
 
-A **bounded** change (no change to a public interface, permission boundary,
-data migration or deployment contract) leaves specify by `design-skipped`: its
-confirmed spec is the short design. An **architectural** change leaves by
-`spec-complete` into design. The classification only moves up.
+A change with several tasks leaves specify by `spec-complete`. A change that one
+task delivers leaves by `single-task` straight for build: the spec is Task 1, so
+it has no task card and publishes no Issue, and its PR lists the acceptance
+criteria with their results. `mulix amend tasks` plans it again with cards if it
+must be split, and starts over in tasks. Pure documentation, and chores that
+touch no product code, may ship without a registered change.
 
-A **light** change is a bounded one that one task delivers under at most five
-acceptance criteria ([ADR 0016](docs/adr/0016-light-changes.md)). Its short
-spec (problem, acceptance criteria, testing decisions, assumptions) leaves by
-`light-ready` straight for build, with no confirmation unless a product question
-is open. It publishes no Issue and records no tasks; verify maps the
-criteria, reviews once on both axes and runs every suite once. In an autonomous
-project it waits for you twice: to push and open the PR, which lists the
-criteria and their results, and to merge it. A change that outgrows the class
-goes back with `mulix amend specify` and continues as bounded or architectural.
-Pure documentation, and chores that touch no product code, may ship without a
-registered change; everything else is at least light.
+This mulix reads no unfinished change of workflow v2: finish those on v0.8.0
+before you update. `mulix status` still names the archived ones, and `mulix
+update` changes nothing while any worktree of the repository has an open one.
 
 The phase skills wrap the embedded Matt Pocock skills and replace their
 hand-offs. Rules every phase shares (transitions run their own guards, what
@@ -71,15 +65,14 @@ waits for you, autonomy, tokens and drift, scratch) are written once, in
 `mulix-using`'s [shared
 rules](assets/skills/mulix-using/references/shared-rules.md).
 
-On a GitHub or GitLab tracker, setup turns **autonomy** on unless you pass
-`--autonomy off`, and `mulix new` pins it into each new change
-([ADR 0005](docs/adr/0005-autonomous-tracker-delivery.md)). An autonomous
-change still asks you to confirm its spec, its task breakdown and any revised
-Issue body (a light change has none of these), but then the agent publishes,
-synchronizes and closes its Issues and commits each task locally without
-asking again. Pushing, opening a PR and merging always need you; final runs,
-gate snapshots and integration evidence are unchanged. `mulix state show`
-reports `autonomous:`.
+On a GitHub or GitLab tracker, setup turns **autonomy** on in
+`.mulix/tracker.json` unless you pass `--autonomy off`
+([ADR 0005](docs/adr/0005-autonomous-tracker-delivery.md)). In an autonomous
+project a change still asks you to confirm its spec, its task breakdown and any
+revised Issue body, but then the agent publishes, synchronizes and closes its
+Issues and commits each task locally without asking again. Pushing, opening a PR
+and merging always need you; final runs, gate snapshots and integration evidence
+are unchanged.
 
 ### Layout
 
@@ -91,11 +84,11 @@ numbered task), and `report.md`. Markdown is local-only. GitHub/GitLab use
 these paths for drafts, then retain snapshots of the bound authoritative Issue
 bodies. Changing the project default affects future changes only.
 
-The runtime directory also holds `state.yaml`, design docs in `specs/`
-and authored Karate sources in `tests/`. Progress is Git's: a finished task is the
+The runtime directory also holds `state.yaml` and authored Karate sources in
+`tests/`. Progress is Git's: a finished task is the
 commit that `mulix task done` recorded in `state.yaml`. New changes start with an empty
 `tests/`; it holds only authored Karate `.feature` entries and helpers.
-The spec, task cards, report, `tests/` and `specs/` are the change's record:
+The spec, task cards, report and `tests/` are the change's record:
 archive commits them with the change, so they stay on the main branch after
 the merge. `state.yaml` stays local; setup ignores it in `.mulix/.runtime/.gitignore`.
 Visual companions, diagnostics, ad-hoc RED/rerun logs, verification tooling,
@@ -121,14 +114,13 @@ Two mechanisms provide workflow control from that state:
 2. **The PreToolUse hook** (`mulix hook`) checks Claude Code's
    `Write`/`Edit`, and every path in Codex's `apply_patch`, against the phase
    whitelist. It protects exact published
-   snapshots even where a phase permits drafts. In specify and design it
+   snapshots even where a phase permits drafts. In specify it
    also permits the glossary files and ADR directories
    that setup registered in `.mulix/domain.json` from the links in
    `docs/agents/domain.md`; without a valid registration it permits nothing extra. The check does not apply to
    other writers; use the confirmed `tracker apply` path, not another writer.
    Transient output is scoped to the resolved scratch directory:
-   `brainstorm/` in design, and `verification/` or `migrations/` in
-   build/verify. `state.yaml` is CLI-owned.
+   `verification/` or `migrations/` in build/verify. `state.yaml` is CLI-owned.
 
 ### Enforcement boundary — not a security sandbox
 
@@ -244,8 +236,7 @@ in the host's skills directory (`.claude/skills/` on Claude Code,
 `.agents/skills/` on Codex):
 `grilling`, `domain-modeling`, `codebase-design`, `tdd`, `two-axis-review`,
 `diagnosing-bugs`, `prototype`, `research`, `pr`, `writing-for-agents` and
-`retro`. The phase skills wrap the leaf skills
-([ADR 0003](docs/adr/0003-delivery-flow-v2.md)); the bundle has no
+`retro`. The phase skills wrap the leaf skills; the bundle has no
 orchestrating skills that publish, commit or hand off on their own. `retro` is
 the one you invoke yourself: run `/retro` after a change is archived for
 suggested fixes to the agent's environment, most severe first. It changes
@@ -416,23 +407,17 @@ and is not available for `archive-feedback` or `archived`.
 Task commits, final runs, integration records, and override records are not settable through
 `state set`.
 
-Settable fields: `design_track` (`bounded|architectural`, only upward; the
-`spec-complete` and `design-skipped` transitions record it, and only
-`light-ready` records `light`), `design_path`,
-`design_approved`, `execution_method` (`subagent-driven|inline|parallel`; by
-default the track picks inline or subagent-driven, and only your request for
-`parallel` changes it), `archive_confirmation`
-(a local merge's archive choice), `spec_approved` (in specify) and
-`commit_authorized` (in tasks or build). The artifact paths
-are pinned by `mulix new`.
+Settable fields: `spec_approved` (in specify), `commit_authorized` (in tasks or
+build) and `archive_confirmation` (a local merge's archive choice). The artifact
+paths are pinned by `mulix new`.
 
 `mulix hook` is the `PreToolUse` entry point Claude Code and Codex invoke; you
 won't normally run it by hand.
 
 ## Resume without repeating verified work
 
-`mulix handoff` uses the session's effective change. It shows the spec,
-design and plan, then during Build every task in approved order: finished, with
+`mulix handoff` uses the session's effective change. It shows the spec and
+plan, then during Build every task in approved order: finished, with
 the commit that finished it, ready to start, or blocked and by what. It also
 lists a blocked review's findings. A finished task whose commit the branch no
 longer contains, after a rebase for example, is reported as `inspect`: record
@@ -444,8 +429,8 @@ A task's `## Blocked by` section names its blocking tasks by their
 exact titles, or reads `None (can start immediately)`; `tasks-complete`
 refuses a title that is not an active task's.
 The `ready:` line lists every task whose blockers are finished:
-the frontier the `parallel` executor dispatches from, after it checks that
-the tasks share no files, fixtures or services. Neither the view nor
+the frontier build dispatches from, in parallel once it checked that the tasks
+share no files, fixtures or services. Neither the view nor
 its `ready` status runs tests, approves work, verifies remote snapshots, or
 proves integration. Use the normal phase skills and guards.
 
@@ -463,8 +448,8 @@ mulix amend tasks --reason 'Update a check to depend on the existing behavior' -
 mulix amend tasks --reason 'Update a check to depend on the existing behavior' --expect TOKEN
 ```
 
-Choose the earliest affected phase: `specify` for requirements or acceptance;
-`design` for a revised approach; `tasks` for task breakdown or dependencies. Implementation-only work
+Choose the earliest affected phase: `specify` for requirements, acceptance or
+the approach; `tasks` for task breakdown or dependencies. Implementation-only work
 continues to use `archive-feedback` or `verify-fail` where appropriate. The
 amendment keeps the change ID, integration target and published Issue identities.
 It records the reason and the replaced final run without editing a spec, task or
@@ -568,7 +553,7 @@ separate decision.
 
 ## Verifiable acceptance
 
-Before `tasks-complete`, configure project-owned `.mulix/quality.yaml` using the
+Before the change enters build, configure project-owned `.mulix/quality.yaml` using the
 installed `quality-template.md` ([source reference](assets/templates/quality-template.md)).
 Each suite declares an argv command, project-relative cwd, timeout and `go-json`
 or generic JSON-lines adapter. Every configured suite is mandatory at final
@@ -775,7 +760,7 @@ native-platform/real-host qualification still need their own controls.
 Setup installs `assets/templates/*.md` in `.mulix/templates/`.
 `spec-template.md` defines the spec Issue (`# Spec: <outcome>` title, problem
 and solution, user stories, acceptance criteria, and implementation/testing
-decisions); `light-spec-template.md` is the short spec of a light change;
+decisions);
 `constitution-template.md` defines the project constitution; and
 `issue-task-template.md` is the bare skeleton of each `NN-short-name.md`
 (`What to build`, `Acceptance criteria`, and `Blocked by`; `mulix-tasks` says
@@ -783,8 +768,6 @@ how to fill it). The filename's number is the task's identity. For the first pla
 number from 1 without gaps. After a structural amendment, use the approved
 stable IDs, which may be nonconsecutive and out of numeric order. Record
 progress with `mulix task done N`, not in the task Markdown.
-
-An architectural change requires an owned written design at approval.
 
 The phase skills (`assets/skills/mulix-*`) are thin and stay within 80 lines,
 with edge paths in `references/`. They invoke the embedded Matt Pocock
@@ -856,11 +839,10 @@ project. Markdown changes need no tracker options or network access.
    section naming the spec Issue ahead of the body, and links it to the
    tasks its `Blocked by` section names. Pending
    publication or links use a fresh dry run for reconciliation; it never
-   blindly retries creation. A bounded change one task delivers skips this
-   step: `mulix state transition tasks-complete --single-task` makes the spec
-   Task 1 and its Issue the only ticket. `mulix amend tasks` plans it again
-   with cards if it must be split. A light change publishes neither the spec
-   nor a task.
+   blindly retries creation.
+
+A single-task change publishes neither the spec nor a task, and takes none of
+these steps.
 
 The spec and every task Issue are created with the `ready-for-agent` label,
 and archive's follow-up Issue for deferred review findings with
@@ -870,9 +852,8 @@ authorizes it, creates the missing ones. mulix never creates a label
 implicitly or re-adds one a human removed.
 
 Publication is not automatic: it follows a content confirmation, and needs a
-separate authorization only in a change that is not autonomous. Specify and
-design exits (including `design-skipped`) recheck the
-verified spec; from `tasks-complete` through `archived`, the forward gates
+separate authorization only in a project that is not autonomous.
+`spec-complete` rechecks the verified spec; from `tasks-complete` through `archived`, the forward gates
 also check the exact set of bound task documents. Missing, inaccessible,
 replaced or drifted bindings block the transition before any force override.
 A binding drifts when the local document or the Issue's title or body
@@ -894,8 +875,8 @@ changes; labels, state and comments are not part of the snapshot.
   is no fallback mutation through a reusable IID.
 
 - **All:** after `archived` succeeds, `mulix tracker close all --change
-  ID --dry-run`, then with one explicit authorization (none for an autonomous
-  change) `--expect TOKEN` writes the archive timeline: a `needs-triage`
+  ID --dry-run`, then with one explicit authorization (none in an autonomous
+  project) `--expect TOKEN` writes the archive timeline: a `needs-triage`
   Issue collecting the review's deferred findings and waivers, if any, with a
   textual `## Parent`; a `Landed in <sha> (PR #X)` comment and closure for
   each task Issue still open; then one summary comment on the spec Issue and
@@ -913,7 +894,7 @@ go build ./...
 go vet ./...
 go test -count=1 ./...
 go -C examples/todo-cli test -count=1 ./...
-bash scripts/smoke-e2e.sh       # bounded and architectural changes in throwaway Git repositories
+bash scripts/smoke-e2e.sh       # a change with several tasks and a single-task one, in throwaway Git repositories
 bash scripts/smoke-sessions.sh  # multi-process sessions and stale-state gates
 bash scripts/smoke-update.sh    # resource update/conflict/accept; needs Python 3
 bash scripts/sync-mattpocock.sh <mattpocock-skills-dir>   # re-vendor Matt Pocock skills

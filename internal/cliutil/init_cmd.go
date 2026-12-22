@@ -148,6 +148,9 @@ func newInitCmd() *cobra.Command {
 		if len(parsed) == 0 {
 			return fmt.Errorf("select at least one --host (claude or codex)")
 		}
+		if err := refuseOpenOnV2(cmd.Context(), dir); err != nil {
+			return err
+		}
 		if err := scaffold.PreflightNativeSetup(dir, parsed, force); err != nil {
 			return err
 		}
@@ -228,7 +231,7 @@ func newInitCmd() *cobra.Command {
 			}
 		}
 		// Register the glossary and ADR locations the domain guidance links
-		// to; v2 changes may update them during specify and design.
+		// to; a change may update them during specify.
 		registered, err := domain.Discover(dir)
 		if err != nil {
 			return err

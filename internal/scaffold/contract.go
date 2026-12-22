@@ -46,7 +46,7 @@ import (
 // decision in a blocked review, so it cannot go on without that decision.
 //
 // 9: change state may record the light track, whose changes have no task
-// receipts and no Issue (ADR 0016). A contract-8 binary rejects such a state,
+// receipts and no Issue. A contract-8 binary rejects such a state,
 // lacks the light-ready event the installed specify skill uses, and would
 // demand the receipts.
 //
@@ -59,9 +59,10 @@ import (
 // took in a receipt.
 //
 // 11: change state records the commit that finished each task and one final
-// run, in place of a receipt per test run (ADR 0018). The installed skills call
-// mulix task done, which a contract-10 binary lacks. It also rejects the new
-// state and would demand RED and GREEN receipts of the build.
+// run, in place of a receipt per test run, and follows workflow v3: five phases
+// for every change, with no classes (ADR 0018). The installed skills call mulix
+// task done and the single-task event, which a contract-10 binary lacks. It
+// also rejects the new state.
 const CLIContract = 11
 
 // ContractError reports a project set up for a later CLI contract than this

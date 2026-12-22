@@ -38,7 +38,6 @@ func TestAmendmentInputsBindApprovedBytesWithoutChangingTaskIdentity(t *testing.
 	want := AmendmentInputs{
 		Spec:     ArtifactInput{Path: p.SpecPath, SHA256: digest(p.SpecPath)},
 		Criteria: []Criterion{{ID: "AC-001", Requirement: "US 1", Expected: "The requested value is returned unchanged."}},
-		Design:   ArtifactInput{Path: p.DesignPath, SHA256: digest(p.DesignPath)},
 		PlanPath: p.TasksDir,
 		Tasks:    []TaskInput{{Number: 1, ArtifactInput: ArtifactInput{Path: card, SHA256: digest(card)}}},
 	}
@@ -73,7 +72,6 @@ func TestAmendmentInputsAllowNotYetWrittenArtifactsButRejectBrokenInputs(t *test
 		want   string
 	}{
 		{"missing required spec", func(_ *testing.T, p *Project) { p.SpecPath = "unwritten-spec.md" }, "read amendment spec"},
-		{"missing approved design", func(_ *testing.T, p *Project) { p.DesignPath = "unwritten-design.md" }, "read amendment design"},
 		{"stray task file", func(t *testing.T, p *Project) {
 			put(t, p.Root, p.TasksDir+"/notes.md", "not a task\n")
 		}, "invalid task filename"},

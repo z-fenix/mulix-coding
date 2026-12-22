@@ -37,6 +37,10 @@ func newStatusCmd() *cobra.Command {
 		resultErr := errors.Join(contextErr, globalErr)
 		for _, id := range changes {
 			s, err := state.Load(store.Root(), id)
+			if retired := new(state.RetiredWorkflowError); errors.As(err, &retired) && retired.Archived {
+				fmt.Printf("  %-30s archived on workflow %s\n", id, retired.Workflow)
+				continue
+			}
 			if err != nil {
 				fmt.Printf("  %-30s <error: %v>\n", id, err)
 				resultErr = errors.Join(resultErr, err)

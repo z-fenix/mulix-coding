@@ -1,6 +1,6 @@
 # Spec: [outcome]
 
-> Change: `[YYYY-MM-DD-change-slug]` · Classification: [bounded|architectural]
+> Change: `[YYYY-MM-DD-change-slug]`
 
 ## Problem Statement
 
@@ -34,4 +34,4 @@
 
 ### Assumptions
 
-- **Classification**: [bounded or architectural, and the impact that decides it.]
+- [Decision made on the human's behalf, and its reason.]

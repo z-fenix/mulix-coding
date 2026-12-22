@@ -45,7 +45,7 @@ func TestSessionCLI_ConcurrentFieldUpdatesPreserveBoth(t *testing.T) {
 	selectForSession(t, s, "A", "X")
 	start := make(chan struct{})
 	done := make(chan error, 2)
-	for _, kv := range [][2]string{{"spec_approved", "true"}, {"design_track", "architectural"}} {
+	for _, kv := range [][2]string{{"spec_approved", "true"}, {"archive_confirmation", "confirmed"}} {
 		go func(kv [2]string) {
 			<-start
 			out, err := sessionCLIProcess(root, "state", "set", kv[0], kv[1], "--session-id", "A").CombinedOutput()
@@ -62,7 +62,7 @@ func TestSessionCLI_ConcurrentFieldUpdatesPreserveBoth(t *testing.T) {
 		}
 	}
 	loaded, err := state.Load(root, "X")
-	if err != nil || !loaded.SpecApproved || loaded.DesignTrack != "architectural" {
+	if err != nil || !loaded.SpecApproved || loaded.ArchiveConfirmation != "confirmed" {
 		t.Fatalf("CLI lost a field: %+v %v", loaded, err)
 	}
 }

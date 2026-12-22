@@ -152,6 +152,9 @@ func TestCloseAllWritesTheArchiveTimeline(t *testing.T) {
 // needs-triage label does not matter, and the summary says so.
 func TestCloseAllWithoutDeferredFindings(t *testing.T) {
 	f := archiveTrackerFixture(t, "github", "")
+	s := f.load()
+	s.OwedPayments = []quality.OwedPayment{{Suite: "legacy", Commit: archiveResultOID, Definition: strings.Repeat("f", 64), Passed: 1, At: s.Integration.Evidence.Observed}}
+	saveStateForTest(t, f.root, s)
 	t.Setenv("MULIX_TRACKER_WORKFLOW_NO_TRIAGE_LABEL", "1")
 	preview := f.success("close", "all", "--change", f.s.Change, "--dry-run")
 	if strings.Contains(preview, "follow-up Issue") || strings.Count(preview, "Comment \"Landed in") != 2 {
@@ -161,6 +164,9 @@ func TestCloseAllWithoutDeferredFindings(t *testing.T) {
 	issues := f.remote()
 	if len(issues) != 3 || len(issues[0].Notes) != 1 || !strings.HasSuffix(issues[0].Notes[0], "\nFollow-ups: none; the review deferred no findings.\n") {
 		t.Fatalf("expected the summary to report no follow-ups: %+v", issues)
+	}
+	if !strings.Contains(issues[0].Notes[0], "\nSuites that did not run before the merge and passed after it:\n\n- `legacy` passed on "+archiveResultOID+": passed 1, skipped 0\n") {
+		t.Fatalf("the summary hides the owed suite: %q", issues[0].Notes[0])
 	}
 	for _, issue := range issues {
 		if issue.Status != "closed" {

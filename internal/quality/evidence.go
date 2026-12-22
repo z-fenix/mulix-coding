@@ -46,7 +46,7 @@ var (
 	errReviewAxes        = errors.New("review requires approved standards and spec axes")
 )
 
-// parseReviewVerdict reads the two-axis review record (ADR 0003): each axis
+// parseReviewVerdict reads the two-axis review record (ADR 0018): each axis
 // approved or blocked, and an approval only with both axes approved.
 func parseReviewVerdict(data []byte) (ReviewVerdict, error) {
 	var review struct {

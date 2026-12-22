@@ -30,7 +30,7 @@ func TestRun_SpecCompleteNeedsTheSpec(t *testing.T) {
 	}
 
 	writeFile(t, root, s.SpecPath, fixtureSpec)
-	s.SpecApproved, s.DesignTrack = true, flow.TrackArchitectural
+	s.SpecApproved = true
 	if report := Run(root, s, flow.EventSpecComplete); !report.Passed() {
 		t.Fatalf("expected guard to pass, failures: %+v", report.Failures())
 	}
@@ -163,7 +163,7 @@ func buildFixture(t *testing.T, dependencies ...string) (root string, s flow.Sta
 	t.Helper()
 	root = t.TempDir()
 	s = flow.New("value", "")
-	s.Phase, s.ExecutionMethod = flow.PhaseBuild, flow.ExecInline
+	s.Phase = flow.PhaseBuild
 	writeFile(t, root, s.SpecPath, fixtureSpec)
 	writeFile(t, root, quality.PolicyPath, fixturePolicy)
 	writeFile(t, root, "go.mod", "module fixture\n\ngo 1.27.0\n")
@@ -213,109 +213,36 @@ func TestRun_TasksCompleteReadsTheTaskCards(t *testing.T) {
 	}
 }
 
-func designFixture() flow.State {
-	s := flow.New("001-x", "")
-	s.Phase = flow.PhaseDesign
-	s.DesignTrack = flow.TrackBounded
-	s.DesignApproved = true
-	return s
-}
-
-func TestRun_DesignApprovedPassesForApprovedBoundedDesign(t *testing.T) {
-	root := t.TempDir()
-	s := designFixture()
-	s.DesignPath = ".mulix/.runtime/001-x/specs/short-design.md"
-	writeFile(t, root, s.DesignPath, "# Approved bounded design\n")
-	if report := Run(root, s, flow.EventDesignApproved); !report.Passed() {
-		t.Fatalf("expected pass, failures: %+v", report.Failures())
-	}
-}
-
-func TestRun_DesignApprovedRequiresTrack(t *testing.T) {
-	root := t.TempDir()
-	s := designFixture()
-	s.DesignTrack = ""
-	if failureNamed(Run(root, s, flow.EventDesignApproved), "design-approved") == nil {
-		t.Fatal("expected design-approved to fail without a classified track")
-	}
-}
-
-func TestRun_DesignApprovedRequiresExplicitApproval(t *testing.T) {
-	root := t.TempDir()
-	s := designFixture()
-	s.DesignApproved = false
-	if failureNamed(Run(root, s, flow.EventDesignApproved), "design-approved") == nil {
-		t.Fatal("expected design-approved to fail without an explicit approval")
-	}
-}
-
-func TestRun_DesignApprovedArchitecturalNeedsDesignDocInRuntime(t *testing.T) {
-	root := t.TempDir()
-	s := designFixture()
-	s.DesignTrack = flow.TrackArchitectural
-
-	if failureNamed(Run(root, s, flow.EventDesignApproved), "design-approved") == nil {
-		t.Fatal("expected the architectural track to require a design doc")
-	}
-
-	// A design doc outside the change's runtime specs dir doesn't count.
-	writeFile(t, root, "docs/login-design.md", "# Design\n")
-	s.DesignPath = "docs/login-design.md"
-	if failureNamed(Run(root, s, flow.EventDesignApproved), "design-approved") == nil {
-		t.Fatal("expected a design doc outside .mulix/.runtime/<change>/specs/ to be rejected")
-	}
-
-	writeFile(t, root, ".mulix/.runtime/001-x/specs/2026-01-01-login-design.md", "# Design\n")
-	s.DesignPath = ".mulix/.runtime/001-x/specs/2026-01-01-login-design.md"
-	if report := Run(root, s, flow.EventDesignApproved); !report.Passed() {
-		t.Fatalf("expected pass with the design doc in place, failures: %+v", report.Failures())
-	}
-}
-
-// The execution method defaults from the track (ADR 0010); only an
-// unclassified change with no recorded method fails.
-func TestRun_BuildCompleteUsesTheTracksExecutionMethod(t *testing.T) {
-	root, s := buildFixture(t, "none")
-	s.ExecutionMethod, s.DesignTrack = "", ""
-	if failureNamed(Run(root, s, flow.EventBuildComplete), "execution-method-chosen") == nil {
-		t.Fatal("expected execution-method-chosen to fail with no method and no track")
-	}
-	for track, want := range map[flow.DesignTrack]flow.ExecutionMethod{flow.TrackBounded: flow.ExecInline, flow.TrackArchitectural: flow.ExecSubagentDriven} {
-		s.DesignTrack = track
-		if s.Execution() != want || failureNamed(Run(root, s, flow.EventBuildComplete), "execution-method-chosen") != nil {
-			t.Fatalf("%s should default to %s, got %q", track, want, s.Execution())
-		}
-	}
-	s.ExecutionMethod = flow.ExecParallel
-	if s.Execution() != flow.ExecParallel {
-		t.Fatal("a recorded method wins over the default")
-	}
-}
-
-// design-skipped records the bounded track, but never moves a confirmed or
-// amended architectural change down; spec-complete always records
-// architectural.
-func TestSpecifyExitsRecordTheDesignTrack(t *testing.T) {
-	root := t.TempDir()
-	s := flow.New("001-x", "")
-	s.DesignTrack = flow.TrackArchitectural
-	if failureNamed(Run(root, s, flow.EventDesignSkipped), "design-track-bounded") != nil {
-		t.Fatal("an unconfirmed architectural spec may still be reclassified bounded")
+// single-task leaves specify with the confirmed spec as the whole plan, so
+// nothing else may hold one and the suites must be declared already.
+func TestSingleTaskNeedsAConfirmedSpecThatIsTheWholePlan(t *testing.T) {
+	root, s := buildFixture(t)
+	s.Phase = flow.PhaseSpecify
+	if f := failureNamed(Run(root, s, flow.EventSingleTask), "spec-approved"); f == nil {
+		t.Fatal("an unconfirmed spec left specify")
 	}
 	s.SpecApproved = true
-	if failureNamed(Run(root, s, flow.EventDesignSkipped), "design-track-bounded") == nil {
-		t.Fatal("a confirmed architectural change must not take design-skipped")
+	if report := Run(root, s, flow.EventSingleTask); !report.Passed() {
+		t.Fatalf("a confirmed spec could not become the one task: %+v", report.Failures())
 	}
-	next, err := flow.Apply(flow.New("001-x", ""), flow.EventDesignSkipped)
-	if err != nil || next.DesignTrack != flow.TrackBounded {
-		t.Fatalf("design-skipped must record bounded: %v %+v", err, next.DesignTrack)
+	refused := func(when, want string) {
+		t.Helper()
+		if f := failureNamed(Run(root, s, flow.EventSingleTask), "spec-is-the-task"); f == nil || !f.BlocksRecovery || !strings.Contains(f.Next, want) {
+			t.Errorf("%s: %+v, want a refusal recovery cannot force, naming %q", when, f, want)
+		}
 	}
-	bounded := flow.New("001-x", "")
-	bounded.DesignTrack = flow.TrackBounded
-	next, err = flow.Apply(bounded, flow.EventSpecComplete)
-	if err != nil || next.DesignTrack != flow.TrackArchitectural {
-		t.Fatalf("spec-complete must record architectural: %v %+v", err, next.DesignTrack)
+	writeFile(t, root, taskPath(s, 1), taskCard(1, "none"))
+	refused("a task card", "no task card")
+	if err := os.RemoveAll(filepath.Join(root, filepath.FromSlash(s.TasksDir))); err != nil {
+		t.Fatal(err)
 	}
+	s.ApprovedInputs = &quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 1}}}
+	refused("approved cards", "already has a task plan")
+	s.ApprovedInputs = nil
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(quality.PolicyPath))); err != nil {
+		t.Fatal(err)
+	}
+	refused("no quality policy", quality.PolicyPath)
 }
 
 // A report or a recorded result is no evidence: verify-pass and archive read

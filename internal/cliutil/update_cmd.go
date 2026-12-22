@@ -1,11 +1,15 @@
 package cliutil
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/scaffold"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
@@ -32,6 +36,9 @@ func newUpdateCmd() *cobra.Command {
 				return err
 			}
 
+			if err := refuseOpenOnV2(cmd.Context(), root); err != nil {
+				return err
+			}
 			res, updateErr := scaffold.Update(scaffold.UpdateOptions{Root: root, Force: force, Accept: accept})
 			printUpdateResult(res)
 			if updateErr != nil {
@@ -51,6 +58,41 @@ func newUpdateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "back up managed content, then replace it with the bundled version, discarding local edits")
 	cmd.Flags().StringArrayVar(&accept, "accept", nil, "accept one manually resolved pending update (project-relative file path; repeatable; not compatible with --force)")
 	return cmd
+}
+
+// refuseOpenOnV2 keeps a project on its installed mulix while any worktree of
+// its repository has a change workflow v2 has not archived yet: this mulix
+// cannot continue one, and the project's files are shared by all of them.
+func refuseOpenOnV2(ctx context.Context, root string) error {
+	roots := []string{root}
+	if insideGitWorktree(ctx, root) {
+		_, prefix, err := gitread.Worktree(ctx, root)
+		if err != nil {
+			return err
+		}
+		tops, err := gitread.Worktrees(ctx, root)
+		if err != nil {
+			return err
+		}
+		roots = nil
+		for _, top := range tops {
+			roots = append(roots, filepath.Join(top, filepath.FromSlash(prefix)))
+		}
+	}
+	var open []string
+	for _, r := range roots {
+		changes, err := state.OpenOnV2(r)
+		if err != nil {
+			return err
+		}
+		for _, change := range changes {
+			open = append(open, fmt.Sprintf("  - %s in %s", change, r))
+		}
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	return fmt.Errorf("nothing was changed: these changes still follow workflow v2, which this mulix cannot continue. Archive them with mulix v0.8.0 first:\n%s", strings.Join(open, "\n"))
 }
 
 func printUpdateResult(res scaffold.UpdateResult) {

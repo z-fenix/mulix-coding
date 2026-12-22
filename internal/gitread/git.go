@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -188,6 +189,26 @@ func Worktree(ctx context.Context, dir string) (top, prefix string, err error) {
 	}
 	prefix, err = line("--show-prefix")
 	return top, strings.TrimSuffix(prefix, string(filepath.Separator)), err
+}
+
+// Worktrees lists the top directory of every checkout of dir's repository,
+// the main one first. A worktree whose directory is gone is left out.
+func Worktrees(ctx context.Context, dir string) ([]string, error) {
+	out, err := Output(ctx, dir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, fmt.Errorf("list the repository's worktrees: %w", err)
+	}
+	var tops []string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		top, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), "worktree ")
+		if !ok {
+			continue
+		}
+		if info, err := os.Stat(top); err == nil && info.IsDir() {
+			tops = append(tops, filepath.FromSlash(top))
+		}
+	}
+	return tops, nil
 }
 
 // Uncommitted lists, relative to its top directory, the files of dir's whole

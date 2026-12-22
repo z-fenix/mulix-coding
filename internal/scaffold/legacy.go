@@ -8,8 +8,8 @@ import (
 const entrySkillName = "mulix-using"
 const retiredExporterSkill = "mulix-taskstoissues"
 
-// retiredExecutorSkills are vendored superpowers skills mulix retired in
-// ADR 0010 (executors and branch finisher).
+// retiredExecutorSkills are the vendored superpowers executors and branch
+// finisher mulix retired.
 var retiredExecutorSkills = []string{"executing-plans", "subagent-driven-development", "finishing-a-development-branch"}
 
 // retiredRemainingSuperpowersSkills are the final superpowers skills mulix
@@ -55,7 +55,7 @@ func retiredExporterPath(rel string) string {
 
 // retiredReleasedSuperpowersPath reports whether rel is a retired superpowers
 // asset whose modified local copies mulix update releases rather than blocking:
-// the ADR 0010 executors, the ADR 0014 remaining superpowers skills, and
+// the retired executors, the ADR 0014 remaining superpowers skills, and
 // .mulix/superpowers/{LICENSE,VERSION}.
 func retiredReleasedSuperpowersPath(rel string) bool {
 	id := managedPathIdentity(rel)

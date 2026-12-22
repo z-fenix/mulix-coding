@@ -32,10 +32,6 @@ func TestTaskAmendmentKeepsUnaffectedCommitAndRejectsTaskSetEdits(t *testing.T) 
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
-	s.DesignTrack, s.DesignApproved = flow.TrackBounded, true
-	s.DesignPath = ".mulix/.runtime/issue/specs/design.md"
-	qualityCLIFile(t, root, s.DesignPath, "# Approved design\nKeep the interface unchanged.\n")
-	saveStateForTest(t, root, s)
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	first := buildValue(t, root)
 	finishTask(t, root, 2)
@@ -63,8 +59,8 @@ func TestTaskAmendmentKeepsUnaffectedCommitAndRejectsTaskSetEdits(t *testing.T) 
 	qualityCLIFile(t, root, second, body)
 	qualityCommand(t, append(append([]string{"amend"}, args...), "--expect", token)...)
 	changed, err := state.Load(root, s.Change)
-	if err != nil || changed.Change != s.Change || changed.Phase != flow.PhaseTasks || changed.DesignPath != s.DesignPath || !changed.DesignApproved || changed.VerifyFailures != s.VerifyFailures || changed.ReviewApproval != nil || changed.Integration == nil || changed.Integration.Target.BaseRef != "refs/heads/main" {
-		t.Fatalf("amended state did not preserve identity, target and unaffected design: %v %+v", err, changed)
+	if err != nil || changed.Change != s.Change || changed.Phase != flow.PhaseTasks || changed.VerifyFailures != s.VerifyFailures || changed.ReviewApproval != nil || changed.Integration == nil || changed.Integration.Target.BaseRef != "refs/heads/main" {
+		t.Fatalf("amended state did not preserve identity and target: %v %+v", err, changed)
 	}
 	third := s.TasksDir + "/03-extra.md"
 	qualityCLIFile(t, root, third, issueTaskText(3, "Extra task", "verification", "TestFinal"))

@@ -69,27 +69,19 @@ func TestAmendmentKeepsArchivedHistoryReadOnly(t *testing.T) {
 	}
 }
 
-func TestAmendmentReturnsToApprovedBoundary(t *testing.T) {
-	for _, phase := range []flow.Phase{flow.PhaseSpecify, flow.PhaseDesign} {
-		t.Run(string(phase), func(t *testing.T) {
-			root := chdirTemp(t)
-			initMulixRoot(t, root)
-			s := setupQualityCLI(t, root, "quality")
-			s.Phase = flow.PhaseTasks
-			s.DesignTrack, s.DesignApproved = flow.TrackBounded, true
-			s.DesignPath = ".mulix/.runtime/quality/specs/approved.md"
-			const design = "# Existing design approval\nKeep this file as history.\n"
-			qualityCLIFile(t, root, s.DesignPath, design)
-			saveStateForTest(t, root, s)
-			confirmAmendment(t, string(phase), "--reason", "same delivery goal, revise its approved inputs")
-			loaded, err := state.Load(root, s.Change)
-			if err != nil || loaded.Change != s.Change || loaded.Phase != phase || loaded.DesignApproved || loaded.DesignPath != "" || loaded.SpecPath != s.SpecPath {
-				t.Fatalf("wrong amendment rollback: %v %+v", err, loaded)
-			}
-			if trackerRead(t, filepath.Join(root, filepath.FromSlash(s.DesignPath))) != design {
-				t.Fatal("revision erased an earlier design artifact")
-			}
-			rejectDeliveryCommand(t, "earlier", "amend", "tasks", "--reason", "cannot go forward", "--dry-run")
-		})
+func TestAmendmentReturnsToSpecify(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	s := setupQualityCLI(t, root, "quality")
+	s.Phase, s.SpecApproved = flow.PhaseTasks, true
+	saveStateForTest(t, root, s)
+	confirmAmendment(t, "specify", "--reason", "same delivery goal, revise its approved inputs")
+	loaded, err := state.Load(root, s.Change)
+	if err != nil || loaded.Change != s.Change || loaded.Phase != flow.PhaseSpecify || loaded.SpecApproved || loaded.SpecPath != s.SpecPath {
+		t.Fatalf("wrong amendment rollback: %v %+v", err, loaded)
+	}
+	rejectDeliveryCommand(t, "earlier", "amend", "tasks", "--reason", "cannot go forward", "--dry-run")
+	for _, retired := range []string{"design", "clarify"} {
+		rejectDeliveryCommand(t, "amend to specify or tasks", "amend", retired, "--reason", "no such phase", "--dry-run")
 	}
 }

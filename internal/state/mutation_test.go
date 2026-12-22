@@ -21,14 +21,14 @@ func TestUpdateChild(t *testing.T) {
 	op := os.Getenv("MULIX_UPDATE_OP")
 	_, err := Update(context.Background(), os.Getenv("MULIX_UPDATE_ROOT"), "X", func(s *flow.State) error {
 		fmt.Println("loaded")
-		if op == "hold-design" || op == "hold-transition" {
+		if op == "hold-approval" || op == "hold-transition" {
 			_, _ = io.Copy(io.Discard, os.Stdin)
 		}
 		switch op {
-		case "hold-design":
-			s.DesignPath = "design"
-		case "set-method":
-			s.ExecutionMethod = flow.ExecInline
+		case "hold-approval":
+			s.SpecApproved = true
+		case "count-failure":
+			s.VerifyFailures++
 		case "hold-transition", "transition":
 			next, err := flow.Apply(*s, "spec-complete")
 			if err != nil {
@@ -86,9 +86,9 @@ func mutationFixture(t *testing.T) string {
 }
 func TestUpdate_SerializesReadModifyWriteAcrossProcesses(t *testing.T) {
 	root := mutationFixture(t)
-	first, in, r := updateChild(t, root, "hold-design")
+	first, in, r := updateChild(t, root, "hold-approval")
 	updateReady(t, r)
-	second, in2, _ := updateChild(t, root, "set-method")
+	second, in2, _ := updateChild(t, root, "count-failure")
 	_ = in2.Close()
 	_ = in.Close()
 	if err := first.Wait(); err != nil {
@@ -98,7 +98,7 @@ func TestUpdate_SerializesReadModifyWriteAcrossProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := Load(root, "X")
-	if err != nil || got.DesignPath != "design" || got.ExecutionMethod != flow.ExecInline {
+	if err != nil || !got.SpecApproved || got.VerifyFailures != 1 {
 		t.Fatalf("lost update: %+v %v", got, err)
 	}
 }
@@ -116,17 +116,17 @@ func TestUpdate_ReloadsPhaseBeforeTransition(t *testing.T) {
 		t.Fatal("reused stale phase")
 	}
 	got, _ := Load(root, "X")
-	if got.Phase != flow.PhaseDesign {
+	if got.Phase != flow.PhaseTasks {
 		t.Fatalf("phase: %s", got.Phase)
 	}
 }
 func TestUpdate_DifferentChangesDoNotShareLongGuardLock(t *testing.T) {
 	root := mutationFixture(t)
-	_, in, r := updateChild(t, root, "hold-design")
+	_, in, r := updateChild(t, root, "hold-approval")
 	updateReady(t, r)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	_, err := Update(ctx, root, "Y", func(s *flow.State) error { s.DesignPath = "independent"; return nil }, nil)
+	_, err := Update(ctx, root, "Y", func(s *flow.State) error { s.SpecApproved = true; return nil }, nil)
 	_ = in.Close()
 	if err != nil {
 		t.Fatal("independent change blocked:", err)

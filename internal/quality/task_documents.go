@@ -108,7 +108,7 @@ func readTaskSnapshotInputs(p Project, allowReserved bool) ([]TaskDocument, erro
 		return nil, nil
 	}
 	if len(docs) == 0 && !(allowReserved && p.TaskSet != nil) {
-		return nil, fmt.Errorf("%w in %s; write at least 01-short-name.md, or for a bounded change with one task run mulix state transition tasks-complete --single-task", errNoTaskDocuments, p.TasksDir)
+		return nil, fmt.Errorf("%w in %s; write at least 01-short-name.md", errNoTaskDocuments, p.TasksDir)
 	}
 	if p.TaskSet != nil {
 		byID := make(map[int]TaskDocument, len(docs))
@@ -145,7 +145,7 @@ func readContract(p Project) ([]TaskDocument, Contract, error) {
 	if err != nil {
 		return nil, c, err
 	}
-	c.Criteria, err = validateSpecFor(p, spec)
+	c.Criteria, err = validateNativeSpec(spec)
 	if err != nil {
 		return nil, c, err
 	}
@@ -155,8 +155,8 @@ func readContract(p Project) ([]TaskDocument, Contract, error) {
 	}
 	plan := docs
 	if p.SingleTask {
-		// One task delivers every criterion and the spec is its card (ADR
-		// 0010); the contract's inputs stay the spec and the policy.
+		// One task delivers every criterion and the spec is its card; the
+		// contract's inputs stay the spec and the policy.
 		title, _, _, _ := SplitTitle(string(spec))
 		plan = []TaskDocument{{Number: 1, Path: p.SpecPath, Markdown: spec, Title: title}}
 		c.Tasks = []int{1}

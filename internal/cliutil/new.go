@@ -23,7 +23,7 @@ import (
 
 // errNoTrackerConfig refuses to register a change in a project set up before
 // tracker configuration existed: no phase skill can write that change's spec
-// or plan in the legacy single-file layout (ADR 0008).
+// or plan (ADR 0008).
 var errNoTrackerConfig = errors.New("no tracker configuration (.mulix/tracker.json): run the setup-mulix skill to choose a tracker (markdown stays local and needs no network), then run mulix new again; existing changes stay readable (ADR 0008)")
 
 func newNewCmd() *cobra.Command {
@@ -84,9 +84,7 @@ func newNewCmd() *cobra.Command {
 			}
 			s := flow.New(nc.Change, branch)
 			s.Tracker = binding
-			if projectConfig.IsAutonomous() {
-				s.Autonomous, s.CommitAuthorized = true, true
-			}
+			s.CommitAuthorized = projectConfig.IsAutonomous()
 			if err := lockfile.With(cmd.Context(), store.Root(), lockfile.ChangeKey(nc.Change), func() error { return state.Save(store.Root(), s) }); err != nil {
 				return fmt.Errorf("allocated change %q; saving initial state failed: %w", nc.Change, err)
 			}
@@ -100,7 +98,7 @@ func newNewCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("created change %q but context selection failed: %w", nc.Change, err)
 			}
-			if s.Autonomous {
+			if projectConfig.IsAutonomous() {
 				fmt.Println("autonomous: the agent publishes, synchronizes and closes this change's Issues and commits locally without asking; pushing, opening a request and merging still need you")
 			}
 			printSelection(selected)
