@@ -79,6 +79,7 @@ func TestHandoffKeepsTheApprovedOrder(t *testing.T) {
 	confirmAmendment(t, "tasks", "--task-order", "2,1", "--reason", "reorder the existing checks")
 	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting", "Implement Value"))
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	v := readHandoffFixture(t)
 	if v.NextTask != 1 || len(v.Tasks) != 2 || v.Tasks[0].ID != 2 || v.Tasks[0].Status != "blocked" {
@@ -101,12 +102,7 @@ func TestHandoffCanInspectAnotherChangeWithoutSelectingIt(t *testing.T) {
 
 func TestHandoffDoesNotReadRemoteTracker(t *testing.T) {
 	f := newTrackerFixture(t)
-	f.publishSpec()
-	f.writeTwoTasks()
-	s := f.load()
-	s.Phase = flow.PhaseTasks
-	saveStateForTest(t, f.root, s)
-	f.publishTasks()
+	f.publishTwoTasks()
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	calls := f.calls("calls")
 	t.Setenv("MULIX_TRACKER_WORKFLOW_OFFLINE", "1")

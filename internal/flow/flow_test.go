@@ -181,8 +181,8 @@ func TestOnlyAChangeWithoutAPlanIsASingleTask(t *testing.T) {
 		{"task order", "already has a task plan", func(s *State) {
 			s.Amendments = []Amendment{{TaskSet: &quality.TaskSet{Order: []int{1, 2}}}}
 		}},
-		{"approved cards", "already has a task plan", func(s *State) {
-			s.ApprovedInputs = &quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 1}}}
+		{"cards before an amendment", "already has a task plan", func(s *State) {
+			s.Amendments = []Amendment{{Before: quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 1}}}}}
 		}},
 		{"published", "this one's spec is published", func(s *State) {
 			s.Tracker = &tracker.ChangeBinding{Issues: map[int]tracker.IssueBinding{0: {}}}
@@ -196,9 +196,9 @@ func TestOnlyAChangeWithoutAPlanIsASingleTask(t *testing.T) {
 	}
 	// An amendment by itself leaves the spec free to be the task again.
 	s := New("words", "")
-	s.Phase, s.SingleTask, s.SpecApproved = PhaseBuild, true, true
+	s.Phase, s.SingleTask, s.Approval = PhaseBuild, true, &Approval{}
 	s.BeginAmendment(Amendment{From: PhaseBuild, To: PhaseSpecify, Reason: "acceptance changed"})
-	if err := s.CheckSingleTask(); err != nil || s.SingleTask || s.SpecApproved {
+	if err := s.CheckSingleTask(); err != nil || s.SingleTask || s.Approval != nil {
 		t.Fatalf("an amended single task needs only its confirmation again: %+v (%v)", s, err)
 	}
 }

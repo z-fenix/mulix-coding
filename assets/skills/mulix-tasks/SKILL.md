@@ -1,14 +1,14 @@
 ---
 name: mulix-tasks
-description: Use when the active change is in the tasks phase, after its spec was confirmed and before any code is written.
+description: Use when the active change is in the tasks phase, to break its spec into tasks and have both confirmed before any code is written.
 ---
 
 # Tasks phase
 
-Read the confirmed spec at `spec_path` (its Implementation and Testing
+Read the spec at `spec_path` (its Implementation and Testing
 Decisions are the design), `.mulix/memory/constitution.md` and
 `.mulix/quality.yaml` (with any `.mulix/quality.d/*.yaml`).
-Keep the plan inside the approved scope; the
+Keep the plan inside its scope; the
 [shared rules](../mulix-using/references/shared-rules.md) apply throughout.
 
 ## Slice vertically
@@ -44,31 +44,32 @@ structural amendment follow `task_order` without renumbering.
 - **Blocked by:** one `- <title>` line per blocking task, its exact H1, or
   `None (can start immediately)`. Mulix adds `## Parent` when publishing.
 
-## Confirm once and advance
+## Confirm the delivery and advance
 
-Self-review the whole plan for scope, coverage and executable checks, then
-present the numbered breakdown: each task's title, what it delivers and what
-blocks it.
+Self-review the whole plan for scope, coverage and executable checks. If
+slicing shows the spec wrong or incomplete, correct `spec.md` now; an amendment
+that returned here from a later phase goes back to specify for that instead.
 
-- Get one confirmation. On a remote tracker present the
-  `mulix tracker publish tasks --dry-run` plan: confirming it also authorizes
-  publishing the Issues and their links, as
-  [remote tasks](references/remote.md) describes. In the same question, if
-  state shows `commit_authorized: false`, ask whether build may commit each
-  completed task locally on this change's branch; on a clear yes to that part
-  run `mulix state set commit_authorized true`.
-- If the plan would change approved scope or acceptance, stop for a new
-  decision before publishing or advancing.
-- **More than six tasks:** say so with the breakdown and propose splitting
-  off the tasks that can merge on their own as a later change: every extra
-  task keeps the branch open longer and adds merges of the default branch
-  and full verification runs. Splitting narrows the approved scope, so a yes
-  returns to specify.
+Present the exact spec and the numbered breakdown together: each task's title,
+what it delivers and what blocks it. Ask one question, the
+[delivery confirmation](../mulix-using/references/shared-rules.md#what-waits-for-the-human).
+On the human's clear yes:
 
 ```sh
+mulix approve
+mulix tracker publish    # GitHub or GitLab tracker only
 mulix state transition tasks-complete
 ```
 
-The guard checks every card's title and sections, the quoted criteria and
-their coverage, and the blocker titles; on a remote tracker every task must
-also be bound and current. Revising a confirmed plan is an amendment.
+- A correction goes into the files first, then the question again: `mulix
+  approve` covers the texts exactly as they are.
+- On a remote tracker those files become the Issues:
+  [remote tasks](references/remote.md).
+- **More than six tasks:** say so with the breakdown and propose splitting
+  off the tasks that can merge on their own as a later change: every extra
+  task keeps the branch open longer and adds merges of the default branch
+  and full verification runs. A yes narrows the spec first.
+
+The guard checks the confirmation, every card's title and sections, the quoted
+criteria and their coverage, and the blocker titles; on a remote tracker every
+task must also be bound and current. Revising a confirmed plan is an amendment.

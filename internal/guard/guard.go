@@ -58,20 +58,17 @@ type checkFunc func(root string, s flow.State) Result
 // checksByName supplies the implementations; flow.Table alone decides
 // which checks a transition needs and in what order.
 var checksByName = map[string]checkFunc{
-	"tasks-have-task-sections": checkTasksHaveSections,
-	"tasks-committed":          checkTasksCommitted,
-	"verification-failed":      checkVerifyResultFail,
-	"archive-confirmed":        checkArchiveConfirmed,
-	"feedback-target-confirmed": func(_ string, s flow.State) Result {
-		return qualityResult("feedback-target-confirmed", checkFeedbackTarget(s))
-	},
+	"tasks-have-task-sections":      checkTasksHaveSections,
+	"tasks-committed":               checkTasksCommitted,
+	"verification-failed":           checkVerifyResultFail,
+	"archive-confirmed":             checkArchiveConfirmed,
 	"blocked-review-decided":        checkReviewDecided,
 	"acceptance-criteria-present":   checkAcceptanceCriteria,
 	"acceptance-matrix-complete":    checkAcceptanceMatrix,
 	"verification-evidence-current": checkVerificationEvidence,
 	"review-approval-current":       checkReviewApproval,
 	"amendment-current":             checkAmendmentReadiness,
-	"spec-approved":                 checkSpecApproved,
+	DeliveryApproved:                checkDeliveryApproved,
 	"spec-is-the-task":              checkSpecIsTheTask,
 }
 
@@ -167,15 +164,6 @@ func checkArchiveConfirmed(_ string, s flow.State) Result {
 		Pass: false,
 		Next: "A local merge needs the human's explicit archive choice: present the merge/PR/keep menu, then run mulix state set archive_confirmation confirmed. A forge route needs its linked PR or MR instead.",
 	}
-}
-
-// checkSpecApproved requires the human's confirmation of the exact spec.
-func checkSpecApproved(_ string, s flow.State) Result {
-	const name = "spec-approved"
-	if s.SpecApproved {
-		return Result{Name: name, Pass: true}
-	}
-	return Result{Name: name, Next: "Present the spec (on a remote tracker, the exact `mulix tracker publish spec --dry-run` content). Once the human confirms it, run `mulix state set spec_approved true`."}
 }
 
 // checkSpecIsTheTask admits a change to the single-task exit: its spec is the

@@ -36,7 +36,7 @@ request before writing anything. An empty request is not a feature: ask for one.
   `codebase-design` when the change adds or reshapes a module's interface.
 - Size the change to merge in five or six tasks; for a larger request, propose
   as a scope question which part ships first as its own change.
-- Then write the spec; its confirmation below is what `grilling` waits for.
+- Then write the spec; the delivery confirmation is what `grilling` waits for.
 
 ## Write the spec
 
@@ -54,27 +54,26 @@ paths or record of the questions; the glossary's terms, the project's language.
 - **Testing Decisions:** the agreed seams, what each catches and misses.
 - **Further Notes:** open gates and their owners, then `### Assumptions`.
 
-## Confirm once and leave
+## Leave
 
 Count the tasks: one when a single fresh context can build and test the whole
 change, several otherwise.
 
-- **One task:** present the exact spec. After the human's clear yes the spec is
-  Task 1, with no task card and no Issue, and build starts:
+- **One task:** the spec is Task 1, with no task card and no Issue. Present the
+  exact spec and ask for the
+  [delivery confirmation](../mulix-using/references/shared-rules.md#what-waits-for-the-human).
+  On the human's clear yes:
 
   ```sh
-  mulix state set spec_approved true
+  mulix approve
   mulix state transition single-task
   ```
 
-- **Several tasks:** on a GitHub or GitLab tracker present and publish the spec
-  as [remote specs](references/remote.md) describes, else the file. Then:
+- **Several tasks:** ask nothing yet. The spec is confirmed once, together with
+  its tasks:
 
   ```sh
-  mulix state set spec_approved true
   mulix state transition spec-complete
   ```
 
 The guards check the spec's form, not whether it is complete and valuable.
-Editing the spec after confirmation needs a new confirmation; once it has left
-specify, it is an amendment.

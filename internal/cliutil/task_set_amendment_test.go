@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -34,6 +35,7 @@ func TestTaskSetAmendmentKeepsIDsAndReopensReplacedTasks(t *testing.T) {
 	rejectDeliveryCommand(t, "task", "guard", "tasks-complete")
 	qualityCLIFile(t, root, s.TasksDir+"/03-new.md", issueTaskText(3, "Check client", "verification", "TestExisting"))
 	qualityCLIFile(t, root, s.TasksDir+"/04-new.md", issueTaskText(4, "Check composed behavior", "verification", "TestFinal"))
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	finished := func(want map[int]string) {
 		t.Helper()
@@ -56,6 +58,7 @@ func TestTaskSetAmendmentKeepsIDsAndReopensReplacedTasks(t *testing.T) {
 	rejectDeliveryCommand(t, "retired", "amend", "tasks", "--task-order", "1,2,4", "--reason", "old identity cannot return", "--dry-run")
 
 	confirmAmendment(t, "tasks", "--task-order", "4,1,3", "--reason", "check the composed behavior first")
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	if view := qualityCommand(t, "state", "show"); !strings.Contains(view, "task_order:    4,1,3") {
 		t.Fatalf("execution order was sorted by ID:\n%s", view)
@@ -65,6 +68,7 @@ func TestTaskSetAmendmentKeepsIDsAndReopensReplacedTasks(t *testing.T) {
 	confirmAmendment(t, "tasks", "--from-task", "1", "--reason", "revise the second task without touching its predecessor")
 	first := s.TasksDir + "/01-value.md"
 	qualityCLIFile(t, root, first, issueTaskText(1, "Revised implementation notes", "code", "TestValue"))
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "tasks-complete")
 	finished(map[int]string{4: prefix}) // kept by position, not by number
 }
@@ -77,12 +81,12 @@ func TestTaskSetCanChangeInTasksAfterAnEarlierAmendment(t *testing.T) {
 	confirmAmendment(t, "specify", "--reason", "clarify the same requirement and then replace its task")
 	spec := trackerRead(t, filepath.Join(root, filepath.FromSlash(s.SpecPath)))
 	qualityCLIFile(t, root, s.SpecPath, spec+"\nPreserve this behavior for every caller.\n")
-	qualityCommand(t, "state", "set", "spec_approved", "true")
 	qualityCommand(t, "state", "transition", "spec-complete")
 	confirmAmendment(t, "tasks", "--task-order", "2,new", "--reason", "replace Task 1 under the approved spec")
 	qualityCLIFile(t, root, s.TasksDir+"/03-replacement.md", issueTaskText(3, "Replacement", "code", "TestValue"))
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	if view := qualityCommand(t, "state", "show"); !strings.Contains(view, "task_order:    2,3") || !strings.Contains(view, "spec_approved: true") {
+	if view := qualityCommand(t, "state", "show"); !strings.Contains(view, "task_order:    2,3") || !regexp.MustCompile(`(?m)^approval: +\S+ \(current\)$`).MatchString(view) {
 		t.Fatalf("structural follow-up lost the accepted inputs:\n%s", view)
 	}
 }

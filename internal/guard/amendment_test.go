@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
-	"github.com/z-fenix/mulix-coding/internal/integration"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 )
 
@@ -76,6 +75,9 @@ func TestStructuralAmendmentGuardAcceptsOnlyTheConfirmedScope(t *testing.T) {
 			if tt.change != nil {
 				tt.change(t, root, &s)
 			}
+			if tt.wantErr == "" {
+				approve(t, root, &s)
+			}
 			report := Run(root, s, flow.EventTasksComplete)
 			if tt.wantErr == "" {
 				if !report.Passed() {
@@ -135,6 +137,9 @@ func TestAmendmentTaskOrderNeedsTheRecordedApproval(t *testing.T) {
 			}
 			beginGuardAmendment(t, root, &s, flow.PhaseTasks, set, 0)
 			writeFile(t, root, taskPath(s, 3), taskCard(3, "none"))
+			if tt.wantErr == "" {
+				approve(t, root, &s)
+			}
 			r := Run(root, s, flow.EventTasksComplete)
 			if tt.wantErr == "" {
 				if !r.Passed() {
@@ -144,25 +149,5 @@ func TestAmendmentTaskOrderNeedsTheRecordedApproval(t *testing.T) {
 				t.Fatalf("order was accepted or failed for the wrong reason: %+v", r.Failures())
 			}
 		})
-	}
-}
-
-func TestArchiveFeedbackGuardRequiresAValidTargetAndPendingArchive(t *testing.T) {
-	root := t.TempDir()
-	s := flow.State{Change: "value", Phase: flow.PhaseArchive}
-	if r := Run(root, s, flow.EventArchiveFeedback); r.Passed() {
-		t.Fatal("accepted feedback without a confirmed target")
-	}
-	s.Integration = &integration.State{Target: integration.Target{Kind: "local", Repository: root, BaseRef: "refs/tags/main"}}
-	if r := Run(root, s, flow.EventArchiveFeedback); r.Passed() {
-		t.Fatal("accepted feedback with a tag instead of the exact target branch")
-	}
-	s.Integration.Target.BaseRef = "refs/heads/main"
-	if r := Run(root, s, flow.EventArchiveFeedback); !r.Passed() {
-		t.Fatalf("valid pending archive could not return for feedback: %+v", r.Failures())
-	}
-	s.Archived = true
-	if r := Run(root, s, flow.EventArchiveFeedback); r.Passed() {
-		t.Fatal("archived change could reopen on implementation feedback")
 	}
 }

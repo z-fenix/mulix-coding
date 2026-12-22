@@ -62,7 +62,7 @@ func readArchiveEvidence(ctx context.Context, root string, s flow.State) (*integ
 		return nil, fmt.Errorf("change is already archived")
 	}
 	if s.Integration == nil || s.Integration.Candidate == nil {
-		return nil, fmt.Errorf("archive requires a confirmed integration target and a prepared candidate")
+		return nil, fmt.Errorf("archive requires a candidate prepared for its target; run mulix integration prepare")
 	}
 	in := s.Integration
 	candidate := in.Candidate

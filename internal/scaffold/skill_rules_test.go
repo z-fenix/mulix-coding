@@ -3,6 +3,7 @@ package scaffold
 import (
 	"io/fs"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -37,9 +38,9 @@ func TestCrossPhaseRulesAreWrittenOnce(t *testing.T) {
 	texts := mulixSkillTexts(t)
 	for rule, phrase := range map[string]string{
 		"guards run inside transitions":        "runs that event's guards itself",
-		"push, PR and merge need the human":    "Each push, PR and merge needs its own authorization",
-		"autonomous exemption":                 "`\"autonomous\": true`",
-		"an expired token means preview again": "show the fresh preview and ask again",
+		"what the one confirmation covers":     "It covers the change's own Issue writes, commits, worktrees, pushes of its branch and its PR",
+		"what it never covers":                 "No confirmation covers it, a baseline waiver, an owed suite or how a second blocked review goes on",
+		"an expired token means preview again": "read the fresh preview before using its token",
 		"drift is never forced":                "drift is never fixed with `--force`",
 		"forcing records recovery only":        "`--force`",
 		"scratch rules":                        "Temporary material goes under",
@@ -66,6 +67,22 @@ func TestCrossPhaseRulesAreWrittenOnce(t *testing.T) {
 	if !strings.Contains(texts["skills/mulix-using/SKILL.md"], "](references/shared-rules.md)") {
 		t.Error("mulix-using should link its shared rules")
 	}
+}
+
+// A change stops for the human at the delivery confirmation and the merge (ADR
+// 0018): no skill asks for another authorization or sets a retired field.
+func TestSkillsAskForOneConfirmation(t *testing.T) {
+	texts := mulixSkillTexts(t)
+	retired := regexp.MustCompile(`(?i)autonom\w+|spec_approved|commit_authorized|tracker publish (spec|tasks)|tracker close (all|spec)|integration target[^` + "`" + `]*--(dry-run|expect)`)
+	for p, text := range texts {
+		if m := retired.FindString(text); m != "" {
+			t.Errorf("%s still names %q", p, m)
+		}
+	}
+	const specify, tasks, archive = "skills/mulix-specify/SKILL.md", "skills/mulix-tasks/SKILL.md", "skills/mulix-archive/SKILL.md"
+	requireSkillText(t, specify, texts[specify], "mulix approve mulix state transition single-task", "ask nothing yet")
+	requireSkillText(t, tasks, texts[tasks], "Present the exact spec and the numbered breakdown together", "Ask one question", "mulix approve mulix tracker publish", "mulix state transition tasks-complete")
+	requireSkillText(t, archive, texts[archive], "so do both without asking", "merging it is their decision", "A local Markdown tracker names no project, so ask once")
 }
 
 // Walking a change, the skills call neither a separate guard check, the

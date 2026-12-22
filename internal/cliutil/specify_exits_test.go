@@ -12,9 +12,9 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
-// Every change follows workflow v3 (AC-001): five phases, no class to record,
-// and specify leaves only with a confirmed spec, to tasks or, with a single
-// task, straight to build.
+// Every change follows workflow v3 (AC-001): five phases, no class to record.
+// Specify leaves to tasks, where the spec is confirmed with its cards, or,
+// with a single task and a confirmed spec, straight to build.
 func TestEveryChangeFollowsOneFlow(t *testing.T) {
 	root := chdirTemp(t)
 	qualityCommand(t, "_setup", "--dir", root, "--host", "claude", "--tracker", "markdown")
@@ -52,26 +52,21 @@ func TestEveryChangeFollowsOneFlow(t *testing.T) {
 	if m := regexp.MustCompile(`(?m)^\s*(design|light|design_track|autonomous|execution|execution_method):.*$`).FindString(show); m != "" {
 		t.Errorf("state show still prints %q", m)
 	}
-	for _, event := range []string{"spec-complete", "single-task"} {
-		rejectDeliveryCommand(t, "mulix state set spec_approved true", "state", "transition", event)
+	if !strings.Contains(show, "\napproval:      none\n") {
+		t.Errorf("state show should report that nothing is confirmed:\n%s", show)
 	}
+	rejectDeliveryCommand(t, "the human has not confirmed this delivery", "state", "transition", "single-task")
 	for _, retired := range []string{"design-skipped", "design-approved", "light-ready", "clarify-complete"} {
 		rejectDeliveryCommand(t, "is not legal", "state", "transition", retired)
 	}
-	rejectDeliveryCommand(t, "true|false", "state", "set", "spec_approved", "maybe")
-	qualityCommand(t, "state", "set", "spec_approved", "true")
-	if show = qualityCommand(t, "state", "show"); !strings.Contains(show, "\nspec_approved: true\n") {
-		t.Errorf("state show should report the confirmation:\n%s", show)
-	}
 	qualityCommand(t, "state", "transition", "spec-complete")
-	if s := load(several); s.Phase != flow.PhaseTasks || s.SingleTask || !s.SpecApproved {
+	if s := load(several); s.Phase != flow.PhaseTasks || s.SingleTask || s.Approval != nil {
 		t.Errorf("several tasks go through the tasks phase: %+v", s)
 	}
-	rejectDeliveryCommand(t, "record spec confirmation in specify", "state", "set", "spec_approved", "false")
 
 	single := register("one task")
-	qualityCommand(t, "state", "set", "spec_approved", "true")
 	qualityCLIFile(t, root, quality.PolicyPath, issueTaskPolicy)
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "single-task")
 	if s := load(single); s.Phase != flow.PhaseBuild || !s.SingleTask {
 		t.Errorf("one task goes straight to build: %+v", s)
@@ -100,7 +95,7 @@ func TestWorkflowV2ChangesAreHistoryOrRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		{"state", "show"}, {"state", "set", "spec_approved", "true"}, {"state", "transition", "design-approved"},
+		{"state", "show"}, {"approve"}, {"state", "transition", "design-approved"},
 		{"handoff", "--change", "001-open"}, {"amend", "specify", "--reason", "restart", "--dry-run"},
 	} {
 		rejectDeliveryCommand(t, "v0.8.0", args...)

@@ -61,6 +61,31 @@ func (Client) Probe(ctx context.Context, target Target) (Target, error) {
 	return checked, err
 }
 
+// DefaultBranch reads the branch the project merges requests into by default.
+func (Client) DefaultBranch(ctx context.Context, target Target) (string, error) {
+	if err := target.Validate(); err != nil || target.Kind == "markdown" {
+		return "", fmt.Errorf("a default branch needs a GitHub or GitLab project")
+	}
+	out, err := runAPI(ctx, target, projectEndpoint(target), "", false, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: cannot read %s project on %s", ErrUnreachable, target.Kind, target.Host)
+	}
+	var response struct {
+		Branch string `json:"default_branch"`
+	}
+	if !utf8.Valid(out) || json.Unmarshal(out, &response) != nil || response.Branch == "" {
+		return "", fmt.Errorf("%s did not name the default branch of %s", target.Kind, target.Project)
+	}
+	return response.Branch, nil
+}
+
+func projectEndpoint(target Target) string {
+	if target.Kind == "gitlab" {
+		return "projects/" + url.PathEscape(target.Project)
+	}
+	return "repos/" + target.Project
+}
+
 // A GitHub write uses only the node returned by this same checked GET, never
 // a second slug dereference that could resolve to a different repository.
 func probeProject(ctx context.Context, target Target) (Target, string, error) {
@@ -70,11 +95,7 @@ func probeProject(ctx context.Context, target Target) (Target, string, error) {
 	if target.Kind == "markdown" {
 		return target, "", nil
 	}
-	endpoint := "repos/" + target.Project
-	if target.Kind == "gitlab" {
-		endpoint = "projects/" + url.PathEscape(target.Project)
-	}
-	out, err := runAPI(ctx, target, endpoint, "", false, nil)
+	out, err := runAPI(ctx, target, projectEndpoint(target), "", false, nil)
 	if err != nil {
 		return Target{}, "", fmt.Errorf("%w: cannot read %s project on %s", ErrUnreachable, target.Kind, target.Host)
 	}

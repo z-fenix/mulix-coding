@@ -30,6 +30,7 @@ func commitAll(t *testing.T, root, message string) string {
 
 func TestBuildCompleteNeedsACommitForEveryTask(t *testing.T) {
 	root, s := buildFixture(t, "none", "Task 1")
+	approve(t, root, &s)
 	s.TaskCommits = map[int]string{1: strings.Repeat("a", 40)}
 	failure := func() string {
 		t.Helper()

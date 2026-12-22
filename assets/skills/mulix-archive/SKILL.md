@@ -1,6 +1,6 @@
 ---
 name: mulix-archive
-description: Use when the active change is in the archive phase, after verification has passed, to integrate the work with an explicit human decision.
+description: Use when the active change is in the archive phase, after verification has passed, to open its PR, have the human merge it and archive the change.
 ---
 
 # Archive phase
@@ -9,24 +9,26 @@ Read the report at `report_path`, its current final run and the evidence of each
 constitution gate. If any is missing, drifted or blocked, return to its phase.
 The [shared rules](../mulix-using/references/shared-rules.md) apply throughout.
 
-## Ask once: push and open a PR
+## Push and open the PR
 
-The route is a PR (GitLab: MR) into the default branch; with a local Markdown
-tracker, ask whether to merge locally, open a PR or keep the work.
+The delivery confirmation covers pushing the change's branch and opening its PR
+(GitLab: MR) into the tracker's project, so do both without asking.
 
-1. Preview the target recorded in state, or the tracker's host, project and
-   default branch from `mulix state show` (likewise `gitlab`, `local main`):
-   `mulix integration target github main --host H --project P --dry-run`
-2. Draft the PR title and body (below), then ask one question: push the
-   change's branch and open this PR into that target. Show the target, the
-   branch, its commits and the draft.
-3. On a clear yes, which covers that target, push and PR and nothing else, run
-   the target with `--expect TOKEN`. Commit any remaining deliverable inputs if
-   commits are authorized, and `mulix verify` that revision unless its final run
-   is current. Then commit the change's record, its runtime directory but
-   `state.yaml`; the final run stays current through that commit. Run `mulix
-   integration prepare` for the body's lines, push, open the PR and record it
-   with `mulix integration link <number>`. Stage nothing else.
+1. Commit any remaining deliverable inputs, and `mulix verify` that revision
+   unless its final run is current.
+2. Commit the change's record, its runtime directory but `state.yaml`; the
+   final run stays current through that commit. Stage nothing else.
+3. Run `mulix integration prepare`. It pins the candidate and its target, the
+   quality policy's `base` or else the project's default branch, and prints
+   lines for the body. If the human named another project or branch, record it
+   first: `mulix integration target github BASE --host H --project P`.
+4. Push the branch, open the PR and record it with `mulix integration link
+   <number>`.
+5. Give the human the PR: merging it is their decision.
+
+A local Markdown tracker names no project, so ask once, before step 3, whether
+to merge locally, open a PR or keep the work. Record a local merge with
+`mulix integration target local BASE`, a PR with the command above.
 
 ## Write the PR body
 
@@ -68,13 +70,8 @@ inputs is an amendment; a merged change or a new goal needs a new change.
 
 ## Close the Issues (GitHub/GitLab)
 
-After `archived` succeeds, with the explicit change ID and authorization:
-
-```sh
-mulix tracker close all --change ID --dry-run
-mulix tracker close all --change ID --expect TOKEN
-```
-
-It writes the timeline: a `needs-triage` Issue for the review's `deferred`
+After `archived` succeeds, run `mulix tracker close --change ID` for what the
+merge left open. It writes the timeline: a `needs-triage` Issue for the review's `deferred`
 findings, a `Landed in <sha> (PR #X)` comment and closure for each open task
-Issue, then the spec Issue's. After a failure, a fresh dry run plans the rest.
+Issue, then the spec Issue's. After a failure run it again: it writes only what
+is missing. `--dry-run` shows the plan.

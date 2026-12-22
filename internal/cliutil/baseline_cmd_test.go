@@ -78,7 +78,7 @@ func reviewedForgeChange(t *testing.T, policy, checkout string) (f trackerFixtur
 	f.s.Change = id
 	f.s = f.load()
 	qualityCLIFile(t, root, f.s.SpecPath, fakeTrackerSpec)
-	qualityCommand(t, "state", "set", "spec_approved", "true")
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "single-task")
 	rejectDeliveryCommand(t, "belong to an active verify phase", "baseline", "run", "--checkout", checkout)
 	rejectDeliveryCommand(t, "the full backstop runs once the change merged", "regression", "run", "--checkout", checkout)
@@ -253,11 +253,6 @@ func TestLocalWaiverNeedsItsFileAndEndsWithAnAmendment(t *testing.T) {
 	qualityCommand(t, "verify")
 	recordFixtureReview(t)
 
-	planned := load()
-	if err := recordApprovedInputs(root, &planned, flow.EventTasksComplete); err != nil {
-		t.Fatal(err)
-	}
-	saveStateForTest(t, root, planned)
 	if out := qualityCommand(t, "amend", "tasks", "--reason", "split the work", "--dry-run"); !strings.Contains(out, "Void: 1 baseline waiver(s)") {
 		t.Fatalf("the amendment preview hides the waivers it voids:\n%s", out)
 	}

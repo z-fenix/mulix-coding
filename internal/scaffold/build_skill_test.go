@@ -20,7 +20,7 @@ func TestBuildSkillKeepsMainPathShort(t *testing.T) {
 	if lines := strings.Count(string(body), "\n"); lines > 80 {
 		t.Errorf("mulix-build SKILL.md has %d lines, want at most 80", lines)
 	}
-	for _, want := range []string{"`tdd`", "mulix handoff", "commit_authorized", "references/promotion.md", "references/parallel.md"} {
+	for _, want := range []string{"`tdd`", "mulix handoff", "The delivery confirmation covers this change's commits and worktrees", "references/promotion.md", "references/parallel.md"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-build SKILL.md should mention %s", want)
 		}

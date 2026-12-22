@@ -84,8 +84,6 @@ func (s *State) BeginAmendment(a Amendment) {
 	}
 	s.invalidateVerification()
 	s.ArchiveConfirmation = ArchivePending
-	if a.To == PhaseSpecify {
-		s.SpecApproved = false
-	}
+	s.Approval = nil
 	s.Phase = a.To
 }

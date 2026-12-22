@@ -12,8 +12,8 @@ import (
 // after the final verification keeps that verification current.
 func TestPrepareRequiresTheCommittedRecord(t *testing.T) {
 	f := newTrackerFixture(t)
-	qualityCommand(t, "state", "set", "spec_approved", "true")
 	qualityCLIFile(t, f.root, quality.PolicyPath, issueTaskPolicy)
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "single-task")
 	s := f.load()
 	writeSingleTaskBuild(t, f.root)

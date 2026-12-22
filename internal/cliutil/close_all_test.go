@@ -20,15 +20,10 @@ const archiveResultOID = "0123456789abcdef0123456789abcdef01234567"
 func archiveTrackerFixture(t *testing.T, kind, deferred string) trackerFixture {
 	t.Helper()
 	f := newTrackerFixtureFor(t, kind)
-	f.publishSpec()
-	f.writeTwoTasks()
-	s := f.load()
-	s.Phase = flow.PhaseTasks
-	saveStateForTest(t, f.root, s)
-	f.publishTasks()
+	f.publishTwoTasks()
 
 	qualityCLIFile(t, f.root, f.s.ReportPath, "```mulix-review\nreviewer: fixture reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n"+deferred+"```\n")
-	s = f.load()
+	s := f.load()
 	s.Phase, s.Archived = flow.PhaseArchive, true
 	forge := s.Tracker.Target
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -42,7 +37,7 @@ func archiveTrackerFixture(t *testing.T, kind, deferred string) trackerFixture {
 	return f
 }
 
-// The archive writes Matt's timeline under one token (ADR 0009): a
+// The archive writes Matt's timeline with one command (ADR 0009): a
 // needs-triage Issue for the deferred findings, a Landed comment and closure
 // for each task still open, then the spec's summary and closure. Issues the
 // merged request closed are left alone, and a rerun plans only what is
@@ -51,8 +46,8 @@ func TestCloseAllWritesTheArchiveTimeline(t *testing.T) {
 	for _, kind := range []string{"github", "gitlab"} {
 		t.Run(kind, func(t *testing.T) {
 			f := archiveTrackerFixture(t, kind, "deferred:\n  - axis: standards\n    finding: 'possible Feature Envy in value.go'\n  - axis: spec\n    finding: 'AC-001 checks one literal'\n    waiver: 'accepted for this change'\n")
-			change := []string{"close", "all", "--change", f.s.Change}
-			if out, err := f.run("close", "all", "--dry-run"); err == nil || !strings.Contains(err.Error(), "--change") {
+			change := []string{"close", "--change", f.s.Change}
+			if out, err := f.run("close", "--dry-run"); err == nil || !strings.Contains(err.Error(), "--change") {
 				t.Fatalf("closing names the archived change explicitly: %v\n%s", err, out)
 			}
 
@@ -81,33 +76,28 @@ func TestCloseAllWritesTheArchiveTimeline(t *testing.T) {
 					t.Fatalf("preview lacks %q:\n%s", want, preview)
 				}
 			}
-			if strings.Contains(preview, "task-1") || strings.Count(preview, "Token: ") != 1 {
+			if strings.Contains(preview, "task-1") || strings.Contains(preview, "Token: ") {
 				t.Fatalf("an Issue the request closed gets no comment or closure:\n%s", preview)
 			}
-			token := trackerTestToken.FindStringSubmatch(preview)[1]
-
 			writes := func() string { return f.calls("posts") + f.calls("comments") + f.calls("closes") }
 			published := writes()
 			changed := f.remote()
 			changed[2].Body += "\nEdited after the preview.\n"
 			f.setRemote(changed)
-			if out, err := f.run(append(change, "--expect", token)...); err == nil || writes() != published {
-				t.Fatalf("a changed Issue must invalidate the plan before any write: %v\n%s", err, out)
+			if out, err := f.run(change...); err == nil || writes() != published {
+				t.Fatalf("a changed Issue must stop the timeline before any write: %v\n%s", err, out)
 			}
 			f.setRemote(issues)
 
 			// A failed closure stops the timeline after the task's comment.
 			before := f.stateBytes()
 			t.Setenv("MULIX_TRACKER_WORKFLOW_CLOSE_FAIL", "1")
-			if out, err := f.run(append(change, "--expect", token)...); err == nil || !strings.Contains(err.Error(), "local change state was not modified") {
+			if out, err := f.run(change...); err == nil || !strings.Contains(err.Error(), "local change state was not modified") {
 				t.Fatalf("a failed close must report it and leave the archive: %v\n%s", err, out)
 			}
 			t.Setenv("MULIX_TRACKER_WORKFLOW_CLOSE_FAIL", "")
 			if f.stateBytes() != before || !f.load().Archived {
 				t.Fatal("a failed timeline write changed the local archive")
-			}
-			if out, err := f.run(append(change, "--expect", token)...); err == nil || !strings.Contains(err.Error(), "stale") {
-				t.Fatalf("the created follow-up Issue must stale the old plan: %v\n%s", err, out)
 			}
 
 			retry := f.success(append(change, "--dry-run")...)
@@ -116,7 +106,7 @@ func TestCloseAllWritesTheArchiveTimeline(t *testing.T) {
 				!strings.Contains(retry, "Close task-2 Issue #"+itoa(task2.Number)) {
 				t.Fatalf("a rerun must reuse the follow-up Issue and the posted comment:\n%s", retry)
 			}
-			out := f.success(append(change, "--expect", trackerTestToken.FindStringSubmatch(retry)[1])...)
+			out := f.success(change...)
 			if !strings.Contains(out, "Archive timeline written; local change state unchanged") {
 				t.Fatalf("unexpected output:\n%s", out)
 			}
@@ -141,8 +131,9 @@ func TestCloseAllWritesTheArchiveTimeline(t *testing.T) {
 			if f.stateBytes() != before {
 				t.Fatal("writing the timeline must not change the local archive")
 			}
-			if out, err := f.run(append(change, "--dry-run")...); err == nil || !strings.Contains(err.Error(), "nothing left to write") {
-				t.Fatalf("a finished timeline plans nothing: %v\n%s", err, out)
+			finished := writes()
+			if out := f.success(change...); !strings.Contains(out, "Nothing left to write") || writes() != finished {
+				t.Fatalf("a finished timeline writes nothing:\n%s", out)
 			}
 		})
 	}
@@ -156,11 +147,11 @@ func TestCloseAllWithoutDeferredFindings(t *testing.T) {
 	s.OwedPayments = []quality.OwedPayment{{Suite: "legacy", Commit: archiveResultOID, Definition: strings.Repeat("f", 64), Passed: 1, At: s.Integration.Evidence.Observed}}
 	saveStateForTest(t, f.root, s)
 	t.Setenv("MULIX_TRACKER_WORKFLOW_NO_TRIAGE_LABEL", "1")
-	preview := f.success("close", "all", "--change", f.s.Change, "--dry-run")
+	preview := f.success("close", "--change", f.s.Change, "--dry-run")
 	if strings.Contains(preview, "follow-up Issue") || strings.Count(preview, "Comment \"Landed in") != 2 {
 		t.Fatalf("expected both tasks and no follow-up Issue:\n%s", preview)
 	}
-	f.success("close", "all", "--change", f.s.Change, "--expect", trackerTestToken.FindStringSubmatch(preview)[1])
+	f.success("close", "--change", f.s.Change)
 	issues := f.remote()
 	if len(issues) != 3 || len(issues[0].Notes) != 1 || !strings.HasSuffix(issues[0].Notes[0], "\nFollow-ups: none; the review deferred no findings.\n") {
 		t.Fatalf("expected the summary to report no follow-ups: %+v", issues)
@@ -180,7 +171,7 @@ func TestCloseAllWithoutDeferredFindings(t *testing.T) {
 func TestCloseAllFollowUpPreconditions(t *testing.T) {
 	deferred := "deferred:\n  - axis: spec\n    finding: 'AC-001 checks one literal'\n"
 	f := archiveTrackerFixture(t, "gitlab", deferred)
-	change := []string{"close", "all", "--change", f.s.Change, "--dry-run"}
+	change := []string{"close", "--change", f.s.Change, "--dry-run"}
 	t.Setenv("MULIX_TRACKER_WORKFLOW_NO_TRIAGE_LABEL", "1")
 	if out, err := f.run(change...); err == nil || !strings.Contains(err.Error(), "setup-mulix") || !strings.Contains(err.Error(), TriageLabel) {
 		t.Fatalf("a missing label must point to setup: %v\n%s", err, out)
@@ -201,8 +192,8 @@ func TestCloseAllFollowUpPreconditions(t *testing.T) {
 // Closing needs the archive and its integration record.
 func TestCloseAllRequiresTheArchivedIntegration(t *testing.T) {
 	f := newTrackerFixture(t)
-	f.publishSpec()
-	change := []string{"close", "all", "--change", f.s.Change, "--dry-run"}
+	f.publishTwoTasks()
+	change := []string{"close", "--change", f.s.Change, "--dry-run"}
 	if out, err := f.run(change...); err == nil || !strings.Contains(err.Error(), "archived") {
 		t.Fatalf("closing must wait for archive: %v\n%s", err, out)
 	}

@@ -70,7 +70,7 @@ func (b *ReviewBlock) CheckDecided() error {
 	if !b.AwaitsDecision() {
 		return nil
 	}
-	return fmt.Errorf("round %d of the review still blocks, so a human decides how the change goes on, also in an autonomous change. Show them the blocking findings and record their choice: "+
+	return fmt.Errorf("round %d of the review still blocks, so a human decides how the change goes on. Show them the blocking findings and record their choice: "+
 		"mulix review --decide fix --reason \"...\" for one more fix round, "+
 		"mulix review --decide waive --reason \"...\" to accept the findings, "+
 		"or mulix amend <phase> --reason \"...\" to revise the approved inputs", b.Rounds())

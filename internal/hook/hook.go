@@ -108,10 +108,12 @@ func Decide(root string, s flow.State, req Request) Decision {
 	}
 	// Classify published snapshots before the phase whitelist. On a
 	// case-insensitive volume even the runtime prefix can be case-aliased.
-	if s.Tracker != nil {
+	// Before build the plan is a draft again: an amendment revises the local
+	// text, the human confirms it, and only then its Issue follows.
+	if s.Tracker != nil && !flow.IsBefore(s.Phase, flow.PhaseBuild) {
 		for _, issue := range s.Tracker.Issues {
 			if issue.Published() && matchesSnapshotPath(root, rel, issue.Path) {
-				return Decision{Reason: "A published Issue snapshot is read-only to Write/Edit.", Next: "Use mulix tracker preview and separately authorized tracker apply for this bound snapshot."}
+				return Decision{Reason: "A published Issue snapshot is read-only to Write/Edit.", Next: "Take a changed Issue with mulix tracker preview and tracker apply; revise the text itself through mulix amend."}
 			}
 		}
 	}
@@ -180,6 +182,10 @@ func decideRuntime(s flow.State, rel string) Decision {
 			return Decision{Allow: true}
 		}
 	case flow.PhaseTasks:
+		// The breakdown can still change the spec: both are confirmed together.
+		if samePath(rel, path.Join(own, layout.RuntimeSpecFile)) {
+			return Decision{Allow: true}
+		}
 		parent, name := path.Split(rel)
 		if samePath(strings.TrimSuffix(parent, "/"), path.Join(own, layout.RuntimeIssuesDir)) && name != "" && strings.HasSuffix(name, ".md") {
 			return Decision{Allow: true}
@@ -211,7 +217,7 @@ func decideRuntime(s flow.State, rel string) Decision {
 	return Decision{
 		Allow:  false,
 		Reason: reason,
-		Next:   "Retained runtime artifacts belong to their phase: spec.md in specify, task cards under issues/ in tasks, authored Karate tests under tests/ in build and report.md in verify. Query mulix context show --field scratch-dir for temporary diagnostic, verification or migration output.",
+		Next:   "Retained runtime artifacts belong to their phase: spec.md in specify and tasks, task cards under issues/ in tasks, authored Karate tests under tests/ in build and report.md in verify. Query mulix context show --field scratch-dir for temporary diagnostic, verification or migration output.",
 	}
 }
 

@@ -111,7 +111,6 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
                 return cases(new.pop())
 
             put(spec, '# Spec: the API keeps its behavior\n\n## Problem Statement\n\nAPI behavior can drift.\n\n## Solution\n\nKeep each endpoint\'s value.\n\n## User Stories\n\n1. As a client, I want each endpoint unchanged, so that I keep working.\n\n## Acceptance criteria\n\n- **AC-001** (US 1) Each endpoint returns its specified value.\n\n## Implementation Decisions\n\n- None.\n\n## Testing Decisions\n\n- **HTTP seam**: Karate scenarios against the local service.\n\n## Out of Scope\n\n- New endpoints.\n\n## Further Notes\n\n- None.\n')
-            state_set('spec_approved', 'true')
             transition('spec-complete')
             first = 'features/task-1/first case.feature'
             second = 'features/task-2/second.feature'
@@ -128,6 +127,7 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
                 dict(id='karate', format='karate-jsonl', karate=dict(version='2.1.5.RC1', sha256=jar_sha, environment='smoke', env=['SMOKE_URL'])),
                 dict(id='docs', format='json', cwd='.', command=[sys.executable, '-I', '-B', 'check-docs.py']),
             ])))
+            cli('approve')
             transition('tasks-complete')
             assert (root / runtime / 'tests').is_dir()
             for rel, name, endpoint, expected in [(first,'值保持不变','first',2),(second,'second','second',3),(final,'joined flow','joined',True)]:
@@ -201,9 +201,10 @@ And match response.value == {json.dumps(expected)}
             candidate = commit('fixture delivery')
             assert len(scenario_run('verify')) == 3
             record_review()
-            preview = cli('integration', 'target', 'local', 'main', '--dry-run')
-            token = next(line.removeprefix('token: ') for line in preview.splitlines() if line.startswith('token: '))
-            cli('integration', 'target', 'local', 'main', '--expect', token)
+            cli('integration', 'target', 'local', 'main')
+            git('add', '-A', '--', runtime)
+            git('commit', '-q', '-m', 'the change record')
+            candidate = git('rev-parse', 'HEAD')
             cli('integration', 'prepare')
             state_set('archive_confirmation', 'confirmed')
             transition('archived', ok=False)

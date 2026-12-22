@@ -174,37 +174,34 @@ func TestTrackerLoadConfigDistinguishesInvalidAndMissing(t *testing.T) {
 	}
 }
 
-// The autonomy setting (ADR 0005) rides in tracker.json beside the target; it
-// applies only to GitHub and GitLab, and an older file without it is unset.
-func TestTrackerProjectConfigAutonomy(t *testing.T) {
+// The one confirmation replaced the autonomy setting (ADR 0018). A tracker.json
+// that still has it loads, and the next save leaves it out.
+func TestTrackerConfigDropsTheRetiredAutonomySetting(t *testing.T) {
 	root := t.TempDir()
-	on, off := true, false
+	path := filepath.Join(root, ".mulix/tracker.json")
 	remote := tracker.Target{Kind: "github", Host: "github.example", Project: "team/repo"}
-	if err := tracker.SaveProjectConfig(root, tracker.ProjectConfig{Target: tracker.Target{Kind: "markdown"}, Autonomous: &on}); err == nil {
-		t.Fatal("saved an autonomous Markdown tracker")
+	if err := tracker.SaveConfig(root, remote); err != nil {
+		t.Fatal(err)
 	}
-	for _, setting := range []*bool{nil, &off, &on} {
-		if err := tracker.SaveProjectConfig(root, tracker.ProjectConfig{Target: remote, Autonomous: setting}); err != nil {
+	for _, setting := range []string{"true", "false"} {
+		if err := os.WriteFile(path, []byte(`{"kind":"github","host":"github.example","project":"team/repo","autonomous":`+setting+`}`), 0644); err != nil {
 			t.Fatal(err)
 		}
-		c, found, err := tracker.LoadProjectConfig(root)
-		if err != nil || !found || c.Target != remote || c.IsAutonomous() != (setting == &on) || (c.Autonomous == nil) != (setting == nil) {
-			t.Fatalf("round trip of %v: %+v %v %v", setting, c, found, err)
+		target, found, err := tracker.LoadConfig(root)
+		if err != nil || !found || target != remote {
+			t.Fatalf("autonomous %s: %+v %v %v", setting, target, found, err)
 		}
-		if target, _, err := tracker.LoadConfig(root); err != nil || target != remote {
-			t.Fatalf("LoadConfig still reads the target: %+v %v", target, err)
+		if err := tracker.SaveConfig(root, target); err != nil {
+			t.Fatal(err)
+		}
+		if saved, err := os.ReadFile(path); err != nil || strings.Contains(string(saved), "autonomous") {
+			t.Fatalf("the retired setting was saved again: %s %v", saved, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(root, ".mulix/tracker.json"), []byte(`{"kind":"markdown","autonomous":true}`), 0644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"kind":"github","host":"github.example","project":"team/repo","autonomy":"on"}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := tracker.LoadProjectConfig(root); err == nil {
-		t.Fatal("loaded an autonomous Markdown tracker")
-	}
-	if err := os.WriteFile(filepath.Join(root, ".mulix/tracker.json"), []byte(`{"kind":"github","host":"github.example","project":"team/repo","autonomy":"on"}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := tracker.LoadProjectConfig(root); err == nil {
+	if _, _, err := tracker.LoadConfig(root); err == nil {
 		t.Fatal("accepted an unknown field")
 	}
 }

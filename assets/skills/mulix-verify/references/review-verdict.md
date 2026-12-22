@@ -66,7 +66,7 @@ A re-review that still finds blocking findings is a **second blocked review**.
 Record it with `mulix review`, which counts the rounds. mulix then refuses
 `verify-fail`, also after a red final run or as a recovery, and any approval,
 until a human decided. Report the findings, ask, and record the human's answer,
-never your own, also in an autonomous change:
+never your own:
 
 - **Another fix round:** `mulix review --decide fix --reason "<their reason>"`,
   then `verify-fail`. It covers one round: a re-review that blocks after it

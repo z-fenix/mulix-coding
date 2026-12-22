@@ -59,12 +59,6 @@ tracker sync check and guards itself, and refuses when they fail.`, Args: cobra.
 				return fmt.Errorf("tracker sync for %s: %w", event, err)
 			}
 		}
-		if report.Passed() {
-			preview := s
-			if err := recordApprovedInputs(store.Root(), &preview, event); err != nil {
-				return err
-			}
-		}
 		printContextSummary(r)
 		printGuardReport(report)
 		if !report.Passed() {

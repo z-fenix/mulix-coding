@@ -138,7 +138,7 @@ func prepareSetupDocs(root string, target tracker.Target, previous tracker.Targe
 
 func newInitCmd() *cobra.Command {
 	var force, allowPending, createLabel bool
-	var dir, kind, hostname, project, autonomy string
+	var dir, kind, hostname, project string
 	var hosts []string
 	cmd := &cobra.Command{Use: "_setup", Hidden: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		parsed, err := scaffold.ParseHosts(hosts)
@@ -161,18 +161,13 @@ func newInitCmd() *cobra.Command {
 		if _, err := safeSetupPath(dir, ".mulix/tracker.json"); err != nil {
 			return err
 		}
-		existingConfig, exists, err := tracker.LoadProjectConfig(dir)
+		existing, exists, err := tracker.LoadConfig(dir)
 		if err != nil {
 			return err
 		}
-		existing := existingConfig.Target
 		sameTarget := exists && target.Kind == existing.Kind && strings.EqualFold(target.Host, existing.Host) && strings.EqualFold(target.Project, existing.Project)
 		if sameTarget {
 			target.ProjectID = existing.ProjectID
-		}
-		autonomous, err := setupAutonomy(autonomy, target.Kind, sameTarget, existingConfig.Autonomous)
-		if err != nil {
-			return err
 		}
 		if createLabel && target.Kind == "markdown" {
 			return fmt.Errorf("--create-label applies only to GitHub or GitLab trackers")
@@ -242,7 +237,7 @@ func newInitCmd() *cobra.Command {
 		if err := domain.Save(dir, registered, fileutil.WriteFile); err != nil {
 			return err
 		}
-		if err := tracker.SaveProjectConfig(dir, tracker.ProjectConfig{Target: target, Autonomous: &autonomous}); err != nil {
+		if err := tracker.SaveConfig(dir, target); err != nil {
 			return err
 		}
 		fmt.Println("mulix setup complete. Run `mulix new \"<title>\"` to start a change.")
@@ -255,11 +250,6 @@ func newInitCmd() *cobra.Command {
 				fmt.Println("Codex: project skills installed in .agents/skills and an apply_patch hook in .codex/hooks.json.")
 				fmt.Println("Codex: the hook runs only after you trust this project and approve it in /hooks; until then follow phase discipline. Bash is never checked.")
 			}
-		}
-		if autonomous {
-			fmt.Println("Autonomy: on. New changes publish, synchronize and close their Issues and commit locally without asking; pushing, opening a request and merging still need you. Rerun setup with --autonomy off to turn it off.")
-		} else if target.Kind != "markdown" {
-			fmt.Println("Autonomy: off. Each Issue write and the local commits of new changes need your authorization.")
 		}
 		if probeFailed {
 			fmt.Println("Tracker live recheck failed; any previously verified project ID was retained. No remote writes are authorized.")
@@ -280,7 +270,6 @@ func newInitCmd() *cobra.Command {
 	cmd.Flags().StringVar(&kind, "tracker", "", "tracker: markdown, github, gitlab")
 	cmd.Flags().StringVar(&hostname, "hostname", "", "explicit remote hostname")
 	cmd.Flags().StringVar(&project, "project", "", "explicit remote project path")
-	cmd.Flags().StringVar(&autonomy, "autonomy", "", "on or off: whether new changes publish and close Issues and commit locally without asking (default: on for GitHub or GitLab, kept on rerun)")
 	return cmd
 }
 
@@ -317,28 +306,4 @@ func capitalize(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
-}
-
-// setupAutonomy settles the project's autonomy setting (ADR 0005). An
-// explicit --autonomy wins; a rerun for the same target keeps a recorded
-// choice; otherwise GitHub and GitLab default to on and Markdown stays off.
-func setupAutonomy(flag, kind string, sameTarget bool, recorded *bool) (bool, error) {
-	switch flag {
-	case "on":
-		if kind == "markdown" {
-			return false, fmt.Errorf("--autonomy on applies only to GitHub or GitLab trackers")
-		}
-		return true, nil
-	case "off":
-		return false, nil
-	case "":
-		if kind == "markdown" {
-			return false, nil
-		}
-		if sameTarget && recorded != nil {
-			return *recorded, nil
-		}
-		return true, nil
-	}
-	return false, fmt.Errorf("--autonomy must be on or off, not %q", flag)
 }

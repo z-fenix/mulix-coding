@@ -23,7 +23,9 @@ func loopProject(t *testing.T, root, change string, cards map[string]string) flo
 		t.Setenv(key, temp)
 	}
 	s := flow.New(change, "")
-	s.Phase = flow.PhaseBuild
+	if s.SingleTask = cards == nil; !s.SingleTask {
+		s.Phase = flow.PhaseTasks
+	}
 	files := map[string]string{
 		s.SpecPath:            loopSpec,
 		".mulix/quality.yaml": "schema: mulix.quality.v1\nsuites:\n  - id: unit\n    format: go-json\n    cwd: .\n    command: [go, test, -json, -count=1, .]\n",
@@ -45,6 +47,15 @@ func loopProject(t *testing.T, root, change string, cards map[string]string) flo
 		t.Fatal(err)
 	}
 	if err := state.SetActive(root, s.Change); err != nil {
+		t.Fatal(err)
+	}
+	cliRun(t, root, sessionTestBin, "approve")
+	s, err := state.Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Phase = flow.PhaseBuild
+	if err := state.Save(root, s); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -109,10 +120,6 @@ func TestBuildLoopRecordsCommits(t *testing.T) {
 func TestSingleTaskIsRecordedLikeAny(t *testing.T) {
 	root := cliProject(t, HostClaude)
 	s := loopProject(t, root, "solo", nil)
-	s.SingleTask = true
-	if err := state.Save(root, s); err != nil {
-		t.Fatal(err)
-	}
 	if handoff := cliRun(t, root, sessionTestBin, "handoff"); !strings.Contains(handoff, "Task 1: ready") || !strings.Contains(handoff, "("+s.SpecPath+")") {
 		t.Fatalf("Task 1's card should be the spec:\n%s", handoff)
 	}

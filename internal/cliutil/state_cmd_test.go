@@ -4,8 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
@@ -19,6 +21,17 @@ func saveStateForTest(t *testing.T, root string, s flow.State) {
 	}
 }
 
+// confirmForTest records the human's delivery confirmation of the change's
+// files as they are now, without the checks mulix approve runs first.
+func confirmForTest(t *testing.T, root string, s *flow.State) {
+	t.Helper()
+	inputs, err := quality.ReadAmendmentInputs(s.QualityProject(root))
+	if err != nil {
+		t.Fatalf("read the texts to confirm: %v", err)
+	}
+	s.Approval = &flow.Approval{At: time.Now().UTC(), Inputs: inputs}
+}
+
 func TestStateSet_RefusesRetiredFields(t *testing.T) {
 	dir := chdirTemp(t)
 	initMulixRoot(t, dir)
@@ -26,7 +39,7 @@ func TestStateSet_RefusesRetiredFields(t *testing.T) {
 	if err := state.SetActive(dir, "add-login"); err != nil {
 		t.Fatalf("SetActive: %v", err)
 	}
-	for _, field := range []string{"design_track", "design_path", "design_approved", "execution_method", "autonomous", "single_task"} {
+	for _, field := range []string{"design_track", "design_path", "design_approved", "execution_method", "autonomous", "single_task", "spec_approved", "commit_authorized", "approval"} {
 		rejectDeliveryCommand(t, field, "state", "set", field, "true")
 	}
 }

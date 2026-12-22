@@ -32,7 +32,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	buildValue(t, root)
 }
 
-// singleTask is a new change in an autonomous GitHub project, in specify,
+// singleTask is a new change in a GitHub project, in specify,
 // with its spec written and nothing built.
 type singleTask struct {
 	trackerFixture
@@ -101,7 +101,7 @@ const pullMergedAt = `"2026-12-21T03:00:00Z"`
 func (c singleTask) toMerged(deferred string) {
 	t := c.t
 	t.Helper()
-	qualityCommand(t, "state", "set", "spec_approved", "true")
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "single-task")
 	c.write()
 	qualityCommand(t, "task", "done", "1")
@@ -110,7 +110,6 @@ func (c singleTask) toMerged(deferred string) {
 	qualityCommand(t, "review")
 	qualityCommand(t, "verify")
 	qualityCommand(t, "state", "transition", "verify-pass")
-	recordDeliveryTarget(t, "github", "main", "--host", "tracker.example.test", "--project", "team/project")
 	c.commit("the change's record")
 	qualityCommand(t, "integration", "prepare")
 	c.pull("open", "null")
@@ -119,9 +118,9 @@ func (c singleTask) toMerged(deferred string) {
 }
 
 // A change with one task goes from its confirmed spec straight to build and
-// on to archive with no card and no Issue (AC-007). The walk runs the
-// commands the phase skills prescribe, in their order, and counts where a
-// human is waited for.
+// on to archive with no card and no Issue (AC-007), waiting for the human
+// twice (AC-009). The walk runs the commands the phase skills prescribe, in
+// their order, and counts where a human is waited for.
 func TestSingleTaskDeliversWithoutACardOrAnIssue(t *testing.T) {
 	c := newSingleTask(t, issueTaskPolicy)
 	var calls, stops []string
@@ -132,11 +131,11 @@ func TestSingleTaskDeliversWithoutACardOrAnIssue(t *testing.T) {
 	}
 	human := func(stop string) { stops = append(stops, stop) }
 
-	human("confirm the spec")
-	mulix("state", "set", "spec_approved", "true")
+	human("confirm the delivery")
+	mulix("approve")
 	mulix("state", "transition", "single-task")
 	s := c.load()
-	if s.Phase != flow.PhaseBuild || !s.SingleTask || s.ApprovedInputs == nil || s.ApprovedInputs.Spec.Path != s.SpecPath || len(s.ApprovedInputs.Tasks) != 0 {
+	if s.Phase != flow.PhaseBuild || !s.SingleTask || s.Approval == nil || s.Approval.Inputs.Spec.Path != s.SpecPath || len(s.Approval.Inputs.Tasks) != 0 {
 		t.Fatalf("single-task should reach build and record the spec it read: %+v", s)
 	}
 	if show := mulix("state", "show"); !strings.Contains(show, "single_task:   true") {
@@ -146,9 +145,7 @@ func TestSingleTaskDeliversWithoutACardOrAnIssue(t *testing.T) {
 	if v := readHandoffFixture(t); len(v.Tasks) != 1 || v.Tasks[0].ID != 1 || v.Tasks[0].Path != s.SpecPath || v.Plan != "" || len(v.Blockers) != 0 {
 		t.Errorf("Task 1 should be the spec itself: %+v", v)
 	}
-	for _, scope := range []string{"spec", "tasks"} {
-		rejectDeliveryCommand(t, "publishes no Issue", "tracker", "publish", scope, "--dry-run")
-	}
+	rejectDeliveryCommand(t, "publishes no Issue", "tracker", "publish")
 
 	rejectDeliveryCommand(t, "Task 1 has no recorded commit", "state", "transition", "build-complete")
 	c.write()
@@ -161,10 +158,6 @@ func TestSingleTaskDeliversWithoutACardOrAnIssue(t *testing.T) {
 	mulix("verify")
 	mulix("state", "transition", "verify-pass")
 
-	target := []string{"integration", "target", "github", "main", "--host", "tracker.example.test", "--project", "team/project"}
-	preview := mulix(append(target, "--dry-run")...)
-	human("push and open the PR")
-	mulix(append(target, "--expect", flowToken.FindStringSubmatch(preview)[1])...)
 	c.commit("the change's record")
 	if out := mulix("integration", "prepare"); strings.Contains(out, "Closes") {
 		t.Errorf("a single-task change has no Issue to close:\n%s", out)
@@ -175,11 +168,11 @@ func TestSingleTaskDeliversWithoutACardOrAnIssue(t *testing.T) {
 	human("merge the PR")
 	c.pull("closed", pullMergedAt)
 	mulix("state", "transition", "archived")
-	if out := mulix("tracker", "close", "all", "--change", s.Change, "--dry-run"); !strings.Contains(out, "Nothing to write") {
-		t.Errorf("close all has nothing to do:\n%s", out)
+	if out := mulix("tracker", "close", "--change", s.Change); !strings.Contains(out, "Nothing to write") {
+		t.Errorf("close has nothing to do:\n%s", out)
 	}
 
-	if want := []string{"confirm the spec", "push and open the PR", "merge the PR"}; !slices.Equal(stops, want) {
+	if want := []string{"confirm the delivery", "merge the PR"}; !slices.Equal(stops, want) {
 		t.Errorf("human stops = %q, want %q", stops, want)
 	}
 	if n := len(slices.DeleteFunc(slices.Clone(calls), func(call string) bool { return call != "verify" })); n != 1 {
@@ -199,18 +192,18 @@ func TestSingleTaskFilesItsDeferredFindingsUnderThePR(t *testing.T) {
 	c := newSingleTask(t, issueTaskPolicy)
 	c.toMerged("deferred:\n  - axis: standards\n    finding: 'CONTRIBUTING.md requires a doc comment; value.go:2 has none'\n")
 	qualityCommand(t, "state", "transition", "archived")
-	closeAll := []string{"close", "all", "--change", c.s.Change}
-	preview := c.success(append(closeAll, "--dry-run")...)
+	closing := []string{"close", "--change", c.s.Change}
+	preview := c.success(append(closing, "--dry-run")...)
 	if strings.Contains(preview, "Close ") || !strings.Contains(preview, "it has no Issue to close") {
 		t.Fatalf("the timeline should only create the follow-up Issue:\n%s", preview)
 	}
-	c.success(append(closeAll, "--expect", trackerTestToken.FindStringSubmatch(preview)[1])...)
+	c.success(closing...)
 	issues := c.remote()
 	if len(issues) != 1 || issues[0].Title != "Review follow-ups: value returns two" || len(issues[0].Labels) != 1 || issues[0].Labels[0] != TriageLabel ||
 		!strings.Contains(issues[0].Body, "## Parent\n\nvalue returns two, PR #5\n") || !strings.Contains(issues[0].Body, "- **standards**: CONTRIBUTING.md requires a doc comment") {
 		t.Fatalf("follow-up Issue: %+v", issues)
 	}
-	if out := c.success(append(closeAll, "--dry-run")...); !strings.Contains(out, fmt.Sprintf("follow-up Issue #%d already exists", issues[0].Number)) {
+	if out := c.success(append(closing, "--dry-run")...); !strings.Contains(out, fmt.Sprintf("follow-up Issue #%d already exists", issues[0].Number)) {
 		t.Fatalf("a rerun should find the follow-up Issue:\n%s", out)
 	}
 }
@@ -219,7 +212,7 @@ func TestSingleTaskFilesItsDeferredFindingsUnderThePR(t *testing.T) {
 // project pending: a single-task change publishes nothing that verifies it.
 func TestSingleTaskChecksAWaiversIssue(t *testing.T) {
 	c := newSingleTask(t, issueTaskPolicy)
-	qualityCommand(t, "state", "set", "spec_approved", "true")
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "single-task")
 	s := c.load()
 	s.Tracker.Target.ProjectID = ""
@@ -258,8 +251,7 @@ func TestAmendTasksReplansASingleTaskChange(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.SpecApproved = true
-	saveStateForTest(t, root, s)
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "single-task")
 	writeSingleTaskBuild(t, root)
 
@@ -275,8 +267,9 @@ func TestAmendTasksReplansASingleTaskChange(t *testing.T) {
 
 	qualityCLIFile(t, root, s.TasksDir+"/01-value.md", issueTaskText(1, "Implement Value", "code", "TestValue"))
 	qualityCLIFile(t, root, s.TasksDir+"/02-existing.md", issueTaskText(2, "Check Existing", "verification", "TestExisting"))
+	qualityCommand(t, "approve")
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	if got, err = state.Load(root, s.Change); err != nil || got.Phase != flow.PhaseBuild || got.SingleTask || len(got.ApprovedInputs.Tasks) != 2 {
+	if got, err = state.Load(root, s.Change); err != nil || got.Phase != flow.PhaseBuild || got.SingleTask || len(got.Approval.Inputs.Tasks) != 2 {
 		t.Fatalf("the new plan should be approved with its two cards: %+v %v", got, err)
 	}
 	if v := readHandoffFixture(t); len(v.Tasks) != 2 || v.Tasks[1].ID != 2 || v.Tasks[1].Path != s.TasksDir+"/02-existing.md" {
@@ -290,7 +283,8 @@ func TestSingleTaskNeedsAChangeWithoutAPlan(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "solo", flow.PhaseSpecify)
-	s.SpecApproved = true
+	rejectDeliveryCommand(t, "a single-task change has no task cards", "approve")
+	confirmForTest(t, root, &s)
 	saveStateForTest(t, root, s)
 	before := trackerRead(t, state.PathFor(root, s.Change))
 	for _, args := range [][]string{nil, {"--force", "--reason", "the cards are drafts"}} {
@@ -302,8 +296,8 @@ func TestSingleTaskNeedsAChangeWithoutAPlan(t *testing.T) {
 
 	for name, edit := range map[string]func(*flow.State){
 		"published spec": func(s *flow.State) { s.Tracker = &tracker.ChangeBinding{Issues: map[int]tracker.IssueBinding{0: {}}} },
-		"approved cards": func(s *flow.State) {
-			s.ApprovedInputs = &quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 1}}}
+		"earlier cards": func(s *flow.State) {
+			s.Amendments = []flow.Amendment{{Before: quality.AmendmentInputs{Tasks: []quality.TaskInput{{Number: 1}}}}}
 		},
 	} {
 		solo := flow.New("solo", "")
@@ -313,4 +307,25 @@ func TestSingleTaskNeedsAChangeWithoutAPlan(t *testing.T) {
 			t.Errorf("%s: a single task has no plan beside its spec", name)
 		}
 	}
+}
+
+// A single-task change that turns out to need several tasks publishes its spec
+// and cards then: it had no Issue before.
+func TestAmendedSingleTaskPublishesItsNewPlan(t *testing.T) {
+	c := newSingleTask(t, issueTaskPolicy)
+	qualityCommand(t, "approve")
+	qualityCommand(t, "state", "transition", "single-task")
+	c.write()
+	qualityCommand(t, "task", "done", "1")
+	confirmAmendment(t, "tasks", "--reason", "existing callers are a task of their own")
+	c.writeTwoTasks()
+	if _, err := c.run("publish"); err == nil || !strings.Contains(err.Error(), "the human has not confirmed this delivery") {
+		t.Fatalf("the confirmation of the spec alone published the new plan: %v", err)
+	}
+	c.publish()
+	issues := c.remote()
+	if len(issues) != 3 || issues[0].Title != "Spec: value returns two" || issues[1].Title != "value: Implement Value" || issues[2].Title != "value: Check Existing" {
+		t.Fatalf("published %+v", issues)
+	}
+	qualityCommand(t, "state", "transition", "tasks-complete")
 }

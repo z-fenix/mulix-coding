@@ -55,6 +55,32 @@ func readAmendmentInputs(p Project, allowReserved bool) (AmendmentInputs, error)
 	return in, nil
 }
 
+// ChangedInputs lists the files whose text differs between two readings: the
+// spec and every task card added, removed or edited.
+func ChangedInputs(before, after AmendmentInputs) []string {
+	files := func(in AmendmentInputs) map[string]string {
+		out := map[string]string{in.Spec.Path: in.Spec.SHA256}
+		for _, task := range in.Tasks {
+			out[task.Path] = task.SHA256
+		}
+		return out
+	}
+	old, current := files(before), files(after)
+	var changed []string
+	for path, sum := range old {
+		if now, ok := current[path]; !ok || now != sum {
+			changed = append(changed, path)
+		}
+	}
+	for path := range current {
+		if _, ok := old[path]; !ok {
+			changed = append(changed, path)
+		}
+	}
+	slices.Sort(changed)
+	return changed
+}
+
 func SameTaskSet(before, after AmendmentInputs) bool {
 	return before.PlanPath == after.PlanPath && slices.EqualFunc(before.Tasks, after.Tasks, func(a, b TaskInput) bool {
 		return a.Number == b.Number && a.Path == b.Path

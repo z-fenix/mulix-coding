@@ -3,7 +3,7 @@
 `preflight failed: suite …` means that this machine lacks what that suite
 needs. No suite ran and nothing was recorded. A human may let the change merge
 first and **owe** the suite: it then has to pass on the target branch before
-archive. **Only a human accepts that, also in an autonomous change.**
+archive. **Only a human accepts that; the delivery confirmation does not.**
 
 1. **Bring the environment up** if you can do so here, then run `mulix verify`
    again. A suite that can run is never owed.

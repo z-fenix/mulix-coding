@@ -237,7 +237,7 @@ func TestOwedSuiteIsPaidAfterTheMerge(t *testing.T) {
 	if show := qualityCommand(t, "state", "show", "--change", id); !strings.Contains(show, "verify_result: pass without 1 owed suite(s)") || !strings.Contains(show, "owed_paid:     `legacy` passed on "+o.merged) {
 		t.Fatalf("state show after archive:\n%s", show)
 	}
-	if out := qualityCommand(t, "tracker", "close", "all", "--change", id, "--dry-run"); !strings.Contains(out, "Nothing to write: a single-task change has no Issue to close") {
+	if out := qualityCommand(t, "tracker", "close", "--change", id, "--dry-run"); !strings.Contains(out, "Nothing to write: a single-task change has no Issue to close") {
 		t.Fatalf("a single-task change planned Issue writes:\n%s", out)
 	}
 }

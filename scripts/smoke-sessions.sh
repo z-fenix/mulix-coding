@@ -27,8 +27,53 @@ mulix new "Session B" --session-id session-B >/dev/null
 change() { mulix state show --session-id "$1" | sed -n 's/^change: *//p'; }
 a=$(change session-A)
 b=$(change session-B)
-# --force here only constructs phase fixtures; guard behavior is tested in e2e.
-for event in spec-complete tasks-complete; do mulix state transition "$event" --force --reason 'session phase fixture; not delivery qualification' --session-id session-B >/dev/null; done
+cat > ".mulix/.runtime/$b/spec.md" <<'EOF'
+# Spec: session B has something to build
+
+## Problem Statement
+
+Sessions need changes in different phases.
+
+## Solution
+
+Bring one change to build.
+
+## User Stories
+
+1. As a maintainer, I want one change in build, so that sessions differ.
+
+## Acceptance criteria
+
+- **AC-001** (US 1) The change is in build.
+
+## Implementation Decisions
+
+- None.
+
+## Testing Decisions
+
+- **Hook seam**: the PreToolUse hook.
+
+## Out of Scope
+
+- Delivery.
+
+## Further Notes
+
+- None.
+EOF
+cat > .mulix/quality.yaml <<'EOF'
+schema: mulix.quality.v1
+suites:
+  - id: unit
+    command: [go, test, -json, -count=1, .]
+    cwd: .
+    format: go-json
+    timeout_seconds: 120
+EOF
+mulix approve --session-id session-B >/dev/null
+mulix state transition single-task --session-id session-B >/dev/null
+# --force below only constructs phase fixtures; guard behavior is tested in e2e.
 expect_hook() {
   local id=$1 path=$2 expected=$3 out code
   if out=$(printf '{"session_id":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$id" "$path" | mulix hook 2>"$work/hook-error"); then code=0; else code=$?; fi

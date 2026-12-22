@@ -27,7 +27,7 @@ func newStateCmd() *cobra.Command {
 func newStateShowCmd() *cobra.Command {
 	var change string
 	cmd := &cobra.Command{Use: "show", Short: "Print state for the effective or explicitly requested change", RunE: func(cmd *cobra.Command, args []string) error {
-		_, r, err := resolveCommandContext(cmd, change, sessionctx.Inspect)
+		store, r, err := resolveCommandContext(cmd, change, sessionctx.Inspect)
 		if err != nil {
 			return err
 		}
@@ -45,11 +45,10 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("tracker:       %s\n", s.Tracker.Target.Kind)
 		fmt.Printf("tasks_dir:     %s\n", s.TasksDir)
 		fmt.Printf("spec_path:     %s\n", s.SpecPath)
-		fmt.Printf("spec_approved: %v\n", s.SpecApproved)
+		fmt.Printf("approval:      %s\n", describeApproval(store.Root(), s))
 		if s.SingleTask {
 			fmt.Println("single_task:   true (the spec is Task 1; no task card and no Issue)")
 		}
-		fmt.Printf("commit_authorized: %v\n", s.CommitAuthorized)
 		fmt.Printf("report_path:   %s\n", s.ReportPath)
 		result := string(s.VerifyResult)
 		if final := s.FinalRun; final != nil && s.VerifyResult == flow.VerifyPass {
@@ -258,14 +257,6 @@ func newStateTransitionCmd() *cobra.Command {
 					return fmt.Errorf("tracker sync for %s: %w", event, err)
 				}
 			}
-			if report.Passed() {
-				if err := recordApprovedInputs(store.Root(), s, event); err != nil {
-					return err
-				}
-				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
-					return fmt.Errorf("tracker sync for %s: %w", event, err)
-				}
-			}
 			if event == flow.EventArchiveFeedback {
 				s.RecordArchiveFeedback(strings.TrimSpace(reason), time.Now().UTC())
 			}
@@ -330,7 +321,7 @@ func newStateSetFieldCmd() *cobra.Command {
 	var change string
 	cmd := &cobra.Command{
 		Use: "set <field> <value>", Short: "Set an allowed field without changing phase",
-		Long: "Set spec_approved (specify only), commit_authorized (tasks or build only) or archive_confirmation. mulix verify records verify_result. Use transition to advance phases.",
+		Long: "Set archive_confirmation, the human's choice to archive a local merge. mulix approve records the delivery confirmation and mulix verify the verify_result. Use transition to advance phases.",
 		Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
@@ -359,26 +350,6 @@ func newStateSetFieldCmd() *cobra.Command {
 
 func setField(s *flow.State, field, value string) error {
 	switch field {
-	case "spec_approved":
-		if s.Phase != flow.PhaseSpecify {
-			return fmt.Errorf("record spec confirmation in specify, not %s", s.Phase)
-		}
-		b, err := parseBool(value)
-		if err != nil {
-			return err
-		}
-		s.SpecApproved = b
-	case "commit_authorized":
-		// Tasks takes it with the task confirmation; build asks when that
-		// confirmation did not happen (a single-task change has none).
-		if s.Phase != flow.PhaseTasks && s.Phase != flow.PhaseBuild {
-			return fmt.Errorf("record commit authorization with the task confirmation or in build, not %s", s.Phase)
-		}
-		b, err := parseBool(value)
-		if err != nil {
-			return err
-		}
-		s.CommitAuthorized = b
 	case "archive_confirmation":
 		switch value {
 		case string(flow.ArchivePending), string(flow.ArchiveConfirmed):
@@ -390,15 +361,4 @@ func setField(s *flow.State, field, value string) error {
 		return fmt.Errorf("unknown or unsettable field %q", field)
 	}
 	return nil
-}
-
-func parseBool(value string) (bool, error) {
-	switch value {
-	case "true":
-		return true, nil
-	case "false":
-		return false, nil
-	default:
-		return false, fmt.Errorf("expected true|false, got %q", value)
-	}
 }
