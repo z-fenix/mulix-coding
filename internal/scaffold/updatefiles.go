@@ -43,6 +43,30 @@ func chooseFileAction(exists, trusted, force bool, local, base, incoming []byte)
 	return actionMerge
 }
 
+// vendorBase returns the vendor content rel was installed from, and whether it
+// is trusted. Git carries install-state.json but not .mulix/.installed, so the
+// stored copy is absent in a fresh clone or worktree and out of date after a
+// merge or a branch switch. The recorded digest decides then: a local or
+// incoming file that matches it is that vendor content. incoming is nil for a
+// file no longer shipped.
+func (r *updateRun) vendorBase(rel string, local []byte, exists bool, incoming []byte) (base []byte, trusted bool, err error) {
+	stored, hasStored, err := readInstalledFile(r.opts.Root, ".mulix/.installed/"+rel)
+	if err != nil {
+		return nil, false, err
+	}
+	switch {
+	case hasStored && r.state.recordedVendor(rel, stored):
+		return stored, true, nil
+	case exists && r.state.recordedVendor(rel, local):
+		return local, true, nil
+	case incoming != nil && r.state.recordedVendor(rel, incoming):
+		return incoming, true, nil
+	case hasStored:
+		return stored, r.state.trustedVendor(rel, stored, incoming), nil
+	}
+	return local, exists && legacyVendorMatch(rel, local), nil
+}
+
 func (r *updateRun) updateFile(f managedFile) error {
 	if !validManagedRel(f.Rel) {
 		return fmt.Errorf("scaffold: cannot update unmanaged path %q", f.Rel)
@@ -58,11 +82,10 @@ func (r *updateRun) updateFile(f managedFile) error {
 	if err != nil {
 		return err
 	}
-	base, hasBase, err := readInstalledFile(r.opts.Root, ".mulix/.installed/"+f.Rel)
+	base, trusted, err := r.vendorBase(f.Rel, local, exists, f.Data)
 	if err != nil {
 		return err
 	}
-	trusted := hasBase && r.state.trustedVendor(f.Rel, base, f.Data)
 	action := chooseFileAction(exists, trusted, r.opts.Force, local, base, f.Data)
 	switch action {
 	case actionBlocked:

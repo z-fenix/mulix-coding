@@ -263,8 +263,12 @@ func validRenameSource(target, source string) bool {
 
 // incoming=nil means there is no shipped version (obsolete-file checks).
 func (st *installState) trustedVendor(rel string, base, incoming []byte) bool {
-	if record, ok := st.Files[managedMapKey(st.Files, rel)]; ok && record.SHA256 == contentDigest(base) {
-		return true
-	}
-	return (incoming != nil && bytes.Equal(base, incoming)) || legacyVendorMatch(rel, base)
+	return st.recordedVendor(rel, base) || (incoming != nil && bytes.Equal(base, incoming)) || legacyVendorMatch(rel, base)
+}
+
+// recordedVendor reports whether data is exactly the vendor content recorded
+// for rel.
+func (st *installState) recordedVendor(rel string, data []byte) bool {
+	record, ok := st.Files[managedMapKey(st.Files, rel)]
+	return ok && record.SHA256 == contentDigest(data)
 }

@@ -305,8 +305,12 @@ stores **L = merged result, B = pure N**, so repeated updates keep local
 customizations instead of adopting them as a vendor baseline.
 
 Baselines are verified **per file** against recorded SHA-256 digests (or exact
-`B = N` bytes). Unknown or corrupt baselines do not become trusted just because
-`L = B`. `L = N` can safely rebuild the baseline, after backing up a differing
+`B = N` bytes). Git carries the records but not the baselines, so a fresh clone
+or worktree has no B and a checkout that merged an update has an old one. There
+an L or N that matches the recorded digest is B: unmodified files update or
+retire without force, and edits to the current N are kept. Edits to an older
+release need B's content to merge, so they are blocked. Unknown or corrupt
+baselines do not become trusted just because `L = B`. `L = N` can safely rebuild the baseline, after backing up a differing
 old B. Digests are local consistency checks, not signatures or authentication
 against a malicious local writer. Corrupt installation metadata is an error
 even with force; repair it deliberately, not by treating it as an absent record.
@@ -334,7 +338,7 @@ placeholders count as content.
 `mulix update --force` is an explicit discard decision: it backs up first,
 then installs current N and removes obsolete managed resources. It cannot be
 combined with `--accept`. Normal obsolete cleanup requires a trusted B and an
-untouched L. Templates/overrides, constitution, runtime data, backups, and
+untouched L; when L is already gone, it only clears the old B and record. Templates/overrides, constitution, runtime data, backups, and
 conflict candidates are outside the updater's obsolete-file ownership. Update
 does not modify project docs or Issue records.
 

@@ -116,7 +116,7 @@ func (r *updateRun) collectEntrySources(host Host, p pendingUpdate) ([]entrySour
 		if hasBase {
 			source.snapshot.BaselineSHA256 = contentDigest(base)
 		}
-		knownLocal := hasLocal && legacyVendorMatch(rel, local)
+		knownLocal := hasLocal && r.state.trustedVendor(rel, local, nil)
 		trustedBase := hasBase && r.state.trustedVendor(rel, base, nil)
 		source.pristine = knownLocal || (trustedBase && (!hasLocal || bytes.Equal(local, base)))
 		if !r.opts.Force && !knownLocal && !trustedBase {
