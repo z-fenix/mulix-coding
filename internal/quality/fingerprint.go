@@ -233,15 +233,7 @@ func fingerprint(p Project, c Contract, stampMissing bool) (Snapshot, error) {
 	}
 	project := p
 	project.Root = root
-	tests, karateBound, err := fingerprintTestPaths(project, c)
-	if err != nil {
-		return s, err
-	}
-	stagedInputs := sha256.New()
-	s.Tests, err = hashFiles(p, tests, false, false, stagedInputs)
-	if karateBound && err == nil {
-		s.KarateSources = hex.EncodeToString(stagedInputs.Sum(nil))
-	}
+	s.Tests, s.KarateSources, err = testInputs(project, c)
 	return s, err
 }
 

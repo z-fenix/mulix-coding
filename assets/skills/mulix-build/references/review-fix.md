@@ -2,7 +2,8 @@
 
 `mulix handoff` lists the blocked review: its blocking findings, each led by
 its axis, and the revision it reviewed. Fix every listed finding as one batch;
-verify then re-reviews only the changes since that revision. From the second
+verify then re-reviews only the changes since that revision, on the Spec axis,
+and states what became of each finding. From the second
 round on it also gives the human's decision: follow its reason, since a review
 that blocks after this round stops for the human again.
 

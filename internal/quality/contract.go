@@ -35,6 +35,10 @@ type Project struct {
 	Waivers []BaselineWaiver
 	// Owed are the suites a human let the change merge without (ADR 0017).
 	Owed []OwedSuite
+	// Target is the full ref of the branch the change merges into, once it is
+	// recorded, and TargetBefore the commit a local one was at when the change
+	// was prepared for it.
+	Target, TargetBefore string
 }
 type Criterion struct {
 	ID          string `yaml:"id" json:"id"`

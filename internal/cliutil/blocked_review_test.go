@@ -13,12 +13,22 @@ import (
 const (
 	qualityReportPath  = ".mulix/.runtime/quality/report.md"
 	bothAxesApproved   = "axes:\n  standards: approved\n  spec: approved\n"
+	specAxisApproved   = "axes:\n  spec: approved\n"
 	specAxisBlocked    = "axes:\n  standards: approved\n  spec: blocked\n"
 	oneBlockingFinding = "blocking:\n  - 'AC-001: Value ignores the requested input (spec FR-001)'\n"
 )
 
 func twoAxisVerdict(result, axes, findings string) string {
 	return "```mulix-review\nreviewer: independent test reviewer\nresult: " + result + "\n" + axes + findings + "```\n"
+}
+
+// resolved states that earlier blocking findings are fixed.
+func resolved(findings ...string) string {
+	out := "resolved:\n"
+	for _, f := range findings {
+		out += "  - finding: '" + f + "'\n    result: 'fixed in value.go'\n"
+	}
+	return out
 }
 
 func appendQualityCLIFile(t *testing.T, root, rel, text string) {
@@ -94,11 +104,11 @@ func TestV2BlockedReviewReturnsToBuild(t *testing.T) {
 	if s.Phase != flow.PhaseBuild || s.VerifyFailures != 1 || s.ReviewApproval != nil {
 		t.Fatalf("verify-fail did not return to build as a failure: phase %s, failures %d, approval %+v", s.Phase, s.VerifyFailures, s.ReviewApproval)
 	}
-	// State keeps only the binding; the findings stay in the report.
-	if b := s.ReviewBlocked; b == nil || b.Verdict == "" {
-		t.Fatalf("blocked review was not kept, as a binding only, for the fix: %+v", s.ReviewBlocked)
+	// The re-review answers these findings, whatever the report says by then.
+	if b := s.ReviewBlocked; b == nil || b.Verdict == "" || len(b.Findings) != 1 || !strings.Contains(b.Findings[0], "AC-001") {
+		t.Fatalf("blocked review was not kept for the fix: %+v", s.ReviewBlocked)
 	}
-	if out := qualityCommand(t, "state", "show"); !strings.Contains(out, "review_blocked: recorded (the findings are in the report") {
+	if out := qualityCommand(t, "state", "show"); !strings.Contains(out, "review_blocked: recorded (mulix handoff lists the findings") {
 		t.Fatalf("state show does not report the blocked review:\n%s", out)
 	}
 	if out := qualityCommand(t, "handoff"); !strings.Contains(out, "independent test reviewer") {
@@ -119,7 +129,7 @@ func TestV2ApprovedReviewReplacesBlockedVerdict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	approved := strings.Replace(string(report), twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding), twoAxisVerdict("approved", bothAxesApproved, "blocking: []\n"), 1)
+	approved := strings.Replace(string(report), twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding), twoAxisVerdict("approved", specAxisApproved, "blocking: []\n"+resolved("AC-001: Value ignores the requested input (spec FR-001)")), 1)
 	qualityCLIFile(t, root, qualityReportPath, approved)
 	recordFixtureReview(t)
 	rejectDeliveryCommand(t, "verification-failed", "state", "transition", "verify-fail")
@@ -139,6 +149,10 @@ func TestV2ReviewRejectsMalformedVerdicts(t *testing.T) {
 	for _, tc := range []struct{ name, verdict, reason string }{
 		{"blocked without findings", twoAxisVerdict("blocked", specAxisBlocked, "blocking: []\n"), "blocked review needs"},
 		{"blocked with both axes approved", twoAxisVerdict("blocked", bothAxesApproved, oneBlockingFinding), "blocked review needs"},
+		{"first review without the standards axis", twoAxisVerdict("approved", specAxisApproved, "blocking: []\n"), "standards and spec axes"},
+		{"first review without the spec axis", twoAxisVerdict("approved", "axes:\n  standards: approved\n", "blocking: []\n"), "standards and spec axes"},
+		{"first blocked review without the standards axis", twoAxisVerdict("blocked", "axes:\n  spec: blocked\n", oneBlockingFinding), "standards and spec axes"},
+		{"resolved without a result", twoAxisVerdict("approved", bothAxesApproved, "blocking: []\nresolved:\n  - finding: 'AC-001 is lost'\n"), "resolved entry"},
 		{"approved with a blocked axis", twoAxisVerdict("approved", specAxisBlocked, "blocking: []\n"), "standards and spec axes"},
 		{"unknown result", twoAxisVerdict("pending", bothAxesApproved, "blocking: []\n"), "approved or blocked"},
 		{"deferred without axis", twoAxisVerdict("approved", bothAxesApproved, "blocking: []\ndeferred:\n  - finding: 'possible Middle Man'\n"), "deferred finding"},

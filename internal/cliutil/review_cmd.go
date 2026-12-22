@@ -6,7 +6,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/flow"
-	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/guard"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
@@ -54,22 +53,30 @@ The third choice is an amendment, which mulix amend records.`, Args: cobra.NoArg
 			if verdict, err = quality.CurrentReviewVerdict(s.QualityProject(root)); err != nil {
 				return err
 			}
-			now := time.Now().UTC()
+			if verdict.Result == quality.ReviewApproved {
+				if err := s.ReviewBlocked.CheckApproval(subject, verdict); err != nil {
+					return err
+				}
+			}
+			if err := s.ReviewBlocked.CheckReview(subject, verdict, s.Reviewed()); err != nil {
+				return err
+			}
+			p, now := s.QualityProject(root), time.Now().UTC()
+			contract, err := quality.LoadContract(p)
+			if err != nil {
+				return err
+			}
+			// The commit is where the incremental re-review starts; a project
+			// outside Git records none.
+			revision, committed := quality.CommittedRevision(cmd.Context(), p, contract)
+			s.RetireReviewApproval()
 			if verdict.Result == quality.ReviewBlocked {
-				s.RetireReviewApproval()
-				// The commit is where the incremental re-review starts; a
-				// project outside Git records none.
-				revision, _ := gitread.Commit(cmd.Context(), root, "HEAD")
-				block = quality.NextReviewBlock(s.ReviewBlocked, subject, verdict.Digest(), revision, now)
+				block = quality.NextReviewBlock(s.ReviewBlocked, subject, verdict, revision, committed, now)
 				s.ReviewBlocked = block
 				return nil
 			}
-			if err := s.ReviewBlocked.CheckApproval(subject, verdict); err != nil {
-				return err
-			}
-			s.RetireReviewApproval()
 			s.ReviewBlocked = nil
-			s.ReviewApproval = &quality.ReviewApproval{Subject: subject, Verdict: verdict.Digest(), At: now}
+			s.ReviewApproval = &quality.ReviewApproval{Subject: subject, Verdict: verdict.Digest(), Revision: revision, Committed: committed, At: now}
 			return nil
 		}, nil)
 		if err != nil {
@@ -138,7 +145,7 @@ func describeRounds(b *quality.ReviewBlock) string {
 // awaits no decision.
 func nextOnDecision(b *quality.ReviewBlock) string {
 	if b.Waived() {
-		return "Move each waived finding, word for word, from blocking to deferred with a waiver that gives the human's reason, approve both axes and run mulix review."
+		return "Move each waived finding, word for word, from blocking to deferred with a waiver that gives the human's reason, approve each axis and run mulix review."
 	}
 	return "Return to build with mulix state transition verify-fail."
 }

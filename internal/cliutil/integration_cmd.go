@@ -326,7 +326,7 @@ func verifiedCommit(ctx context.Context, root string, s flow.State) (quality.Run
 		return quality.RunRecord{}, err
 	}
 	r := *s.FinalRun
-	if err := quality.CheckCommittedInputs(ctx, p, c, r.Snapshot); err != nil {
+	if err := quality.CheckCommittedInputs(ctx, p, c, r); err != nil {
 		return quality.RunRecord{}, err
 	}
 	return r, nil

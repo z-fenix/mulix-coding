@@ -53,6 +53,8 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 		"deferred",                                   // judgement calls are recorded, not blocking
 		"result: blocked",                            // blocked verdict
 		"verify-fail",                                // back to build
+		"run the Spec axis alone",                    // a re-review (ADR 0018)
+		"every blocking finding of the round before", // Standards ones too
 		"revision",                                   // incremental re-review start
 		"references/review-verdict.md",               // disclosed classification rules
 		"only inside the `mulix-review` fence",       // other report edits stale the final run
@@ -84,6 +86,7 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 	requireSkillText(t, ref, verdict,
 		"**Blocking finding**", "**Deferred**", "behavior beyond the spec", "amendment",
 		"waiver", "spec: AC-", "second blocked review",
+		"leave `standards` out", "resolved:", "word for word",
 		// A human decides after it, and mulix waits for that (ADR 0015).
 		"mulix review --decide fix --reason", "mulix review --decide waive --reason", "never your own",
 	)

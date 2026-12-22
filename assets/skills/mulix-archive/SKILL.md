@@ -26,9 +26,13 @@ The delivery confirmation covers pushing the change's branch and opening its PR
    <number>`.
 5. Give the human the PR: merging it is their decision.
 
-A local Markdown tracker names no project, so ask once, before step 3, whether
-to merge locally, open a PR or keep the work. Record a local merge with
-`mulix integration target local BASE`, a PR with the command above.
+When the PR conflicts, merge its target into the change's branch and resolve it.
+`mulix handoff` then lists the files to re-review: do so as in `mulix-verify`, run
+`mulix verify` and repeat steps 2 to 4. A merge without conflicts or edits keeps
+the review and the final run.
+
+A local Markdown tracker names no project, so ask once, before step 3, whether to
+merge locally (`mulix integration target local BASE`), open a PR or keep the work.
 
 ## Write the PR body
 
@@ -44,9 +48,8 @@ to merge locally, open a PR or keep the work. Record a local merge with
 - **Closes:** the `Closes #N` lines of `integration prepare`, or the Issue a
   single-task change came from.
 
-A PR or kept work is not archival: stay in archive until it merges, keeping the
-verified candidate checkout even after a squash. Review and verify a local merge
-that differs from the tested revision.
+A PR or kept work is not archival: stay in archive until it merges, and keep the
+verified checkout, even after a squash.
 
 ## Archive
 
@@ -70,8 +73,8 @@ inputs is an amendment; a merged change or a new goal needs a new change.
 
 ## Close the Issues (GitHub/GitLab)
 
-After `archived` succeeds, run `mulix tracker close --change ID` for what the
-merge left open. It writes the timeline: a `needs-triage` Issue for the review's `deferred`
-findings, a `Landed in <sha> (PR #X)` comment and closure for each open task
-Issue, then the spec Issue's. After a failure run it again: it writes only what
-is missing. `--dry-run` shows the plan.
+After `archived` succeeds, run `mulix tracker close --change ID`. It writes a
+`needs-triage` Issue for the review's `deferred` findings, a `Landed in <sha>
+(PR #X)` comment and closure for each open task Issue, then the spec Issue's.
+After a failure run it again: it writes only what is missing. `--dry-run` shows
+the plan.

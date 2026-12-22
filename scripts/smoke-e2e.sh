@@ -438,6 +438,13 @@ if git ls-files --error-unmatch "$change_dir/state.yaml" >/dev/null 2>&1; then
   echo "FAIL: state.yaml was committed with the record" >&2; exit 1
 fi
 mulix integration prepare >/dev/null  # a record-only commit keeps the final run
+git worktree add -q "$work/others" "$base_branch"
+printf 'not this change\n' > "$work/others/others.txt"
+git -C "$work/others" add -- others.txt
+git -C "$work/others" -c core.autocrlf=false commit -qm "others' work"
+git worktree remove "$work/others"
+git -c core.autocrlf=false merge -q --no-edit "$base_branch"
+mulix integration prepare >/dev/null  # so does a clean merge of the target branch
 mulix state set archive_confirmation confirmed >/dev/null
 expect_fail mulix guard archived
 git -c core.autocrlf=false switch -q "$base_branch"

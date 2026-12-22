@@ -163,16 +163,24 @@ func ExecutionFingerprint(p Project, c Contract) (Snapshot, error) {
 	if err != nil {
 		return snap, err
 	}
+	snap.Karate, err = karateDigest(c)
+	return snap, err
+}
+
+// karateDigest identifies the Java, JAR and environment the contract's Karate
+// suite runs with, "" without one.
+func karateDigest(c Contract) (string, error) {
+	digest := ""
 	for _, suite := range c.Policy().Suites {
 		if suite.Format == KarateFormat {
 			tool, err := inspectKarate(suite)
 			if err != nil {
-				return snap, err
+				return "", err
 			}
-			snap.Karate = tool.Digest
+			digest = tool.Digest
 		}
 	}
-	return snap, nil
+	return digest, nil
 }
 
 type karateInvocation struct {

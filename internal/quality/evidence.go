@@ -29,49 +29,67 @@ type DeferredFinding struct {
 	Waiver  string `yaml:"waiver,omitempty" json:"waiver,omitempty"`
 }
 
+// ResolvedFinding says what became of a blocking finding of the round before.
+type ResolvedFinding struct {
+	Finding string `yaml:"finding" json:"finding"`
+	Result  string `yaml:"result" json:"result"`
+}
+
 // ReviewVerdict is the review record written in the verification report.
 // The reviewer reference is a local claim, not identity authentication.
 type ReviewVerdict struct {
 	Reviewer string
 	Result   string
-	// BlockedAxes names the review's blocked axes, in the order
-	// standards, spec.
+	// Axes names the axes the review judged and BlockedAxes those that
+	// blocked, in the order standards, spec.
+	Axes        []string
 	BlockedAxes []string
 	Blocking    []string
+	Resolved    []ResolvedFinding
 	Deferred    []DeferredFinding
 }
 
 var (
 	errReviewNotApproved = errors.New("review requires an identified reviewer, approved result and no blocking findings")
 	errReviewAxes        = errors.New("review requires approved standards and spec axes")
+	errReviewAxesMissing = errors.New("review requires standards and spec axes, each approved or blocked; only a re-review may leave standards out")
 )
 
-// parseReviewVerdict reads the two-axis review record (ADR 0018): each axis
-// approved or blocked, and an approval only with both axes approved.
+// parseReviewVerdict reads the review record (ADR 0018): each axis approved or
+// blocked, and an approval only with every axis approved. A re-review judges
+// the spec axis alone; RequireAxes checks which one it may be.
 func parseReviewVerdict(data []byte) (ReviewVerdict, error) {
 	var review struct {
 		Reviewer string            `yaml:"reviewer"`
 		Result   string            `yaml:"result"`
 		Axes     *reviewAxes       `yaml:"axes,omitempty"`
 		Blocking []string          `yaml:"blocking"`
+		Resolved []ResolvedFinding `yaml:"resolved,omitempty"`
 		Deferred []DeferredFinding `yaml:"deferred,omitempty"`
 	}
 	if err := Block(data, "mulix-review", &review); err != nil {
 		return ReviewVerdict{}, err
 	}
-	v := ReviewVerdict{Reviewer: strings.TrimSpace(review.Reviewer), Result: review.Result, Blocking: review.Blocking, Deferred: review.Deferred}
+	v := ReviewVerdict{Reviewer: strings.TrimSpace(review.Reviewer), Result: review.Result, Blocking: review.Blocking, Resolved: review.Resolved, Deferred: review.Deferred}
 	if !concrete(review.Reviewer) {
 		return v, errReviewNotApproved
 	}
 	axis := func(s string) bool { return s == ReviewApproved || s == ReviewBlocked }
-	if review.Axes == nil || !axis(review.Axes.Standards) || !axis(review.Axes.Spec) {
-		return v, fmt.Errorf("review requires standards and spec axes, each approved or blocked")
+	if review.Axes == nil || (review.Axes.Standards != "" && !axis(review.Axes.Standards)) || !axis(review.Axes.Spec) {
+		return v, errReviewAxesMissing
 	}
-	if review.Axes.Standards == ReviewBlocked {
-		v.BlockedAxes = append(v.BlockedAxes, "standards")
+	for _, a := range []struct{ name, result string }{{"standards", review.Axes.Standards}, {"spec", review.Axes.Spec}} {
+		if a.result != "" {
+			v.Axes = append(v.Axes, a.name)
+		}
+		if a.result == ReviewBlocked {
+			v.BlockedAxes = append(v.BlockedAxes, a.name)
+		}
 	}
-	if review.Axes.Spec == ReviewBlocked {
-		v.BlockedAxes = append(v.BlockedAxes, "spec")
+	for _, r := range review.Resolved {
+		if !concrete(r.Finding) || !concrete(r.Result) {
+			return v, fmt.Errorf("each resolved entry needs the earlier blocking finding and its result")
+		}
 	}
 	for _, d := range review.Deferred {
 		if (d.Axis != "standards" && d.Axis != "spec") || !concrete(d.Finding) || (d.Waiver != "" && !concrete(d.Waiver)) {
@@ -83,12 +101,12 @@ func parseReviewVerdict(data []byte) (ReviewVerdict, error) {
 		if len(review.Blocking) != 0 {
 			return v, errReviewNotApproved
 		}
-		if review.Axes.Standards != ReviewApproved || review.Axes.Spec != ReviewApproved {
+		if len(v.BlockedAxes) != 0 {
 			return v, errReviewAxes
 		}
 	case ReviewBlocked:
 		cited := len(review.Blocking) != 0 && !slices.ContainsFunc(review.Blocking, func(f string) bool { return !concrete(f) })
-		if !cited || (review.Axes.Standards != ReviewBlocked && review.Axes.Spec != ReviewBlocked) {
+		if !cited || len(v.BlockedAxes) == 0 {
 			return v, fmt.Errorf("a blocked review needs at least one blocked axis and its cited blocking findings")
 		}
 	default:
@@ -121,15 +139,19 @@ func ValidateVerification(p Project, c Contract, final *RunRecord) error {
 	if !r.Success || r.Error != "" {
 		return fmt.Errorf("run %s is not successful: %s", r.ID, r.Error)
 	}
+	current, staleErr := ExecutionFingerprint(p, c)
+	if staleErr == nil && !currentSnapshot(p, r.Snapshot, current) {
+		then, err := runCarried(p, c, r)
+		if err != nil {
+			staleErr = fmt.Errorf("verification is stale or belongs to another change/project; run mulix verify again (%w)", err)
+		}
+		c = then
+	}
 	if err := outcome(c, r); err != nil {
 		return err
 	}
-	current, err := ExecutionFingerprint(p, c)
-	if err != nil {
-		return err
-	}
-	if !currentSnapshot(p, r.Snapshot, current) {
-		return fmt.Errorf("verification is stale or belongs to another change/project; run mulix verify again")
+	if staleErr != nil {
+		return staleErr
 	}
 	policy := c.Policy()
 	if len(r.Suites) != len(policy.Suites) {

@@ -81,7 +81,7 @@ func TestQualityCLIVerificationCannotSurviveCorrectivePhaseCycle(t *testing.T) {
 			recordFixtureReview(t)
 			qualityCommand(t, "state", "transition", "verify-fail")
 			qualityCommand(t, "state", "transition", "build-complete")
-			qualityCLIFile(t, root, report, approved)
+			qualityCLIFile(t, root, report, strings.Replace(approved, fixtureReview, twoAxisVerdict("approved", specAxisApproved, "blocking: []\n"+resolved("spec: AC-001 needs another case")), 1))
 			recordFixtureReview(t)
 			if _, err := runPresetCLI(t, "state", "transition", "verify-pass"); err == nil {
 				t.Fatal("old final verification accepted after corrective phase cycle")

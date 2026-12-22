@@ -231,6 +231,9 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 		}
 		record.ReportDigest = digest
 		current.FinalRun = &record
+		if record.Success {
+			current.ReviewApproval = current.ReviewApproval.ProvenBy(p, contract, record)
+		}
 		current.OwedSuites = quality.RemainingOwed(policy, current.OwedSuites, record)
 		current.VerifyResult = flow.VerifyFail
 		if record.Success {
