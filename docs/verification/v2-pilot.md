@@ -1,5 +1,7 @@
 # Workflow v2 paired pilot
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../adr/0018-one-flow-on-matts-skills.md).
+
 Compares the v1 baseline with the v2 candidate on one bounded change, as issue #27 asks. Run on 2026-12-01 (UTC).
 
 The remote pair was run again on 2026-12-03, after #51 merged two v2 confirmations into existing ones. See [Remote rerun after #51](#remote-rerun-after-51). That rerun used subagents instead of headless sessions, so its numbers are not comparable with the tables below.

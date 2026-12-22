@@ -1,5 +1,7 @@
 # mulix 门禁、持久化与安全更新实施计划
 
+> **历史记录。** 写于旧流程，记录当时的做法。现在的流程见 [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md)。
+
 > **For agentic workers:** 用户已选择 **Native**。REQUIRED SUB-SKILL: Use `superpowers:executing-plans` to implement this plan task-by-task in the current session, with a fresh whole-branch reviewer at the end. Steps use checkbox syntax for tracking. 未经用户明确要求不提交、不推送、不创建 PR；各任务的「收尾」记录验证证据而不是自动 commit。
 
 ## Context

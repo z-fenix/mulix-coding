@@ -1,5 +1,7 @@
 # Stable task identity and task-set amendments (2B) Implementation Plan
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md).
+
 > **For agentic workers:** Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. No commit, push or remote mutation without explicit authorization.
 
 **Goal:** Add, split, merge, withdraw or reorder tasks inside the same unintegrated change without transferring an old Issue or receipt to a new task.

@@ -5,9 +5,9 @@ description: Use when the active change is in the archive phase, after verificat
 
 # Archive phase
 
-Read the report at `report_path`, its current final run and the evidence of each
-constitution gate. If any is missing, drifted or blocked, return to its phase.
-The [shared rules](../mulix-using/references/shared-rules.md) apply throughout.
+Read the report at `report_path` with its final run and constitution gates. If any
+is missing, drifted or blocked, return to its phase. The [shared
+rules](../mulix-using/references/shared-rules.md) apply throughout.
 
 ## Push and open the PR
 
@@ -24,12 +24,14 @@ The delivery confirmation covers pushing the change's branch and opening its PR
    first: `mulix integration target github BASE --host H --project P`.
 4. Push the branch, open the PR and record it with `mulix integration link
    <number>`.
-5. Give the human the PR: merging it is their decision.
+5. Give the human the PR: merging it is their decision. The PRs of a request over
+   two repositories go to them together, once both are ready. Until the merge,
+   stay in archive and keep the verified checkout.
 
-When the PR conflicts, merge its target into the change's branch and resolve it.
-`mulix handoff` then lists the files to re-review: do so as in `mulix-verify`, run
-`mulix verify` and repeat steps 2 to 4. A merge without conflicts or edits keeps
-the review and the final run.
+When the PR conflicts, merge its target into the change's branch and resolve it,
+also after the human said to merge: that stands. `mulix handoff` then lists the
+files to re-review: do so as in `mulix-verify`, run `mulix verify` and repeat
+steps 2 to 4. A merge without conflicts or edits keeps the review and final run.
 
 A local Markdown tracker names no project, so ask once, before step 3, whether to
 merge locally (`mulix integration target local BASE`), open a PR or keep the work.
@@ -48,25 +50,24 @@ merge locally (`mulix integration target local BASE`), open a PR or keep the wor
 - **Closes:** the `Closes #N` lines of `integration prepare`, or the Issue a
   single-task change came from.
 
-A PR or kept work is not archival: stay in archive until it merges, and keep the
-verified checkout, even after a squash.
+## Merge and close in one go
 
-## Close the merged change
+Once the human says to merge, do all of this without another question. A PR they
+merge on the platform is closed, from step 2 on, by the project's next session:
+`mulix status`, like its start on Claude Code, lists every worktree's.
 
-On a PR or MR route the human's merge is the archive choice; a local merge needs
-their explicit choice first: `mulix state set archive_confirmation confirmed`.
-Once it merged, do all of this without asking, also for the merged changes of
-other worktrees that `mulix status` lists.
-
-1. Start the [full backstop](references/regression.md) in the background, unless
+1. Merge the PR (`gh pr merge`, `glab mr merge`); over two repositories, first the
+   one the other depends on. A local merge is recorded as the human's choice
+   first: `mulix state set archive_confirmation confirmed`.
+2. Start the [full backstop](references/regression.md) in the background, unless
    the final run ran every suite whole on exactly what merged.
-2. [Pay each owed suite](../mulix-verify/references/owed.md#pay-it-after-the-merge).
-3. `mulix state transition archived`. Stay unarchived if any evidence is missing,
+3. [Pay each owed suite](../mulix-verify/references/owed.md#pay-it-after-the-merge).
+4. `mulix state transition archived`. Stay unarchived if any evidence is missing,
    stale or names another target; there is no forced archive.
-4. GitHub/GitLab: `mulix tracker close --change ID` writes a `needs-triage` Issue
+5. GitHub/GitLab: `mulix tracker close --change ID` writes a `needs-triage` Issue
    for the `deferred` findings, then a `Landed in <sha> (PR #X)` comment and
    closure for each open Issue. After a failure run it again.
-5. From the main checkout, `mulix cleanup --change ID` removes the change's
+6. From the main checkout, `mulix cleanup --change ID` removes the change's
    worktree and local branch. If it lists files or commits, ask the human.
 
 Then suggest `/retro`, and propose a static check for each standard deferred for
@@ -74,7 +75,6 @@ the second time, as earlier `needs-triage` Issues (a local tracker: reports) sho
 
 ## Feedback before integration
 
-A correction while the request is pending must fit the current spec: run `mulix
-state transition archive-feedback --reason "<feedback>"`, then review the change
-and take fresh verification and preparation. A same-goal change to approved
-inputs is an amendment; a merged change or a new goal needs a new change.
+A correction that fits the current spec: `mulix state transition archive-feedback
+--reason "<feedback>"`, then review, verify and prepare again. A same-goal change
+to approved inputs is an amendment; a merged change or a new goal needs a new one.

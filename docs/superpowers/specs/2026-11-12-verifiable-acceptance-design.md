@@ -1,5 +1,7 @@
 # P0: verifiable acceptance
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md).
+
 ## Intent and authorization
 
 Implement the P0 scope approved in conversation: acceptance traceability, a real test runner, source-bound evidence and fail-closed delivery guards. Keep the existing seven phases. Do not implement CI, new platform support, installation/release qualification or billed model evaluations (P1/P2). Do not commit or push.

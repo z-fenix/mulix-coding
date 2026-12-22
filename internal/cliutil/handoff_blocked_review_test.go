@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
@@ -103,6 +104,28 @@ func TestHandoffListsBlockedReviewUntilApproved(t *testing.T) {
 	recordFixtureReview(t)
 	if v = readHandoffBlocked(t); v.ReviewBlocked != nil || strings.Contains(qualityCommand(t, "handoff"), "blocked review") {
 		t.Fatalf("handoff still listed a blocked review after approval: %+v", v.ReviewBlocked)
+	}
+}
+
+// An amendment answers the block: the next review is a first one, on both axes.
+func TestHandoffStartsOverAfterAnAmendedReview(t *testing.T) {
+	root := chdirTemp(t)
+	prepareV2Verification(t, root)
+	appendQualityCLIFile(t, root, qualityReportPath, "\n"+twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding))
+	recordFixtureReview(t)
+	if _, err := state.Update(t.Context(), root, "quality", func(s *flow.State) error {
+		s.ReviewBlocked.Amended = true
+		return nil
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int {return 2}\n// built on the revised plan\n")
+	v := readHandoffBlocked(t)
+	if v.ReviewBlocked == nil || v.ReviewBlocked.Status != "amended" || v.ReReview != nil || strings.Contains(strings.ToLower(v.Next), "re-review") {
+		t.Fatalf("an amended block still asks for a re-review: %+v %+v, %s", v.ReviewBlocked, v.ReReview, v.Next)
+	}
+	if text := qualityCommand(t, "handoff"); !strings.Contains(text, "the next review covers the whole change, on both axes") {
+		t.Fatalf("handoff does not say what the next review covers:\n%s", text)
 	}
 }
 

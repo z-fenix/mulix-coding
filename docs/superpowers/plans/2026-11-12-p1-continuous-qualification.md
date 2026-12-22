@@ -1,5 +1,7 @@
 # P1 Continuous Qualification Implementation Plan
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make repository-required testing and final-artifact installation/upgrade qualification repeatable and fail closed in local runs and a six-target native CI matrix.

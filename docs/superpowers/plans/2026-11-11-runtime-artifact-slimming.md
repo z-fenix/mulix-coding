@@ -1,5 +1,7 @@
 # Runtime Artifact Slimming Implementation Plan
 
+> **历史记录。** 写于旧流程，记录当时的做法。现在的流程见 [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 将持久运行产物收敛为每个 change 下的 `specs/`、`sdd/`，将一次性材料移到系统临时目录，不损坏状态、会话隔离或构建证据。

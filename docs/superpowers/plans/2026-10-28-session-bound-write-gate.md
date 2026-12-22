@@ -1,5 +1,7 @@
 # Session-Bound Write Gate Implementation Plan
 
+> **历史记录。** 写于旧流程，记录当时的做法。现在的流程见 [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 同目录多会话各自绑定 change；未绑定时动态使用全局 active，绑定失效时明确失败、不回退。

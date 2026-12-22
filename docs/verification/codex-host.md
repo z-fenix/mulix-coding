@@ -1,5 +1,7 @@
 # Codex host on a real Codex CLI
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../adr/0018-one-flow-on-matts-skills.md).
+
 Checks the Codex host from [ADR 0004](../adr/0004-codex-replaces-deepseek-harness.md)
 in a real Codex session, for issue #42. Run on 2026-11-30.
 

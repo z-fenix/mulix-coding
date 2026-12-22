@@ -1,5 +1,7 @@
 # P0 Verifiable Acceptance Implementation Plan
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. The user has requested implementation and full tests; execute the approved P0 scope in this session without commits or pushes.
 
 **Goal:** Replace text-only delivery claims with traceable, actually executed, source-bound test evidence.

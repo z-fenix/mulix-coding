@@ -1,5 +1,7 @@
 # AC-011 pilot: a bounded, autonomous, two-task GitHub change
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../adr/0018-one-flow-on-matts-skills.md).
+
 This pilot checks AC-011 of spec #77 on a real host and a real GitHub tracker. A bounded, autonomous change with two tasks should wait for the human only at four points: spec confirmation, task confirmation, push and PR, and merge. Run on 2026-12-09 (UTC).
 
 The CI test `TestBoundedAutonomousChangeWaitsForTheHumanFourTimes` walks the same path on a fake forge, along the commands the skills prescribe. This pilot instead lets an agent follow the installed skills and counts what it actually does.

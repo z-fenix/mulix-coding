@@ -1,6 +1,6 @@
 # Counting how verification goes
 
-`scripts/verify_stats.py` reads the reports merged into the main branch of the repositories you name and prints the figures ADR 0016 and ADR 0017 ask for, so each review counts the same way. It needs Git and Python 3.10+; the pull requests need `gh`, signed in to that host. It writes nothing, fetches nothing and prints no change's name, only each repository's directory name, its suite IDs, pull request numbers and counts.
+`scripts/verify_stats.py` reads the reports merged into the main branch of the repositories you name and prints the figures ADR 0017 asks for, so each review counts the same way. It needs Git and Python 3.10+; the pull requests need `gh`, signed in to that host. It writes nothing, fetches nothing and prints no change's name, only each repository's directory name, its suite IDs, pull request numbers and counts.
 
 ```bash
 git -C ../shop fetch origin
@@ -13,7 +13,7 @@ python3 scripts/verify_stats.py --since 2026-12-21 ../shop ../shop-web
 
 | Line | Counts |
 | --- | --- |
-| changes with a report | Changes whose report reached the main branch on or after `--since`, by the class in their spec |
+| changes with a report | Changes whose report reached the main branch on or after `--since` |
 | without a final run | Of those, reports that hold no final run |
 | first final run passed | Changes whose earliest final run passed |
 | final runs failed | Every final run in the reports, folded ones included; named runs from before v0.8.0 are left out |
@@ -29,11 +29,8 @@ Run it where the changes were archived: another machine cannot tell whether an o
 
 ## What to look at
 
-**ADR 0016, light changes** (one week after v0.7.0):
-
-- `code PRs without report`: it was 24 of 53, and should be under one in ten.
+- `code PRs without report`: it was 24 of 53 before v0.7.0, and should be under one in ten.
 - `their causes`: which cause leads.
-- Light changes need reading, not counting: list them with `git grep -l "Classification: light" origin/main -- .mulix/.runtime`, and check for each whether a fix followed or the full backstop broke, and whether it touched a public interface, a permission boundary, a data migration or a deployment contract. Tighten the conditions for a light change if either happens more often than for other changes, or at all for the second.
 
 **ADR 0017, owed suites and no named run** (two weeks after v0.8.0, with `--since` its release day):
 

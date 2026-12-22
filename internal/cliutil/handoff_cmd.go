@@ -22,8 +22,9 @@ type handoffBlockedReview struct {
 	Axes     []string `json:"axes,omitempty"`
 	Blocking []string `json:"blocking"`
 	// Status is "unfixed" while the delivery content is the one reviewed,
-	// "awaiting-re-review" once it changed, and "unknown" when the current
-	// content cannot be read for comparison.
+	// "awaiting-re-review" once it changed, "amended" once an amendment
+	// answered it, and "unknown" when the current content cannot be read for
+	// comparison.
 	Status string `json:"status"`
 	Note   string `json:"note,omitempty"`
 	// Round counts the reviews in a row that blocked the change. From the
@@ -201,6 +202,10 @@ func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
 	if v, err := quality.BlockedVerdict(p, b); err == nil {
 		view.Reviewer, view.Axes = v.Reviewer, v.BlockedAxes
 	}
+	if b.Amended {
+		view.Status = "amended"
+		return view
+	}
 	c, err := quality.LoadContract(p)
 	if err == nil {
 		_, err = quality.CurrentReviewSubject(p, c)
@@ -259,7 +264,7 @@ func blockingCount(b *handoffBlockedReview) string {
 func nextAfterReview(ctx context.Context, v *handoffView, root string, s flow.State) {
 	v.ReReview = readReReview(ctx, root, s)
 	b := v.ReviewBlocked
-	if b == nil {
+	if b == nil || b.Status == "amended" {
 		if r := v.ReReview; r != nil {
 			scope := "only what the change itself did since the approved review of revision " + r.Since + ": the listed files"
 			if len(r.Files) == 0 {
@@ -329,6 +334,8 @@ func printHandoff(w io.Writer, v handoffView) error {
 				fmt.Fprintln(&out, " (unfixed: the content is the one reviewed)")
 			case "awaiting-re-review":
 				fmt.Fprintln(&out, " (awaiting re-review: the content changed since)")
+			case "amended":
+				fmt.Fprintln(&out, " (amended since: the next review covers the whole change, on both axes)")
 			default:
 				fmt.Fprintf(&out, " (%s)\n", b.Status)
 			}

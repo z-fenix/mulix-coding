@@ -1,5 +1,7 @@
 # ADR 0001 后续工单验收记录
 
+> **历史记录。** 写于旧流程，记录当时的做法。现在的流程见 [ADR 0018](../adr/0018-one-flow-on-matts-skills.md)。
+
 首次验收候选：`c65d07ab36bb81eb30e26f38a03d5502abd2bd79`，基线：`31e3283d0d5a20e19985b5dbebc2a101db4b3e4c`。首次验收时 [z-fenix/mulix-coding#9](https://github.com/z-fenix/mulix-coding/pull/9) 尚未合入。各段结果来自所注明版本的独立干净副本与临时项目，不包括共享工作区的未提交改动。
 
 ## 已验证
