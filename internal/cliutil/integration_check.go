@@ -69,11 +69,11 @@ func readArchiveEvidence(ctx context.Context, root string, s flow.State) (*integ
 	var proof integration.Evidence
 	verifyRevision := candidate.OID
 	if in.Target.Kind == "local" {
-		tip, err := in.IntegratedLocalTip(ctx, root)
+		result, err := in.IntegratedLocalResult(ctx, root)
 		if err != nil {
 			return nil, err
 		}
-		proof.ResultOID, verifyRevision = tip, tip
+		proof.ResultOID, verifyRevision = result, result
 	} else {
 		if in.Request == nil {
 			return nil, fmt.Errorf("archive requires a linked PR or MR for the pinned target")
@@ -106,7 +106,7 @@ func readArchiveEvidence(ctx context.Context, root string, s flow.State) (*integ
 		if err != nil {
 			return nil, err
 		}
-		if tip != proof.ResultOID {
+		if has, err := gitread.IsAncestor(ctx, root, proof.ResultOID, tip); err != nil || !has {
 			return nil, fmt.Errorf("the pinned target changed during the archive check; retry")
 		}
 	}

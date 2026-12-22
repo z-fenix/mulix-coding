@@ -52,6 +52,13 @@ func legacySuite(t *testing.T, checkout string) (policy string, change, base fun
 // and a worktree of it, checkout.
 func reviewedForgeChange(t *testing.T, policy, checkout string) (f trackerFixture, commit func(message string)) {
 	t.Helper()
+	return reviewedForgeChangeIn(t, policy, checkout, false)
+}
+
+// reviewedForgeChangeIn makes the change in a worktree of its own, which
+// becomes the fixture's root, if linked says so.
+func reviewedForgeChangeIn(t *testing.T, policy, checkout string, linked bool) (f trackerFixture, commit func(message string)) {
+	t.Helper()
 	f = fakeTrackerProject(t)
 	root := f.root
 	qualityCLIFile(t, root, "go.mod", "module fixture\n\ngo 1.27.0\n")
@@ -59,6 +66,7 @@ func reviewedForgeChange(t *testing.T, policy, checkout string) (f trackerFixtur
 	qualityCLIFile(t, root, "value_test.go", "package fixture\nimport \"testing\"\nfunc TestValue(t *testing.T) { if Value()!=2 { t.Fatal(\"Value must equal two\") } }\n")
 	deliveryGit(t, root, "init", "-q", "-b", "main")
 	deliveryGit(t, root, "config", "core.autocrlf", "false")
+	qualityCLIFile(t, root, ".git/info/exclude", "/.mulix/active\n")
 	commit = func(message string) {
 		t.Helper()
 		deliveryGit(t, root, "add", "-A")
@@ -68,6 +76,14 @@ func reviewedForgeChange(t *testing.T, policy, checkout string) (f trackerFixtur
 	qualityCLIFile(t, root, quality.PolicyPath, policy)
 	commit("base")
 	deliveryGit(t, root, "worktree", "add", "-q", "--detach", checkout)
+	if linked {
+		tree := filepath.Join(t.TempDir(), "tree")
+		deliveryGit(t, root, "worktree", "add", "-q", "--detach", tree)
+		if err := os.Chdir(tree); err != nil {
+			t.Fatal(err)
+		}
+		f.root, root = tree, tree
+	}
 
 	qualityCommand(t, "new", "Deliver value", "--global")
 	id, err := state.Active(root)
@@ -180,8 +196,8 @@ func TestWaivedBaselineFailureReachesArchive(t *testing.T) {
 	if show := qualityCommand(t, "state", "show"); !strings.Contains(show, "verify_result: pass with 1 waived failure(s) (failures: 0)\nbaseline_waivers: 1\n  - "+seen+reason+" (used by final run ") {
 		t.Fatalf("state show does not list the waiver:\n%s", show)
 	}
-	rejectDeliveryCommand(t, "in archive only the full backstop's failures can be waived", waive("77")...)
-	rejectDeliveryCommand(t, "declares no regression command", "baseline", "run", "--checkout", checkout)
+	rejectDeliveryCommand(t, "has no baseline record", waive("77")...)
+	rejectDeliveryCommand(t, "needs the change's merge result: archive requires a candidate", "baseline", "run", "--checkout", checkout)
 
 	// The PR and archive work as usual, also once the old failure's Issue is
 	// closed.

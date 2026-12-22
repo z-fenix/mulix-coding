@@ -177,7 +177,10 @@ func targetTips(ctx context.Context, p Project, base string) ([]string, error) {
 		patterns = []string{"refs/remotes/*/HEAD"}
 	}
 	refs, err := gitread.Refs(ctx, p.Root, patterns...)
-	return append(tips, refs...), err
+	for _, ref := range refs {
+		tips = append(tips, ref.OID)
+	}
+	return tips, err
 }
 
 // OnlyTookIn reports whether the branch, from one commit to a later one, took

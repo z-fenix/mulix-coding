@@ -387,7 +387,7 @@ mulix state set <field> <value>  # record an artifact path or flag (does not cha
 mulix state transition <event>   # run guards, then advance the phase if they pass
 mulix state select <change>      # set the active change for commands that omit --change
 mulix guard <event>              # diagnose guards read-only; not needed before a transition
-mulix status                     # list every change and its phase
+mulix status                     # list every change, and what each worktree's merged ones still need
 mulix handoff                    # summarize local evidence and the next action on resume
 mulix approve                    # record your one confirmation of the exact spec and tasks
 ```
@@ -540,9 +540,9 @@ or touches Git refs or the forge.
 
 A PR or MR the forge reports merged is the archive choice: run
 `mulix state transition archived`. A local merge needs the human's explicit
-choice first: `mulix state set archive_confirmation confirmed`. A project whose
-quality policy declares `regression` also needs its full backstop to pass on the
-merge result (see [Verifiable acceptance](#verifiable-acceptance)).
+choice first: `mulix state set archive_confirmation confirmed`. Unless the final
+run ran every suite whole on exactly what merged, the full backstop must pass on
+the merge result too (see [Verifiable acceptance](#verifiable-acceptance)).
 Failures leave the change unarchived. Keeping work or opening a PR is not a
 release or a deploy. Implementation-only feedback while waiting uses
 `mulix state transition archive-feedback --reason "..."` to return the same
@@ -594,8 +594,9 @@ the same content, and one that alone would prove a criterion. The report and
 each to have passed on the merge result or a later commit of the target branch,
 with no waiver and no `--force`; `mulix status` and each new session list what
 is still owed. The full backstop below pays for a suite that also declares
-`impact`. The decision ends when the suite runs, when its definition or
-preflight changes, or with an amendment.
+`impact` and, in a project without `regression`, for every suite it ran. The
+decision ends when the suite runs, when its definition or preflight changes, or
+with an amendment.
 
 A JSON suite may select its tests by the change's impact
 ([ADR 0015](docs/adr/0015-honest-verification-evidence.md)). It then declares
@@ -630,17 +631,19 @@ counts, Issue and reason. A change to the suite's definition or an amendment
 voids the waiver. The final run hands the waived tests to the suites in
 `MULIX_WAIVED_TESTS`, so a gate such as differential coverage can leave them out.
 
-A project with an impact suite must declare `regression`, the **full
-backstop**: what runs every test once the change merged. Archive requires it to
-have passed on the merge result or a later commit of the target branch, and
-names what it saw otherwise. Either source is enough:
+Archive requires a **full backstop**
+([ADR 0018](docs/adr/0018-one-flow-on-matts-skills.md)): every test passing on
+the merge result or a later commit of the target branch. The final run is one
+when it ran every suite whole on exactly what merged. Otherwise `mulix
+regression run` runs every suite of the quality policy there. A project with an
+impact suite must declare `regression` instead, what runs every test, and either
+source is enough:
 
 - `workflow: ci.yml`: a GitHub Actions workflow. mulix reads its runs on the
   target branch from GitHub (never a pull request's) and needs one that
   succeeded; one that failed, was cancelled, is still running or did not start
   (no job ran a step) holds archive up.
-- `command: [...]`: run it yourself in a clean worktree of the target branch at
-  the merge result or later; mulix never fetches.
+- `command: [...]`: `mulix regression run` runs it in place of the suites.
 
 ```sh
 git fetch origin && git worktree add --detach ../after-merge origin/main
@@ -648,11 +651,15 @@ mulix regression run --checkout ../after-merge
 mulix state transition archived
 ```
 
-The result stays on this machine (user cache directory, or
+It waits for this machine's other verifications, fetches the target branch and
+takes a result that covers the merge, if one passed here meanwhile. Otherwise it
+moves the worktree, which must be clean and on no branch, to the newest commit
+and runs there. The result stays on this machine (user cache directory, or
 `MULIX_REGRESSION_DIR`), so one run serves every change merged into that commit.
-A failure of the command that the target branch had before the merge may be
-waived as above, in archive: `mulix baseline run` in a worktree of the commit
-before the merge, then `mulix baseline waive --test regression:IDENTITY ...`.
+A local failure that the target branch had before the merge may be waived as
+above, in archive: `mulix baseline run` in a worktree of the commit before the
+merge, then `mulix baseline waive --test SUITE:IDENTITY ...`, with `regression`
+as the declared command's SUITE.
 Archive checks each waiver's Issue is open and keeps the evidence it used in
 state. A failure the change caused is fixed in a new change; archive this one
 once the fix merged and the full backstop passes.
@@ -878,7 +885,11 @@ A binding drifts when the local document or the Issue's title or body
 changes; labels, state and comments are not part of the snapshot.
 `verify-fail` returns to Build locally without checking the remote.
 
-### Close the Issues
+### Close a merged change
+
+`mulix status` and each new session list the changes of every worktree that wait
+for their merge or for what follows it, with their PR, their worktree and what is
+missing. The agent closes a merged one without asking again.
 
 - **One task:** in active Build, once `mulix task done N` recorded its commit,
   `mulix tracker close task-N` closes its Issue early, if you want that.
@@ -890,7 +901,12 @@ changes; labels, state and comments are not part of the snapshot.
   its closure. Issues the merged request closed are left alone, and each write
   carries a marker, so a rerun writes only what is missing.
 
-Both take `--dry-run`. Use the explicit archived ID after global active is
+- **The local worktree and branch:** `mulix cleanup --change ID`, run from another
+  checkout, removes both once the change is archived. It refuses, and lists
+  what it found, when the worktree holds uncommitted files or the branch has
+  commits that did not merge.
+
+`tracker close` takes `--dry-run`. Use the explicit archived ID after global active is
 cleared; a session bound to a different change may not mutate it. A failure
 leaves the local archive intact. GitLab hosts must support WorkItem closure;
 there is no fallback mutation through a reusable IID.

@@ -127,7 +127,8 @@ suites:
   final run passes without it and reports it as not run.
 - After the merge, `mulix owed run --checkout DIR` runs the owed suites, whole,
   in a clean worktree of the target branch. Archive waits until each passed. The
-  full backstop below pays for a suite that also declares `impact`.
+  full backstop below pays for a suite that also declares `impact`, and without
+  `regression` for every suite it ran.
 - Every criterion still needs a test that passed before the merge, so an owed
   suite cannot be the only one that proves it. Karate suites cannot declare a
   preflight: their scenarios belong to the change itself.
@@ -160,8 +161,11 @@ out. Suites keep running and reporting a waived test; don't skip it.
 
 ### Full backstop
 
-Once a change merged, something must run every test on the target branch, and
-archive checks that it passed. Declare what does, one or both:
+Once a change merged, every test must pass on the target branch before archive,
+unless the final run ran every suite whole on exactly what merged. By default
+`mulix regression run --checkout DIR` runs every suite above there, as the target
+branch defines them. A project whose suites select by `impact` declares what runs
+every test instead, one or both:
 
 ```yaml
 regression:
@@ -177,7 +181,7 @@ regression:
   cancelled, is still running or did not start (no job ran a step). Pull request
   runs never count. Its failures cannot be waived.
 - `command`: `mulix regression run --checkout DIR` runs it in a clean worktree
-  of the target branch at the merge result or later. It prints JSON results like
+  of the target branch, moved to the newest commit. It prints JSON results like
   a `json` suite, gets no `MULIX_TESTS` and must report `whole` if it prints a
   scope line. It needs `base`. The result is kept on this machine (user cache
   directory, or `MULIX_REGRESSION_DIR`) by repository, commit and command, so

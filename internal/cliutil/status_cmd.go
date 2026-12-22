@@ -3,6 +3,7 @@ package cliutil
 import (
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
@@ -10,7 +11,7 @@ import (
 )
 
 func newStatusCmd() *cobra.Command {
-	return &cobra.Command{Use: "status", Short: "List changes and distinguish effective and global selections", RunE: func(cmd *cobra.Command, args []string) error {
+	return &cobra.Command{Use: "status", Short: "List changes, and those of every worktree that wait for their merge or for what follows it", RunE: func(cmd *cobra.Command, args []string) error {
 		store, r, contextErr := resolveCommandContext(cmd, "", sessionctx.Inspect)
 		if store == nil {
 			return contextErr
@@ -57,6 +58,19 @@ func newStatusCmd() *cobra.Command {
 			fmt.Printf("%s%-30s phase=%-12s verify_failures=%d%s\n", marker, id, s.Phase, s.VerifyFailures, note)
 			for _, o := range unpaidSuites(s) {
 				fmt.Printf("    owed: %s\n", describeOwed(store.Root(), s, o))
+			}
+		}
+		if waiting := waitingChanges(cmd.Context(), store.Root()); len(waiting) > 0 {
+			fmt.Println("waiting to merge or to be closed, in every worktree:")
+			// Each asks the forge.
+			lines := make([]string, len(waiting))
+			var asked sync.WaitGroup
+			for i, c := range waiting {
+				asked.Go(func() { lines[i] = c.describe(cmd.Context(), true) })
+			}
+			asked.Wait()
+			for _, line := range lines {
+				fmt.Printf("  %s\n", line)
 			}
 		}
 		return resultErr

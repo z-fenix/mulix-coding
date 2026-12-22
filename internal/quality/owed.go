@@ -294,12 +294,12 @@ func BackstopPayment(suite string, e RegressionEvidence) OwedPayment {
 
 // SuiteResults lists this machine's results of the suite that cover merged,
 // the change's merge result, the newest first.
-func SuiteResults(ctx context.Context, root string, policy Policy, suite, merged string) ([]RegressionResult, error) {
+func SuiteResults(ctx context.Context, p Project, policy Policy, suite, merged string) ([]RegressionResult, error) {
 	s, ok := policy.suite(suite)
 	if !ok {
 		return nil, fmt.Errorf("the quality policy has no suite %q", suite)
 	}
-	return localResults(ctx, root, suiteDigest(s), merged)
+	return localResults(ctx, p.Root, afterMerge(s, p.Change), merged)
 }
 
 // Covers reports whether commit contains merged.
@@ -316,9 +316,9 @@ func (r RegressionResult) Payment() (OwedPayment, bool) {
 }
 
 // Pays reports whether the payment covers the owed suite as it is defined now.
-func (p OwedPayment) Pays(policy Policy, suite string) bool {
+func (p OwedPayment) Pays(policy Policy, change, suite string) bool {
 	s, ok := policy.suite(suite)
-	return ok && p.Suite == suite && p.Backstop == "" && p.Definition == suiteDigest(s)
+	return ok && p.Suite == suite && p.Backstop == "" && p.Definition == afterMerge(s, change)
 }
 
 // AddPayment records p, replacing an earlier payment of the same suite.
@@ -371,6 +371,7 @@ func RunOwed(ctx context.Context, p Project, policy Policy, suites []string, che
 }
 
 // targetCheckout is a clean worktree of the target branch after the merge.
+// base is that branch.
 type targetCheckout struct {
 	project                Project
 	base, checkout, merged string
@@ -380,8 +381,11 @@ type targetCheckout struct {
 }
 
 func openTarget(ctx context.Context, p Project, policy Policy, checkout, merged string) (targetCheckout, error) {
-	t := targetCheckout{project: p, base: policy.Base, checkout: checkout, merged: merged}
+	t := targetCheckout{project: p, checkout: checkout, merged: merged}
 	var err error
+	if t.base, err = targetBranch(ctx, p, policy.Base, merged); err != nil {
+		return t, err
+	}
 	if t.repository, err = gitread.Repository(ctx, p.Root); err != nil {
 		return t, err
 	}
@@ -395,6 +399,22 @@ func (t targetCheckout) check(ctx context.Context) (string, string, error) {
 	})
 }
 
+// there is the change's project in the checkout.
+func (t targetCheckout) there() Project {
+	p := t.project
+	p.Root = t.dir
+	return p
+}
+
+// afterMerge tells the suite's results on the target branch from any other's.
+// A Karate suite runs the change's own scenarios.
+func afterMerge(s Suite, change string) string {
+	if s.Format == KarateFormat {
+		return Digest([]byte(suiteDigest(s) + "\x00" + change))
+	}
+	return suiteDigest(s)
+}
+
 // run executes one suite there and keeps its result, unless the run changed
 // the checkout.
 func (t targetCheckout) run(ctx context.Context, s Suite, stage, scratch string) (RegressionResult, error) {
@@ -402,8 +422,19 @@ func (t targetCheckout) run(ctx context.Context, s Suite, stage, scratch string)
 	if err != nil {
 		return RegressionResult{}, err
 	}
-	result := RegressionResult{Repository: t.repository, Commit: t.commit, Definition: suiteDigest(s), Change: t.project.Change, Started: time.Now().UTC(), Output: filepath.Join(scratch, id)}
-	result.Suite = executeSuite(ctx, Project{Root: t.dir, Change: t.project.Change}, Contract{}, s, stage, scratch, id, Snapshot{})
+	result := RegressionResult{Repository: t.repository, Commit: t.commit, Definition: afterMerge(s, t.project.Change), Change: t.project.Change, Started: time.Now().UTC(), Output: filepath.Join(scratch, id)}
+	var inputs Snapshot
+	if s.Format == KarateFormat {
+		c := Contract{version: &contractVersion{policy: Policy{Suites: []Suite{s}}}}
+		if inputs.Karate, err = karateDigest(c); err != nil {
+			return result, err
+		}
+		if _, inputs.KarateSources, err = testInputs(t.there(), c); err != nil {
+			return result, err
+		}
+	}
+	result.Suite = executeSuite(ctx, t.there(), Contract{}, s, stage, scratch, id, inputs)
+	result.Suite.Definition = result.Definition
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -416,7 +447,7 @@ func (t targetCheckout) run(ctx context.Context, s Suite, stage, scratch string)
 		if s.regression {
 			what = "the full backstop"
 		}
-		return result, fmt.Errorf("check the checkout after %s: %w; nothing was recorded", what, err)
+		return result, fmt.Errorf("check the checkout after %s: %w; its result was not recorded", what, err)
 	}
 	result.Suite.Tests = slices.DeleteFunc(result.Suite.Tests, func(t TestResult) bool { return t.Status != "fail" })
 	return result, saveRegression(result)

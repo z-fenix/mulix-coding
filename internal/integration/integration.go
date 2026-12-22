@@ -171,7 +171,9 @@ func (t Target) LocalTip(ctx context.Context, root string) (string, error) {
 	return tip, nil
 }
 
-func (s State) IntegratedLocalTip(ctx context.Context, root string) (string, error) {
+// IntegratedLocalResult is the commit with which the local target took in the
+// candidate. The target may have moved on since, with other changes.
+func (s State) IntegratedLocalResult(ctx context.Context, root string) (string, error) {
 	tip, err := s.Target.LocalTip(ctx, root)
 	if err != nil {
 		return "", err
@@ -196,7 +198,7 @@ func (s State) IntegratedLocalTip(ctx context.Context, root string) (string, err
 	if !integrated {
 		return "", fmt.Errorf("verified candidate has not entered the pinned target branch")
 	}
-	return tip, nil
+	return gitread.EnteredAt(ctx, root, c.OID, tip)
 }
 
 func (s State) ReadRequest(ctx context.Context, number string) (tracker.IntegrationRequest, error) {

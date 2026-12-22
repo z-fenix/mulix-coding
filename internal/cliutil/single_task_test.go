@@ -229,6 +229,9 @@ func TestSingleTaskChecksAWaiversIssue(t *testing.T) {
 func TestSingleTaskStillNeedsTheFullBackstop(t *testing.T) {
 	c := newSingleTask(t, strings.Replace(issueTaskPolicy, "suites:\n", "base: main\nregression:\n  workflow: ci.yml\nsuites:\n", 1))
 	c.toMerged("")
+	head := deliveryGit(t, c.root, "rev-parse", "HEAD")
+	pull := trackerRead(t, filepath.Join(c.fake, "pull.json"))
+	qualityCLIFile(t, c.fake, "pull.json", strings.Replace(pull, `"merge_commit_sha":"`+head, `"merge_commit_sha":"`+mergeOnMain(t, c.root, head, true), 1))
 	before := c.stateBytes()
 	rejectDeliveryCommand(t, "workflow ci.yml: no run on main", "state", "transition", "archived")
 	if c.stateBytes() != before {

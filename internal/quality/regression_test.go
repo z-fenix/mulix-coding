@@ -123,7 +123,7 @@ func (f *regressionFixture) local(merged string) []RegressionResult {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	results, err := LocalRegressions(f.t.Context(), f.p.Root, policy, merged)
+	results, err := LocalRegressions(f.t.Context(), f.p, policy, merged)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestRegressionWaiversFollowTheBaselineRules(t *testing.T) {
 	refuse := errors.New("refused")
 	for _, tc := range []struct{ test, reason, want string }{
 		{"legacy:old#Calendar", "known", "only the full backstop's failures"},
-		{"old#Calendar", "known", "must read regression:identity"},
+		{"old#Calendar", "known", "must read suite:identity"},
 		{"regression:old#Calendar", "", "needs --reason"},
 		{"regression:fixture#TestValue", "known", "maps `unit` `fixture#TestValue` to AC-001"},
 		{"regression:old#Absent", "known", "has no baseline record"},
@@ -394,14 +394,14 @@ func TestRegressionWaiversFollowTheBaselineRules(t *testing.T) {
 	if got := RegressionWaiversInForce(policy, f.mapped, []BaselineWaiver{w}); len(got) != 0 {
 		t.Fatalf("a waiver of another command holds: %+v", got)
 	}
-	if _, err := NewRegressionWaiver(policy, f.mapped, seen, "regression:old#Calendar", "77", "known", f.base); err == nil || !strings.Contains(err.Error(), "regression command changed") {
+	if _, err := NewRegressionWaiver(policy, f.mapped, seen, "regression:old#Calendar", "77", "known", f.base); err == nil || !strings.Contains(err.Error(), "definition changed") {
 		t.Fatalf("a record of another command was used: %v", err)
 	}
 	policy.Regression = nil
-	if got := RegressionWaiversInForce(policy, f.mapped, []BaselineWaiver{w}); got != nil {
+	if got := RegressionWaiversInForce(policy, f.mapped, []BaselineWaiver{w}); len(got) != 0 {
 		t.Fatalf("waivers hold without a command: %+v", got)
 	}
-	if _, err := NewRegressionWaiver(policy, f.mapped, seen, "regression:old#Calendar", "77", "known", f.base); err == nil || !strings.Contains(err.Error(), "declares no regression command") {
+	if _, err := NewRegressionWaiver(policy, f.mapped, seen, "regression:old#Calendar", "77", "known", f.base); err == nil || !strings.Contains(err.Error(), "only the full backstop's failures") {
 		t.Fatalf("a waiver without a command: %v", err)
 	}
 }

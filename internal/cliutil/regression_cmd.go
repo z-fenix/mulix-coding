@@ -2,6 +2,7 @@ package cliutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -10,14 +11,15 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
 	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
 
-// newRegressionCmd runs the full backstop (全量兜底, ADR 0015) on this machine,
-// for a project whose final run need not run every test.
+// newRegressionCmd runs the full backstop (全量兜底, ADR 0015, ADR 0018) on
+// this machine: every test on the target branch, once a change merged.
 func newRegressionCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "regression", Short: "Run every test on the target branch after a change merged, as archive needs"}
 	cmd.AddCommand(newRegressionRunCmd())
@@ -27,11 +29,18 @@ func newRegressionCmd() *cobra.Command {
 func newRegressionRunCmd() *cobra.Command {
 	var change, checkout string
 	cmd := &cobra.Command{
-		Use: "run", Short: "Run the quality policy's regression command in a worktree of the target branch",
-		Long: `Run the quality policy's regression command in DIR: a clean worktree of this
-repository at the change's merge result or a later commit of the policy's base,
-with its dependencies installed. mulix neither creates nor removes it, and never
-fetches.
+		Use: "run", Short: "Run every test in a worktree of the target branch after the change merged",
+		Long: `Run the full backstop in DIR, a clean worktree of this repository on no branch:
+the quality policy's regression command or, without one, every suite of the
+policy as the target branch has it.
+
+It waits for this machine's other verifications first. Then it fetches the
+target branch and takes a result that covers the change's merge, if this machine
+has one that passed; otherwise it moves DIR to the newest commit and runs there.
+When the final run ran every suite whole on exactly what merged, it says so and
+runs nothing. Neither case needs DIR. Running every suite again on the same
+commit runs only what has not passed there. mulix neither creates nor removes
+DIR, and installs no dependencies.
 
 The result stays in the user cache directory (or MULIX_REGRESSION_DIR), by
 repository, commit and command: every change whose merge result that commit
@@ -40,10 +49,7 @@ state. A failing test the target branch had before the change merged may be
 waived like a final run's: mulix baseline run, then the human's mulix baseline
 waive.`,
 		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-			if strings.TrimSpace(checkout) == "" {
-				return fmt.Errorf("name a worktree of the target branch after the merge with --checkout DIR")
-			}
-			_, r, err := resolveCommandContext(cmd, change, sessionctx.Inspect)
+			_, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
 				return err
 			}
@@ -75,7 +81,7 @@ func requireRegressionPhase(s flow.State) error {
 }
 
 func executeRegression(cmd *cobra.Command, change, checkout string) error {
-	store, r, err := resolveCommandContext(cmd, change, sessionctx.Inspect)
+	store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 	if err != nil {
 		return err
 	}
@@ -90,30 +96,97 @@ func executeRegression(cmd *cobra.Command, change, checkout string) error {
 	if err != nil {
 		return err
 	}
-	proof, err := readArchiveEvidence(cmd.Context(), root, s)
+	ctx, p := cmd.Context(), s.QualityProject(root)
+	fetchTarget(cmd, p, policy)
+	proof, err := readArchiveEvidence(ctx, root, s)
 	if err != nil {
 		return fmt.Errorf("the full backstop needs the change's merge result: %w", err)
 	}
-	result, err := quality.RunRegression(cmd.Context(), s.QualityProject(root), policy, checkout, proof.ResultOID, path.Join(r.ScratchDir, "verification"), cmd.ErrOrStderr())
+	if quality.FinalRunGap(ctx, p, s.FinalRun, proof.ResultOID) == "" {
+		if len(owedByFinalRun(s)) == 0 {
+			fmt.Printf("Full backstop of change %s %s. Run mulix state transition archived.\n", r.Change, quality.FinalRunEvidence(*s.FinalRun, proof.ResultOID))
+			return nil
+		}
+		if policy.Regression == nil {
+			return fmt.Errorf("the final run already ran the other suites whole on exactly what merged; run only the owed ones with mulix owed run --checkout DIR")
+		}
+	}
+	covering, waivers, _, err := coveringBackstop(ctx, root, s, policy, proof.ResultOID)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Full backstop of change %s, merged as %s:\n- %s\n", r.Change, proof.ResultOID, result)
-	fmt.Printf("Output: %s-regression-stdout.log and -stderr.log\n", result.Output)
-	if result.Passed() {
-		fmt.Println("Kept for every change merged into that commit. Run mulix state transition archived.")
-		return nil
+	if covering != nil {
+		fmt.Printf("Full backstop of change %s, merged as %s, already on this machine:\n- %s\n", r.Change, proof.ResultOID, covering)
+		return finishBackstop(ctx, root, s, policy, proof.ResultOID)
 	}
-	if result.Suite.Incomplete != "" {
-		return fmt.Errorf("the full backstop did not finish, and no test failed: %s; find out why, then run it again", strings.Join(strings.Fields(result.Suite.Error), " "))
+	if strings.TrimSpace(checkout) == "" {
+		return fmt.Errorf("this machine has no full backstop that covers merge result %s and passed; name a worktree of the target branch with --checkout DIR, prepared like git worktree add --detach DIR %s", proof.ResultOID, targetName(s, policy))
+	}
+	if err := advanceCheckout(ctx, p, policy, checkout, proof.ResultOID); err != nil {
+		return err
+	}
+	result, err := quality.RunRegression(ctx, p, policy, checkout, proof.ResultOID, path.Join(r.ScratchDir, "verification"), cmd.ErrOrStderr())
+	if err != nil {
+		// The suites that passed until then are paid all the same.
+		return errors.Join(err, payOwed(ctx, root, s, policy, proof.ResultOID))
+	}
+	fmt.Printf("Full backstop of change %s, merged as %s:\n- %s\n", r.Change, proof.ResultOID, result)
+	if len(result.Suites) == 0 {
+		fmt.Printf("Output: %s-regression-stdout.log and -stderr.log\n", result.Output)
+	}
+	if result.PassedWith(waivers) {
+		return finishBackstop(ctx, root, s, policy, proof.ResultOID)
+	}
+	if err := payOwed(ctx, root, s, policy, proof.ResultOID); err != nil {
+		return err
+	}
+	if why := result.Unfinished(); why != "" {
+		return fmt.Errorf("the full backstop did not finish, and no test failed: %s; find out why, then run it again", why)
 	}
 	if why := result.Broken(); why != "" {
-		return fmt.Errorf("the full backstop broke: %s; no waiver covers that, so fix the run and run it again", strings.Join(strings.Fields(why), " "))
+		return fmt.Errorf("the full backstop broke: %s; no waiver covers that, so fix the run and run it again", why)
 	}
 	fmt.Printf("\nA failure the change caused is fixed in a new change; once that merged, run the full backstop again and archive this one.\n"+
 		"For a failure the target branch had before the merge, show the human:\nmulix baseline run --checkout DIR, with DIR a worktree at %s\n",
-		quality.RegressionBaseHint(cmd.Context(), root, proof.ResultOID, beforeMerge(s)))
-	return fmt.Errorf("the full backstop failed: %s", strings.Join(result.Failures(nil), ", "))
+		quality.RegressionBaseHint(ctx, root, proof.ResultOID, beforeMerge(s)))
+	return fmt.Errorf("the full backstop failed: %s", strings.Join(result.Failures(waivers), ", "))
+}
+
+// fetchTarget brings the target branch up to date, as far as it can.
+func fetchTarget(cmd *cobra.Command, p quality.Project, policy quality.Policy) {
+	if err := quality.FetchTarget(cmd.Context(), p, policy); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "note: the target branch could not be fetched, so this uses what the clone has: %v\n", err)
+	}
+}
+
+// advanceCheckout moves the checkout to the target's newest commit and says so.
+func advanceCheckout(ctx context.Context, p quality.Project, policy quality.Policy, checkout, merged string) error {
+	from, to, err := quality.AdvanceCheckout(ctx, p, policy, checkout, merged)
+	if err == nil && to != "" {
+		fmt.Printf("Moved %s from %s to %s, the newest commit of the target branch. Its dependencies must fit that commit.\n", checkout, from, to)
+	}
+	return err
+}
+
+func finishBackstop(ctx context.Context, root string, s flow.State, policy quality.Policy, merged string) error {
+	if err := payOwed(ctx, root, s, policy, merged); err != nil {
+		return err
+	}
+	fmt.Println("Kept for every change merged into that commit. Run mulix state transition archived.")
+	return nil
+}
+
+// payOwed records which owed suites have passed on this machine since the
+// merge, so that nobody asks for them again.
+func payOwed(ctx context.Context, root string, s flow.State, policy quality.Policy, merged string) error {
+	if len(owedByFinalRun(s)) == 0 {
+		return nil
+	}
+	payments, _, err := owedPayments(ctx, root, s, policy, merged)
+	if err != nil || len(payments) == 0 {
+		return err
+	}
+	return savePayments(ctx, root, s, payments)
 }
 
 // beforeMerge is the target's commit before the change merged, when a local
@@ -133,86 +206,117 @@ func regressionBase(ctx context.Context, root string, s flow.State, merged strin
 	}
 }
 
-// checkRegression requires, when the quality policy declares a full
-// backstop, that every test passed on merged, the change's merge result, or a
-// later commit of the target branch, and returns what archive keeps of it
-// (ADR 0015). Either source is enough. Waivers it passes on need their open
+// checkRegression requires that every test passed on merged, the change's
+// merge result, or a later commit of the target branch, and returns what
+// archive keeps of it: the final run itself when it left nothing to test there
+// (ADR 0018), the policy's regression workflow or command (ADR 0015), or every
+// suite. Any of them is enough. It returns nothing when only owed suites are
+// left, which are paid on their own. Waivers it passes on need their open
 // tracking Issue now: archive is the last time anyone asks.
 func checkRegression(ctx context.Context, root string, s flow.State, merged string, mergedAt time.Time) (*quality.RegressionEvidence, error) {
 	policy, err := quality.LoadPolicy(root)
 	if err != nil {
 		return nil, err
 	}
-	reg := policy.Regression
-	if reg == nil {
-		return nil, nil
+	p, reg := s.QualityProject(root), policy.Regression
+	if _, err := gitread.Commit(ctx, root, merged); err != nil {
+		// What merged on the forge reaches this clone with a fetch. Without
+		// it, the comparison below says what is missing.
+		_ = quality.FetchTarget(ctx, p, policy)
+	}
+	gap := quality.FinalRunGap(ctx, p, s.FinalRun, merged)
+	if gap == "" && len(owedByFinalRun(s)) == 0 {
+		evidence := quality.FinalRunEvidence(*s.FinalRun, merged)
+		return &evidence, nil
+	}
+	if gap == "" {
+		if reg == nil {
+			return nil, nil
+		}
+		gap = "the change owes a suite"
 	}
 	var seen []string
-	if len(reg.Command) > 0 {
+	if reg == nil || len(reg.Command) > 0 {
 		evidence, notes, err := localBackstop(ctx, root, s, policy, merged)
 		if evidence != nil || err != nil {
 			return evidence, err
 		}
 		seen = append(seen, notes...)
 	}
-	if reg.Workflow != "" {
+	advice := "Run every test here with mulix regression run --checkout DIR, in a worktree of the target branch"
+	if reg != nil && reg.Workflow != "" {
 		evidence, notes := workflowBackstop(ctx, s, reg.Workflow, merged, mergedAt)
 		if evidence != nil {
 			return evidence, nil
 		}
 		seen = append(seen, notes...)
-	}
-	advice := "Wait for the workflow to finish or re-run it"
-	if len(reg.Command) > 0 {
-		advice = fmt.Sprintf("Run every test here with mulix regression run --checkout DIR, in a worktree at %s or a later commit of %s", merged, policy.Base)
-		if reg.Workflow != "" {
+		if len(reg.Command) > 0 {
 			advice = "Wait for the workflow to finish, re-run it, or run every test here with mulix regression run --checkout DIR"
+		} else {
+			advice = "Wait for the workflow to finish or re-run it"
 		}
 	}
-	return nil, fmt.Errorf("archive needs the full backstop: every test passing on merge result %s or a later commit of the target branch.\n- %s\n%s. A failure the change caused is fixed in a new change; archive this one once that fix merged and the full backstop passes", merged, strings.Join(seen, "\n- "), advice)
+	return nil, fmt.Errorf("archive needs the full backstop: every test passing on merge result %s or a later commit of the target branch, because %s.\n- %s\n%s. A failure the change caused is fixed in a new change; archive this one once that fix merged and the full backstop passes", merged, gap, strings.Join(seen, "\n- "), advice)
 }
 
-// localBackstop takes the newest result of the regression command on this
-// machine that covers merged and passed, on waivers in force if need be.
-func localBackstop(ctx context.Context, root string, s flow.State, policy quality.Policy, merged string) (*quality.RegressionEvidence, []string, error) {
-	results, err := quality.LocalRegressions(ctx, root, policy, merged)
-	if err != nil {
-		return nil, []string{fmt.Sprintf("regression command: cannot read this machine's results: %v", err)}, nil
+// coveringBackstop finds the newest full backstop on this machine that covers
+// merged and passed, on waivers in force if need be: those given for it and
+// those the final run passed on. notes says what it saw instead.
+func coveringBackstop(ctx context.Context, root string, s flow.State, policy quality.Policy, merged string) (result *quality.RegressionResult, waivers []quality.BaselineWaiver, notes []string, err error) {
+	name := "every suite"
+	if reg := policy.Regression; reg != nil {
+		name = "regression command"
 	}
-	if len(results) == 0 {
-		return nil, []string{"regression command: no result on this machine for a commit that contains the merge"}, nil
+	p := s.QualityProject(root)
+	waivers = p.Waivers
+	for _, w := range s.RegressionWaivers {
+		waivers = quality.AddWaiver(waivers, w)
 	}
-	var waivers []quality.BaselineWaiver
-	if len(s.RegressionWaivers) > 0 {
+	if len(waivers) > 0 {
 		_, _, mapping, err := baselineInputs(root, s)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		waivers = quality.RegressionWaiversInForce(policy, mapping, s.RegressionWaivers)
+		waivers = quality.RegressionWaiversInForce(policy, mapping, waivers)
 	}
-	var notes []string
+	results, err := quality.LocalRegressions(ctx, p, policy, merged)
+	if err != nil {
+		return nil, waivers, []string{fmt.Sprintf("%s: cannot read this machine's results: %v", name, err)}, nil
+	}
+	if len(results) == 0 {
+		return nil, waivers, []string{name + ": no result on this machine for a commit that contains the merge"}, nil
+	}
 	for _, r := range results {
-		if !r.PassedWith(waivers) {
-			line := r.String()
-			if rest := r.Failures(waivers); r.Broken() == "" && len(rest) < r.Suite.Failed {
-				line += "; without a waiver: " + strings.Join(rest, ", ")
-			}
-			notes = append(notes, line)
-			continue
+		if r.PassedWith(waivers) {
+			return &r, waivers, nil, nil
 		}
-		evidence := quality.LocalEvidence(r, waivers)
-		checked := map[string]error{}
-		for _, w := range evidence.Waivers {
-			if _, known := checked[w.Issue]; !known {
-				checked[w.Issue] = checkIssueOpen(ctx, root, s, w.Issue)
-			}
-			if err := checked[w.Issue]; err != nil {
-				return nil, nil, fmt.Errorf("the waiver of `%s` `%s` needs its open tracking Issue: %w", w.Baseline.Suite, w.Baseline.Test, err)
-			}
+		line := r.String()
+		if rest := r.Failures(waivers); r.Broken() == "" && len(rest) < r.Suite.Failed {
+			line += "; without a waiver: " + strings.Join(rest, ", ")
 		}
-		return &evidence, nil, nil
+		notes = append(notes, line)
 	}
-	return nil, notes, nil
+	return nil, waivers, notes, nil
+}
+
+// localBackstop is what archive keeps of the full backstop coveringBackstop
+// finds.
+func localBackstop(ctx context.Context, root string, s flow.State, policy quality.Policy, merged string) (*quality.RegressionEvidence, []string, error) {
+	r, waivers, notes, err := coveringBackstop(ctx, root, s, policy, merged)
+	if r == nil || err != nil {
+		return nil, notes, err
+	}
+	evidence := quality.LocalEvidence(*r, waivers)
+	checked := map[string]error{}
+	for _, w := range evidence.Waivers {
+		if _, known := checked[w.Issue]; !known {
+			checked[w.Issue] = checkIssueOpen(ctx, root, s, w.Issue)
+		}
+		if err := checked[w.Issue]; err != nil {
+			return nil, nil, fmt.Errorf("the waiver of `%s` `%s` needs its open tracking Issue: %w", w.Baseline.Suite, w.Baseline.Test, err)
+		}
+	}
+	return &evidence, nil, nil
 }
 
 // maxWorkflowRuns bounds how many runs archive weighs.
@@ -284,14 +388,14 @@ func executeRegressionBaseline(cmd *cobra.Command, store *sessionctx.Store, r se
 	if err != nil {
 		return err
 	}
-	if reg := policy.Regression; reg == nil || len(reg.Command) == 0 {
+	if reg := policy.Regression; reg != nil && len(reg.Command) == 0 {
 		return fmt.Errorf("in archive a baseline run repeats the local full backstop's failures, and %s declares no regression command; a final run's failure goes back through verify-fail", quality.PolicyPath)
 	}
 	proof, err := readArchiveEvidence(cmd.Context(), root, initial)
 	if err != nil {
 		return fmt.Errorf("a baseline run of the full backstop needs the change's merge result: %w", err)
 	}
-	results, err := quality.LocalRegressions(cmd.Context(), root, policy, proof.ResultOID)
+	results, err := quality.LocalRegressions(cmd.Context(), initial.QualityProject(root), policy, proof.ResultOID)
 	if err != nil {
 		return err
 	}
@@ -323,7 +427,9 @@ func executeRegressionBaseline(cmd *cobra.Command, store *sessionctx.Store, r se
 	fmt.Printf("Baseline %s of the full backstop on %s, for change %s:\n", run.Commit, latest.Commit, r.Change)
 	waivable := false
 	for _, seen := range run.Results {
-		i := slices.IndexFunc(updated.State.RegressionBaseline, func(b quality.BaselineResult) bool { return b.Test == seen.Test })
+		i := slices.IndexFunc(updated.State.RegressionBaseline, func(b quality.BaselineResult) bool {
+			return b.Suite == seen.Suite && b.Test == seen.Test
+		})
 		b := updated.State.RegressionBaseline[i]
 		line := fmt.Sprintf("- `%s` `%s`: %s", b.Suite, b.Test, b)
 		if why := quality.RegressionWaiverRefusal(mapping, b); why != "" {
@@ -336,9 +442,16 @@ func executeRegressionBaseline(cmd *cobra.Command, store *sessionctx.Store, r se
 	for _, note := range run.Unusable {
 		fmt.Printf("note: %s\n", note)
 	}
-	fmt.Printf("Output of each run there: %s-RUN-regression-stdout.log and -stderr.log\n", run.Output)
+	for _, skipped := range run.Skipped {
+		fmt.Printf("- %s; not run, cannot be waived\n", skipped)
+	}
+	suite := quality.RegressionSuiteID
+	if policy.Regression == nil {
+		suite = "SUITE"
+	}
+	fmt.Printf("Output of each run there: %s-RUN-%s-stdout.log and -stderr.log\n", run.Output, suite)
 	if waivable {
-		fmt.Println("\nShow this to the human. Only they decide, test by test, whether a failure is the same old one:\nmulix baseline waive --test regression:IDENTITY --issue N --reason \"...\"")
+		fmt.Printf("\nShow this to the human. Only they decide, test by test, whether a failure is the same old one:\nmulix baseline waive --test %s:IDENTITY --issue N --reason \"...\"\n", suite)
 	}
 	if len(run.Results) == 0 {
 		return fmt.Errorf("the baseline run gave no usable result")

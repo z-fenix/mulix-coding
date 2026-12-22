@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/hook"
 	"github.com/z-fenix/mulix-coding/internal/scaffold"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
@@ -80,7 +81,7 @@ func runSessionStart(ctx context.Context, processCWD, envFile string, payload []
 					} else {
 						text += fmt.Sprintf(" Current mode=%s change=%s phase=%s source=%s. Invoke mulix-using and recheck selection with mulix context show; this startup snapshot is not a cached change.", r.Mode, r.Change, r.Phase, r.Source)
 					}
-					text += owedReminder(store.Root())
+					text += owedReminder(store.Root()) + waitingReminder(ctx, store.Root())
 				} else {
 					fmt.Fprintf(diagnostics, "mulix session context: %v\n", err)
 				}
@@ -97,8 +98,22 @@ func runSessionStart(ctx context.Context, processCWD, envFile string, payload []
 	return err
 }
 
-// owedReminder names the changes that still owe a suite, or is empty: nothing
-// else brings a merged change back to mind (ADR 0017). mulix status reports a
+// waitingReminder names the changes of every worktree that wait for their
+// merge or for what follows it, or is empty. It asks no forge: a session start
+// must not wait for the network.
+func waitingReminder(ctx context.Context, root string) string {
+	var lines []string
+	for _, c := range waitingChanges(ctx, root) {
+		lines = append(lines, c.describe(ctx, false))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return " Changes waiting to merge or to be closed: " + strings.Join(lines, " | ") + ". Tell the user. Run mulix status, which asks the forge, and close each one that merged with mulix-archive in its worktree, without asking again."
+}
+
+// owedReminder names the changes that still owe a suite before their merge, or
+// is empty (ADR 0017); waitingReminder has the others. mulix status reports a
 // state it cannot read.
 func owedReminder(root string) string {
 	changes, _ := state.List(root)
@@ -110,7 +125,7 @@ func owedReminder(root string) string {
 			continue
 		}
 		s, err := state.Load(root, id)
-		if err != nil {
+		if err != nil || s.Phase == flow.PhaseArchive {
 			continue
 		}
 		var suites []string

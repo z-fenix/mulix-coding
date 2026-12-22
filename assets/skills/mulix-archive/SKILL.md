@@ -51,18 +51,26 @@ merge locally (`mulix integration target local BASE`), open a PR or keep the wor
 A PR or kept work is not archival: stay in archive until it merges, and keep the
 verified checkout, even after a squash.
 
-## Archive
+## Close the merged change
 
-On a PR or MR route the human's merge is the archive choice: once the forge
-reports it merged, run `mulix state transition archived`. A local merge needs
-the human's explicit choice first: `mulix state set archive_confirmation
-confirmed`. With `regression` in `quality.yaml`, archive also needs the
-[full backstop](references/regression.md): every test passing after the merge.
-[Pay each owed suite](../mulix-verify/references/owed.md#pay-it-after-the-merge)
-before archive. Stay unarchived if any evidence is missing, stale or names
-another target; there is no forced archive. Then suggest the human run `/retro`,
-and propose a static check for each standard deferred for the second time, as
-earlier `needs-triage` Issues (a local tracker: reports) show.
+On a PR or MR route the human's merge is the archive choice; a local merge needs
+their explicit choice first: `mulix state set archive_confirmation confirmed`.
+Once it merged, do all of this without asking, also for the merged changes of
+other worktrees that `mulix status` lists.
+
+1. Start the [full backstop](references/regression.md) in the background, unless
+   the final run ran every suite whole on exactly what merged.
+2. [Pay each owed suite](../mulix-verify/references/owed.md#pay-it-after-the-merge).
+3. `mulix state transition archived`. Stay unarchived if any evidence is missing,
+   stale or names another target; there is no forced archive.
+4. GitHub/GitLab: `mulix tracker close --change ID` writes a `needs-triage` Issue
+   for the `deferred` findings, then a `Landed in <sha> (PR #X)` comment and
+   closure for each open Issue. After a failure run it again.
+5. From the main checkout, `mulix cleanup --change ID` removes the change's
+   worktree and local branch. If it lists files or commits, ask the human.
+
+Then suggest `/retro`, and propose a static check for each standard deferred for
+the second time, as earlier `needs-triage` Issues (a local tracker: reports) show.
 
 ## Feedback before integration
 
@@ -70,11 +78,3 @@ A correction while the request is pending must fit the current spec: run `mulix
 state transition archive-feedback --reason "<feedback>"`, then review the change
 and take fresh verification and preparation. A same-goal change to approved
 inputs is an amendment; a merged change or a new goal needs a new change.
-
-## Close the Issues (GitHub/GitLab)
-
-After `archived` succeeds, run `mulix tracker close --change ID`. It writes a
-`needs-triage` Issue for the review's `deferred` findings, a `Landed in <sha>
-(PR #X)` comment and closure for each open task Issue, then the spec Issue's.
-After a failure run it again: it writes only what is missing. `--dry-run` shows
-the plan.

@@ -99,8 +99,8 @@ func TestLocalTargetRejectsBranchAliases(t *testing.T) {
 		}
 		// The previously pinned target must be checked again, not accepted from saved state.
 		s := integration.State{Target: target, Candidate: preparedLocalCandidate(tip, "", true)}
-		if got, err := s.IntegratedLocalTip(t.Context(), root); got != "" || err == nil || !strings.Contains(err.Error(), "cannot read pinned target ref") {
-			t.Fatalf("IntegratedLocalTip = %q, %v; want rejection of non-exact branch", got, err)
+		if got, err := s.IntegratedLocalResult(t.Context(), root); got != "" || err == nil || !strings.Contains(err.Error(), "cannot read pinned target ref") {
+			t.Fatalf("IntegratedLocalResult = %q, %v; want rejection of non-exact branch", got, err)
 		}
 	}
 
@@ -153,6 +153,9 @@ func TestLocalIntegrationRequiresBothPreMergeAndCandidateAncestry(t *testing.T) 
 	candidate := git(t, root, "commit-tree", tree, "-p", before, "-m", "verified delivery")
 	other := git(t, root, "commit-tree", tree, "-p", before, "-m", "independent target work")
 	merge := git(t, root, "commit-tree", tree, "-p", other, "-p", candidate, "-m", "merge delivery")
+	beside := git(t, root, "commit-tree", tree, "-p", before, "-m", "another change")
+	later := git(t, root, "commit-tree", tree, "-p", git(t, root, "commit-tree", tree, "-p", merge, "-p", beside, "-m", "merge another change"), "-m", "later work")
+	ahead := git(t, root, "commit-tree", tree, "-p", candidate, "-p", beside, "-m", "merge another change")
 	git(t, root, "switch", "-q", "-c", "candidate", candidate)
 	missing := strings.Repeat("f", 40) // Exact-looking but no such object in the fixture.
 
@@ -168,6 +171,8 @@ func TestLocalIntegrationRequiresBothPreMergeAndCandidateAncestry(t *testing.T) 
 		{name: "advanced without candidate", tip: other, recordedBefore: before, prepared: candidate, why: "has not entered"},
 		{name: "candidate present after target rewind", tip: candidate, recordedBefore: other, prepared: candidate, why: "not advanced"},
 		{name: "adopt existing merge", tip: merge, prepared: candidate, adopted: true, want: merge},
+		{name: "target moved on after the merge", tip: later, recordedBefore: other, prepared: candidate, want: merge},
+		{name: "target moved on after a fast-forward", tip: ahead, recordedBefore: before, prepared: candidate, want: candidate},
 		{name: "cannot adopt unmerged candidate", tip: other, prepared: candidate, adopted: true, why: "has not entered"},
 		{name: "missing recorded base object", tip: merge, recordedBefore: missing, prepared: candidate, gitError: true},
 		{name: "missing candidate object", tip: merge, recordedBefore: other, prepared: missing, gitError: true},
@@ -178,20 +183,20 @@ func TestLocalIntegrationRequiresBothPreMergeAndCandidateAncestry(t *testing.T) 
 			if tc.prepared != "" {
 				s.Candidate = preparedLocalCandidate(tc.prepared, tc.recordedBefore, tc.adopted)
 			}
-			got, err := s.IntegratedLocalTip(t.Context(), root)
+			got, err := s.IntegratedLocalResult(t.Context(), root)
 			var gitErr *exec.ExitError
 			switch {
 			case tc.gitError:
 				if got != "" || !errors.As(err, &gitErr) {
-					t.Fatalf("IntegratedLocalTip = %q, %v; want Git object lookup failure", got, err)
+					t.Fatalf("IntegratedLocalResult = %q, %v; want Git object lookup failure", got, err)
 				}
 			case tc.why != "":
 				if got != "" || err == nil || !strings.Contains(err.Error(), tc.why) {
-					t.Fatalf("IntegratedLocalTip = %q, %v; want rejection about %q", got, err, tc.why)
+					t.Fatalf("IntegratedLocalResult = %q, %v; want rejection about %q", got, err, tc.why)
 				}
 			default:
 				if got != tc.want || err != nil {
-					t.Fatalf("IntegratedLocalTip = %q, %v; want exact result %s", got, err, tc.want)
+					t.Fatalf("IntegratedLocalResult = %q, %v; want exact result %s", got, err, tc.want)
 				}
 			}
 		})
