@@ -6,35 +6,17 @@ import (
 )
 
 func TestContractAllowsTodoDomainValues(t *testing.T) {
-	for _, scenario := range []string{"expectation", "module", "suite", "file", "test-identity"} {
-		t.Run(scenario, func(t *testing.T) {
-			p := fixture(t)
-			switch scenario {
-			case "expectation":
-				put(t, p.Root, p.SpecPath, strings.Replace(specFixture, "The requested value is returned unchanged.", "Creating a todo returns its identifier.", 1))
-			case "module":
-				put(t, p.Root, p.TasksPath, strings.Replace(planFixture, "fixture#TestValue", "example.org/todo-cli#TestValue", 1))
-			case "suite":
-				put(t, p.Root, p.TasksPath, strings.Replace(planFixture, "suite: unit", "suite: todo", 1))
-				put(t, p.Root, PolicyPath, strings.Replace(policyFixture, "id: unit", "id: todo", 1))
-			case "file":
-				put(t, p.Root, "todo_test.go", "package fixture\n")
-				put(t, p.Root, p.TasksPath, strings.Replace(planFixture, "file: value_test.go", "file: todo_test.go", 1))
-			case "test-identity":
-				put(t, p.Root, p.TasksPath, strings.Replace(planFixture, "test: fixture#TestValue", "test: TODO", 1))
-			}
-			c, err := LoadContract(p)
-			if err != nil {
-				t.Fatalf("legitimate todo domain value rejected: %v", err)
-			}
-			policy, err := LoadPolicy(p.Root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := ValidateMapping(c, policy); err != nil {
-				t.Fatal(err)
-			}
-		})
+	const old, todo = "The requested value is returned unchanged.", "Creating a todo returns its identifier."
+	p := fixture(t)
+	put(t, p.Root, p.SpecPath, strings.Replace(specFixture, old, todo, 1))
+	put(t, p.Root, p.TasksDir+"/01-value.md", strings.Replace(nativeTaskCard("store: a created todo has an identifier"), old, todo, 1))
+	put(t, p.Root, PolicyPath, strings.Replace(policyFixture, "id: unit", "id: todo", 1))
+	c, err := LoadContract(p)
+	if err != nil {
+		t.Fatalf("legitimate todo domain value rejected: %v", err)
+	}
+	if err := CheckAcceptanceMap(c, []AcceptanceEntry{{Criterion: "AC-001", Suite: "todo", Test: "TODO"}}); err != nil {
+		t.Fatal(err)
 	}
 }
 func TestConcreteRecognizesExplicitPlaceholders(t *testing.T) {

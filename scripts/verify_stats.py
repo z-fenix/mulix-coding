@@ -24,9 +24,11 @@ PAY_WITHIN = timedelta(days=14)  # ADR 0017
 REPORT = re.compile(r"(?:^|/)\.mulix/\.runtime/[^/]+/report\.md$")
 NO_CODE = re.compile(r"\.md$|(?:^|/)(?:docs|\.mulix|\.claude|\.codex|\.agents)/", re.I)
 
-HISTORY = re.compile(r"^- `([^`]+)` (\S+) (\w+): (pass|fail|\?); (\d+) suite\(s\)(.*)$")
+# Before v0.9.0 a run also named its stage; other stages than verify were runs
+# of single tasks.
+HISTORY = re.compile(r"^- `([^`]+)` (\S+?)(?: (\w+))?: (pass|fail|\?); (\d+) suite\(s\)(.*)$")
 HEADING = re.compile(r"^### Quality run (\S+)\s*$")
-STAGE = re.compile(r"^- Stage: (\w+); task: -?\d+; success: (true|false)\s*$")
+RESULT = re.compile(r"^- (?:Success|Stage: (\w+); task: -?\d+; success): (true|false)\s*$")
 TIME = re.compile(r"^- (Started|Finished): (\S+)\s*$")
 SUITE = re.compile(r"^- Suite (\S+): (.*)$")
 TOOK = re.compile(r"; took (\d+(?:\.\d+)?)s(?: \(reused from run .*\))?$")
@@ -91,13 +93,13 @@ def final_runs(report):
             close()
             block = None
         elif m := HISTORY.match(line):
-            if m[3] == "verify":
+            if m[3] in (None, "verify"):
                 owed = OWED.search(m[6])
                 runs.append(Run(m[1], moment(m[2]), m[4] == "pass", int(m[5]), owed[1].split(", ") if owed else []))
         elif block is None:
             continue
-        elif m := STAGE.match(line):
-            stage, block.passed = m[1], m[2] == "true"
+        elif m := RESULT.match(line):
+            stage, block.passed = m[1] or "verify", m[2] == "true"
         elif m := TIME.match(line):
             setattr(block, m[1].lower(), moment(m[2]))
         elif m := SUITE.match(line):

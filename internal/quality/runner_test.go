@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestQualityProcess(t *testing.T) {
@@ -22,11 +23,11 @@ func TestQualityProcess(t *testing.T) {
 	mode := os.Args[len(os.Args)-1]
 	event := func(status string) { fmt.Printf("{\"name\":\"fixture#TestValue\",\"status\":%q}\n", status) }
 	switch mode {
-	case "overflow-red-stdout", "overflow-red-stderr":
+	case "overflow-stdout", "overflow-stderr":
 		failure := []byte("{\"name\":\"fixture#TestValue\",\"status\":\"fail\"}\n")
 		_, _ = os.Stdout.Write(failure)
 		stream, paddingSize := os.Stdout, outputLimit-len(failure)
-		if mode == "overflow-red-stderr" {
+		if mode == "overflow-stderr" {
 			stream, paddingSize = os.Stderr, outputLimit
 		}
 		padding := bytes.Repeat([]byte{'\n'}, paddingSize)
@@ -140,25 +141,6 @@ func TestQualityProcess(t *testing.T) {
 		}
 		fmt.Print(out)
 		os.Exit(code)
-	case "slices":
-		// Each named test passes once value.go carries its marker; the
-		// suite runs only the named tests, or all of them at verify.
-		data, _ := os.ReadFile("value.go")
-		names := []string{"fixture#TestValue", "fixture#TestZero"}
-		if named, ok := os.LookupEnv(TestsEnv); ok {
-			names = strings.Split(named, "\n")
-		}
-		failed := false
-		for _, name := range names {
-			status := "pass"
-			if !strings.Contains(string(data), "done:"+name) {
-				status, failed = "fail", true
-			}
-			fmt.Printf("{\"name\":%q,\"status\":%q}\n", name, status)
-		}
-		if failed {
-			os.Exit(1)
-		}
 	case "fail":
 		event("fail")
 		os.Exit(1)
@@ -227,12 +209,19 @@ func processPolicy(t *testing.T, p Project, mode string) Policy {
 	put(t, p.Root, PolicyPath, string(data))
 	return policy
 }
+
+// finalRun takes a final run of what is on disk now.
+func finalRun(t *testing.T, p Project, opts RunOptions, mapping ...AcceptanceEntry) (RunRecord, error) {
+	t.Helper()
+	return Run(t.Context(), p, mustLoadQualityContract(t, p).ForFinal(mapping), t.TempDir(), opts)
+}
+
 func TestRunRejectsFalseSuccess(t *testing.T) {
 	for _, mode := range []string{"false-pass", "empty", "skip", "missing", "malformed", "duplicate", "mutate", "go-cached", "go-restarted-incomplete"} {
 		t.Run(mode, func(t *testing.T) {
 			p := fixture(t)
-			c, _ := LoadContract(p)
-			r, err := Run(context.Background(), p, c, processPolicy(t, p, mode), 1, "green", t.TempDir())
+			processPolicy(t, p, mode)
+			r, err := finalRun(t, p, RunOptions{}, provenByUnit)
 			if err == nil || r.Success {
 				t.Fatalf("%s accepted: %+v, %v", mode, r, err)
 			}
@@ -240,13 +229,13 @@ func TestRunRejectsFalseSuccess(t *testing.T) {
 	}
 }
 func TestRunRejectsOutputOverflowDespiteFailingMappedTest(t *testing.T) {
-	for _, mode := range []string{"overflow-red-stdout", "overflow-red-stderr"} {
+	for _, mode := range []string{"overflow-stdout", "overflow-stderr"} {
 		t.Run(mode, func(t *testing.T) {
 			p := fixture(t)
-			c, _ := LoadContract(p)
-			r, err := Run(context.Background(), p, c, processPolicy(t, p, mode), 1, "red", t.TempDir())
+			processPolicy(t, p, mode)
+			r, err := finalRun(t, p, RunOptions{}, provenByUnit)
 			if err == nil || r.Success {
-				t.Fatal("capture overflow accepted as behavioral RED")
+				t.Fatal("a run whose output was cut off passed")
 			}
 			if !strings.Contains(r.Error, "exceeds") {
 				t.Fatalf("capture failure not preserved: %v", err)
@@ -255,153 +244,111 @@ func TestRunRejectsOutputOverflowDespiteFailingMappedTest(t *testing.T) {
 	}
 }
 
-func TestRunRejectsREDWithUnrelatedPackageBuildFailure(t *testing.T) {
+// A package that did not build keeps the suite's results from being taken as
+// complete, whatever its other tests said.
+func TestRunRejectsUnrelatedPackageBuildFailure(t *testing.T) {
 	p := fixture(t)
-	c, _ := LoadContract(p)
-	r, err := Run(context.Background(), p, c, processPolicy(t, p, "go-build-and-fail"), 1, "red", t.TempDir())
-	if err == nil || r.Success {
-		t.Fatal("a mapped test failure hid another package's build failure")
+	processPolicy(t, p, "go-build-and-fail")
+	r, err := finalRun(t, p, RunOptions{}, provenByUnit)
+	requireRunError(t, r, err, "build failure", "broken-dependency")
+	if len(r.Suites[0].Tests) != 0 {
+		t.Fatalf("a failing test hid another package's build failure: %+v", r.Suites[0])
 	}
 }
 
-func TestRunActualProcessRedGreenAndVerification(t *testing.T) {
+func TestRunJudgesTheActualProcess(t *testing.T) {
 	p := fixture(t)
-	c, _ := LoadContract(p)
-	red, err := Run(context.Background(), p, c, processPolicy(t, p, "value"), 1, "red", t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	processPolicy(t, p, "value")
+	failed, err := finalRun(t, p, RunOptions{}, provenByUnit)
+	requireRunError(t, failed, err, "suite unit failed (exit 1)")
 	put(t, p.Root, "value.go", "package fixture\n// implemented\n")
-	green, err := Run(context.Background(), p, c, processPolicy(t, p, "value"), 1, "green", t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !red.Success || red.Suites[0].ExitCode == 0 || !green.Success || green.Suites[0].Passed != 1 {
-		t.Fatalf("not actual RED/GREEN: %+v %+v", red, green)
-	}
-	if err := ValidateTaskEvidence(p, c, []RunRecord{red, green}); err != nil {
-		t.Fatal(err)
-	}
-	if err := ValidateTaskEvidence(p, c, []RunRecord{green}); err == nil {
-		t.Fatal("GREEN without RED accepted")
-	}
-	green.Snapshot.Tests = "changed test"
-	if err := ValidateTaskEvidence(p, c, []RunRecord{red, green}); err == nil {
-		t.Fatal("changed test between RED/GREEN accepted")
+	passed, err := finalRun(t, p, RunOptions{}, provenByUnit)
+	if err != nil || !passed.Success || passed.Suites[0].Passed != 1 || passed.Suites[0].ExitCode != 0 || failed.Suites[0].Failed != 1 {
+		t.Fatalf("not the process's own results: %v %+v %+v", err, failed, passed)
 	}
 }
 func TestRunGoJSONAndCancelledProcess(t *testing.T) {
-	for _, mode := range []string{"go-pass", "go-fail"} {
-		t.Run(mode, func(t *testing.T) {
-			p := fixture(t)
-			c, _ := LoadContract(p)
-			policy := processPolicy(t, p, mode)
-			policy.Suites[0].Format = "go-json"
-			stage := "green"
-			if mode == "go-fail" {
-				stage = "red"
-			}
-			if _, err := Run(context.Background(), p, c, policy, 1, stage, t.TempDir()); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-	t.Run("cancel", func(t *testing.T) {
-		p := fixture(t)
-		c, _ := LoadContract(p)
-		policy := processPolicy(t, p, "sleep")
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		defer cancel()
-		r, err := Run(ctx, p, c, policy, 1, "green", t.TempDir())
-		if err == nil || r.Success {
-			t.Fatal("cancelled process accepted")
-		}
-	})
-}
-func TestEvidenceRejectsUnexecutedAndCrossProjectClaims(t *testing.T) {
 	p := fixture(t)
-	c, _ := LoadContract(p)
-	if err := ValidateTaskEvidence(p, c, nil); err == nil {
-		t.Fatal("no execution accepted")
+	processPolicy(t, p, "go-pass")
+	if r, err := finalRun(t, p, RunOptions{}, provenByUnit); err != nil || r.Suites[0].Passed != 1 {
+		t.Fatalf("passing go test JSON: %v %+v", err, r.Suites)
 	}
-	red, err := Run(context.Background(), p, c, processPolicy(t, p, "value"), 1, "red", t.TempDir())
+	processPolicy(t, p, "go-fail")
+	r, err := finalRun(t, p, RunOptions{}, provenByUnit)
+	requireRunError(t, r, err, "suite unit failed (exit 1)")
+	if r.Suites[0].Failed != 1 {
+		t.Fatalf("failing go test JSON: %+v", r.Suites[0])
+	}
+
+	processPolicy(t, p, "sleep")
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	r, err = Run(ctx, p, mustLoadQualityContract(t, p).ForFinal([]AcceptanceEntry{provenByUnit}), t.TempDir(), RunOptions{})
+	if err == nil || r.Success {
+		t.Fatal("cancelled process accepted")
+	}
+}
+func TestVerificationNeedsThisChangesOwnRun(t *testing.T) {
+	p := fixture(t)
+	processPolicy(t, p, "pass")
+	put(t, p.Root, p.ReportPath, approvedReview)
+	record, err := finalRun(t, p, RunOptions{}, provenByUnit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	put(t, p.Root, "value.go", "package fixture\n// implemented\n")
-	green, err := Run(context.Background(), p, c, processPolicy(t, p, "value"), 1, "green", t.TempDir())
-	if err != nil {
+	record.ReportDigest = ReportDigest([]byte(approvedReview))
+	c := mustLoadQualityContract(t, p)
+	if err := ValidateVerification(p, c, &record); err != nil {
 		t.Fatal(err)
 	}
+	requireQualityError(t, ValidateVerification(p, c, nil), "no final run; run mulix verify")
+
 	other := fixture(t)
-	otherC, _ := LoadContract(other)
-	if err := ValidateTaskEvidence(other, otherC, []RunRecord{red, green}); err == nil {
-		t.Fatal("cross-project receipts accepted")
-	}
-	red.Snapshot.Change = "other"
-	if err := ValidateTaskEvidence(p, c, []RunRecord{red, green}); err == nil {
-		t.Fatal("cross-change receipts accepted")
-	}
+	processPolicy(t, other, "pass")
+	put(t, other.Root, other.ReportPath, approvedReview)
+	requireQualityError(t, ValidateVerification(other, mustLoadQualityContract(t, other), &record), "belongs to another change/project")
+	foreign := record
+	foreign.Snapshot.Change = "other"
+	requireQualityError(t, ValidateVerification(p, c, &foreign), "belongs to another change/project")
+	failed := record
+	failed.Success, failed.Error = false, "suite unit failed"
+	requireQualityError(t, ValidateVerification(p, c, &failed), "is not successful")
+	processPolicy(t, p, "fail")
+	requireQualityError(t, ValidateVerification(p, mustLoadQualityContract(t, p), &record), "")
 }
-func TestEvidenceVerificationBindsCurrentSourceAndReport(t *testing.T) {
+func TestVerificationBindsCurrentSourceAndReport(t *testing.T) {
 	p := fixture(t)
-	c, _ := LoadContract(p)
-	report := "docs/changes/001-x/report.md"
-	put(t, p.Root, report, "# Review\n```mulix-review\nreviewer: independent reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
-	record, err := Run(context.Background(), p, c, processPolicy(t, p, "pass"), 0, "verify", t.TempDir())
+	processPolicy(t, p, "pass")
+	put(t, p.Root, p.ReportPath, approvedReview)
+	record, err := finalRun(t, p, RunOptions{}, provenByUnit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(p.Root, report))
-	if err != nil {
-		t.Fatal(err)
-	}
-	record.ReportDigest = Digest(data)
-	if err := ValidateVerification(p, c, []RunRecord{record}, report); err != nil {
+	record.ReportDigest = ReportDigest([]byte(approvedReview))
+	c := mustLoadQualityContract(t, p)
+	if err := ValidateVerification(p, c, &record); err != nil {
 		t.Fatal(err)
 	}
 	put(t, p.Root, "value.go", "package fixture\n// changed after verification\n")
-	if err := ValidateVerification(p, c, []RunRecord{record}, report); err == nil {
-		t.Fatal("stale source accepted")
-	}
-	put(t, p.Root, "value.go", "package fixture\n")
-	put(t, p.Root, report, string(data)+"edited after verification\n")
-	if err := ValidateVerification(p, c, []RunRecord{record}, report); err == nil {
-		t.Fatal("modified report accepted")
-	}
+	requireQualityError(t, ValidateVerification(p, c, &record), "verification is stale")
+	put(t, p.Root, "value.go", exactValueImplementation)
+	put(t, p.Root, p.ReportPath, approvedReview+"edited after verification\n")
+	requireQualityError(t, ValidateVerification(p, c, &record), "report changed after execution")
 }
-func TestEvidenceReviewRequiresNoBlockingFindings(t *testing.T) {
-	p := fixture(t)
-	report := "docs/changes/001-x/report.md"
-	for _, text := range []string{"# all good\n", "```mulix-review\nreviewer: reviewer\nresult: approved\nblocking: [data loss]\n```\n", "```mulix-review\nreviewer: reviewer\nresult: pending\nblocking: []\n```\n"} {
-		put(t, p.Root, report, text)
-		if err := ValidateReview(p.Root, report); err == nil {
+func TestReviewRequiresNoBlockingFindings(t *testing.T) {
+	for _, text := range []string{"# all good\n", strings.Replace(approvedReview, "blocking: []", "blocking: [data loss]", 1), strings.Replace(approvedReview, "result: approved", "result: pending", 1)} {
+		if err := validateReview([]byte(text)); err == nil {
 			t.Fatalf("review accepted: %s", text)
 		}
 	}
-}
-func TestRunNonCodeTaskUsesHonestCheck(t *testing.T) {
-	p := fixture(t)
-	put(t, p.Root, p.TasksPath, strings.Replace(planFixture, "kind: code", "kind: verification\n    reason: verify an existing public behavior without implementation changes", 1))
-	c, err := LoadContract(p)
-	if err != nil {
+	if err := validateReview([]byte(approvedReview)); err != nil {
 		t.Fatal(err)
-	}
-	check, err := Run(context.Background(), p, c, processPolicy(t, p, "pass"), 1, "check", t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ValidateTaskEvidence(p, c, []RunRecord{check}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Run(context.Background(), p, c, processPolicy(t, p, "fail"), 1, "red", t.TempDir()); err == nil {
-		t.Fatal("invented RED stage for a non-code task accepted")
 	}
 }
 func TestRunRecordRoundTrip(t *testing.T) {
 	p := fixture(t)
-	c, _ := LoadContract(p)
-	r, err := Run(context.Background(), p, c, processPolicy(t, p, "pass"), 1, "green", t.TempDir())
+	processPolicy(t, p, "pass")
+	r, err := finalRun(t, p, RunOptions{}, provenByUnit)
 	if err != nil {
 		t.Fatal(err)
 	}

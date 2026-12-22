@@ -19,12 +19,12 @@ deferred: []
 
 Written by `mulix verify`: the latest run in full, each earlier run on one line.
 
-- `run1` 2026-12-15T01:02:03Z verify: fail; 0 suite(s); execution started but has not completed
-- `run2` 2026-12-15T02:02:03Z verify: fail; 3 suite(s), 1 owed and not run (stack); failed: api
+- `run1` 2026-12-15T01:02:03Z: fail; 0 suite(s); execution started but has not completed
+- `run2` 2026-12-15T02:02:03Z: fail; 3 suite(s), 1 owed and not run (stack); failed: api
 
 ### Quality run run3
 
-- Stage: verify; task: 0; success: true
+- Success: true
 - Started: 2026-12-15T03:02:03Z
 - Finished: 2026-12-15T03:03:33Z
 - Source: source

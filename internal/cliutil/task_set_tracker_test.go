@@ -43,9 +43,7 @@ func TestRetainedTaskCanCloseOnlyWithApprovalForTheCurrentTaskSet(t *testing.T) 
 	qualityCLIFile(t, f.root, "value_test.go", "package fixture\nimport \"testing\"\nfunc TestValue(t *testing.T) { if 1+1!=2 {t.Fail()} }\nfunc TestExisting(t *testing.T) { if 2+2!=4 {t.Fail()} }\n")
 	f.publishTasks()
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	qualityCommand(t, issueRunArgs(1, "check", "TestValue")...)
-	id := mustTaskReceipt(t, 1)
-	qualityCLIFile(t, f.root, ".mulix/.runtime/delivery/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+"\n- Task 1: complete (receipt "+id+")\n")
+	finishTask(t, f.root, 1)
 	old := f.token("close", "task-1", "--dry-run")
 	confirmAmendment(t, "tasks", "--task-order", "1,new", "--reason", "replace the later check without changing Task 1")
 	qualityCLIFile(t, f.root, s.TasksDir+"/03-check.md", issueTaskText(3, "Revised later check", "verification", "TestExisting"))
@@ -62,7 +60,7 @@ func TestRetainedTaskCanCloseOnlyWithApprovalForTheCurrentTaskSet(t *testing.T) 
 	}
 	f.success("close", "task-1", "--expect", current)
 	if issues := f.remote(); issues[1].Status != "closed" || issues[1].Reason != "" || issues[2].Reason != "not_planned" || issues[3].Status != "open" {
-		t.Fatal("retained receipt closed the wrong Issue")
+		t.Fatal("the kept task closed the wrong Issue")
 	}
 }
 

@@ -92,7 +92,7 @@ fi
 scratch=$(mulix context show --field scratch-dir --session-id session-C)
 [ -n "$scratch" ]
 test ! -e "$scratch"
-expect_hook session-C ".mulix/.runtime/$b/sdd/tasks/progress.md" 2
+expect_hook session-C ".mulix/.runtime/$b/report.md" 2
 if mulix context show --field scratch-dir --session-id session-B > "$work/archived-scratch" 2>&1; then
   printf 'FAIL: archived binding produced scratch fallback\n' >&2; exit 1
 fi

@@ -51,7 +51,7 @@ func TestKarateReportsNoUnaccountedErrorsAndEveryFeatureExecutes(t *testing.T) {
 		features       []string
 		skipped, infra bool
 	}{
-		{"late infrastructure error invalidates RED", []string{first}, false, true},
+		{"late infrastructure error hides nothing", []string{first}, false, true},
 		{"skip-only final entry is not executed", []string{first, final}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -70,28 +70,28 @@ func TestKarateStagedSourcesCanBeCheckedAgainstPreRunSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := ExecutionFingerprint(p, c, 1)
+	before, err := ExecutionFingerprint(p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	original, err := prepareKarate(p, c, suite, 1, t.TempDir(), "original")
+	original, err := prepareKarate(p, suite, t.TempDir(), "original")
 	if err != nil {
 		t.Fatal(err)
 	}
 	put(t, p.Root, karateHelper, "temporarily changed helper\n")
-	changed, err := prepareKarate(p, c, suite, 1, t.TempDir(), "changed")
+	changed, err := prepareKarate(p, suite, t.TempDir(), "changed")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := executeSuite(t.Context(), p, c, suite, 1, "green", t.TempDir(), "stale", before); got.ExitCode != -1 || !strings.Contains(got.Error, "pre-run snapshot") {
+	if got := executeSuite(t.Context(), p, c, suite, finalStage, t.TempDir(), "stale", before); got.ExitCode != -1 || !strings.Contains(got.Error, "pre-run snapshot") {
 		t.Fatalf("staged source drift did not stop the JVM launch: %+v", got)
 	}
 	put(t, p.Root, karateHelper, "fixture\n")
-	after, err := ExecutionFingerprint(p, c, 1)
+	after, err := ExecutionFingerprint(p, c)
 	if err != nil || before != after {
 		t.Fatalf("fixture did not restore the same inputs: %v", err)
 	}
 	if want := before.KarateSources; want == "" || original.KarateSources != want || changed.KarateSources == want {
-		t.Fatal("receipt could bind original source without detecting different staged bytes")
+		t.Fatal("run could bind original source without detecting different staged bytes")
 	}
 }

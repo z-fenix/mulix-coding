@@ -2,7 +2,9 @@ package cliutil
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,18 +42,13 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("branch:        %s\n", s.Branch)
 		fmt.Printf("runtime_dir:   %s\n", layout.ChangeRuntimeDir(s.Change))
 		fmt.Printf("artifact_layout: %s\n", s.ArtifactLayout)
-		kind := "legacy"
-		if s.Tracker != nil {
-			kind = s.Tracker.Target.Kind
-		}
-		fmt.Printf("tracker:       %s\n", kind)
+		fmt.Printf("tracker:       %s\n", s.Tracker.Target.Kind)
 		fmt.Printf("tasks_dir:     %s\n", s.TasksDir)
 		fmt.Printf("spec_path:     %s\n", s.SpecPath)
-		fmt.Printf("tasks_path:    %s\n", s.TasksPath)
 		fmt.Printf("design:        track=%s approved=%v path=%s\n", s.DesignTrack, s.DesignApproved, s.DesignPath)
 		fmt.Printf("spec_approved: %v\n", s.SpecApproved)
 		if s.Light() {
-			fmt.Println("light:         true (the spec is the whole plan: no confirmation, Issue or task receipts)")
+			fmt.Println("light:         true (the spec is the whole plan: no confirmation, Issue or task records)")
 		} else if s.SingleTask {
 			fmt.Println("single_task:   true (the spec is Task 1; its Issue is the ticket)")
 		}
@@ -64,7 +61,7 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("autonomous:    %v\n", s.Autonomous)
 		fmt.Printf("report_path:   %s\n", s.ReportPath)
 		result := string(s.VerifyResult)
-		if final, ok := quality.Latest(s.QualityRuns, 0, "verify"); ok && s.VerifyResult == flow.VerifyPass {
+		if final := s.FinalRun; final != nil && s.VerifyResult == flow.VerifyPass {
 			if n := len(final.UsedWaivers()); n > 0 {
 				result += fmt.Sprintf(" with %d waived failure(s)", n)
 			}
@@ -75,7 +72,7 @@ func newStateShowCmd() *cobra.Command {
 		fmt.Printf("verify_result: %s (failures: %d)\n", result, s.VerifyFailures)
 		if len(s.BaselineWaivers) > 0 {
 			fmt.Printf("baseline_waivers: %d\n", len(s.BaselineWaivers))
-			for _, line := range quality.DescribeWaivers(r.Root, s.QualityRuns, s.BaselineWaivers) {
+			for _, line := range quality.DescribeWaivers(r.Root, s.FinalRun, s.BaselineWaivers) {
 				fmt.Printf("  - %s\n", line)
 			}
 		}
@@ -115,7 +112,7 @@ func newStateShowCmd() *cobra.Command {
 			}
 		}
 		if a := s.LatestAmendment(); a != nil {
-			fmt.Printf("amendments:    %d (latest %s -> %s; reason: %q; retired runs: %d)\n", len(s.Amendments), a.From, a.To, a.Reason, len(a.RetiredRuns))
+			fmt.Printf("amendments:    %d (latest %s -> %s; reason: %q)\n", len(s.Amendments), a.From, a.To, a.Reason)
 		}
 		if set := s.TaskSet(); set != nil {
 			fmt.Printf("task_order:    %s\n", formatTaskOrder(set.Order))
@@ -133,7 +130,9 @@ func newStateShowCmd() *cobra.Command {
 				fmt.Println()
 			}
 		}
-		fmt.Printf("quality_runs:  %d (latest task/stage attempts)\n", len(s.QualityRuns))
+		for _, n := range slices.Sorted(maps.Keys(s.TaskCommits)) {
+			fmt.Printf("task_done:     %d by %s\n", n, s.TaskCommits[n])
+		}
 		fmt.Printf("guard_overrides: %d (recovery bypasses, not acceptance)\n", len(s.GuardOverrides))
 		printNextEvents(s.Phase)
 		return nil
@@ -264,11 +263,7 @@ func newStateTransitionCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				version, err := quality.ApprovedPlanVersion(p, c)
-				if err != nil {
-					return err
-				}
-				s.LatestAmendment().ApprovedPlan = version
+				s.LatestAmendment().ApprovedPlan = c.PlanVersion()
 				build := *s
 				build.Phase = flow.PhaseBuild
 				if err := guard.CheckAmendment(store.Root(), build); err != nil {
@@ -327,9 +322,6 @@ func planSingleTask(s *flow.State, event flow.Event) error {
 	if event != flow.EventTasksComplete {
 		return fmt.Errorf("--single-task is only for tasks-complete")
 	}
-	if s.ArtifactLayout != flow.RuntimeIssuesLayout {
-		return fmt.Errorf("--single-task needs a task directory; this change plans in %s", s.TasksPath)
-	}
 	if s.DesignTrack != flow.TrackBounded {
 		return fmt.Errorf("--single-task is for a bounded change; the %s track writes its task cards", s.DesignTrack)
 	}
@@ -369,8 +361,8 @@ func newStateSelectCmd() *cobra.Command {
 func newStateSetFieldCmd() *cobra.Command {
 	var change string
 	cmd := &cobra.Command{
-		Use: "set <field> <value>", Short: "Set an allowed artifact-path or flag field without changing phase",
-		Long: "Set spec_path, tasks_path, report_path, design_track, design_path, design_approved, execution_method, spec_approved (specify only), commit_authorized (tasks or build only) or archive_confirmation. The specify exits record design_track, and execution_method defaults to the track's (inline for light and bounded, subagent-driven for architectural). mulix verify records verify_result. Use transition to advance phases.",
+		Use: "set <field> <value>", Short: "Set an allowed field without changing phase",
+		Long: "Set design_track, design_path, design_approved, execution_method, spec_approved (specify only), commit_authorized (tasks or build only) or archive_confirmation. The specify exits record design_track, and execution_method defaults to the track's (inline for light and bounded, subagent-driven for architectural). mulix verify records verify_result. Use transition to advance phases.",
 		Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
@@ -398,16 +390,7 @@ func newStateSetFieldCmd() *cobra.Command {
 }
 
 func setField(s *flow.State, field, value string) error {
-	if s.ArtifactLayout == flow.RuntimeIssuesLayout && (field == "spec_path" || field == "tasks_path" || field == "report_path") {
-		return fmt.Errorf("%s is pinned for %s changes", field, flow.RuntimeIssuesLayout)
-	}
 	switch field {
-	case "spec_path":
-		s.SpecPath = value
-	case "tasks_path":
-		s.TasksPath = value
-	case "report_path":
-		s.ReportPath = value
 	case "design_track":
 		track := flow.DesignTrack(value)
 		if track == flow.TrackLight {

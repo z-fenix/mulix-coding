@@ -96,33 +96,18 @@ func TestQualityDirRefusesDuplicatesAndStrayEntries(t *testing.T) {
 	}
 }
 
-// Each quality.d file is a contract input of its own, for the native contract
-// and the legacy contract version alike.
+// Each quality.d file is a contract input of its own, and no part of the plan.
 func TestQualityDirFilesAreContractInputs(t *testing.T) {
-	p := nativeApprovalFixture(t)
+	p := fixture(t)
 	before := mustLoadQualityContract(t, p)
 	put(t, p.Root, PolicyDir+"/extra.yaml", suiteFile("extra"))
 	added := mustLoadQualityContract(t, p)
 	want := ArtifactInput{Path: PolicyDir + "/extra.yaml", SHA256: Digest([]byte(suiteFile("extra")))}
-	if !slices.Contains(added.native.inputs, want) || added.native.digest == before.native.digest {
-		t.Fatalf("quality.d file is not a native contract input: %+v", added.native.inputs)
+	if !slices.Contains(added.version.inputs, want) || added.version.digest == before.version.digest {
+		t.Fatalf("quality.d file is not a contract input: %+v", added.version.inputs)
 	}
-	if !slices.Equal(planInputs(added.native.inputs), planInputs(before.native.inputs)) {
-		t.Fatal("a quality.d file changed the plan inputs")
-	}
-
-	legacy := fixture(t)
-	c, err := LoadContract(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	was, err := ContractVersion(legacy, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	put(t, legacy.Root, PolicyDir+"/extra.yaml", suiteFile("extra"))
-	if now, err := ContractVersion(legacy, c); err != nil || now == was {
-		t.Fatalf("a quality.d file did not change the legacy contract version: %v", err)
+	if added.PlanVersion() != before.PlanVersion() || added.PlanVersion() == "" {
+		t.Fatal("a quality.d file changed the approved plan")
 	}
 }
 

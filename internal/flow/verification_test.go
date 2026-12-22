@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestApplyNewVerificationCycleInvalidatesOnlyFinalEvidence(t *testing.T) {
+func TestApplyNewVerificationCycleInvalidatesTheFinalRun(t *testing.T) {
 	for _, tc := range []struct {
 		phase Phase
 		event Event
@@ -13,26 +13,38 @@ func TestApplyNewVerificationCycleInvalidatesOnlyFinalEvidence(t *testing.T) {
 		t.Run(string(tc.phase)+"/"+string(tc.event), func(t *testing.T) {
 			s := New("x", "")
 			s.Phase = tc.phase
-			// Flow fixtures are not runner receipts; only the invalidation effect and
-			// Apply's copy semantics are under test here.
-			s.QualityRuns = []quality.RunRecord{{ID: "task-history", Task: 1, Stage: "green", Success: true}, {ID: "old-final", Stage: "verify", Success: true}}
+			s.RecordTaskCommit(1, "finished")
+			s.FinalRun = &quality.RunRecord{ID: "old-final", Success: true}
 			next, err := Apply(s, tc.event)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if next.QualityRuns[1].Success || next.QualityRuns[1].Error == "" {
+			if next.FinalRun.Success || next.FinalRun.Error == "" {
 				t.Fatal("old final verification remained reusable")
 			}
-			if !next.QualityRuns[0].Success {
-				t.Fatal("historical task provenance was invalidated")
+			if next.TaskCommits[1] != "finished" {
+				t.Fatal("a new cycle forgot a finished task")
 			}
-			if !s.QualityRuns[1].Success || s.QualityRuns[1].Error != "" {
-				t.Fatal("Apply mutated its input's receipt slice")
+			if !s.FinalRun.Success || s.FinalRun.Error != "" {
+				t.Fatal("Apply mutated its input's final run")
 			}
 			if next.VerifyResult != VerifyPending {
 				t.Fatal("new cycle did not reset result")
 			}
 		})
+	}
+}
+
+// Recording a commit leaves the state it copied alone, and a task finished
+// again names its latest commit.
+func TestRecordTaskCommitCopiesTheRecord(t *testing.T) {
+	first := New("x", "")
+	first.RecordTaskCommit(1, "a")
+	second := first
+	second.RecordTaskCommit(1, "b")
+	second.RecordTaskCommit(2, "c")
+	if first.TaskCommits[1] != "a" || len(first.TaskCommits) != 1 || second.TaskCommits[1] != "b" || second.TaskCommits[2] != "c" {
+		t.Fatalf("commits = %v, then %v", first.TaskCommits, second.TaskCommits)
 	}
 }
 

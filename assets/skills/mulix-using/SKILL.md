@@ -35,8 +35,8 @@ without a registered change. Everything else is at least a
 
 Ask which of the three only when intent is unclear and changes the route.
 **Promotion** registers delivery for a spike the human decided to ship: its
-findings go into specify, its files stay apart, build observes RED before
-reusing its code, and none of its receipts or approvals carry over.
+findings go into specify, its files stay apart, build watches a test fail
+before reusing its code, and none of its results or approvals carry over.
 
 ## Follow the phase
 
@@ -65,8 +65,8 @@ Keep one session from specify to archive while its context stays small.
 - Build gives each task its own fresh context; run every review in a fresh
   subagent.
 - If the context grows too large, suggest the human run `/clear`, then
-  resume with `mulix handoff`: it names inputs, evidence and the next task
-  without rerunning anything. Compact only as a last resort.
+  resume with `mulix handoff`: it names the inputs, the finished tasks with
+  their commits and what can start now, without rerunning anything. Compact only as a last resort.
 
 ## Red flags
 

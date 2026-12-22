@@ -51,14 +51,16 @@ func TestSuiteDeclaresItsOwnPreflight(t *testing.T) {
 }
 
 // Declaring a preflight for a suite says nothing about what it runs.
-func TestSuitePreflightKeepsTaskReceipts(t *testing.T) {
-	f, _, green := closedTask(t)
-	f.setPolicy(func(p *Policy) {
-		p.Base = "main"
-		p.Suites[0].Preflight = &Preflight{Command: []string{"stack-up"}, CWD: ".", TimeoutSeconds: 60}
-	})
-	if got, err := f.close(); err != nil || got.ID != green.ID {
-		t.Fatalf("a preflight ended the task's receipt: %v", err)
+func TestSuitePreflightKeepsItsDefinition(t *testing.T) {
+	s := Suite{ID: "unit", Command: []string{"unit-tests"}, CWD: ".", Format: "json"}
+	before := suiteDigest(s)
+	s.Preflight = &Preflight{Command: []string{"stack-up"}, CWD: ".", TimeoutSeconds: 60}
+	if suiteDigest(s) != before {
+		t.Fatal("a preflight changed the suite's definition")
+	}
+	s.TimeoutSeconds = 60
+	if suiteDigest(s) == before {
+		t.Fatal("another timeout kept the suite's definition")
 	}
 }
 
@@ -117,14 +119,14 @@ func TestFinalRunLeavesOutAnOwedSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := func(c Contract, opts RunOptions, mapped ...AcceptanceEntry) (RunRecord, error) {
-		return RunWith(t.Context(), f.p, c.ForFinal(nil, mapped), f.policy, 0, "verify", t.TempDir(), opts)
+		return Run(t.Context(), f.p, c.ForFinal(mapped), t.TempDir(), opts)
 	}
 	r, err := run(c, RunOptions{}, provenByUnit, provenByWeb)
 	if err != nil || !r.Success || f.received("web") != "" {
 		t.Fatalf("a final run without the owed suite: %v %+v", err, r)
 	}
 	if left := r.OwedSuites(); len(left) != 1 || !left[0].same(web) || r.Suites[1].Definition != suiteDigest(f.policy.Suites[1]) {
-		t.Fatalf("the receipt does not say what was left out: %+v", r.Suites[1])
+		t.Fatalf("the record does not say what was left out: %+v", r.Suites[1])
 	}
 	summary := Summary(r)
 	for _, want := range []string{"- Suite web: owed, not run: no browser here\n", "  - Preflight: exited 1\n", "- AC-001: pass (`unit` `fixture#TestValue`; `web` `web#App` not run, its suite is owed)\n"} {
@@ -133,11 +135,11 @@ func TestFinalRunLeavesOutAnOwedSuite(t *testing.T) {
 		}
 	}
 	folded := string(ReportWithRun(ReportWithRun(nil, r), reportRun("later", true, SuiteResult{ID: "unit", Passed: 1})))
-	if !strings.Contains(folded, " verify: pass; 2 suite(s), 1 owed and not run (web)\n") {
+	if !strings.Contains(folded, ": pass; 2 suite(s), 1 owed and not run (web)\n") {
 		t.Fatalf("the folded run hides the owed suite:\n%s", folded)
 	}
 
-	// The receipt cannot dress an owed suite up as anything else.
+	// The record cannot dress an owed suite up as anything else.
 	for name, edit := range map[string]func(*RunRecord){
 		"with results":   func(r *RunRecord) { r.Suites[1].Tests = []TestResult{{Name: "web#App", Status: "pass"}} },
 		"with a count":   func(r *RunRecord) { r.Suites[1].Passed = 1 },
@@ -149,7 +151,7 @@ func TestFinalRunLeavesOutAnOwedSuite(t *testing.T) {
 		edited.Suites = slices.Clone(r.Suites)
 		edit(&edited)
 		if outcome(c, edited) == nil {
-			t.Errorf("a receipt of an owed suite %s passed", name)
+			t.Errorf("a record of an owed suite %s passed", name)
 		}
 	}
 
@@ -242,19 +244,6 @@ func TestAddSuiteFailuresFollowsTheContent(t *testing.T) {
 	}
 	if got := AddSuiteFailures(failures, run("two", "a", passing)); len(got) != 0 {
 		t.Fatalf("a pass on the same content left the record: %+v", got)
-	}
-}
-
-// A plan that declares its tests has no mapping to weigh a decision against.
-func TestDeclaredPlanOwesNothing(t *testing.T) {
-	f, _ := owedFixture(t)
-	legacy := Contract{}
-	if _, err := NewOwedSuite(legacy, f.policy, nil, nil, nil, "", "web", "no browser"); err == nil || !strings.Contains(err.Error(), "declares its tests") {
-		t.Fatalf("a declared plan owes a suite: %v", err)
-	}
-	var missing *MissingSuitesError
-	if _, err := legacy.WithOwed(f.policy, []MissingSuite{{Suite: "web", Err: errors.New("down")}}, []OwedSuite{{Suite: "web"}}); !errors.As(err, &missing) {
-		t.Fatalf("a declared plan's run left a suite out: %v", err)
 	}
 }
 

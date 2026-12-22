@@ -57,7 +57,7 @@ func newLightChange(t *testing.T, policy string) lightChange {
 	return lightChange{f, commit}
 }
 
-// build delivers the change's one criterion test-first, taking no receipt.
+// build delivers the change's one criterion test-first and commits it.
 func (c lightChange) build() {
 	c.t.Helper()
 	qualityCLIFile(c.t, c.root, "value_test.go", lightFailingTests)
@@ -270,6 +270,8 @@ func TestLightChangeUpgradesWithoutRewritingItsCode(t *testing.T) {
 	c := newLightChange(t, issueTaskPolicy)
 	qualityCommand(t, "state", "transition", "light-ready")
 	c.build()
+	built := deliveryGit(t, c.root, "rev-parse", "HEAD")
+	rejectDeliveryCommand(t, "a light change has no tasks to record", "task", "done", "1")
 	rejectDeliveryCommand(t, "a light change has no confirmed spec to plan from", "amend", "tasks", "--reason", "two tasks", "--dry-run")
 	// The spec may already hold what broke the condition: a sixth criterion
 	// stops the build, not the way out.
@@ -300,19 +302,14 @@ func TestLightChangeUpgradesWithoutRewritingItsCode(t *testing.T) {
 	if s := c.load(); s.Light() || s.DesignTrack != flow.TrackBounded || len(s.Tracker.Issues) != 3 {
 		t.Fatalf("the upgraded change should be bounded with its Issues: %+v", s)
 	}
-	rejectDeliveryCommand(t, "tdd-evidence-present", "state", "transition", "build-complete")
+	rejectDeliveryCommand(t, "Task 1 has no recorded commit", "state", "transition", "build-complete")
 
 	// Task 1 was written while the change was light.
-	check := issueRunArgs(1, "check", "TestValue")
-	check[len(check)-1] = "delivered while the change was light"
-	qualityCommand(t, check...)
+	qualityCommand(t, "task", "done", "1", "--commit", built)
 	tests := strings.TrimSuffix(lightFailingTests, "\n")
 	qualityCLIFile(t, c.root, "value_test.go", tests+"\nfunc TestExisting(t *testing.T) { if Twice()!=4 { t.Fatal(\"Twice must equal four\") } }\n")
-	qualityCLIFile(t, c.root, "twice.go", "package fixture\nfunc Twice() int { return 0 }\n")
-	qualityCommand(t, issueRunArgs(2, "red", "TestExisting")...)
 	qualityCLIFile(t, c.root, "twice.go", "package fixture\nfunc Twice() int { return 2*Value() }\n")
-	qualityCommand(t, issueRunArgs(2, "green", "TestExisting")...)
-	qualityCLIFile(t, c.root, ".mulix/.runtime/"+c.s.Change+"/sdd/issues/progress.md", "# SDD progress — plan: "+c.s.TasksDir+"\n- Task 1: complete\n- Task 2: complete\n")
+	finishTask(t, c.root, 2)
 	qualityCommand(t, "state", "transition", "build-complete")
 }
 

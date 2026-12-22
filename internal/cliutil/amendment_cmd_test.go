@@ -1,7 +1,6 @@
 package cliutil
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +28,7 @@ func confirmAmendment(t *testing.T, args ...string) {
 	qualityCommand(t, append(append([]string{"amend"}, args...), "--expect", token)...)
 }
 
-func TestTaskAmendmentKeepsUnaffectedReceiptAndRejectsTaskSetEdits(t *testing.T) {
+func TestTaskAmendmentKeepsUnaffectedCommitAndRejectsTaskSetEdits(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
@@ -38,22 +37,19 @@ func TestTaskAmendmentKeepsUnaffectedReceiptAndRejectsTaskSetEdits(t *testing.T)
 	qualityCLIFile(t, root, s.DesignPath, "# Approved design\nKeep the interface unchanged.\n")
 	saveStateForTest(t, root, s)
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	issueTaskEvidence(t, root)
-	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-	first := mustTaskReceipt(t, 1)
-	oldSecond := mustTaskReceipt(t, 2)
-	ledger := ".mulix/.runtime/issue/sdd/issues/progress.md"
-	entries := fmt.Sprintf("# SDD progress — plan: %s\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n", s.TasksDir, first, oldSecond)
-	qualityCLIFile(t, root, ledger, entries)
+	first := buildValue(t, root)
+	finishTask(t, root, 2)
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap+"```mulix-review\nreviewer: test reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, s.ReportPath, approvedReport)
 	recordFixtureReview(t)
 	qualityCommand(t, "verify")
 	qualityCommand(t, "state", "transition", "verify-pass")
-	deliveryGit(t, root, "init", "-q", "-b", "main")
-	deliveryGit(t, root, "commit", "-q", "--allow-empty", "-m", "fixture target")
 	recordDeliveryTarget(t, "local", "main")
 	path := state.PathFor(root, s.Change)
+	verified, err := state.Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
 	oldState := trackerRead(t, path)
 	args := []string{"tasks", "--from-task", "2", "--reason", "task 2 dependency moved; the earlier task is unaffected"}
 	token := amendmentToken(t, args...)
@@ -78,23 +74,17 @@ func TestTaskAmendmentKeepsUnaffectedReceiptAndRejectsTaskSetEdits(t *testing.T)
 	}
 	qualityCLIFile(t, root, second, addTaskNote(body, "Check after the approved Task 1 result."))
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	if id := mustTaskReceipt(t, 1); id != first {
-		t.Fatalf("the unchanged receipt was rewritten: %q != %q", id, first)
+	if got := taskCommits(t, root, s.Change); len(got) != 1 || got[1] != first {
+		t.Fatalf("after the amendment the finished tasks are %v, want only Task 1 by %s", got, first)
 	}
-	rejectTaskReceipt(t, 2, "runner-generated green or check evidence")
-	rejectDeliveryCommand(t, "tdd-evidence-present", "guard", "build-complete")
-	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-	newSecond := mustTaskReceipt(t, 2)
-	if newSecond == oldSecond {
-		t.Fatal("a rerun reused the retired receipt")
-	}
-	qualityCLIFile(t, root, ledger, entries+"- Task 2: complete (receipt "+newSecond+")\n")
+	rejectDeliveryCommand(t, "Task 2 has no recorded commit", "guard", "build-complete")
+	finishTask(t, root, 2)
 	qualityCommand(t, "state", "transition", "build-complete")
 	qualityCommand(t, "verify")
 	rejectDeliveryCommand(t, "review-approval-current", "guard", "verify-pass")
 	recordFixtureReview(t)
 	qualityCommand(t, "state", "transition", "verify-pass")
-	if got := trackerRead(t, path); !strings.Contains(got, oldSecond) || !strings.Contains(got, args[4]) {
-		t.Fatal("state lost the affected attempt or recorded reason")
+	if got := trackerRead(t, path); !strings.Contains(got, verified.FinalRun.ID) || !strings.Contains(got, args[4]) {
+		t.Fatal("state lost the retired final run or the recorded reason")
 	}
 }

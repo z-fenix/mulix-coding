@@ -19,9 +19,9 @@ Details behind `mulix-using`. Read the part you need.
    lets the call run on hook errors and never sends Bash writes. Writers
    without this hook (Bash, MCP and others) rely on your discipline. This is not a filesystem security sandbox.
 2. **Transitions** check recorded evidence: artifact existence, acceptance
-   mappings, approval flags, ledger completion and source-bound runner
-   receipts. Read `.mulix/templates/quality-template.md` when configuring
-   suites or interpreting receipts. Local records do not authenticate human
+   mappings, approval flags, a commit for every task, and a final run bound to
+   the current content. Read `.mulix/templates/quality-template.md` when
+   configuring suites. Local records do not authenticate human
    consent, assertion quality or a writer controlling all files.
 3. **Which mulix runs.** Hooks and shell commands run the first `mulix` on
    the PATH the host captured when the session started (Codex takes it from
@@ -34,8 +34,8 @@ Details behind `mulix-using`. Read the part you need.
 ## Resolve the delivery phase
 
 For the selected delivery change, use `mulix handoff` on resume to find the
-spec, approved design, active plan, owning ledger, and the next local action
-or blocker. It reads existing evidence without selecting a change, running
+spec, approved design, active plan, finished tasks, and the next local action
+or blocker. It reads what is recorded without selecting a change, running
 tests or querying the tracker. Read the referenced inputs before acting.
 For approval flags and tracker details use `mulix state show`; follow the
 current phase and paths rather than conversation history or the project's
@@ -45,7 +45,6 @@ default tracker:
 | --- | --- |
 | `runtime-issues-v2`, `markdown` | Use the pinned `spec_path`, `tasks_dir` and `report_path`. All artifacts are local. |
 | `runtime-issues-v2`, `github` or `gitlab` | Same pinned paths. Publish only through the phase's `mulix tracker publish` dry run and authorized `--expect` command. Once bound, the Issue body is authoritative and its local snapshot is read-only to ordinary writers. |
-| Legacy (empty layout) | Registered before tracker setup. Past tasks, finish on the existing spec, single `tasks_path` plan and report in `docs/`, without tracker commands. Still in specify, design or tasks, no skill writes its spec or plan: ask the human to run `setup-mulix` and register the work again with `mulix new`, carrying the confirmed content over. |
 
 For a remote change, the forward guards require the verified project and
 current spec Issue from `spec-complete`; `tasks-complete` through `archived`

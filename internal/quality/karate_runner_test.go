@@ -2,7 +2,6 @@ package quality
 
 import (
 	"archive/zip"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -164,18 +163,23 @@ func setKarateProcessFixture(t *testing.T, p Project) string {
 	return jar
 }
 
+// oneFeature leaves the change karateA alone, holding what the engine fixture
+// is to do.
+func oneFeature(t *testing.T, p Project, mode string) {
+	t.Helper()
+	for _, rel := range []string{karateB, karateFinal} {
+		if err := os.Remove(filepath.Join(p.Root, filepath.FromSlash(rel))); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	put(t, p.Root, karateA, mode)
+}
+
 func TestRunKarateAcceptsPhysicalScratchDirectoryAlias(t *testing.T) {
 	p := karateFixture(t)
 	setKarateProcessFixture(t, p)
-	put(t, p.Root, karateA, "pass")
-	c, err := LoadContract(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy, err := LoadPolicy(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	oneFeature(t, p, "pass")
+	c := mustLoadQualityContract(t, p).ForFinal([]AcceptanceEntry{provenByKarate})
 	// Reproduce Darwin's /var to /private/var spelling difference on any
 	// native host. Java's -w and the child cwd still denote the same directory.
 	alias := filepath.Join(t.TempDir(), "linked scratch")
@@ -188,7 +192,7 @@ func TestRunKarateAcceptsPhysicalScratchDirectoryAlias(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
-	result, err := Run(t.Context(), p, c, policy, 1, "green", alias)
+	result, err := Run(t.Context(), p, c, alias, RunOptions{})
 	if err != nil || !result.Success {
 		t.Fatalf("physical scratch alias lost the scenario result: %v", err)
 	}
@@ -197,33 +201,28 @@ func TestRunKarateAcceptsPhysicalScratchDirectoryAlias(t *testing.T) {
 func TestRunKarateValidatesStructuredScenarioEvidence(t *testing.T) {
 	p := karateFixture(t)
 	jar := setKarateProcessFixture(t, p)
-	c, err := LoadContract(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy, err := LoadPolicy(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		mode, stage string
-		ok          bool
-	}{{"pass", "green", true}, {"assertion", "red", true}, {"empty", "green", false}, {"dry", "green", false}, {"duplicate", "green", false}, {"configuration", "red", false}, {"unknown", "red", false}, {"truncated", "green", false}, {"overflow", "red", false}} {
-		t.Run(tc.mode, func(t *testing.T) {
-			put(t, p.Root, karateA, tc.mode)
-			receipt, err := Run(context.Background(), p, c, policy, 1, tc.stage, t.TempDir())
-			if (err == nil) != tc.ok || receipt.Success != tc.ok {
-				t.Fatalf("%s %s: success=%t error=%v", tc.mode, tc.stage, receipt.Success, err)
+	for mode, want := range map[string]string{
+		"pass": "", "assertion": "suite karate failed", "unknown": "suite karate failed",
+		"empty": "karate:", "dry": "karate:", "duplicate": "duplicate Karate scenario", "configuration": "karate:", "truncated": "karate:", "overflow": "exceeds",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			oneFeature(t, p, mode)
+			r, err := finalRun(t, p, RunOptions{}, provenByKarate)
+			if want != "" {
+				requireRunError(t, r, err, want)
+				return
 			}
-			if tc.ok && (len(receipt.Suites) != 1 || len(receipt.Suites[0].Tests) != 1 || receipt.Suites[0].Tests[0].Name != karateA+"#保存成功") {
-				t.Fatalf("a non-owned or helper scenario entered the task receipt: %+v", receipt.Suites)
+			if err != nil || !r.Success || len(r.Suites) != 1 || len(r.Suites[0].Tests) != 1 || r.Suites[0].Tests[0].Name != provenByKarate.Test {
+				t.Fatalf("a helper scenario entered the results, or the feature did not run: %v %+v", err, r.Suites)
 			}
 		})
 	}
 	if err := os.WriteFile(jar, []byte("substituted"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := Run(context.Background(), p, c, policy, 1, "green", t.TempDir()); err == nil || r.Success {
-		t.Fatal("different artifact produced a passing receipt")
+	if r, err := finalRun(t, p, RunOptions{}, provenByKarate); err == nil || r.Success {
+		t.Fatal("different artifact produced a passing run")
 	}
 }
+
+var provenByKarate = AcceptanceEntry{Criterion: "AC-001", Suite: "karate", Test: karateA + "#保存成功"}

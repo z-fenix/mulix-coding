@@ -35,7 +35,7 @@ var issueFilename = regexp.MustCompile(`^([0-9]{2,})-[A-Za-z0-9]+(?:[-_][A-Za-z0
 // callers never receive a partial set or documents from another change. A
 // single-task plan's one document is the spec, numbered 1.
 func ReadTaskDocuments(p Project) ([]TaskDocument, error) {
-	docs, _, err := readNativeContract(p)
+	docs, _, err := readContract(p)
 	return docs, err
 }
 
@@ -52,7 +52,7 @@ func readTaskSnapshotInputs(p Project, allowReserved bool) ([]TaskDocument, erro
 		return nil, fmt.Errorf("invalid native change identity %q", p.Change)
 	}
 	want := layout.ChangeRuntimePath(p.Change, layout.RuntimeIssuesDir)
-	if p.TasksDir != want || p.TasksPath != "" {
+	if p.TasksDir != want {
 		return nil, fmt.Errorf("task directory must be the change's own %s", want)
 	}
 	// ControlPath expects a file as the final component. Probe the directory
@@ -132,7 +132,7 @@ func readTaskSnapshotInputs(p Project, allowReserved bool) ([]TaskDocument, erro
 	return docs, nil
 }
 
-func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
+func readContract(p Project) ([]TaskDocument, Contract, error) {
 	var c Contract
 	docs, err := ReadTaskSnapshotInputs(p)
 	if err != nil {
@@ -145,7 +145,6 @@ func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
 	if err != nil {
 		return nil, c, err
 	}
-	c.light = p.Light
 	c.Criteria, err = validateSpecFor(p, spec)
 	if err != nil {
 		return nil, c, err
@@ -154,33 +153,32 @@ func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
 	for _, a := range c.Criteria {
 		texts[a.ID] = a.Expected
 	}
-	numbers := make([]int, 0, len(docs))
 	plan := docs
 	if p.SingleTask {
 		// One task delivers every criterion and the spec is its card (ADR
 		// 0010); the contract's inputs stay the spec and the policy.
 		title, _, _, _ := SplitTitle(string(spec))
 		plan = []TaskDocument{{Number: 1, Path: p.SpecPath, Markdown: spec, Title: title}}
-		c.Tasks, numbers = []Task{{Number: 1}}, []int{1}
+		c.Tasks = []int{1}
 	} else {
 		cards := make([]taskCard, 0, len(docs))
-		for _, d := range docs {
+		for i, d := range docs {
 			card, err := parseTaskCard(d.Markdown, texts)
 			if err != nil {
 				return nil, c, fmt.Errorf("%s: %w", d.Path, err)
 			}
+			if p.TaskSet == nil && d.Number != i+1 {
+				return nil, c, fmt.Errorf("task documents must be numbered 1..n in order")
+			}
 			cards = append(cards, card)
-			// Tasks declare no tests (ADR 0009): their runs register them.
-			c.Tasks = append(c.Tasks, Task{Number: d.Number})
-			numbers = append(numbers, d.Number)
+			c.Tasks = append(c.Tasks, d.Number)
+		}
+		if err := p.TaskSet.CheckOrder(c.Tasks); err != nil {
+			return nil, c, err
 		}
 		if err := linkTaskCards(docs, cards, c.Criteria); err != nil {
 			return nil, c, err
 		}
-	}
-	c, err = validateContract(p, c, numbers)
-	if err != nil {
-		return nil, c, err
 	}
 	policyFiles, err := readPolicyFiles(p.Root)
 	if err != nil {
@@ -190,9 +188,6 @@ func readNativeContract(p Project) ([]TaskDocument, Contract, error) {
 	if err != nil {
 		return nil, c, err
 	}
-	if err := validateMapping(c, policy, true); err != nil {
-		return nil, c, err
-	}
-	c.native = versionNativeContract(p, spec, docs, policyFiles, policy)
+	c.version = versionContract(p, spec, docs, policyFiles, policy)
 	return plan, c, nil
 }

@@ -5,7 +5,7 @@ guard-check gating, `PreToolUse` write hooks, and bundled skills for **Claude
 Code** and **Codex**:
 
 - **Phase state machine and guards** — explicit phase transitions backed by
-  guards and CLI-recorded test/review receipts, plus `PreToolUse` hooks that
+  guards, recorded commits and final runs, plus `PreToolUse` hooks that
   block out-of-phase `Write`/`Edit` (Claude Code) and `apply_patch` (Codex)
   calls.
 - **Templates, constitution, and presets** — project-owned constitution,
@@ -26,8 +26,8 @@ Start with [`mulix-using`](assets/skills/mulix-using/SKILL.md). It routes each
 request: a discussion stays read-only; an authorized exploration (spike) uses
 `prototype` and `research` in private scratch, never a repository branch; and
 delivery registers or resumes a change. When you decide to ship a spike,
-register a delivery change: reuse prototype source only after a behavioral
-RED on the delivery baseline. A prototype's passing tests and approvals do
+register a delivery change: reuse prototype source only after a test failed
+without it on the delivery baseline. A prototype's passing tests and approvals do
 not carry over.
 
 ### Workflow
@@ -44,8 +44,8 @@ specify → [design] → tasks → build → verify → archive
 | specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open, then writes once with no separate shared-understanding check; the agent decides the classification and other bookkeeping itself and lists them under Assumptions; one confirmation of the written spec, which also authorizes remote publication | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | design  | architectural only: `grilling` with `codebase-design`, approve the exact written design | design under runtime `specs/` |
 | tasks   | vertical slices with `Blocked by`, seams and module-level interfaces; a bounded change one task delivers writes no card (`tasks-complete --single-task`: the spec is Task 1 and its Issue the ticket); a bounded local plan self-reviews; others confirm once, which also authorizes publishing the Issues and their links and can authorize the task commits (an autonomous change already has it) | per-task Markdown in `tasks_dir`, none for a single task |
-| build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd`, RED and GREEN through `mulix test run`, one ledger line, a commit; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it; the documents the change affects are updated before it leaves build | code, tests and the `sdd/issues/` ledger |
-| verify  | acceptance mapping, then one `two-axis-review` (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when a re-review blocks again | `report_path` and current verification receipt |
+| build   | one fresh context per task (a subagent for an architectural change, the build session for a bounded one, or `parallel` worktrees when you ask): `tdd` with the project's own test commands, then a commit that `mulix task done` records; one authorization covers the task commits, asked here only if neither the task confirmation nor autonomy gave it; the documents the change affects are updated before it leaves build | code, tests and one recorded commit per task |
+| verify  | acceptance mapping, then one `two-axis-review` (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when a re-review blocks again | `report_path` and the current final run |
 | archive | one question, push and open a PR (local Markdown: merge, PR or keep), with a `pr` body and its `Closes` lines; prove the merge, pass each owed suite after it, then close every bound Issue with one authorization, or none for an autonomous change | Git or PR/MR integration evidence |
 
 A **bounded** change (no change to a public interface, permission boundary,
@@ -57,7 +57,7 @@ A **light** change is a bounded one that one task delivers under at most five
 acceptance criteria ([ADR 0016](docs/adr/0016-light-changes.md)). Its short
 spec (problem, acceptance criteria, testing decisions, assumptions) leaves by
 `light-ready` straight for build, with no confirmation unless a product question
-is open. It publishes no Issue and takes no task receipts; verify maps the
+is open. It publishes no Issue and records no tasks; verify maps the
 criteria, reviews once on both axes and runs every suite once. In an autonomous
 project it waits for you twice: to push and open the PR, which lists the
 criteria and their results, and to merge it. A change that outgrows the class
@@ -77,7 +77,7 @@ On a GitHub or GitLab tracker, setup turns **autonomy** on unless you pass
 change still asks you to confirm its spec, its task breakdown and any revised
 Issue body (a light change has none of these), but then the agent publishes,
 synchronizes and closes its Issues and commits each task locally without
-asking again. Pushing, opening a PR and merging always need you; receipts,
+asking again. Pushing, opening a PR and merging always need you; final runs,
 gate snapshots and integration evidence are unchanged. `mulix state show`
 reports `autonomous:`.
 
@@ -91,26 +91,21 @@ numbered task), and `report.md`. Markdown is local-only. GitHub/GitLab use
 these paths for drafts, then retain snapshots of the bound authoritative Issue
 bodies. Changing the project default affects future changes only.
 
-The runtime directory also holds `state.yaml`, design docs in `specs/`,
-authored Karate sources in `tests/` and execution records in `sdd/issues/`.
-A task's first `mulix test run` binds that
-workspace to the plan and writes its ledger, `progress.md`, with the plan as
-its first line; the workspace ignores itself in Git. Build appends one
-`- Task N: complete` line per closed task, with any rulings under it. New changes start with an empty
+The runtime directory also holds `state.yaml`, design docs in `specs/`
+and authored Karate sources in `tests/`. Progress is Git's: a finished task is the
+commit that `mulix task done` recorded in `state.yaml`. New changes start with an empty
 `tests/`; it holds only authored Karate `.feature` entries and helpers.
 The spec, task cards, report, `tests/` and `specs/` are the change's record:
 archive commits them with the change, so they stay on the main branch after
-the merge. `state.yaml` and the `sdd/` ledger stay local; setup ignores
-`state.yaml` in `.mulix/.runtime/.gitignore`.
+the merge. `state.yaml` stays local; setup ignores it in `.mulix/.runtime/.gitignore`.
 Visual companions, diagnostics, ad-hoc RED/rerun logs, verification tooling,
 migration manifests and build binaries go in private context-scoped system
-scratch. Put necessary command/output summaries in the ledger or report.
+scratch. Put necessary command/output summaries in the report.
 
 Projects that opt into Karate use the `karate-jsonl` suite described in the
-[quality policy template](assets/templates/quality-template.md). Task runs
-select only their owned feature entries; `mulix verify` runs every task and
-final-only entry plus the other mandatory suites. A task's receipt lives in
-state; its ledger line is `- Task N: complete`. Supply the pinned
+[quality policy template](assets/templates/quality-template.md). `mulix
+verify` runs every feature entry of the change plus the other mandatory suites;
+the template shows how to run one while building. Supply the pinned
 RC1 JAR separately; setup and `mulix update` do not install Java or a JAR.
 
 Changes use a local-calendar-date ID, for example
@@ -118,8 +113,8 @@ Changes use a local-calendar-date ID, for example
 
 Two mechanisms provide workflow control from that state:
 
-1. **Guards** check the defined artifacts, local approval flags, the owning
-   ledger and actual execution receipts. `state transition` runs them, after
+1. **Guards** check the defined artifacts, local approval flags, the
+   commit of every task and the actual final run. `state transition` runs them, after
    a separate remote-sync check that recovery `--force` cannot override; the
    remote tracker is read only there. `mulix guard` is a read-only diagnosis.
    Final verification runs every mandatory suite and binds the reviewed report.
@@ -132,7 +127,7 @@ Two mechanisms provide workflow control from that state:
    `docs/agents/domain.md`; without a valid registration it permits nothing extra. The check does not apply to
    other writers; use the confirmed `tracker apply` path, not another writer.
    Transient output is scoped to the resolved scratch directory:
-   `brainstorm/` in design, and `verification/`, `migrations/` or `sdd/` in
+   `brainstorm/` in design, and `verification/` or `migrations/` in
    build/verify. `state.yaml` is CLI-owned.
 
 ### Enforcement boundary — not a security sandbox
@@ -152,12 +147,12 @@ trust the project and approve the hook in `/hooks`, and lets the call through on
 until then agents follow phase discipline while CLI transitions run guards.
 
 `flow.Table.GuardRefs` is the single source of readiness checks. Guards consume
-CLI-generated execution receipts rather than handwritten pass claims. They do
+the final run the CLI recorded rather than handwritten pass claims. They do
 not authenticate reviewer consent or prove assertions match product intent.
 Additional project gates come from the project's constitution.
 `state transition --force --reason "recovery explanation"` records readiness
 bypasses, never makes an illegal phase/event legal and never creates test
-qualification. Neither hook nor local receipts authenticate a writer controlling
+qualification. Neither hook nor local records authenticate a writer controlling
 the filesystem; this is not cryptographic attestation.
 
 ### Which mulix the host runs
@@ -418,7 +413,7 @@ ordinary readiness for a legal transition, recording failed checks, the
 reason and time. It cannot bypass tracker sync or an amendment constraint,
 and is not available for `archive-feedback` or `archived`.
 `state show` reports the override count.
-Receipts, integration records, and override records are not settable through
+Task commits, final runs, integration records, and override records are not settable through
 `state set`.
 
 Settable fields: `design_track` (`bounded|architectural`, only upward; the
@@ -428,8 +423,8 @@ Settable fields: `design_track` (`bounded|architectural`, only upward; the
 default the track picks inline or subagent-driven, and only your request for
 `parallel` changes it), `archive_confirmation`
 (a local merge's archive choice), `spec_approved` (in specify) and
-`commit_authorized` (in tasks or build). `spec_path`, `tasks_path` and
-`report_path` are pinned by `mulix new`.
+`commit_authorized` (in tasks or build). The artifact paths
+are pinned by `mulix new`.
 
 `mulix hook` is the `PreToolUse` entry point Claude Code and Codex invoke; you
 won't normally run it by hand.
@@ -437,18 +432,18 @@ won't normally run it by hand.
 ## Resume without repeating verified work
 
 `mulix handoff` uses the session's effective change. It shows the spec,
-design, plan and owning ledger, then the first unfinished task in approved
-order during Build. The ledger alone is not evidence: closure must agree
-with the qualifying task receipt. A task with an unrecorded current receipt
-is closed in the ledger without re-running it. Before a build's first task
-run there is no ledger yet; handoff starts at Task 1. `--change ID`
+design and plan, then during Build every task in approved order: finished, with
+the commit that finished it, ready to start, or blocked and by what. It also
+lists a blocked review's findings. A finished task whose commit the branch no
+longer contains, after a rebase for example, is reported as `inspect`: record
+the commit that holds its work with `mulix task done N --commit REV`. `--change ID`
 inspects a different change without selecting it; `--json` gives the same
 local view in a machine-readable form.
 
 A task's `## Blocked by` section names its blocking tasks by their
 exact titles, or reads `None (can start immediately)`; `tasks-complete`
 refuses a title that is not an active task's.
-The `ready:` line lists every task whose blockers have verified completion:
+The `ready:` line lists every task whose blockers are finished:
 the frontier the `parallel` executor dispatches from, after it checks that
 the tasks share no files, fixtures or services. Neither the view nor
 its `ready` status runs tests, approves work, verifies remote snapshots, or
@@ -472,18 +467,16 @@ Choose the earliest affected phase: `specify` for requirements or acceptance;
 `design` for a revised approach; `tasks` for task breakdown or dependencies. Implementation-only work
 continues to use `archive-feedback` or `verify-fail` where appropriate. The
 amendment keeps the change ID, integration target and published Issue identities.
-It records the reason and retired evidence without editing a spec, task or
+It records the reason and the replaced final run without editing a spec, task or
 Issue or running any tests. A normal amendment keeps the active task set.
 Use the original Issue, separate edit authorization, and a confirmed snapshot
 sync for remote revisions. Unreachable or drifted
 Issue inputs block progression. A request that merges after a
 return to Build still prevents amending the already integrated change.
 
-By default every task needs evidence again. For a dependency-ordered
-plan, `--from-task N` preserves an earlier prefix only when the human confirms
-its dependencies are unaffected and the evidence still matches the same spec,
-prefix, definitions of the suites it ran, and mapped tests. The original receipts keep their original
-run versions.
+By default every task is open again. For a dependency-ordered plan,
+`--from-task N` keeps the tasks before it finished, with their commits; use it
+only when the human confirms their dependencies are unaffected.
 
 ### Add, replace, withdraw or reorder tasks
 
@@ -503,11 +496,10 @@ in the reason. IDs are never recycled. If earlier inputs need revision too,
 finish those approvals first, then preview the structural amendment in Tasks.
 
 Read `task_order` in `mulix state show`. Use stable IDs in file names,
-headings, mappings, `--task N`, `task-N` Issue selectors, and the execution
-ledger. Surviving tasks keep their file paths, leaving retired documents
-and bindings as history. Prior evidence can stay eligible only for an unchanged
-prefix with confirmed dependencies; `--from-task N` can invalidate it
-earlier. Retired tasks and their receipts never qualify new ones.
+`mulix task done N` and `task-N` Issue selectors. Surviving tasks keep their file paths, leaving retired documents
+and bindings as history. Tasks stay finished only in an unchanged prefix with
+confirmed dependencies; `--from-task N` can reopen it earlier. A retired task
+and its commit never finish a new one.
 
 For a remote tracker, the amendment makes no remote edits or closures.
 Publish only the new drafts through the usual separately authorized preview
@@ -621,19 +613,6 @@ is still owed. The full backstop below pays for a suite that also declares
 `impact`. The decision ends when the suite runs, when its definition or
 preflight changes, or with an amendment.
 
-A task run (`mulix test run`) executes only the suites that hold the tests it
-names. In each non-Karate suite it sets `MULIX_TESTS` to the identities named
-there, one per line, exactly as the suite reports them. A suite command that
-reads the variable can run only those tests, for example:
-
-- Surefire: `-Dtest=Class#method` per identity;
-- Vitest: a test-name filter;
-- `go test`: the packages and `-run '^(TestA|TestB)$'`.
-
-A command that ignores the variable still runs whole, and the run names the
-suite and how many tests it ran beyond the named ones. The final `mulix verify`
-never sets it, so a suite runs whole there unless it selects by impact.
-
 A JSON suite may select its tests by the change's impact
 ([ADR 0015](docs/adr/0015-honest-verification-evidence.md)). It then declares
 `impact.paths`, the files it covers, and `quality.yaml` declares `base`, the
@@ -649,7 +628,8 @@ A test that also fails on the target branch need not hold a change up. Prepare a
 worktree of the commit where the change left `base`, then:
 
 ```sh
-# Run the final run's failing tests there, and count how often each fails
+# Run the final run's failing tests there, and count how often each fails.
+# Suites get their names in MULIX_TESTS.
 mulix baseline run --checkout ../base-checkout --repeat 5
 # Record the human's decision about one of them, then verify again
 mulix baseline waive --test legacy:old#Calendar --issue 77 --reason "fails on main since the calendar change"
@@ -657,7 +637,7 @@ mulix verify
 ```
 
 Only a human waives a failure, and only of a test that failed on the base
-commit and is neither mapped to a criterion nor registered by a task. The final
+commit and is not mapped to a criterion. The final
 run passes when waived tests are all that failed; a suite that broke, was killed
 or stopped early still fails. `verify-pass` requires each waiver's Issue to be
 open (a local Markdown change names a project file instead). The report, `mulix
@@ -693,15 +673,14 @@ Archive checks each waiver's Issue is open and keeps the evidence it used in
 state. A failure the change caused is fixed in a new change; archive this one
 once the fix merged and the full backstop passes.
 
-The trade-off: a task's GREEN proves only its named tests. Regressions in the
-rest of a suite surface at the final `mulix verify`, which returns the change
-to build.
+mulix runs no test during build: a regression surfaces at the final
+`mulix verify`, which returns the change to build.
 
 Verification runs its suites once
 ([ADR 0013](docs/adr/0013-verify-named-run-then-review.md),
 [ADR 0017](docs/adr/0017-owed-suites.md)): the report maps each criterion to its
-tests, the two-axis review weighs that mapping, which `mulix handoff` lists with
-the tests no task registered, and after approval `mulix verify` runs every
+tests, the two-axis review opens those tests, as `mulix handoff` lists them, and
+after approval `mulix verify` runs every
 suite, whole or in the scope it reports, and judges each criterion. It holds a
 machine-wide lock first (in the user cache directory, or `MULIX_LOCK_DIR`), so
 only one final run uses a machine at a time; a second one waits and names the
@@ -723,14 +702,11 @@ earlier run on one line.
   (`- [ ] AC-NNN <text>` lines quoting the spec) and `## Blocked by`.
   `tasks-complete` refuses an unknown criterion, a criterion whose text differs
   from the spec, and a criterion no active task delivers. Tasks declare no
-  tests: each `mulix test run` names its tests as `--test suite:file:identity`
-  and the receipt keeps them; a CHECK also gives `--reason`.
+  tests.
 - `report.md` acceptance mapping: before the review, an
   `## Acceptance mapping` section maps each acceptance criterion to tests the
   quality policy's suites run, one ``- AC-001: `suite` `identity` `` line each.
-  A task need not have registered them
-  ([ADR 0015](docs/adr/0015-honest-verification-evidence.md)): the report marks
-  those that none did, for the Spec axis to weigh. `mulix verify` judges each
+  `mulix verify` judges each
   criterion by its mapped tests and fails, listing them, when one has no
   passing mapped test, and when a mapped test is absent or skipped: it then
   names the closest tests the suite has.
@@ -755,17 +731,10 @@ earlier run on one line.
   reviewer identity authentication or authorization to commit, push or merge.
 
 ```sh
-# Build phase, one slice at a time: write a test, then name the tests
-mulix test run --task 1 --stage red --test unit:value_test.go:example.com/m#TestValue
-# Implement without changing the test or approved contract, then:
-mulix test run --task 1 --stage green --test unit:value_test.go:example.com/m#TestValue
-# The next slice's GREEN names its new test and every test the task named before:
-mulix test run --task 1 --stage red --test unit:value_test.go:example.com/m#TestZero
-mulix test run --task 1 --stage green --test unit:value_test.go:example.com/m#TestValue \
-  --test unit:value_test.go:example.com/m#TestZero
-# Close each verified task in the ledger the first run wrote: - Task 1: complete
-# A documentation task, or behavior delivered before the change was
-# registered, uses --stage check --reason; mulix verify lists those tasks.
+# Build phase, per task: test-first with the project's own commands, then commit
+git commit -m "value: return two"
+# Record HEAD, or --commit REV, as the commit that finished the task
+mulix task done 1
 mulix state transition build-complete
 # Map each AC to its tests in report_path and let handoff list the mapping,
 # then obtain one whole-change review, write its verdict and bind it to the
@@ -777,22 +746,16 @@ mulix state transition verify-pass
 # Archive asks once to push and open the PR; the merge is the human's.
 ```
 
-A task records one RED→GREEN per slice ([ADR 0011](docs/adr/0011-slice-evidence.md)).
-A successful RED means the runner observed every named test fail; a test that
-passes before the implementation tests existing behavior. A GREEN names every
-test of its RED and of the task's previous GREEN, and is refused once the RED's
-test files change. The task closes on its latest GREEN. A RED retains the
-subprocess's nonzero exit. Infrastructure failures, empty suites,
-all-skipped/missing mapped tests, malformed streams and false PASS text fail
-closed. Incomplete/failed retries supersede old successes. Corrective
-`verify-fail` and new `build-complete` cycles invalidate earlier final verification
-without erasing task provenance. Receipts in `state.yaml`
-bind physical project, change, spec/plan, test files and source; a
-task receipt binds the definitions of the suites it ran, so a suite another
-change adds leaves it valid, and the final run binds the whole policy
-([ADR 0012](docs/adr/0012-suite-bound-receipts.md)). When a suite a task ran
-changes, take only its GREEN again: the RED stands while the task's test files
-are unchanged, and `mulix handoff` lists those tasks.
+`build-complete` needs a recorded commit for every task of the plan, and each
+must be in the history of the change's branch. mulix does not check that a test
+failed before its implementation: the review's Spec axis opens every mapped test
+instead ([ADR 0018](docs/adr/0018-one-flow-on-matts-skills.md)). Infrastructure
+failures, empty suites, all-skipped/missing mapped tests, malformed streams and
+false PASS text fail the final run closed. Incomplete/failed retries supersede
+old successes. Corrective `verify-fail` and new `build-complete` cycles
+invalidate the earlier final run and leave the finished tasks. The final run in
+`state.yaml` binds physical project, change, spec/plan, test files, source and
+the whole quality policy.
 Full streams live in private system scratch, while reports retain
 summaries and state retains per-test counts/identities and stream digests.
 
@@ -819,8 +782,7 @@ decisions); `light-spec-template.md` is the short spec of a light change;
 how to fill it). The filename's number is the task's identity. For the first plan,
 number from 1 without gaps. After a structural amendment, use the approved
 stable IDs, which may be nonconsecutive and out of numeric order. Record
-`- Task N: complete` in the owning ledger; don't change task Markdown to
-record progress.
+progress with `mulix task done N`, not in the task Markdown.
 
 An architectural change requires an owned written design at approval.
 
@@ -919,8 +881,8 @@ changes; labels, state and comments are not part of the snapshot.
 
 ### Optional Issue close
 
-- **Task:** in active Build, after the real current GREEN/CHECK receipt and
-  its matching ledger entry, run `mulix tracker close task-N --dry-run`.
+- **Task:** in active Build, once `mulix task done N` recorded its commit, run
+  `mulix tracker close task-N --dry-run`.
   With separate explicit authorization, run `mulix tracker close task-N
   --expect TOKEN`.
 - **Spec:** after `archived` succeeds, run `mulix tracker close spec --change

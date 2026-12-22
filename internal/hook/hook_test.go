@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/z-fenix/mulix-coding/internal/flow"
 )
 
@@ -16,11 +14,7 @@ func req(tool, path string) Request {
 
 func TestRuntimeIssueArtifactWritesPerPhase(t *testing.T) {
 	root := t.TempDir()
-	var s flow.State
-	// Decode a future on-disk fixture without depending on new Go symbols.
-	if err := yaml.Unmarshal([]byte("change: example\nartifact_layout: runtime-issues-v2\nspec_path: .mulix/.runtime/example/spec.md\ntasks_dir: .mulix/.runtime/example/issues\nreport_path: .mulix/.runtime/example/report.md\n"), &s); err != nil {
-		t.Fatal(err)
-	}
+	s := flow.New("example", "")
 	cases := []struct {
 		phase flow.Phase
 		path  string
@@ -34,6 +28,8 @@ func TestRuntimeIssueArtifactWritesPerPhase(t *testing.T) {
 		{flow.PhaseVerify, ".mulix/.runtime/example/spec.md", false},
 		{flow.PhaseSpecify, ".mulix/.runtime/other/spec.md", false},
 		{flow.PhaseSpecify, ".mulix/.runtime/example/state.yaml", false},
+		{flow.PhaseSpecify, "docs/specs/example/spec.md", false},
+		{flow.PhaseTasks, ".mulix/.runtime/example/spec.md", false},
 		{flow.PhaseTasks, "docs/changes/example/tasks.md", false},
 		{flow.PhaseArchive, ".mulix/.runtime/example/report.md", false},
 	}
@@ -44,11 +40,6 @@ func TestRuntimeIssueArtifactWritesPerPhase(t *testing.T) {
 				t.Errorf("%s %s %s: got %+v want allow=%t", tool, tc.phase, tc.path, d, tc.allow)
 			}
 		}
-	}
-	legacy := flow.New("legacy", "")
-	legacy.Phase = flow.PhaseTasks
-	if d := Decide(root, legacy, req("Write", "docs/changes/legacy/tasks.md")); !d.Allow {
-		t.Errorf("legacy tasks blocked: %+v", d)
 	}
 }
 
@@ -68,7 +59,6 @@ func TestRuntimeIssueArtifactsRejectSymlinkAliases(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := flow.New("example", "")
-	s.ArtifactLayout = flow.RuntimeIssuesLayout
 	for _, tc := range []struct {
 		phase flow.Phase
 		p     string
@@ -129,38 +119,6 @@ func TestDecide_SpecifyPhaseBlocksSourceWrite(t *testing.T) {
 	}
 }
 
-func TestDecide_SpecifyPhaseAllowsSpecDirWrite(t *testing.T) {
-	s := flow.New("add-login", "")
-	s.Phase = flow.PhaseSpecify
-
-	d := Decide("/repo", s, req("Write", "docs/specs/add-login/notes.md"))
-	if !d.Allow {
-		t.Fatalf("expected write under the spec dir to be allowed, got: %+v", d)
-	}
-}
-
-func TestDecide_TasksPhaseAllowsChangeDirWrite(t *testing.T) {
-	s := flow.New("add-login", "")
-	s.Phase = flow.PhaseTasks
-	s.SpecPath = "docs/specs/add-login/spec.md"
-
-	d := Decide("/repo", s, req("Write", "docs/changes/add-login/tasks.md"))
-	if !d.Allow {
-		t.Fatalf("expected write under the change dir to be allowed, got: %+v", d)
-	}
-}
-
-func TestDecide_TasksPhaseBlocksSpecDirWrite(t *testing.T) {
-	s := flow.New("add-login", "")
-	s.Phase = flow.PhaseTasks
-	s.SpecPath = "docs/specs/add-login/spec.md"
-
-	d := Decide("/repo", s, req("Write", "docs/specs/add-login/spec.md"))
-	if d.Allow {
-		t.Fatal("expected the spec dir to no longer be writable once past specify")
-	}
-}
-
 func TestDecide_BuildPhaseIsUnrestricted(t *testing.T) {
 	s := flow.New("add-login", "")
 	s.Phase = flow.PhaseBuild
@@ -195,7 +153,6 @@ func TestDecide_StateFileNeverDirectlyWritable(t *testing.T) {
 func TestDecide_DesignPhaseWritesOnlyRuntimeDesignDirs(t *testing.T) {
 	s := flow.New("add-login", "")
 	s.Phase = flow.PhaseDesign
-	s.SpecPath = "docs/specs/add-login/spec.md"
 
 	for _, p := range []string{
 		".mulix/.runtime/add-login/specs/2026-01-01-login-design.md",
@@ -207,8 +164,8 @@ func TestDecide_DesignPhaseWritesOnlyRuntimeDesignDirs(t *testing.T) {
 	for _, p := range []string{
 		".mulix/.runtime/add-login/brainstorm/123-456/content/layout.html",
 		".mulix/.runtime/add-login/sdd/tasks/progress.md",
-		"docs/changes/add-login/tasks.md",
-		"docs/specs/add-login/spec.md",
+		".mulix/.runtime/add-login/issues/01-task.md",
+		".mulix/.runtime/add-login/spec.md",
 		"src/main.go",
 	} {
 		if d := Decide("/repo", s, req("Write", p)); d.Allow {
@@ -217,15 +174,15 @@ func TestDecide_DesignPhaseWritesOnlyRuntimeDesignDirs(t *testing.T) {
 	}
 }
 
-func TestDecide_BuildPhaseAllowsSddWorkspaceAndFreezesDesign(t *testing.T) {
+// Build keeps no progress file: finished tasks are commits, and the approved
+// inputs are frozen.
+func TestDecide_BuildPhaseFreezesTheChangesArtifacts(t *testing.T) {
 	s := flow.New("add-login", "")
 	s.Phase = flow.PhaseBuild
-
-	if d := Decide("/repo", s, req("Write", ".mulix/.runtime/add-login/sdd/tasks/task-1-report.md")); !d.Allow {
-		t.Fatalf("expected the sdd workspace to be writable during build, got: %+v", d)
-	}
-	if d := Decide("/repo", s, req("Write", ".mulix/.runtime/add-login/specs/design.md")); d.Allow {
-		t.Fatal("expected the approved design doc to be frozen once build starts")
+	for _, name := range []string{"sdd/issues/progress.md", "specs/design.md", "spec.md", "issues/01-task.md", "report.md"} {
+		if d := Decide("/repo", s, req("Write", ".mulix/.runtime/add-login/"+name)); d.Allow {
+			t.Errorf("%s is writable during build", name)
+		}
 	}
 }
 
@@ -279,24 +236,14 @@ func TestDecide_SharedRuntimeDirIsNotWritable(t *testing.T) {
 	}
 }
 
-func TestDecide_SpecifyPhaseBlocksUnrelatedChangeDir(t *testing.T) {
-	s := flow.New("add-login", "")
-	s.Phase = flow.PhaseSpecify
-
-	d := Decide("/repo", s, req("Write", "docs/specs/other-change/spec.md"))
-	if d.Allow {
-		t.Fatal("expected write under a different change's spec dir to be blocked")
-	}
-}
-
-func TestDecide_PrefixMatchIsSegmentAware(t *testing.T) {
+func TestDecide_AnotherChangesSpecIsNotWritable(t *testing.T) {
 	s := flow.New("1", "")
-	s.Phase = flow.PhaseSpecify // specDir falls back to docs/specs/1
-
-	// docs/specs/1-other must NOT match prefix docs/specs/1.
-	d := Decide("/repo", s, req("Write", "docs/specs/1-other/spec.md"))
-	if d.Allow {
-		t.Fatal("expected segment-aware prefix match to reject docs/specs/1-other for spec dir docs/specs/1")
+	s.Phase = flow.PhaseSpecify
+	// 1-other shares a prefix with 1, but is not it.
+	for _, change := range []string{"1-other", "other"} {
+		if d := Decide("/repo", s, req("Write", ".mulix/.runtime/"+change+"/spec.md")); d.Allow {
+			t.Errorf("change 1 may write the spec of %s", change)
+		}
 	}
 }
 
@@ -305,9 +252,9 @@ func TestDecide_AbsolutePathIsMadeRelativeToRoot(t *testing.T) {
 	s.Phase = flow.PhaseSpecify
 
 	root := t.TempDir()
-	d := Decide(root, s, req("Write", filepath.Join(root, "docs", "specs", "add-login", "notes.md")))
+	d := Decide(root, s, req("Write", filepath.Join(root, ".mulix", ".runtime", "add-login", "spec.md")))
 	if !d.Allow {
-		t.Fatalf("expected absolute path under spec dir to be allowed, got: %+v", d)
+		t.Fatalf("expected the spec's absolute path to be allowed, got: %+v", d)
 	}
 }
 

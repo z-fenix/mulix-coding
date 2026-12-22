@@ -1,7 +1,6 @@
 package quality
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,42 +18,7 @@ const (
 func karateFixture(t *testing.T) Project {
 	t.Helper()
 	p := fixture(t)
-	plan := `# Plan
-` + "```mulix-tests\n" + `tasks:
-  - number: 1
-    kind: code
-  - number: 2
-    kind: verification
-    reason: check the existing endpoint without implementing it
-cases:
-  - id: TC-001
-    criterion: AC-001
-    task: 1
-    point: value preservation
-    given: a public input
-    when: the operation executes
-    then: the original value is preserved
-    suite: karate
-    test: '%s#保存成功'
-    file: '%s'
-  - id: TC-002
-    criterion: AC-001
-    task: 2
-    point: another public input
-    given: an existing result
-    when: the result is fetched
-    then: the same result is returned
-    suite: karate
-    test: '%s#second'
-    file: '%s'
-verify_cases:
-  - id: TC-003
-    criterion: AC-001
-    suite: karate
-    test: '%s#joined'
-    file: '%s'
-` + "```\n\n## Task 1: Implement\n\n## Task 2: Check\n"
-	put(t, p.Root, p.TasksPath, fmt.Sprintf(plan, karateA, karateA, karateB, karateB, karateFinal, karateFinal))
+	putNativeValueCheck(t, p, 2, "second-value", "second")
 	put(t, p.Root, PolicyPath, "schema: mulix.quality.v1\nsuites:\n  - id: karate\n    format: karate-jsonl\n    karate:\n      version: 2.1.5.RC1\n      sha256: "+strings.Repeat("a", 64)+"\n")
 	for _, rel := range []string{karateA, karateB, karateFinal, karateHelper} {
 		put(t, p.Root, rel, "fixture\n")
@@ -62,105 +26,69 @@ verify_cases:
 	return p
 }
 
-func TestKarateFinalScopeDoesNotConsumeRetiredTaskEntries(t *testing.T) {
+func TestKarateRunsEveryActiveFeature(t *testing.T) {
 	p := karateFixture(t)
-	c, err := LoadContract(p)
-	if err != nil {
-		t.Fatal(err)
+	suite := mustLoadQualityContract(t, p).Policy().Suites[0]
+	in, err := karateInputs(p, suite)
+	if err != nil || !slices.Equal(in.Features, []string{karateFinal, karateA, karateB}) || !slices.Equal(in.Helpers, []string{karateHelper}) {
+		t.Fatalf("scope: %+v %v", in, err)
 	}
-	policy, err := LoadPolicy(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.TaskSet = &TaskSet{Order: []int{2}, Retired: []TaskInput{{Number: 1, ArtifactInput: ArtifactInput{Path: p.TasksPath}}}}
-	c.Tasks, c.Cases = c.Tasks[1:], c.Cases[1:]
-	in, err := karateInputs(p, c, policy.Suites[0], 0)
+	// A retired task's feature stays on disk and out of the run.
+	p.TaskSet = &TaskSet{Order: []int{2}, Retired: []TaskInput{{Number: 1}}}
+	in, err = karateInputs(p, suite)
 	if err != nil || !slices.Equal(in.Features, []string{karateFinal, karateB}) {
-		t.Fatalf("retired feature changed the active and final scope: %+v %v", in, err)
+		t.Fatalf("retired feature changed the scope: %+v %v", in, err)
 	}
 	put(t, p.Root, ".mulix/.runtime/001-x/tests/features/task-3/unapproved.feature", "fixture\n")
-	if _, err := karateInputs(p, c, policy.Suites[0], 0); err == nil {
-		t.Fatal("unapproved task files cannot silently enter the final suite")
+	if _, err := karateInputs(p, suite); err == nil {
+		t.Fatal("unapproved task files cannot silently enter the suite")
 	}
 }
 
-func TestKarateContractScopesByTaskAndFinal(t *testing.T) {
+func TestKarateFingerprintSeparatesTestsFromSource(t *testing.T) {
 	p := karateFixture(t)
-	c, err := LoadContract(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pol, err := LoadPolicy(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ValidateMapping(c, pol); err != nil {
-		t.Fatal(err)
-	}
-	if got := c.SelectedCases(1); len(got) != 1 || got[0].File != karateA {
-		t.Fatalf("task selection includes unrelated cases: %+v", got)
-	}
-	if got := c.SelectedCases(0); len(got) != 3 || got[2].File != karateFinal {
-		t.Fatalf("final-only case missing: %+v", got)
-	}
-}
-
-func TestKarateFingerprintsKeepTaskInputsSeparate(t *testing.T) {
-	p := karateFixture(t)
-	c, err := LoadContract(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot := func(task int) Snapshot {
+	c := mustLoadQualityContract(t, p)
+	snapshot := func() Snapshot {
 		t.Helper()
-		s, err := Fingerprint(p, c, task)
+		s, err := Fingerprint(p, c)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return s
 	}
-	oldTask, oldFinal := snapshot(1), snapshot(0)
-	put(t, p.Root, karateB, "task 2 changed\n")
-	put(t, p.Root, karateFinal, "final changed\n")
-	if snapshot(1) != oldTask || snapshot(0).Tests == oldFinal.Tests {
-		t.Fatal("task scope changed or final scope failed to bind current tests")
-	}
-	put(t, p.Root, karateHelper, "shared code changed\n")
-	if after := snapshot(1); after.Tests == oldTask.Tests || after.Source != oldTask.Source {
-		t.Fatal("helper change was not bound separately from implementation")
+	before := snapshot()
+	for _, rel := range []string{karateA, karateFinal, karateHelper} {
+		editQualityInput(t, p, rel, func(text string) string { return text + "changed\n" })
+		after := snapshot()
+		if after.Tests == before.Tests || after.KarateSources == before.KarateSources || after.Source != before.Source {
+			t.Fatalf("%s is not bound separately from the implementation", rel)
+		}
+		before = after
 	}
 }
 
-func TestKarateContractRejectsInvalidOwnership(t *testing.T) {
-	for name, repl := range map[string]string{
-		"other change":         ".mulix/.runtime/other/tests/features/task-1/case.feature",
-		"another task":         karateB,
-		"final entry":          karateFinal,
-		"other runtime output": ".mulix/.runtime/001-x/sdd/error.feature",
-		"helper feature":       ".mulix/.runtime/001-x/tests/helpers/data.feature",
+func TestKarateInputsRejectFilesOutsideTheirGroups(t *testing.T) {
+	const tests = ".mulix/.runtime/001-x/tests/"
+	for name, rel := range map[string]string{
+		"feature without a group": tests + "features/case.feature",
+		"unknown group":           tests + "features/task-01/case.feature",
+		"other output":            tests + "features/task-1/error.log",
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := karateFixture(t)
-			plan, err := ReadProjectFile(p.Root, p.TasksPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			put(t, p.Root, p.TasksPath, strings.ReplaceAll(string(plan), karateA, repl))
-			if _, err := LoadContract(p); err == nil {
-				t.Fatalf("accepted a task case outside its ownership: %s", repl)
+			put(t, p.Root, rel, "fixture\n")
+			if _, err := karateInputs(p, mustLoadQualityContract(t, p).Policy().Suites[0]); err == nil || !strings.Contains(err.Error(), rel) {
+				t.Fatalf("accepted %s: %v", rel, err)
 			}
 		})
 	}
 }
 
-func TestIssueTaskDocumentsAndKarateScopes(t *testing.T) {
+func TestTaskDocumentsAreReadInNumberOrder(t *testing.T) {
 	p := Project{Root: t.TempDir(), Change: "001-x", SpecPath: ".mulix/.runtime/001-x/spec.md", TasksDir: ".mulix/.runtime/001-x/issues"}
-	spec := strings.Replace(nativeSpecFixture, "returned unchanged.\n", "returned unchanged.\n- **AC-002** (US 1) The persisted value can still be retrieved.\n", 1)
+	spec := strings.Replace(specFixture, "returned unchanged.\n", "returned unchanged.\n- **AC-002** (US 1) The persisted value can still be retrieved.\n", 1)
 	put(t, p.Root, p.SpecPath, spec)
 	put(t, p.Root, PolicyPath, "schema: mulix.quality.v1\nsuites:\n  - id: karate\n    format: karate-jsonl\n    karate:\n      version: 2.1.5.RC1\n      sha256: "+strings.Repeat("a", 64)+"\n")
-	for _, rel := range []string{karateA, karateB, karateFinal, karateHelper} {
-		put(t, p.Root, rel, "fixture\n")
-	}
 	file1, file2 := p.TasksDir+"/01-value.md", p.TasksDir+"/002-read.md"
 	body1 := taskCardFixture("value: a saved value is kept", "- [ ] AC-001 The requested value is returned unchanged.\n")
 	body2 := taskCardFixture("value: a saved value reads back", "- [ ] AC-002 The persisted value can still be retrieved.\n", "value: a saved value is kept")
@@ -173,33 +101,6 @@ func TestIssueTaskDocumentsAndKarateScopes(t *testing.T) {
 	}
 	if len(docs) != 2 || docs[0].Number != 1 || docs[0].Path != file1 || string(docs[0].Markdown) != body1 || docs[1].Number != 2 || docs[1].Path != file2 || string(docs[1].Markdown) != body2 {
 		t.Fatalf("expected complete task documents in numeric, not lexical, order: %+v", docs)
-	}
-	c, err := LoadContract(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy, err := LoadPolicy(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(c.SelectedCases(0)) != 0 {
-		t.Fatalf("native task documents declared cases: %+v", c.SelectedCases(0))
-	}
-	scenario := map[int]TestRef{1: {Suite: "karate", File: karateA, Test: karateA + "#保存成功"}, 2: {Suite: "karate", File: karateB, Test: karateB + "#second"}}
-	for n, want := range map[int][]string{1: {karateA}, 2: {karateB}, 0: {karateFinal, karateA, karateB}} {
-		run := c
-		if n != 0 {
-			if run, err = c.ForRun(p, n, "red", []TestRef{scenario[n]}, ""); err != nil {
-				t.Fatal(err)
-			}
-		}
-		sel, err := karateInputs(p, run, policy.Suites[0], n)
-		if err != nil || !slices.Equal(sel.Features, want) || !slices.Equal(sel.Helpers, []string{karateHelper}) {
-			t.Fatalf("task %d scope: %+v %v", n, sel, err)
-		}
-	}
-	if _, err := c.ForRun(p, 1, "red", []TestRef{scenario[2]}, ""); err == nil {
-		t.Fatal("task 1 ran another task's Karate feature")
 	}
 
 	t.Run("another change directory", func(t *testing.T) {

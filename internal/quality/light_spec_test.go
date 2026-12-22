@@ -51,7 +51,7 @@ func TestLightSpecHasItsOwnShape(t *testing.T) {
 		{"user story", strings.Replace(lightSpecFixture, "- **AC-001** ", "- **AC-001** (US 1) ", 1), "without a user story"},
 		{"missing section", strings.Replace(lightSpecFixture, "## Problem Statement\n", "", 1), "a light change's spec sections must be, in order: Problem Statement, Acceptance criteria, Testing Decisions, Assumptions; found:"},
 		{"duplicate", strings.Replace(lightSpecFixture, "AC-002", "AC-001", 1), "duplicate acceptance criterion AC-001"},
-		{"full spec", nativeSpecFixture, "without a user story"},
+		{"full spec", specFixture, "without a user story"},
 	} {
 		if _, err := validateLightSpec([]byte(tc.spec)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)

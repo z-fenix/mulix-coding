@@ -120,7 +120,7 @@ func parseScope(line []byte) (*suiteScope, error) {
 }
 
 // takeScope records the scope a suite reported. Only the final run needs it:
-// a task run already says which tests it asked for.
+// a baseline run already says which tests it asked for.
 func (r *SuiteResult) takeScope(s Suite, reported *suiteScope, final bool) error {
 	switch {
 	case s.Impact == nil && reported != nil:
@@ -184,35 +184,29 @@ func BaseCommit(ctx context.Context, root string, policy Policy) (string, error)
 // own output.
 func changedFiles(ctx context.Context, p Project, base string) ([]string, error) {
 	files, err := gitread.ChangedFiles(ctx, p.Root, base)
-	return slices.DeleteFunc(files, func(file string) bool { return excluded(p, file) }), err
+	return slices.DeleteFunc(files, excluded), err
 }
 
 // ForFinal returns the contract of the final run: the acceptance mapping it
-// judges, and the tests the change names in suites that select by impact,
-// which those suites must run.
-func (c Contract) ForFinal(records []RunRecord, mapping []AcceptanceEntry) Contract {
-	run := c.WithAcceptance(mapping)
-	if c.native == nil {
-		return run
-	}
+// judges, and the mapped tests in suites that select by impact, which those
+// suites must run.
+func (c Contract) ForFinal(mapping []AcceptanceEntry) Contract {
+	c.acceptance, c.included = mapping, nil
 	selects := map[string]bool{}
-	for _, s := range c.native.policy.Suites {
+	for _, s := range c.Policy().Suites {
 		selects[s.ID] = s.Impact != nil
 	}
-	run.included = slices.DeleteFunc(changeTests(c, records, mapping), func(t TestRef) bool { return !selects[t.Suite] })
-	return run
-}
-
-// includedTests are the tests of one suite the final run must include: the
-// ones ForFinal collected, or the cases a plan declares.
-func (c Contract) includedTests(suite string) []TestRef {
-	tests := slices.Clone(c.included)
-	if c.native == nil {
-		for _, tc := range c.SelectedCases(0) {
-			tests = append(tests, TestRef{Suite: tc.Suite, Test: tc.Test})
+	for _, e := range mapping {
+		if t := (TestRef{Suite: e.Suite, Test: e.Test}); selects[e.Suite] && !slices.Contains(c.included, t) {
+			c.included = append(c.included, t)
 		}
 	}
-	return slices.DeleteFunc(tests, func(t TestRef) bool { return t.Suite != suite })
+	return c
+}
+
+// includedTests are the tests of one suite the final run must include.
+func (c Contract) includedTests(suite string) []TestRef {
+	return slices.DeleteFunc(slices.Clone(c.included), func(t TestRef) bool { return t.Suite != suite })
 }
 
 // ranAll reports whether the result holds every given test as executed.

@@ -45,8 +45,6 @@ func CheckAmendment(root string, s flow.State) error {
 	if a.RetainedDesign && (!s.DesignApproved || s.DesignTrack != a.DesignTrack || in.Design != before.Design) {
 		return fmt.Errorf("retained design changed outside this amendment; return to design")
 	}
-	// A retained task's receipt is checked against the suites it ran, so
-	// a policy change alone does not end the retention (ADR 0012).
 	if prefix := a.RetainedPrefix(); len(prefix) > 0 {
 		for i, prior := range prefix {
 			if i >= len(in.Tasks) || prior != in.Tasks[i] {
@@ -59,11 +57,7 @@ func CheckAmendment(root string, s flow.State) error {
 		if err != nil {
 			return err
 		}
-		approved, err := quality.ApprovedPlanMatches(p, c, a.ApprovedPlan)
-		if err != nil {
-			return err
-		}
-		if !approved {
+		if c.PlanVersion() != a.ApprovedPlan {
 			return fmt.Errorf("amended plan is not the approved revision; return to the earliest affected phase")
 		}
 	}

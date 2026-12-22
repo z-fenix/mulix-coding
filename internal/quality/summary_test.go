@@ -11,7 +11,7 @@ import (
 func TestSummaryRecordsInputsSuitesAndFailures(t *testing.T) {
 	at := time.Date(2026, 12, 5, 3, 50, 0, 0, time.UTC)
 	got := Summary(RunRecord{
-		ID: "run-1", Stage: "final", Started: at, Finished: at.Add(time.Minute),
+		ID: "run-1", Started: at, Finished: at.Add(time.Minute),
 		Snapshot:       Snapshot{Source: "src-digest", Contract: "contract-digest", Tests: "tests-digest", Revision: "abc123"},
 		ArtifactInputs: []ArtifactInput{{Path: "bin/mulix", SHA256: "input-digest"}},
 		Suites: []SuiteResult{
@@ -22,7 +22,7 @@ func TestSummaryRecordsInputsSuitesAndFailures(t *testing.T) {
 	})
 	for _, want := range []string{
 		"### Quality run run-1",
-		"- Stage: final; task: 0; success: false",
+		"- Success: false",
 		"- Revision: abc123",
 		"- Test inputs: tests-digest",
 		`- Input "bin/mulix": SHA-256 input-digest`,

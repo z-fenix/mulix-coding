@@ -35,7 +35,7 @@ func TestStateMutation_ExplicitChangeCannotBypassBindingOrFallback(t *testing.T)
 func TestArchive_PreservesBindingAndConditionallyClearsGlobal(t *testing.T) {
 	root, s := sessionProject(t)
 	selectForSession(t, s, "A", "X")
-	readyLegacyArchiveFixture(t, root, "X", "--session-id", "A")
+	readyArchiveFixture(t, root, "X", "--session-id", "A")
 	if err := state.SetActive(root, "Y"); err != nil {
 		t.Fatal(err)
 	}

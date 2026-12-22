@@ -45,17 +45,17 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 	}
 	requireSkillText(t, rel, body,
 		"no further agents",                          // recursion guard for each axis
-		"Spec gets the mapping and the CHECK tasks",  // Spec axis input
+		"Spec gets the mapping",                      // Spec axis input
+		"opens **every** mapped test",                // no recorded RED vouches for one (ADR 0018)
 		"No suite runs before the review",            // no named run (ADR 0017)
 		"suite, in its scope, and every mapped test", // the check the named run made
-		"not registered by a task",                   // mapped tests the Spec axis weighs first
 		"open its citation",                          // findings are checked before they block
 		"deferred",                                   // judgement calls are recorded, not blocking
 		"result: blocked",                            // blocked verdict
 		"verify-fail",                                // back to build
 		"revision",                                   // incremental re-review start
 		"references/review-verdict.md",               // disclosed classification rules
-		"only inside the `mulix-review` fence",       // report edits stale the receipt
+		"only inside the `mulix-review` fence",       // other report edits stale the final run
 		"references/runs.md",                         // disclosed run mechanics
 		"only a human may waive",                     // baseline waivers (ADR 0015)
 		"Only a human may choose",                    // after a second blocked review
@@ -163,7 +163,7 @@ func TestBuildSkillFixesBlockedReviewInOneBatch(t *testing.T) {
 	const ref = "skills/mulix-build/references/review-fix.md"
 	requireSkillText(t, ref, readSkillAsset(t, ref),
 		"one fresh implementer", "whatever `execution_method`", "/clear", "mulix handoff",
-		"--stage red", "--stage green", "Task ID", "amendment", "build-complete",
+		"watch it fail", "Task ID", "amendment", "build-complete",
 	)
 }
 

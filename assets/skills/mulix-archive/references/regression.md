@@ -27,8 +27,8 @@ takes as long as the suites do.
 that fix merged and the full backstop passes.
 
 **A failure the target branch had before the merge** may be waived as in
-verify: only by a human, only for a test that is not mapped to a criterion, not
-registered by a task and no Karate scenario.
+verify: only by a human, only for a test that is not mapped to a criterion and no
+Karate scenario.
 
 1. Prepare a worktree at the commit `regression run` names: the target branch
    just before the merge.

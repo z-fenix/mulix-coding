@@ -281,8 +281,8 @@ func TestRemoteSyncLeavesLocalReadinessOverridable(t *testing.T) {
 		t.Fatalf("synced snapshots should allow ordinary readiness recovery: %v\n%s", err, out)
 	}
 	s = f.load()
-	if s.Phase != flow.PhaseBuild || len(s.GuardOverrides) != 1 || s.GuardOverrides[0].Reason != reason || len(s.QualityRuns) != 0 || f.posts() != 3 || f.calls("closes") != "" {
-		t.Fatalf("ordinary override changed evidence or wrote to the tracker: phase=%s overrides=%v receipts=%d", s.Phase, s.GuardOverrides, len(s.QualityRuns))
+	if s.Phase != flow.PhaseBuild || len(s.GuardOverrides) != 1 || s.GuardOverrides[0].Reason != reason || s.FinalRun != nil || len(s.TaskCommits) != 0 || f.posts() != 3 || f.calls("closes") != "" {
+		t.Fatalf("ordinary override changed evidence or wrote to the tracker: phase=%s overrides=%v commits=%v", s.Phase, s.GuardOverrides, s.TaskCommits)
 	}
 }
 
@@ -348,7 +348,7 @@ func TestWorkflowProtectsOnlyBoundSnapshots(t *testing.T) {
 	decide("Read", first, true)
 }
 
-func TestIssueCloseUsesTaskReceiptAndArchive(t *testing.T) {
+func TestIssueCloseUsesTaskCommitAndArchive(t *testing.T) {
 	for _, kind := range []string{"github", "gitlab"} {
 		t.Run(kind, func(t *testing.T) {
 			host, skills := "claude", ".claude"
@@ -406,18 +406,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 `)
 			deny("task-1", "--dry-run")
 			deny("task-1", "--expect", strings.Repeat("b", 64))
-			issueTaskEvidence(t, f.root)
-			workspace := ".mulix/.runtime/" + f.s.Change + "/sdd/issues/"
-			ledger := "# SDD progress — plan: " + f.s.TasksDir + "\n"
-			line := func(n int, id string) string { return fmt.Sprintf("- Task %d: complete (receipt %s)\n", n, id) }
-			one := mustTaskReceipt(t, 1)
-			qualityCLIFile(t, f.root, workspace+"progress.md", ledger+line(1, strings.Repeat("a", 32))+line(2, one))
-			deny("task-1", "--dry-run") // an old receipt or the wrong task number is not enough
-			ledger += "- Task 1: complete\n"
-			qualityCLIFile(t, f.root, workspace+"progress.md", ledger)
-			qualityCLIFile(t, f.root, workspace+"plan-path", "somewhere-else/issues\n")
-			deny("task-1", "--dry-run")
-			qualityCLIFile(t, f.root, workspace+"plan-path", f.s.TasksDir+"\n")
+			one := buildValue(t, f.root)
 			before := f.stateBytes()
 			view := f.success("close", "task-1", "--dry-run")
 			m := trackerTestToken.FindStringSubmatch(view)
@@ -426,10 +415,6 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 			}
 			deny("task-1")
 			deny("task-1", "--dry-run", "--expect", m[1])
-			currentSource := trackerRead(t, filepath.Join(f.root, "value.go"))
-			qualityCLIFile(t, f.root, "value.go", currentSource+"\n// different source after approval\n")
-			deny("task-1", "--expect", m[1])
-			qualityCLIFile(t, f.root, "value.go", currentSource)
 			issues := f.remote()
 			var changed []fakeHostedIssue
 			for i, slot := range []string{"spec", "task-1", "task-2"} {
@@ -438,24 +423,23 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 				f.setRemote(changed)
 				writes := f.calls("closes")
 				if out, err := f.run("close", "task-1", "--expect", m[1]); err == nil || f.calls("closes") != writes {
-					t.Errorf("drifted %s allowed a task close against the old receipt: %v %s", slot, err, out)
+					t.Errorf("drifted %s allowed a task close against the old preview: %v %s", slot, err, out)
 				}
 				f.setRemote(issues)
 			}
 			if t.Failed() {
 				return
 			}
-			// A subsequent passing attempt needs a new close approval; the plain
-			// ledger line already stands for the latest receipt.
-			qualityCommand(t, issueRunArgs(1, "green", "TestValue")...)
+			// Another finishing commit needs a new close approval.
+			finishTask(t, f.root, 1)
 			deny("task-1", "--expect", m[1])
-			// Neither task 2's receipt nor closure is required to close task 1.
+			// Task 2 need not be finished or closed to close task 1.
 			f.success("close", "task-1", "--expect", f.token("close", "task-1", "--dry-run"))
 			if issues := f.remote(); issues[0].Status != "open" || issues[1].Status != "closed" || issues[2].Status != "open" {
 				t.Fatalf("task close affected the wrong Issue: %+v", issues)
 			}
-			qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-			qualityCLIFile(t, f.root, workspace+"progress.md", ledger+"- Task 2: complete\n")
+			deny("task-2", "--dry-run")
+			finishTask(t, f.root, 2)
 			deny("task-2", "--expect", m[1])
 			closeAttempts := 1
 			if kind == "github" {
@@ -533,14 +517,11 @@ func TestTrackerVerifyFailRemainsLocalRecovery(t *testing.T) {
 	}
 }
 
-func TestTrackerLocalLayoutsContinueWithoutProvider(t *testing.T) {
+func TestMarkdownChangeContinuesWithoutProvider(t *testing.T) {
 	f := newTrackerFixture(t)
 	t.Setenv("MULIX_TRACKER_WORKFLOW_OFFLINE", "yes")
-	legacy := setupQualityCLI(t, f.root, "legacy")
-	legacy.Phase = flow.PhaseSpecify
-	saveStateForTest(t, f.root, legacy)
 	markdown := setupIssueQualityCLI(t, f.root, "local", flow.PhaseSpecify)
-	for _, item := range []struct{ change, kind string }{{legacy.Change, "legacy"}, {markdown.Change, "markdown"}, {f.s.Change, "github"}} {
+	for _, item := range []struct{ change, kind string }{{markdown.Change, "markdown"}, {f.s.Change, "github"}} {
 		change := item.change
 		qualityCommand(t, "state", "select", change)
 		if out := qualityCommand(t, "state", "show"); !strings.Contains(out, "tracker:       "+item.kind+"\n") {
@@ -555,10 +536,10 @@ func TestTrackerLocalLayoutsContinueWithoutProvider(t *testing.T) {
 		qualityCommand(t, "guard", "spec-complete")
 		qualityCommand(t, "state", "transition", "spec-complete")
 		if _, err := f.run("close", "spec", "--change", change, "--dry-run"); err == nil {
-			t.Fatal("local layouts must not offer Issue closure")
+			t.Fatal("local changes must not offer Issue closure")
 		}
 	}
 	if f.calls("calls") != "" {
-		t.Fatal("local layouts or an unverified target invoked a remote")
+		t.Fatal("a local change or an unverified target invoked a remote")
 	}
 }

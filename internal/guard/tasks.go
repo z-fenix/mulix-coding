@@ -1,63 +1,61 @@
 package guard
 
 import (
+	"context"
 	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 
+	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 )
 
-// TaskNumbers returns the numbers of every "## Task N" heading in a
-// tasks.md, in document order, ignoring headings inside ``` fences.
-func TaskNumbers(tasksMD string) []int {
-	return quality.TaskNumbers(tasksMD)
+// TaskCommit returns the commit that finished task n, which the checked-out
+// branch must contain.
+func TaskCommit(ctx context.Context, root string, s flow.State, n int) (string, error) {
+	oid, ok := s.TaskCommits[n]
+	if !ok {
+		return "", fmt.Errorf("Task %d has no recorded commit; commit its work and run mulix task done %d", n, n)
+	}
+	return oid, InHistory(ctx, root, n, oid)
 }
 
-// ledgerCompleteRe matches a list item or legacy plain completion line:
-// "- Task 3: complete (commits ..., ...)". Fix-round and ruling lines
-// ("Task 3: fix round 1/5", "Task 3: Ruling: ...") are not matches.
-var ledgerCompleteRe = regexp.MustCompile(`^(?:-[ \t]+)?Task[ \t]+([0-9]+):[ \t]+complete\b`)
-
-// CompletedTasks returns the set of task numbers the ledger records as
-// complete.
-func CompletedTasks(ledger string) map[int]bool {
-	done := map[int]bool{}
-	for line := range strings.SplitSeq(ledger, "\n") {
-		m := ledgerCompleteRe.FindStringSubmatch(strings.TrimSpace(line))
-		if m == nil {
-			continue
-		}
-		if n, err := strconv.Atoi(m[1]); err == nil {
-			done[n] = true
-		}
+// InHistory requires the commit that finished task n to be on the checked-out
+// branch: a rebase or an amended commit leaves the recorded one behind.
+func InHistory(ctx context.Context, root string, n int, oid string) error {
+	head, err := gitread.Commit(ctx, root, "HEAD")
+	if err != nil {
+		return fmt.Errorf("Task %d's commit needs a Git branch to be on: %w", n, err)
 	}
-	return done
+	on, err := gitread.IsAncestor(ctx, root, oid, head)
+	if err != nil {
+		return fmt.Errorf("Task %d's commit %s cannot be found in this repository (%w); record the commit that holds its work with mulix task done %d --commit REV", n, oid, err, n)
+	}
+	if !on {
+		return fmt.Errorf("Task %d's commit %s is not in this branch's history; record the commit that holds its work with mulix task done %d --commit REV", n, oid, n)
+	}
+	return nil
 }
 
-var nativeReceiptID = regexp.MustCompile(`^[0-9a-f]{32}$`)
-
-// completedReceiptTasks binds native closure to the latest runner attempt
-// in state: the ledger's line says "- Task N: complete" and the receipt is
-// the one state holds (ADR 0010). A line written before that names the
-// receipt, which must then be that latest one. The separate
-// tdd-evidence-present guard validates those attempts against the contract.
-// Later tasks may advance source without undoing earlier work.
-func completedReceiptTasks(ledger string, tasks []quality.Task, records []quality.RunRecord) map[int]bool {
-	markers := make(map[string]int, 2*len(tasks))
-	for _, task := range tasks {
-		r, ok := quality.Latest(records, task.Number, quality.CompletionStage(records, task))
-		if ok && r.Success && r.Error == "" && nativeReceiptID.MatchString(r.ID) {
-			markers[fmt.Sprintf("- Task %d: complete", task.Number)] = task.Number
-			markers[fmt.Sprintf("- Task %d: complete (receipt %s)", task.Number, r.ID)] = task.Number
+// checkTasksCommitted requires a commit on the change's branch for every task
+// of the plan. A light change has no task to record (ADR 0016).
+func checkTasksCommitted(root string, s flow.State) Result {
+	const name = "tasks-committed"
+	if s.Light() {
+		return Result{Name: name, Pass: true}
+	}
+	c, err := quality.LoadContract(s.QualityProject(root))
+	if err != nil {
+		return qualityResult(name, err)
+	}
+	var missing []string
+	for _, n := range c.Tasks {
+		if _, err := TaskCommit(context.Background(), root, s, n); err != nil {
+			missing = append(missing, err.Error())
 		}
 	}
-	done := make(map[int]bool, len(markers))
-	for line := range strings.SplitSeq(ledger, "\n") {
-		if n, ok := markers[strings.TrimSuffix(line, "\r")]; ok {
-			done[n] = true
-		}
+	if len(missing) > 0 {
+		return Result{Name: name, Next: strings.Join(missing, ". ") + "."}
 	}
-	return done
+	return Result{Name: name, Pass: true}
 }

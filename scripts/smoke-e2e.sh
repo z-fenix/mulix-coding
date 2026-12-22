@@ -30,6 +30,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) cli_name=mulix.exe ;; *) cli_name=mu
 cp "$bin" "$work/cli/$cli_name"
 export PATH="$work/cli:$PATH"
 unset MULIX_SESSION_ID CODEX_SESSION_ID
+export MULIX_LOCK_DIR="$work/locks"   # never queue behind this machine's real runs
 mulix() { "$bin" "$@"; }
 
 mkdir "$work/project"
@@ -75,7 +76,7 @@ phase() { mulix state show | sed -n 's/^phase: *//p'; }
 
 step 'refuse registration without tracker setup'
 # A project installed before tracker configuration has no tracker.json; no
-# skill can write a legacy change's spec or plan, so new refuses (ADR 0008).
+# skill knows where its Issues go, so new refuses (ADR 0008).
 untracked="$work/untracked"
 mkdir -p "$untracked/.mulix"
 if refused=$(cd "$untracked" && mulix new "Add greeting" 2>&1); then
@@ -306,8 +307,8 @@ mulix state transition tasks-complete >/dev/null
 step build
 expect_hook allow "src/main.go"
 expect_hook deny "$plan/01-greeter.md"
-expect_hook allow "$change_dir/sdd/issues/progress.md"
-expect_hook allow "$scratch/sdd/issues/task-1-report.md"
+expect_hook deny "$change_dir/sdd/issues/progress.md"
+expect_hook deny "$scratch/sdd/issues/task-1-report.md"
 expect_hook allow ".mulix/.runtime/$c/tests/features/task-1/api.feature"
 expect_hook deny ".mulix/.runtime/$c/tests/features/task-1/run.json"
 expect_hook allow "$scratch/verification/tests.log"
@@ -315,37 +316,35 @@ expect_hook deny ".mulix/.runtime/$c/verification/tests.log"
 expect_hook deny ".mulix/.runtime/$c/migrations/manifest.json"
 expect_hook deny ".mulix/.runtime/$c/state.yaml"
 expect_hook deny ".mulix/.runtime/$c/specs/2026-01-01-greeting-design.md"
-# The build loop runs no script: a task's first `mulix test run` binds the
-# plan's workspace and writes its ledger; closing a task appends one line.
-ws="$change_dir/sdd/issues"
-expect_fail mulix state transition build-complete   # no workspace yet
+# Each task is built test-first with the project's own commands, committed, and
+# recorded with the commit that finished it; no progress file exists.
+base_branch=$(git branch --show-current)
+git switch -qc smoke-delivery
+commit_work() {
+  git -c core.autocrlf=false add -A -- . ':(exclude).mulix/.runtime/**' ':(exclude).mulix/active'
+  git -c core.autocrlf=false commit -qm "$1"
+}
+expect_fail mulix state transition build-complete   # no task is finished
+expect_fail mulix test run --task 1 --stage red     # retired with its receipts
 shown=$(mulix state show); grep -q '^execution: .*(default for the '"$flow"' track)$' <<<"$shown"
 cp "$plan/01-greeter.md" "$work/card-before.md"
 printf 'module fixture\n\ngo 1.27.0\n' > go.mod
-baseline_value="$work/baseline-value.go"
-printf 'package fixture\nfunc Value() int { return 0 }\n' > "$baseline_value"
-cp "$baseline_value" value.go
+printf 'package fixture\nfunc Value() int { return 0 }\n' > value.go
 cp "$work/value_test.go" value_test.go
-
-# Negative probe: a passing candidate without a prior RED cannot close a task.
+expect_fail go test -count=1 -run '^TestValue$' .
 cp "$spike/value.go" value.go
-mulix test run --task 1 --stage green --test unit:value_test.go:fixture#TestValue >/dev/null
-premature_receipt=$(mulix guard build-complete 2>&1 || true)
-printf '%s\n' "$premature_receipt" | grep -F 'has no actual RED run'
-[ "$(< "$ws/plan-path")" = "$plan" ]
-[ "$(< "$ws/progress.md")" = "# SDD progress — plan: $plan" ]
-[ "$(< "$change_dir/sdd/.gitignore")" = "*" ]
-git check-ignore -q "$ws/progress.md"
-
-# Restore the fixture baseline, observe its behavior, then reuse only source.
-cp "$baseline_value" value.go
-mulix test run --task 1 --stage red --test unit:value_test.go:fixture#TestValue >/dev/null
-cp "$spike/value.go" value.go
-mulix test run --task 1 --stage green --test unit:value_test.go:fixture#TestValue >/dev/null
-printf -- '- Task 1: complete\n  - Ruling: reused the spike Value after RED; if wrong: rewrite it\n' >> "$ws/progress.md"
+go test -count=1 -run '^TestValue$' . >/dev/null
+open_task=$(mulix guard build-complete 2>&1 || true)
+grep -Fq 'mulix task done 1' <<<"$open_task"   # passing tests alone finish nothing
+commit_work 'value returns two'
+expect_fail mulix task done 3                       # not a task of this change
+mulix task done 1 >/dev/null
 cmp "$work/card-before.md" "$plan/01-greeter.md"
-handoff=$(mulix handoff); grep -Fq "Task 2: ready ($plan/02-cli.md)" <<<"$handoff"
-expect_fail mulix state transition build-complete   # Task 2 not done
+handoff=$(mulix handoff)
+grep -Fq "commit $(git rev-parse HEAD)" <<<"$handoff"
+grep -Fq "ready: Task 2" <<<"$handoff"
+grep -Fq "($plan/02-cli.md)" <<<"$handoff"
+expect_fail mulix state transition build-complete   # Task 2 is not finished
 mkdir -p cmd/greet
 printf 'package main\nimport "fmt"\nfunc main(){fmt.Print("")}\n' > cmd/greet/main.go
 cat > cli_test.go <<'EOF'
@@ -359,10 +358,11 @@ func TestGreetingCLI(t *testing.T) {
     if err != nil || string(out) != "hello" { t.Fatalf("CLI: %v %q; want hello", err, out) }
 }
 EOF
-mulix test run --task 2 --stage red --test integration:cli_test.go:fixture#TestGreetingCLI >/dev/null
+expect_fail go test -count=1 -run '^TestGreetingCLI$' .
 printf 'package main\nimport "fmt"\nfunc main(){fmt.Print("hello")}\n' > cmd/greet/main.go
-mulix test run --task 2 --stage green --test integration:cli_test.go:fixture#TestGreetingCLI >/dev/null
-printf -- '- Task 2: complete\n' >> "$ws/progress.md"
+go test -count=1 -run '^TestGreetingCLI$' . >/dev/null
+commit_work 'the CLI prints hello'
+mulix task done 2 >/dev/null
 mulix state transition build-complete >/dev/null
 
 step verify
@@ -414,10 +414,7 @@ expect_fail mulix state transition archived
 mulix verify >/dev/null
 expect_fail mulix state transition archived  # verification is not a merge or a new review
 record_review
-base_branch=$(git branch --show-current)
-git switch -qc smoke-delivery
-git -c core.autocrlf=false add -A -- . ':(exclude).mulix/.runtime/**' ':(exclude).mulix/active'
-git -c core.autocrlf=false commit -qm 'commit smoke candidate'
+commit_work 'commit smoke candidate'
 mulix verify >/dev/null
 view=$(mulix integration target local "$base_branch" --dry-run)
 token=$(printf '%s\n' "$view" | sed -n 's/^token: //p')
@@ -430,7 +427,7 @@ git ls-files --error-unmatch "$spec" "$report" >/dev/null
 if git ls-files --error-unmatch "$change_dir/state.yaml" >/dev/null 2>&1; then
   echo "FAIL: state.yaml was committed with the record" >&2; exit 1
 fi
-mulix integration prepare >/dev/null  # a record-only commit keeps the receipt
+mulix integration prepare >/dev/null  # a record-only commit keeps the final run
 mulix state set archive_confirmation confirmed >/dev/null
 expect_fail mulix guard archived
 git -c core.autocrlf=false switch -q "$base_branch"
@@ -449,7 +446,7 @@ test ! -e "$plan/tasks.md"
 test -d "$change_dir/tests"
 [ -z "$(find "$change_dir/tests" -mindepth 1 -print)" ] # non-Karate fixture creates only the empty source directory
 while IFS= read -r dir; do
-  case "$(basename "$dir")" in specs|tests|sdd|issues) ;; *) printf 'FAIL: extra runtime directory %s\n' "$dir" >&2; exit 1 ;; esac
+  case "$(basename "$dir")" in specs|tests|issues) ;; *) printf 'FAIL: extra runtime directory %s\n' "$dir" >&2; exit 1 ;; esac
 done < <(find "$change_dir" -mindepth 1 -maxdepth 1 -type d)
 
 step "legacy git hygiene"

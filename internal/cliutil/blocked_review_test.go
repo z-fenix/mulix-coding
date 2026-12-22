@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	blockedReportPath  = "docs/changes/quality/report.md"
+	qualityReportPath  = ".mulix/.runtime/quality/report.md"
 	bothAxesApproved   = "axes:\n  standards: approved\n  spec: approved\n"
 	specAxisBlocked    = "axes:\n  standards: approved\n  spec: blocked\n"
 	oneBlockingFinding = "blocking:\n  - 'AC-001: Value ignores the requested input (spec FR-001)'\n"
@@ -30,13 +30,13 @@ func appendQualityCLIFile(t *testing.T, root, rel, text string) {
 	qualityCLIFile(t, root, rel, string(data)+text)
 }
 
-// prepareV2Verification leaves a v2 change in verify with current task
-// receipts and no review record yet.
+// prepareV2Verification leaves a v2 change in verify with its task finished
+// and no review record yet.
 func prepareV2Verification(t *testing.T, root string) {
 	t.Helper()
 	initMulixRoot(t, root)
 	setupQualityCLI(t, root, "quality")
-	realTaskEvidence(t, root)
+	buildValue(t, root)
 	s, err := state.Load(root, "quality")
 	if err != nil {
 		t.Fatal(err)
@@ -48,18 +48,18 @@ func prepareV2Verification(t *testing.T, root string) {
 }
 
 // ADR 0006: v2 runs the full suite before the two-axis review, and recording
-// the review afterwards leaves the final receipt current.
-func TestV2VerifyRunsBeforeReviewAndReviewKeepsReceipt(t *testing.T) {
+// the review afterwards leaves the final run current.
+func TestV2VerifyRunsBeforeReviewAndReviewKeepsTheRun(t *testing.T) {
 	root := chdirTemp(t)
 	prepareV2Verification(t, root)
 
 	qualityCommand(t, "verify")
-	appendQualityCLIFile(t, root, blockedReportPath, "\n"+twoAxisVerdict("approved", bothAxesApproved,
+	appendQualityCLIFile(t, root, qualityReportPath, "\n"+twoAxisVerdict("approved", bothAxesApproved,
 		"blocking: []\ndeferred:\n  - axis: standards\n    finding: 'possible Feature Envy in value.go'\n  - axis: spec\n    finding: 'TC-001 asserts only one literal'\n    waiver: 'the human accepted one literal for this change'\n"))
 	recordFixtureReview(t)
 	qualityCommand(t, "guard", "verify-pass")
 
-	appendQualityCLIFile(t, root, blockedReportPath, "\nProse edited after verification.\n")
+	appendQualityCLIFile(t, root, qualityReportPath, "\nProse edited after verification.\n")
 	rejectDeliveryCommand(t, "verification report changed after execution", "guard", "verify-pass")
 }
 
@@ -71,7 +71,7 @@ func TestV2BlockedReviewReturnsToBuild(t *testing.T) {
 	qualityCommand(t, "verify")
 	rejectDeliveryCommand(t, "verification-failed", "state", "transition", "verify-fail")
 
-	appendQualityCLIFile(t, root, blockedReportPath, "\n"+twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding))
+	appendQualityCLIFile(t, root, qualityReportPath, "\n"+twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding))
 	// Writing the verdict is not recording it.
 	rejectDeliveryCommand(t, "verification-failed", "state", "transition", "verify-fail")
 	out := qualityCommand(t, "review")
@@ -95,7 +95,7 @@ func TestV2BlockedReviewReturnsToBuild(t *testing.T) {
 		t.Fatalf("verify-fail did not return to build as a failure: phase %s, failures %d, approval %+v", s.Phase, s.VerifyFailures, s.ReviewApproval)
 	}
 	// State keeps only the binding; the findings stay in the report (ADR 0010).
-	if b := s.ReviewBlocked; b == nil || b.Verdict == "" || b.Reviewer != "" || len(b.Blocking) != 0 || len(b.Axes) != 0 {
+	if b := s.ReviewBlocked; b == nil || b.Verdict == "" {
 		t.Fatalf("blocked review was not kept, as a binding only, for the fix: %+v", s.ReviewBlocked)
 	}
 	if out := qualityCommand(t, "state", "show"); !strings.Contains(out, "review_blocked: recorded (the findings are in the report") {
@@ -112,15 +112,15 @@ func TestV2ApprovedReviewReplacesBlockedVerdict(t *testing.T) {
 	root := chdirTemp(t)
 	prepareV2Verification(t, root)
 	qualityCommand(t, "verify")
-	appendQualityCLIFile(t, root, blockedReportPath, "\n"+twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding))
+	appendQualityCLIFile(t, root, qualityReportPath, "\n"+twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding))
 	recordFixtureReview(t)
 
-	report, err := os.ReadFile(filepath.Join(root, blockedReportPath))
+	report, err := os.ReadFile(filepath.Join(root, qualityReportPath))
 	if err != nil {
 		t.Fatal(err)
 	}
 	approved := strings.Replace(string(report), twoAxisVerdict("blocked", specAxisBlocked, oneBlockingFinding), twoAxisVerdict("approved", bothAxesApproved, "blocking: []\n"), 1)
-	qualityCLIFile(t, root, blockedReportPath, approved)
+	qualityCLIFile(t, root, qualityReportPath, approved)
 	recordFixtureReview(t)
 	rejectDeliveryCommand(t, "verification-failed", "state", "transition", "verify-fail")
 	s, err := state.Load(root, "quality")
@@ -145,7 +145,7 @@ func TestV2ReviewRejectsMalformedVerdicts(t *testing.T) {
 		{"deferred placeholder", twoAxisVerdict("approved", bothAxesApproved, "blocking: []\ndeferred:\n  - axis: spec\n    finding: TBD\n"), "deferred finding"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			qualityCLIFile(t, root, blockedReportPath, tc.verdict)
+			qualityCLIFile(t, root, qualityReportPath, tc.verdict)
 			rejectDeliveryCommand(t, tc.reason, "review")
 		})
 	}

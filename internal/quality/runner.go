@@ -14,20 +14,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/z-fenix/mulix-coding/internal/layout"
 )
 
 type TestResult struct {
-	Name      string `yaml:"name" json:"name"`
-	Status    string `yaml:"status" json:"status"`
-	Assertion bool   `yaml:"assertion,omitempty" json:"assertion,omitempty"`
+	Name   string `yaml:"name" json:"name"`
+	Status string `yaml:"status" json:"status"`
 }
 type SuiteResult struct {
 	ID             string       `yaml:"id" json:"id"`
@@ -48,8 +44,8 @@ type SuiteResult struct {
 	KarateSources  string       `yaml:"karate_sources,omitempty" json:"karate_sources,omitempty"`
 	EventDigest    string       `yaml:"events_sha256,omitempty" json:"events_sha256,omitempty"`
 	// Definition is the digest of the suite definition this result ran
-	// under (ADR 0012's suiteDigest); a final run reuses only a result whose
-	// definition is still current (ADR 0013).
+	// under; a final run reuses only a result whose definition is still
+	// current (ADR 0013).
 	Definition string `yaml:"definition_sha256,omitempty" json:"definition_sha256,omitempty"`
 	// ReusedFrom names the earlier final run whose passing result on the same
 	// inputs this one carries instead of running the suite again (ADR 0013);
@@ -74,7 +70,7 @@ type SuiteResult struct {
 	Owed *OwedSuite `yaml:"owed,omitempty" json:"owed,omitempty"`
 	// Seconds is how long the suite took, to a tenth and at least that (ADR
 	// 0017); a reused result keeps the time of the run it came from. Zero
-	// when it is not known: an owed suite, or a receipt from before.
+	// when it is not known: an owed suite, or a run from before.
 	Seconds float64 `yaml:"seconds,omitempty" json:"seconds,omitempty"`
 }
 
@@ -97,22 +93,10 @@ type RunOptions struct {
 	Previous *RunRecord
 }
 
-// RunRecordSchema marks the rules a receipt was recorded under. A v3 RED or
-// GREEN of a native task is judged by its slice (ADR 0011): every test a RED
-// names fails, and a GREEN names at least its RED's tests. Receipts recorded
-// under v2 or earlier keep the rules they were recorded under.
-const RunRecordSchema = "mulix.run.v3"
-
-// slicedReceipt reports whether r is judged by the slice rules.
-func slicedReceipt(c Contract, r RunRecord) bool {
-	return c.native != nil && r.Task != 0 && r.Schema == RunRecordSchema
-}
-
+// RunRecord is one final run: what it ran, on which content, and how it came
+// out.
 type RunRecord struct {
-	Schema            string          `yaml:"schema,omitempty" json:"schema,omitempty"`
 	ID                string          `yaml:"id" json:"id"`
-	Task              int             `yaml:"task" json:"task"`
-	Stage             string          `yaml:"stage" json:"stage"`
 	Snapshot          Snapshot        `yaml:"snapshot" json:"snapshot"`
 	Started           time.Time       `yaml:"started" json:"started"`
 	Finished          time.Time       `yaml:"finished" json:"finished"`
@@ -122,22 +106,17 @@ type RunRecord struct {
 	Success           bool            `yaml:"success" json:"success"`
 	Error             string          `yaml:"error,omitempty" json:"error,omitempty"`
 	ReportDigest      string          `yaml:"report_sha256,omitempty" json:"report_sha256,omitempty"`
-	ReportDigestRule  string          `yaml:"report_digest_rule,omitempty" json:"report_digest_rule,omitempty"`
 	ArtifactInputs    []ArtifactInput `yaml:"artifact_inputs,omitempty" json:"artifact_inputs,omitempty"`
-	// SuiteInputs binds a native task run to each suite it ran (ADR 0012).
-	SuiteInputs []SuiteInput `yaml:"suite_inputs,omitempty" json:"suite_inputs,omitempty"`
-	// Base is the commit a final run compared the change with, when a suite
+	// Base is the commit the run compared the change with, when a suite
 	// selects by impact (ADR 0015).
 	Base string `yaml:"base,omitempty" json:"base,omitempty"`
-	// Waivers are the human's waivers in force for a final run, whether or
-	// not their tests failed in it (ADR 0015).
+	// Waivers are the human's waivers in force for the run, whether or not
+	// their tests failed in it (ADR 0015).
 	Waivers []BaselineWaiver `yaml:"waivers,omitempty" json:"waivers,omitempty"`
-	// Native runs record what they were asked to prove: the tests a task
-	// run registered, a CHECK's reason, the final run's acceptance mapping
-	// and the tests its selected suites had to include.
-	Tests      []TestRef         `yaml:"tests,omitempty" json:"tests,omitempty"`
-	Reason     string            `yaml:"reason,omitempty" json:"reason,omitempty"`
+	// Acceptance is the acceptance mapping the run judged, and Tests are the
+	// mapped tests its selected suites had to include.
 	Acceptance []AcceptanceEntry `yaml:"acceptance,omitempty" json:"acceptance,omitempty"`
+	Tests      []TestRef         `yaml:"tests,omitempty" json:"tests,omitempty"`
 }
 
 const outputLimit = 16 << 20
@@ -293,7 +272,7 @@ func stoppedEarly(data []byte) bool {
 	return false
 }
 
-func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int, stage, scratch, runID string, snapshot Snapshot) (r SuiteResult) {
+func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, scratch, runID string, snapshot Snapshot) (r SuiteResult) {
 	started := time.Now()
 	defer func() { r.Seconds = tookSeconds(time.Since(started)) }()
 	r = SuiteResult{ID: s.ID, Command: append([]string(nil), s.Command...), CWD: s.CWD, Format: s.Format, ExitCode: -1}
@@ -307,7 +286,7 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 	var err error
 	argv := s.Command
 	if s.Format == KarateFormat {
-		inv, err = prepareKarate(p, c, s, task, scratch, runID)
+		inv, err = prepareKarate(p, s, scratch, runID)
 		if err != nil {
 			return fail(err)
 		}
@@ -323,7 +302,7 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 		}
 		// Start from the environment exec gives a command run in cwd, which
 		// on POSIX points PWD there; setting Env would otherwise drop that.
-		if env, err = suiteEnv((&exec.Cmd{Dir: cwd}).Environ(), c, s, task, stage); err != nil {
+		if env, err = suiteEnv((&exec.Cmd{Dir: cwd}).Environ(), c, s, stage); err != nil {
 			return fail(err)
 		}
 	}
@@ -396,7 +375,7 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 		// Keep raw output in private scratch; HTTP traces can contain input data.
 		r.Tests, r.EventDigest, err = readKarateEvents(p, inv)
 	} else {
-		// Legacy suites preserve a bounded excerpt alongside stream digests.
+		// Other suites keep a bounded excerpt alongside stream digests.
 		excerpt := append(append([]byte(nil), out...), errOut...)
 		if len(excerpt) > 4096 {
 			excerpt = excerpt[len(excerpt)-4096:]
@@ -424,7 +403,7 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 		if scope != nil && stage == regressionStage && scope.Scope != ScopeWhole {
 			return fail(fmt.Errorf("the regression command reported scope %s; it must run every test", scope.Scope))
 		}
-	} else if err := r.takeScope(s, scope, finalRun(task, stage)); err != nil {
+	} else if err := r.takeScope(s, scope, stage == finalStage); err != nil {
 		return fail(err)
 	}
 	if r.Scope != ScopeNone && r.Passed+r.Failed == 0 {
@@ -433,15 +412,15 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, task int,
 	return r
 }
 
-// TestsEnv is the variable through which a task run hands each suite the
-// identities of the tests it names there, one per line, exactly as the suite
+// TestsEnv is the variable through which a baseline run hands each suite the
+// identities of the tests it repeats there, one per line, exactly as the suite
 // reports them. A suite command may read it to run only those tests. The final
 // run never sets it: a suite runs whole there, or selects by impact and reads
 // IncludeTestsEnv.
 const TestsEnv = "MULIX_TESTS"
 
-// finalRun reports whether a run is final verification, not a task's.
-func finalRun(task int, stage string) bool { return task == 0 && stage == "verify" }
+// finalStage is final verification, among the stages a suite runs for.
+const finalStage = "verify"
 
 // withoutTestLists drops the variables mulix hands suites from an inherited
 // environment.
@@ -465,15 +444,14 @@ func testsVariable(variable string, tests []string) (string, error) {
 }
 
 // suiteEnv is the environment a non-Karate suite runs with: the caller's
-// without any inherited test list, plus, in a task or baseline run, the tests
-// the run names in this suite, and in the final run the waived tests of
-// every suite and those a suite that selects by impact must include.
-func suiteEnv(environ []string, c Contract, s Suite, task int, stage string) ([]string, error) {
+// without any inherited test list, plus, in a baseline run, the tests it
+// repeats in this suite, and in the final run the waived tests of every suite
+// and those a suite that selects by impact must include.
+func suiteEnv(environ []string, c Contract, s Suite, stage string) ([]string, error) {
 	env := withoutTestLists(environ)
-	variable := TestsEnv
-	var tests []TestRef
-	switch {
-	case finalRun(task, stage):
+	variable, tests := TestsEnv, c.named
+	switch stage {
+	case finalStage:
 		if len(c.waivers) > 0 {
 			waived, err := testsVariable(WaivedTestsEnv, waivedTests(c.waivers))
 			if err != nil {
@@ -484,20 +462,14 @@ func suiteEnv(environ []string, c Contract, s Suite, task int, stage string) ([]
 		if s.Impact == nil {
 			return env, nil
 		}
-		variable, tests = IncludeTestsEnv, c.includedTests(s.ID)
-	case stage == regressionStage || stage == owedStage:
+		variable, tests = IncludeTestsEnv, c.included
+	case regressionStage, owedStage:
 		return env, nil
-	case task != 0:
-		for _, tc := range c.SelectedCases(task) {
-			tests = append(tests, TestRef{Suite: tc.Suite, Test: tc.Test})
-		}
-	default:
-		tests = c.named
 	}
 	var names []string
-	for _, tc := range tests {
-		if tc.Suite == s.ID {
-			names = append(names, tc.Test)
+	for _, t := range tests {
+		if t.Suite == s.ID {
+			names = append(names, t.Test)
 		}
 	}
 	list, err := testsVariable(variable, names)
@@ -505,12 +477,6 @@ func suiteEnv(environ []string, c Contract, s Suite, task int, stage string) ([]
 		return nil, err
 	}
 	return append(env, list), nil
-}
-
-// SuiteBreadth is a suite that ran tests a task run did not name.
-type SuiteBreadth struct {
-	Suite        string
-	Named, Extra int
 }
 
 // ReusedSuites lists the suites a final run carried over from the previous
@@ -530,116 +496,24 @@ func ReusedSuites(r RunRecord) []string {
 	return out
 }
 
-// SuitesBeyondNamed lists the non-Karate suites of a native task run that
-// executed tests the run did not name: their command ignores TestsEnv and
-// still runs whole. The receipt is judged the same either way.
-func SuitesBeyondNamed(r RunRecord) []SuiteBreadth {
-	if r.Task == 0 || len(r.Tests) == 0 {
-		return nil
-	}
-	named := map[string]map[string]bool{}
-	for _, t := range r.Tests {
-		if named[t.Suite] == nil {
-			named[t.Suite] = map[string]bool{}
-		}
-		named[t.Suite][t.Test] = true
-	}
-	var out []SuiteBreadth
-	for _, s := range r.Suites {
-		if s.Format == KarateFormat {
-			continue
-		}
-		extra := 0
-		for _, t := range s.Tests {
-			if !named[s.ID][t.Name] {
-				extra++
-			}
-		}
-		if extra > 0 {
-			out = append(out, SuiteBreadth{Suite: s.ID, Named: len(named[s.ID]), Extra: extra})
-		}
-	}
-	return out
-}
-
-func validateStage(c Contract, task int, stage string) error {
-	if task == 0 {
-		if stage != "verify" {
-			return fmt.Errorf("task 0 is only valid for verification")
-		}
-		return nil
-	}
-	t, ok := c.Task(task)
-	if !ok {
-		return fmt.Errorf("unknown task %d", task)
-	}
-	if t.Kind == "" && c.native != nil {
-		// A native task's kind is chosen when it runs (ADR 0009).
-		if stage != "red" && stage != "green" && stage != "check" {
-			return fmt.Errorf("task runs use the red, green or check stage")
-		}
-		return nil
-	}
-	if t.Kind == "code" {
-		if stage != "red" && stage != "green" {
-			return fmt.Errorf("code tasks require red/green stages")
-		}
-	} else if stage != "check" {
-		return fmt.Errorf("non-code tasks require check, not invented RED/GREEN")
-	}
-	return nil
-}
-func ValidateMapping(c Contract, p Policy) error {
-	return validateMapping(c, p, c.native != nil)
-}
-
-func validateMapping(c Contract, p Policy, native bool) error {
-	known := map[string]string{}
-	karate := false
-	for _, s := range p.Suites {
-		if !validSuite(s) || known[s.ID] != "" || (s.Format == KarateFormat && karate) {
-			return fmt.Errorf("invalid suite %q", s.ID)
-		}
-		known[s.ID] = s.Format
-		karate = karate || s.Format == KarateFormat
-	}
-	for _, tc := range c.SelectedCases(0) {
-		format := known[tc.Suite]
-		if format == "" {
-			return fmt.Errorf("case %s references unknown suite %s", tc.ID, tc.Suite)
-		}
-		runtimeInput := strings.HasPrefix(strings.ToLower(tc.File), layout.RuntimeDir+"/")
-		if (format == KarateFormat) != runtimeInput || (tc.Task == 0 && format != KarateFormat) {
-			return fmt.Errorf("case %s: change-owned runtime test files are only valid in a Karate suite", tc.ID)
-		}
-		if native && format == "go-json" {
-			pkg, test, ok := strings.Cut(tc.Test, "#")
-			if !ok || pkg == "" || strings.ContainsAny(pkg, " \t\r\n") || strings.TrimSpace(test) == "" || strings.TrimSpace(test) != test {
-				return fmt.Errorf("case %s must use the exact Package#Test identity emitted by go test", tc.ID)
-			}
-		}
-	}
-	return nil
-}
-
 // noTestsError is the error of a suite whose command worked but executed
 // nothing.
 func noTestsError(suite string) string {
 	return fmt.Sprintf("suite %s executed no non-skipped tests", suite)
 }
 
-// outcome judges a receipt. A final run also lists the tests it asked for
-// that did not run, whatever else went wrong: a suite that executed nothing
-// may only have been given a mistyped name (ADR 0015).
+// outcome judges a run's record, and lists the tests a selecting suite was
+// asked for that did not run, whatever else went wrong: a suite that executed
+// nothing may only have been given a mistyped name (ADR 0015).
 func outcome(c Contract, r RunRecord) error { return outcomeOf(c, r, r.Tests) }
 
-// freshOutcome judges the run just taken. In a final run every mapped test
-// must have run, not only one per criterion: a name nothing executed proves
-// nothing (ADR 0017). Receipts of earlier binaries are not judged by it again.
+// freshOutcome judges the run just taken: every mapped test must have run,
+// not only one per criterion, since a name nothing executed proves nothing
+// (ADR 0017).
 func freshOutcome(c Contract, r RunRecord) error {
 	asked := slices.Clone(r.Tests)
 	for _, e := range r.Acceptance {
-		if ref := (TestRef{Suite: e.Suite, Test: e.Test}); !slices.ContainsFunc(asked, func(t TestRef) bool { return t.Suite == ref.Suite && t.Test == ref.Test }) {
+		if ref := (TestRef{Suite: e.Suite, Test: e.Test}); !slices.Contains(asked, ref) {
 			asked = append(asked, ref)
 		}
 	}
@@ -648,9 +522,6 @@ func freshOutcome(c Contract, r RunRecord) error {
 
 func outcomeOf(c Contract, r RunRecord, asked []TestRef) error {
 	err := judge(c, r)
-	if r.Task != 0 {
-		return err
-	}
 	missing := unexecutedTests(r, asked)
 	switch {
 	case missing == "":
@@ -663,27 +534,19 @@ func outcomeOf(c Contract, r RunRecord, asked []TestRef) error {
 
 func judge(c Contract, r RunRecord) error {
 	if r.ID == "" || r.Started.IsZero() || r.Finished.Before(r.Started) || len(r.Suites) == 0 {
-		return fmt.Errorf("incomplete execution receipt")
-	}
-	if c.native != nil && r.Task != 0 {
-		if len(r.Tests) == 0 {
-			return fmt.Errorf("run %s registered no tests", r.ID)
-		}
-		if (r.Stage == "check") != concrete(r.Reason) {
-			return fmt.Errorf("run %s: a CHECK, and only a CHECK, records its reason", r.ID)
-		}
+		return fmt.Errorf("incomplete execution record")
 	}
 	results := map[string]map[string]string{}
-	mappedFailure := false
 	for _, suite := range r.Suites {
+		if _, ok := results[suite.ID]; ok {
+			return fmt.Errorf("duplicate result of suite %s", suite.ID)
+		}
+		statuses := map[string]string{}
+		results[suite.ID] = statuses
 		if suite.Owed != nil {
-			if err := checkOwedResult(r, suite); err != nil {
+			if err := checkOwedResult(suite); err != nil {
 				return err
 			}
-			if _, ok := results[suite.ID]; ok {
-				return fmt.Errorf("duplicate suite receipt %s", suite.ID)
-			}
-			results[suite.ID] = map[string]string{}
 			continue
 		}
 		if suite.Error != "" {
@@ -694,23 +557,16 @@ func judge(c Contract, r RunRecord) error {
 			len(suite.FeatureFiles) == 0 || !fullSHA256.MatchString(suite.EventDigest)) {
 			return fmt.Errorf("suite %s lacks source-bound Karate execution evidence", suite.ID)
 		}
-		if _, ok := results[suite.ID]; ok {
-			return fmt.Errorf("duplicate suite receipt %s", suite.ID)
-		}
-		statuses := map[string]string{}
 		passed, failed, skipped := 0, 0, 0
 		for _, test := range suite.Tests {
 			if _, ok := statuses[test.Name]; ok {
-				return fmt.Errorf("duplicate test receipt")
+				return fmt.Errorf("duplicate result of test %s", test.Name)
 			}
 			statuses[test.Name] = test.Status
 			switch test.Status {
 			case "pass":
 				passed++
 			case "fail":
-				if r.Stage == "red" && suite.Format == KarateFormat && !test.Assertion {
-					return fmt.Errorf("Karate scenario %s failed without a linked assertion; not a behavioral RED", test.Name)
-				}
 				failed++
 			case "skip":
 				skipped++
@@ -730,17 +586,10 @@ func judge(c Contract, r RunRecord) error {
 		default:
 			return fmt.Errorf("suite %s has an unknown scope %q", suite.ID, suite.Scope)
 		}
-		if suite.Scope != "" && !finalRun(r.Task, r.Stage) {
-			return fmt.Errorf("suite %s has a scope outside a final run", suite.ID)
-		}
 		if passed != suite.Passed || failed != suite.Failed || skipped != suite.Skipped {
 			return fmt.Errorf("suite %s has inconsistent counts", suite.ID)
 		}
-		if r.Stage == "red" {
-			if (suite.ExitCode == 0 && failed > 0) || (suite.ExitCode != 0 && failed == 0) || suite.ExitCode < 0 {
-				return fmt.Errorf("suite %s has an infrastructure/exit mismatch, not a test RED", suite.ID)
-			}
-		} else if (suite.ExitCode != 0 || failed > 0) && !suite.failuresWaived(r.Waivers) {
+		if (suite.ExitCode != 0 || failed > 0) && !suite.failuresWaived(r.Waivers) {
 			err := fmt.Errorf("suite %s failed (exit %d)", suite.ID, suite.ExitCode)
 			if rest := suite.unwaived(r.Waivers); len(rest) == len(suite.unwaived(nil)) {
 				return err
@@ -751,37 +600,8 @@ func judge(c Contract, r RunRecord) error {
 			}
 			return err
 		}
-		results[suite.ID] = statuses
 	}
-	var passedOnRed []string
-	for _, tc := range receiptCases(c, r) {
-		status := results[tc.Suite][tc.Test]
-		if status == "" || status == "skip" {
-			return fmt.Errorf("mandatory case %s (%s) was absent or skipped", tc.ID, tc.Test)
-		}
-		if status == "pass" && r.Stage == "red" {
-			passedOnRed = append(passedOnRed, tc.Test)
-		}
-		if status == "fail" {
-			mappedFailure = true
-			if r.Stage != "red" {
-				return fmt.Errorf("case %s failed", tc.ID)
-			}
-		}
-	}
-	if len(passedOnRed) > 0 && slicedReceipt(c, r) {
-		return fmt.Errorf("RED requires every named test to fail, but %s passed: a test that passes before the implementation tests existing behavior", strings.Join(passedOnRed, ", "))
-	}
-	if r.Stage == "red" && !mappedFailure {
-		return fmt.Errorf("RED requires an actually failing mapped test")
-	}
-	if c.native != nil && r.Task == 0 {
-		return acceptanceOutcome(c, r, results)
-	}
-	return nil
-}
-func Run(ctx context.Context, p Project, c Contract, policy Policy, task int, stage, scratch string) (record RunRecord, err error) {
-	return RunWith(ctx, p, c, policy, task, stage, scratch, RunOptions{})
+	return acceptanceOutcome(c, r, results)
 }
 
 func newRunID() (string, error) {
@@ -792,11 +612,9 @@ func newRunID() (string, error) {
 	return hex.EncodeToString(id[:]), nil
 }
 
-// RunWith is Run with what the run may take from earlier runs.
-func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int, stage, scratch string, opts RunOptions) (record RunRecord, err error) {
-	record.Schema = RunRecordSchema
-	record.Task = task
-	record.Stage = stage
+// Run runs every suite of the policy and judges the acceptance mapping by the
+// results: the final run of a change.
+func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOptions) (record RunRecord, err error) {
 	record.Started = time.Now().UTC()
 	record.Executor = runtime.Version() + " " + runtime.GOOS + "/" + runtime.GOARCH
 	env := os.Environ()
@@ -812,65 +630,32 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 	if record.ID, err = newRunID(); err != nil {
 		return record, err
 	}
-	if err = validateStage(c, task, stage); err != nil {
-		return record, err
-	}
-	actualPolicy, e := executionPolicy(p, c)
-	if e != nil {
-		return record, e
-	}
-	if !reflect.DeepEqual(actualPolicy, policy) {
-		if p.TasksDir != "" {
-			return record, fmt.Errorf("execution policy does not match the accepted native contract policy")
-		}
-		return record, fmt.Errorf("execution policy does not match .mulix/quality.yaml")
-	}
-	policy = actualPolicy
-	if c.native != nil && task != 0 && len(c.runTests(task)) == 0 {
-		return record, fmt.Errorf("a native task run names its tests; use Contract.ForRun")
-	}
-	if err = ValidateMapping(c, policy); err != nil {
-		return record, err
-	}
-	record.Snapshot, err = ExecutionFingerprint(p, c, task)
+	record.Snapshot, err = ExecutionFingerprint(p, c)
 	if err != nil {
 		return record, err
 	}
-	if c.native != nil {
-		record.ArtifactInputs = slices.Clone(c.native.inputs)
-		record.Tests, record.Reason = c.runTests(task), c.runReason
-		if task == 0 {
-			record.Acceptance = slices.Clone(c.acceptance)
-		}
-		if finalRun(task, stage) {
-			record.Tests = slices.Clone(c.included)
-		}
-	}
+	policy := c.Policy()
+	record.ArtifactInputs = slices.Clone(c.version.inputs)
+	record.Acceptance, record.Tests = slices.Clone(c.acceptance), slices.Clone(c.included)
+	record.Waivers = slices.Clone(c.waivers)
 	// What the change touched since it left the target branch is read before
 	// any suite runs; the snapshot comparison below covers the rest of the run.
 	var changed []string
-	if finalRun(task, stage) {
-		record.Waivers = slices.Clone(c.waivers)
-		if record.Base, err = ChangeBase(ctx, p.Root, policy); err != nil {
+	if record.Base, err = ChangeBase(ctx, p.Root, policy); err != nil {
+		return record, err
+	}
+	if record.Base != "" {
+		if changed, err = changedFiles(ctx, p, record.Base); err != nil {
 			return record, err
 		}
-		if record.Base != "" {
-			if changed, err = changedFiles(ctx, p, record.Base); err != nil {
-				return record, err
-			}
-		}
-	}
-	selected := map[string]bool{}
-	for _, tc := range c.SelectedCases(task) {
-		selected[tc.Suite] = true
 	}
 	var previous map[string]SuiteResult
 	waiversChanged := false
-	// Only a retry reuses: after a previous final run that did not pass, or
-	// that passed on a waiver replaced since. A rerun after any other green
-	// one runs everything again, and so does one whose suites were told to
-	// leave out a test that is no longer waived.
-	if prev := opts.Previous; finalRun(task, stage) && prev != nil && prev.Task == 0 && prev.Stage == "verify" &&
+	// Only a retry reuses: after a previous run that did not pass, or that
+	// passed on a waiver replaced since. A rerun after any other green one
+	// runs everything again, and so does one whose suites were told to leave
+	// out a test that is no longer waived.
+	if prev := opts.Previous; prev != nil &&
 		(!prev.Success || prev.checkWaivers(record.Waivers) != nil) && coversWaived(record.Waivers, prev.Waivers) &&
 		!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(p, prev.Snapshot, record.Snapshot) {
 		previous = map[string]SuiteResult{}
@@ -880,12 +665,6 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 		}
 	}
 	for _, suite := range policy.Suites {
-		if task != 0 && !selected[suite.ID] {
-			continue
-		}
-		if c.native != nil && task != 0 {
-			record.SuiteInputs = append(record.SuiteInputs, SuiteInput{ID: suite.ID, SHA256: suiteDigest(suite)})
-		}
 		definition := suiteDigest(suite)
 		before, known := previous[suite.ID]
 		known = known && before.Definition == definition && suite.Format != KarateFormat && before.Owed == nil
@@ -903,11 +682,11 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 			record.Suites = append(record.Suites, reused)
 			continue
 		}
-		if owed := c.owes(suite.ID); owed != nil && finalRun(task, stage) {
+		if owed := c.owes(suite.ID); owed != nil {
 			record.Suites = append(record.Suites, owedResult(suite, *owed))
 			continue
 		}
-		result := executeSuite(ctx, p, c, suite, task, stage, scratch, record.ID, record.Snapshot)
+		result := executeSuite(ctx, p, c, suite, finalStage, scratch, record.ID, record.Snapshot)
 		result.Definition = definition
 		if result.Error == "" && result.Scope == ScopeNone && len(touched) != 0 {
 			result.Error = fmt.Sprintf("suite %s reports that it is not applicable, but the change touches its impact paths: %s", suite.ID, listFiles(touched))
@@ -920,9 +699,9 @@ func RunWith(ctx context.Context, p Project, c Contract, policy Policy, task int
 			return record, err
 		}
 	}
-	after, e := ExecutionFingerprint(p, c, task)
-	if e != nil {
-		return record, e
+	after, err := ExecutionFingerprint(p, c)
+	if err != nil {
+		return record, err
 	}
 	if after != record.Snapshot {
 		return record, fmt.Errorf("inputs changed during test execution; no successful evidence recorded")

@@ -144,7 +144,7 @@ var Table = []Transition{
 		Event:     EventBuildComplete,
 		From:      PhaseBuild,
 		To:        PhaseVerify,
-		GuardRefs: []string{"execution-method-chosen", "plan-tasks-complete", "tdd-evidence-present", "amendment-current"},
+		GuardRefs: []string{"execution-method-chosen", "tasks-committed", "amendment-current"},
 		Effect: func(s *State) {
 			s.invalidateVerification()
 		},

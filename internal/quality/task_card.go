@@ -84,7 +84,7 @@ func parseTaskCard(md []byte, criteria map[string]string) (taskCard, error) {
 		}
 		if marker := fenceStart(t); marker != "" {
 			if info := strings.TrimSpace(t[len(marker):]); strings.HasPrefix(info, "mulix-") {
-				return card, fmt.Errorf("a %s fence does not belong in a task; its runs register the tests", info)
+				return card, fmt.Errorf("a %s fence does not belong in a task; the acceptance mapping names the tests", info)
 			}
 			if section != "What to build" {
 				return card, fmt.Errorf("only What to build may hold a fenced block")

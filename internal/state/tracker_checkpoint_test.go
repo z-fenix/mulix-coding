@@ -12,17 +12,12 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
-	"github.com/z-fenix/mulix-coding/internal/layout"
 	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
 
 func nativeCheckpointFixture(t *testing.T) flow.State {
 	t.Helper()
 	s := flow.New("checkpoint", "")
-	s.ArtifactLayout = flow.RuntimeIssuesLayout
-	s.SpecPath = layout.ChangeRuntimePath(s.Change, layout.RuntimeSpecFile)
-	s.TasksDir = layout.ChangeRuntimePath(s.Change, layout.RuntimeIssuesDir)
-	s.ReportPath = layout.ChangeRuntimePath(s.Change, layout.RuntimeReportFile)
 	b, err := tracker.NewChangeBinding(tracker.Target{Kind: "gitlab", Host: "gitlab.com", Project: "team/repo"})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +121,7 @@ func TestTrackerCheckpointPinsAndRoundTrips(t *testing.T) {
 func TestTrackerCheckpointPreservesBindingWhenRecoveringLegacyQualityOutput(t *testing.T) {
 	root := t.TempDir()
 	s := nativeCheckpointFixture(t)
-	s.QualityRuns = stateWithMultilineQualityOutput().QualityRuns
+	s.FinalRun = stateWithMultilineQualityOutput().FinalRun
 	s.Tracker.Target.ProjectID = "74"
 	s.Tracker.Issues = map[int]tracker.IssueBinding{0: {
 		Path: s.SpecPath, DraftDigest: tracker.BodyDigest("draft"), PublishDigest: tracker.BodyDigest("published"),
@@ -163,7 +158,7 @@ func TestTrackerCheckpointPreservesBindingWhenRecoveringLegacyQualityOutput(t *t
 	if err := yaml.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got.Tracker, s.Tracker) || !reflect.DeepEqual(got.QualityRuns, s.QualityRuns) {
+	if !reflect.DeepEqual(got.Tracker, s.Tracker) || !reflect.DeepEqual(got.FinalRun, s.FinalRun) {
 		t.Fatal("resaving a recovered receipt changed tracker binding or quality evidence")
 	}
 }
@@ -251,7 +246,8 @@ func TestNativeStateRejectsInvalidMetadata(t *testing.T) {
 		{"invalid tracker", func(s *flow.State) { s.Tracker.RemoteKey = "not-hex" }},
 		{"wrong spec", func(s *flow.State) { s.SpecPath = "other/spec.md" }},
 		{"wrong report", func(s *flow.State) { s.ReportPath = "other/report.md" }},
-		{"legacy tasks", func(s *flow.State) { s.TasksPath = "tasks.md" }},
+		{"unnumbered task commit", func(s *flow.State) { s.RecordTaskCommit(0, strings.Repeat("a", 40)) }},
+		{"abbreviated task commit", func(s *flow.State) { s.RecordTaskCommit(1, "abc1234") }},
 		{"light without its one task", func(s *flow.State) { s.DesignTrack, s.Phase = flow.TrackLight, flow.PhaseBuild }},
 		{"amended light", func(s *flow.State) { *s = s.AsLight(); s.Amendments = []flow.Amendment{{}} }},
 		{"light with an Issue", func(s *flow.State) {
@@ -303,7 +299,7 @@ func TestNativeStateRejectsInvalidMetadata(t *testing.T) {
 	}
 }
 
-func TestNativeFootprintAndLegacyMigrationFailClosed(t *testing.T) {
+func TestMissingOrMalformedStateFailsClosed(t *testing.T) {
 	root := t.TempDir()
 	s := nativeCheckpointFixture(t)
 	issues := filepath.Join(root, filepath.FromSlash(s.TasksDir))
@@ -321,37 +317,16 @@ func TestNativeFootprintAndLegacyMigrationFailClosed(t *testing.T) {
 	if _, err := Load(root, s.Change); !errors.Is(err, ErrInvalidArtifacts) {
 		t.Fatalf("malformed state with native footprint: %v", err)
 	}
-	root = t.TempDir()
-	legacy := flow.New(s.Change, "")
-	if err := Save(root, legacy); err != nil {
-		t.Fatal(err)
-	}
-	path = PathFor(root, s.Change)
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Save(root, s); err == nil {
-		t.Fatal("migrated legacy state through ordinary save")
-	}
-	after, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(before, after) {
-		t.Fatalf("legacy state changed: %v", err)
-	}
 }
 
-func TestTrackerCheckpointRejectsLegacyAndUnsafePaths(t *testing.T) {
+func TestTrackerCheckpointRejectsLocalTrackersAndUnsafePaths(t *testing.T) {
 	root := t.TempDir()
-	legacy := flow.New("legacy", "")
-	if err := Save(root, legacy); err != nil {
+	local := flow.New("local", "")
+	if err := Save(root, local); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveTrackerCheckpoint(root, legacy); err == nil {
-		t.Fatal("legacy checkpoint accepted")
-	}
-	loaded, err := Load(root, "legacy")
-	if err != nil || loaded.ArtifactLayout != "" || loaded.Change != "legacy" {
-		t.Fatalf("legacy changed: %+v %v", loaded, err)
+	if err := SaveTrackerCheckpoint(root, local); err == nil {
+		t.Fatal("checkpoint without a remote tracker accepted")
 	}
 	root = t.TempDir()
 	s := nativeCheckpointFixture(t)

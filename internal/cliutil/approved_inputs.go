@@ -2,8 +2,6 @@ package cliutil
 
 import (
 	"fmt"
-	"path/filepath"
-	"slices"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/quality"
@@ -17,10 +15,9 @@ func recordApprovedInputs(root string, s *flow.State, event flow.Event) error {
 	}
 	switch event {
 	case flow.EventSpecComplete, flow.EventDesignSkipped:
-		p.DesignPath = ""
-		p.TasksPath, p.TasksDir = "", ""
+		p.DesignPath, p.TasksDir = "", ""
 	case flow.EventDesignApproved:
-		p.TasksPath, p.TasksDir = "", ""
+		p.TasksDir = ""
 	case flow.EventTasksComplete:
 	case flow.EventLightReady:
 		p = s.AsLight().QualityProject(root)
@@ -42,13 +39,13 @@ func recordApprovedInputs(root string, s *flow.State, event flow.Event) error {
 		approved.Design = current.Design
 	}
 	if event == flow.EventTasksComplete || event == flow.EventLightReady {
-		approved.PlanPath, approved.Tasks, approved.Policy = current.PlanPath, current.Tasks, current.Policy
+		approved.PlanPath, approved.Tasks = current.PlanPath, current.Tasks
 	}
 	s.ApprovedInputs = &approved
 	return nil
 }
 
-func checkApprovedAmendmentInputs(root string, s flow.State, to flow.Phase, current quality.AmendmentInputs, remotePlanVerified bool) error {
+func checkApprovedAmendmentInputs(s flow.State, to flow.Phase, current quality.AmendmentInputs, remotePlanVerified bool) error {
 	approved := s.ApprovedInputs
 	if approved != nil {
 		if len(approved.Tasks) > 0 && !quality.SameTaskSet(*approved, current) {
@@ -65,18 +62,5 @@ func checkApprovedAmendmentInputs(root string, s flow.State, to flow.Phase, curr
 	if flow.IsBefore(s.Phase, flow.PhaseBuild) || remotePlanVerified || s.SingleTask || (approved != nil && len(approved.Tasks) > 0) {
 		return nil
 	}
-	// Before 2A there was no plan checkpoint. A genuine receipt at the exact
-	// current contract can establish its task identities; a live draft cannot.
-	p := s.QualityProject(root)
-	c, err := quality.LoadContract(p)
-	if err == nil {
-		version, versionErr := quality.ContractVersion(p, c)
-		physical, rootErr := filepath.EvalSymlinks(root)
-		if versionErr == nil && rootErr == nil && slices.ContainsFunc(s.QualityRuns, func(r quality.RunRecord) bool {
-			return r.Schema == "" && r.Success && !r.Finished.IsZero() && r.Snapshot.Change == s.Change && r.Snapshot.Project == quality.Digest([]byte(physical)) && r.Snapshot.Contract == version
-		}) {
-			return nil
-		}
-	}
-	return fmt.Errorf("cannot establish the original task set for this older change; use the unchanged plan with an existing execution receipt or verified bindings")
+	return fmt.Errorf("this change has no record of the task set that was approved; restore the approved task cards before amending it")
 }

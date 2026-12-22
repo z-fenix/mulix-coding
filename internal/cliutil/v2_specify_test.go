@@ -13,9 +13,6 @@ import (
 
 const v2SpecFixture = nativeSpecHead + "Value returns exactly two." + nativeSpecTail
 
-// legacySpecFixture is the pre-ADR-0009 spec that single-file layouts still read.
-const legacySpecFixture = "# Spec\nFR-001: Return the specified value.\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Value returns exactly two.\n```\n"
-
 // A v2 change asks before it writes, then leaves specify only with a
 // recorded classification and spec confirmation. A bounded change goes
 // straight to tasks; clarify no longer exists for it.

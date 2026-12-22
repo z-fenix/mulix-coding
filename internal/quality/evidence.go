@@ -3,189 +3,10 @@ package quality
 import (
 	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/z-fenix/mulix-coding/internal/layout"
 )
-
-// Latest deliberately returns a later failed attempt instead of falling back
-// to an older pass. Retrying a broken suite must invalidate its old green.
-func Latest(records []RunRecord, task int, stage string) (RunRecord, bool) {
-	for i := len(records) - 1; i >= 0; i-- {
-		if records[i].Task == task && records[i].Stage == stage {
-			return records[i], true
-		}
-	}
-	return RunRecord{}, false
-}
-func validReceipt(p Project, c Contract, r RunRecord) error {
-	return validateReceiptInputs(p, c, r, false, true)
-}
-
-// validateReceiptInputs checks a receipt against the current contract. The
-// final run binds the whole contract. A native task receipt binds the spec
-// and task documents, and, when suitesCurrent, the suites it ran (ADR 0012).
-// A retained receipt attests to its approved inputs instead of the documents.
-func validateReceiptInputs(p Project, c Contract, r RunRecord, retained, suitesCurrent bool) error {
-	if !r.Success || r.Error != "" {
-		return fmt.Errorf("run %s is not successful: %s", r.ID, r.Error)
-	}
-	if err := validateStage(c, r.Task, r.Stage); err != nil {
-		return err
-	}
-	if c.native != nil && !retained {
-		if r.Task == 0 && !slices.Equal(r.ArtifactInputs, c.native.inputs) || r.Task != 0 && !slices.Equal(planInputs(r.ArtifactInputs), planInputs(c.native.inputs)) {
-			return fmt.Errorf("run %s does not match the current native contract inputs", r.ID)
-		}
-	}
-	if c.native != nil && r.Task != 0 && suitesCurrent {
-		if err := receiptSuitesCurrent(p, c, r); err != nil {
-			return err
-		}
-	}
-	return outcome(c, r)
-}
-
-// ValidateTaskEvidence requires every task's closing receipt. A light change
-// takes none (ADR 0016): its final run and review are its evidence.
-func ValidateTaskEvidence(p Project, c Contract, records []RunRecord) error {
-	if p.Light {
-		return nil
-	}
-	for _, task := range c.Tasks {
-		if _, err := taskEvidence(p, c, records, task, false); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ValidateTaskReceipt is the read-only task-close check. Historical task
-// evidence remains usable by final verification after later tasks advance the
-// source, but a receipt cannot close a task against changed current inputs.
-func ValidateTaskReceipt(p Project, c Contract, records []RunRecord, n int) (RunRecord, error) {
-	task, ok := c.Task(n)
-	if !ok {
-		return RunRecord{}, fmt.Errorf("unknown task %d", n)
-	}
-	return taskEvidence(p, c, records, task, true)
-}
-
-func taskEvidence(p Project, c Contract, records []RunRecord, task Task, requireCurrent bool) (RunRecord, error) {
-	c = receiptContract(c, records, task)
-	current, err := ExecutionFingerprint(p, c, task.Number)
-	if err != nil {
-		return RunRecord{}, err
-	}
-	return taskEvidenceForSnapshot(p, c, records, task, current, requireCurrent)
-}
-
-// receiptContract is the contract a native task's closing receipt ran
-// against: its current test inputs are the files of the tests it registered.
-func receiptContract(c Contract, records []RunRecord, task Task) Contract {
-	if r, ok := Latest(records, task.Number, CompletionStage(records, task)); ok {
-		return c.forReceipt(r)
-	}
-	return c
-}
-
-// ErrTaskInputsIncomplete distinguishes unreadable inputs from a missing receipt.
-var ErrTaskInputsIncomplete = errors.New("task inputs could not be fingerprinted")
-
-// InspectTaskEvidence reports provenance and whether that same receipt could
-// close the task now. It does not run a test or change a gate decision.
-func InspectTaskEvidence(p Project, c Contract, records []RunRecord, task Task) (RunRecord, bool, error) {
-	c = receiptContract(c, records, task)
-	current, err := ExecutionFingerprint(p, c, task.Number)
-	if err != nil {
-		return RunRecord{}, false, fmt.Errorf("%w: %w", ErrTaskInputsIncomplete, err)
-	}
-	r, err := taskEvidenceForSnapshot(p, c, records, task, current, false)
-	return r, err == nil && r.Snapshot.Source == current.Source && r.Snapshot.Tests == current.Tests, err
-}
-
-func taskEvidenceForSnapshot(p Project, c Contract, records []RunRecord, task Task, current Snapshot, requireCurrent bool) (RunRecord, error) {
-	stage := CompletionStage(records, task)
-	green, ok := Latest(records, task.Number, stage)
-	if !ok {
-		want := stage
-		if task.Kind == "" && c.native != nil {
-			want = "green or check"
-		}
-		return green, fmt.Errorf("task %d lacks runner-generated %s evidence; use mulix test run", task.Number, want)
-	}
-	retained := equivalentNativeTaskInputs(p, c, green, current)
-	if err := validateReceiptInputs(p, c, green, retained, true); err != nil {
-		return green, err
-	}
-	// A native receipt's inputs were checked above, suite by suite.
-	if green.Snapshot.Project != current.Project || green.Snapshot.Change != p.Change || (!retained && c.native == nil && green.Snapshot.Contract != current.Contract) || green.Snapshot.Karate != current.Karate {
-		return green, fmt.Errorf("task %d evidence belongs to another project/change, contract or test runtime", task.Number)
-	}
-	if p.AmendedContract != "" && slices.Contains(p.RetainedTasks, task.Number) && green.Snapshot.Tests != current.Tests {
-		return green, fmt.Errorf("retained Task %d test inputs changed; run it against the agreed baseline again", task.Number)
-	}
-	if requireCurrent && (green.Snapshot.Source != current.Source || green.Snapshot.Tests != current.Tests) {
-		return green, fmt.Errorf("task %d receipt is stale; run the current task check before closing it", task.Number)
-	}
-	if stage == "green" {
-		red, ok := Latest(records, task.Number, "red")
-		if !ok {
-			return green, fmt.Errorf("task %d has no actual RED run", task.Number)
-		}
-		// The RED's suites may have changed since: what it proved, that its
-		// tests failed before the implementation, still holds (ADR 0012).
-		if err := validateReceiptInputs(p, c, red, retained && equivalentNativeTaskInputs(p, c, red, current), false); err != nil {
-			return green, err
-		}
-		// A sliced GREEN may name more tests than its RED, so its test
-		// inputs differ; its RED's own test files are checked instead.
-		sliced := slicedReceipt(c, red) && slicedReceipt(c, green)
-		if red.ID == green.ID || red.Finished.After(green.Started) || red.Snapshot.Project != green.Snapshot.Project || red.Snapshot.Change != green.Snapshot.Change || !samePlan(c, red, green) || (!sliced && red.Snapshot.Tests != green.Snapshot.Tests) || red.Snapshot.Karate != green.Snapshot.Karate {
-			return green, fmt.Errorf("task %d needs RED before GREEN for the same project, contract, tests and runtime", task.Number)
-		}
-		if red.Snapshot.Source == green.Snapshot.Source {
-			return green, fmt.Errorf("task %d has no implementation change between RED and GREEN", task.Number)
-		}
-		if !sliced {
-			if !slices.Equal(red.Tests, green.Tests) {
-				return green, fmt.Errorf("task %d ran different tests for RED and GREEN", task.Number)
-			}
-		} else if missing := missingTests(green.Tests, red.Tests); len(missing) > 0 {
-			return green, fmt.Errorf("task %d's GREEN %s does not name every test its RED %s named: %s", task.Number, green.ID, red.ID, testList(missing))
-		} else if requireCurrent {
-			if err := redTestsUnchanged(p, c, red); err != nil {
-				return green, err
-			}
-		}
-	}
-	return green, nil
-}
-func ValidateReview(root, report string) error {
-	_, err := ReadReviewedReport(root, report)
-	return err
-}
-
-// ReadReviewedReport returns the exact bytes that contain the review record.
-// The reviewer reference is a local claim, not identity authentication.
-func ReadReviewedReport(root, report string) ([]byte, error) {
-	data, err := ReadProjectFile(root, report)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateReview(data); err != nil {
-		return nil, err
-	}
-	return data, nil
-}
-
-func validateReview(data []byte) error {
-	_, err := reviewReference(data)
-	return err
-}
 
 // reviewAxes are the two independent verdicts of a two-axis review: the
 // repository's standards and the change's spec.
@@ -276,57 +97,41 @@ func parseReviewVerdict(data []byte) (ReviewVerdict, error) {
 	return v, nil
 }
 
-// reviewReference returns the reviewer of an approved review record.
-func reviewReference(data []byte) (string, error) {
+// validateReview checks that the report holds one approved review. Its
+// reviewer is a local claim, not identity authentication.
+func validateReview(data []byte) error {
 	v, err := parseReviewVerdict(data)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if v.Result != ReviewApproved {
-		return "", errReviewNotApproved
+		return errReviewNotApproved
 	}
-	return v.Reviewer, nil
+	return nil
 }
 
-// VerificationReportPath selects the one report a final run can attest to.
-// Legacy changes retain their historical report destination.
-func VerificationReportPath(p Project) (string, error) {
-	if p.TasksDir == "" {
-		return path.Join("docs/changes", p.Change, "report.md"), nil
+// ValidateVerification checks that final, the change's latest final run, still
+// proves the current content. A later failed attempt replaces an earlier pass,
+// so retrying a broken suite leaves no old green behind.
+func ValidateVerification(p Project, c Contract, final *RunRecord) error {
+	if final == nil {
+		return fmt.Errorf("no final run; run mulix verify")
 	}
-	want := layout.ChangeRuntimePath(p.Change, layout.RuntimeReportFile)
-	if p.ReportPath != want {
-		return "", fmt.Errorf("verification report must be %s", want)
+	r := *final
+	if !r.Success || r.Error != "" {
+		return fmt.Errorf("run %s is not successful: %s", r.ID, r.Error)
 	}
-	return p.ReportPath, nil
-}
-
-func ValidateVerification(p Project, c Contract, records []RunRecord, report string) error {
-	expected, err := VerificationReportPath(p)
-	if err != nil {
+	if err := outcome(c, r); err != nil {
 		return err
 	}
-	if report != expected {
-		return fmt.Errorf("verification report must be %s", expected)
-	}
-	r, ok := Latest(records, 0, "verify")
-	if !ok {
-		return fmt.Errorf("no runner-generated verification; run mulix verify")
-	}
-	if err := validReceipt(p, c, r); err != nil {
-		return err
-	}
-	current, err := ExecutionFingerprint(p, c, 0)
+	current, err := ExecutionFingerprint(p, c)
 	if err != nil {
 		return err
 	}
 	if !currentSnapshot(p, r.Snapshot, current) {
 		return fmt.Errorf("verification is stale or belongs to another change/project; run mulix verify again")
 	}
-	policy, err := executionPolicy(p, c)
-	if err != nil {
-		return err
-	}
+	policy := c.Policy()
 	if len(r.Suites) != len(policy.Suites) {
 		return fmt.Errorf("verification did not execute every mandatory suite")
 	}
@@ -345,7 +150,7 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 			return err
 		}
 		if suite.Format == KarateFormat {
-			scope, err := karateInputs(p, c, suite, 0)
+			scope, err := karateInputs(p, suite)
 			if err != nil {
 				return err
 			}
@@ -354,45 +159,27 @@ func ValidateVerification(p Project, c Contract, records []RunRecord, report str
 			}
 		}
 	}
-	if err := r.checkWaivers(waiversInForce(c, policy, records, r.Acceptance, p.Waivers)); err != nil {
+	if err := r.checkWaivers(waiversInForce(policy, r.Acceptance, p.Waivers)); err != nil {
 		return err
 	}
-	data, err := ReadProjectFile(p.Root, report)
+	data, err := ReadProjectFile(p.Root, p.ReportPath)
 	if err != nil {
 		return err
 	}
-	digest, err := ReportDigest(r.ReportDigestRule, data)
-	if err != nil {
-		return err
-	}
-	if r.ReportDigest == "" || r.ReportDigest != digest {
+	if r.ReportDigest == "" || r.ReportDigest != ReportDigest(data) {
 		return fmt.Errorf("verification report changed after execution")
 	}
-	if c.native != nil {
-		if err := CheckAcceptanceMap(p, c, r.Acceptance); err != nil {
-			return err
-		}
+	if err := CheckAcceptanceMap(c, r.Acceptance); err != nil {
+		return err
 	}
 	return validateReview(data)
 }
 
-// ReportDigestExcludesReview names the receipt rule that leaves mulix-review
-// fences and blank lines out of the report digest, so a two-axis review
-// recorded after the final run keeps that run's receipt current (ADR 0006).
-// The review stays bound to the delivery content by its own subject.
-const ReportDigestExcludesReview = "excludes-review"
-
-// ReportDigest hashes a verification report under a receipt's digest rule.
-// The empty rule, used by receipts that predate rules, hashes every byte.
-func ReportDigest(rule string, data []byte) (string, error) {
-	switch rule {
-	case "":
-		return Digest(data), nil
-	case ReportDigestExcludesReview:
-		return Digest(withoutReviewFences(data)), nil
-	}
-	return "", fmt.Errorf("unknown report digest rule %q; this receipt needs a newer mulix", rule)
-}
+// ReportDigest hashes a verification report without its mulix-review fences
+// and blank lines, so a two-axis review recorded after the final run keeps
+// that run current (ADR 0006). The review stays bound to the delivery content
+// by its own subject.
+func ReportDigest(data []byte) string { return Digest(withoutReviewFences(data)) }
 
 // withoutReviewFences drops every mulix-review fence and every blank line
 // outside fences: inserting a review anywhere, with the blank lines around
@@ -423,11 +210,11 @@ func withoutReviewFences(data []byte) []byte {
 	return []byte(strings.Join(out, "\n"))
 }
 
-// Summary is retained in existing reports; full streams stay in private
+// Summary is what the report keeps of a run; full streams stay in private
 // context scratch. Stream digests and per-case identities remain in state.
 func Summary(r RunRecord) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n### Quality run %s\n\n- Stage: %s; task: %d; success: %v\n- Started: %s\n- Finished: %s\n- Source: %s\n- Contract: %s\n", r.ID, r.Stage, r.Task, r.Success, r.Started.Format("2006-01-02T15:04:05.999999999Z07:00"), r.Finished.Format("2006-01-02T15:04:05.999999999Z07:00"), r.Snapshot.Source, r.Snapshot.Contract)
+	fmt.Fprintf(&b, "\n### Quality run %s\n\n- Success: %v\n- Started: %s\n- Finished: %s\n- Source: %s\n- Contract: %s\n", r.ID, r.Success, r.Started.Format("2006-01-02T15:04:05.999999999Z07:00"), r.Finished.Format("2006-01-02T15:04:05.999999999Z07:00"), r.Snapshot.Source, r.Snapshot.Contract)
 	if len(r.ArtifactInputs) > 0 {
 		if r.Snapshot.Revision != "" {
 			fmt.Fprintf(&b, "- Revision: %s\n", r.Snapshot.Revision)
@@ -440,19 +227,12 @@ func Summary(r RunRecord) string {
 	if r.Base != "" {
 		fmt.Fprintf(&b, "- Base: %s\n", r.Base)
 	}
-	for _, t := range r.Tests {
-		if r.Task == 0 {
-			suites := map[string]bool{}
-			for _, t := range r.Tests {
-				suites[t.Suite] = true
-			}
-			fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), included through %s\n", len(r.Tests), len(suites), IncludeTestsEnv)
-			break
+	if len(r.Tests) > 0 {
+		suites := map[string]bool{}
+		for _, t := range r.Tests {
+			suites[t.Suite] = true
 		}
-		fmt.Fprintf(&b, "- Test `%s` `%s` (%s)\n", t.Suite, t.Test, t.File)
-	}
-	if r.Reason != "" {
-		fmt.Fprintf(&b, "- Reason: %s\n", r.Reason)
+		fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), included through %s\n", len(r.Tests), len(suites), IncludeTestsEnv)
 	}
 	for _, s := range r.Suites {
 		if s.Owed != nil {

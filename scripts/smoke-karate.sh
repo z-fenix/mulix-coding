@@ -28,7 +28,8 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
     root = home / 'project 源码'
     temp = home / 'scratch'
     root.mkdir(); temp.mkdir()
-    env = dict(os.environ, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
+    # Its own lock directory: never queue behind this machine's real runs.
+    env = dict(os.environ, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp), MULIX_LOCK_DIR=str(home / 'locks'))
     env.pop('MULIX_SESSION_ID', None)
 
     def put(rel, text):
@@ -116,10 +117,6 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
             first = 'features/task-1/first case.feature'
             second = 'features/task-2/second.feature'
             final = 'features/final/integration.feature'
-            def ref(suite, file, test):
-                return f'{suite}:{file}:{test}'
-            def karate(file, scenario):
-                return ref('karate', f'{runtime}/tests/{file}', f'{runtime}/tests/{file}#{scenario}')
             def task_doc(n, filename, title, what, blocked='None (can start immediately)'):
                 put(f'{plan}/{n:02d}-{filename}.md', f'# {title}\n\n## What to build\n\n{what}\n\n## Acceptance criteria\n\n'
                     '- [ ] AC-001 Each endpoint returns its specified value.\n\n## Blocked by\n\n' + blocked + '\n')
@@ -152,27 +149,41 @@ And match response.value == {json.dumps(expected)}
             original = {f.relative_to(root).as_posix(): f.read_bytes() for f in (root/runtime/'tests').rglob('*') if f.is_file()}
             data = dict(first=0, second=0, joined=False)
             put('behavior.json', json.dumps(data))
-            def receipt(n):
-                # The receipt stays in state; the ledger line names none (ADR 0010).
-                return f'- Task {n}: complete\n'
+            git('init', '-q', '-b', 'main')
+            git('commit', '-q', '--allow-empty', '-m', 'fixture baseline')
+            baseline = git('rev-parse', 'HEAD')
+            git('switch', '-qc', 'feature')
 
-            completions = []
-            for n, key, value, file, name in [('1','first',2,first,'值保持不变'),('2','second',3,second,'second')]:
-                test = karate(file, name)
-                assert scenario_run('test','run','--task',n,'--stage','red','--test',test) == [(file,name,False)]
-                data[key] = value; put('behavior.json', json.dumps(data))
-                assert scenario_run('test','run','--task',n,'--stage','green','--test',test) == [(file,name,True)]
-                completions.append(receipt(n))
+            def commit(message):
+                git('add', '-A', '--', '.', ':(exclude).mulix/.runtime/**', ':(exclude).mulix/active')
+                git('add', '--force', '--', runtime + '/tests')
+                git('commit', '-q', '--allow-empty', '-m', message)
+                return git('rev-parse', 'HEAD')
+
+            def feature_run(n, file):
+                """The build skill's command for one feature, as quality-template.md gives it."""
+                tests, output = root / runtime / 'tests', temp / f'karate-task-{n}-{len(list(temp.glob("karate-task-*")))}'
+                p = subprocess.run([os.environ.get('MULIX_KARATE_JAVA', 'java'), '-jar', str(jar), 'run', '--no-pom', '-w', str(tests),
+                                    '-g', str(tests / 'helpers'), '-f', '~html,karate:jsonl', '-o', str(output), '-e', 'smoke', str(tests / file)],
+                                   cwd=temp, env=env, text=True, encoding='utf-8', errors='replace', capture_output=True, timeout=60)
+                events = [json.loads(line) for line in (output / 'karate-json/karate-events.jsonl').read_text(encoding='utf-8').splitlines()]
+                ran = [(e['data']['name'], e['data']['passed']) for e in events if e['type'] == 'SCENARIO_EXIT' and e['data']['callDepth'] == 0]
+                assert (p.returncode == 0) == all(ok for _, ok in ran), f'exit={p.returncode} {ran}\n{p.stdout}\n{p.stderr}'
+                return ran
+
             before = karate_runs()
-            cli('test','run','--task','3','--stage','check','--test',ref('docs','check-docs.py','documented route'),
-                '--reason','check the actual API notes')
-            completions.append(receipt('3'))
-            assert karate_runs() == before, 'non-Karate task ran the JAR'
-            workspace = f'{runtime}/sdd/issues'
-            assert (root / workspace / 'plan-path').read_text(encoding='utf-8') == plan + '\n'
-            put(f'{workspace}/progress.md', f'# SDD progress — plan: {plan}\n' + ''.join(completions))
+            for n, key, value, file, name in [('1','first',2,first,'值保持不变'),('2','second',3,second,'second')]:
+                assert feature_run(n, file) == [(name, False)]
+                data[key] = value; put('behavior.json', json.dumps(data))
+                assert feature_run(n, file) == [(name, True)]
+                oid = commit(f'task {n}')
+                assert oid in cli('task', 'done', n)
+            subprocess.run([sys.executable, '-I', '-B', 'check-docs.py'], cwd=root, check=True, capture_output=True, timeout=30)
+            transition('build-complete', ok=False)
+            commit('the API notes')
+            cli('task', 'done', '3')
             transition('build-complete')
-            assert karate_runs() == before
+            assert karate_runs() == before, 'build launched the runner itself'
             mapping = '; '.join(f'`karate` `{runtime}/tests/{f}#{n}`' for f, n in [(first,'值保持不变'),(second,'second'),(final,'joined flow')])
             put(report, f'# Synthetic smoke review\n\n## Acceptance mapping\n\n- AC-001: {mapping}\n\n## Review\n\n' + '```mulix-review\nreviewer: smoke fixture\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n')
             failed = scenario_run('verify', ok=False)
@@ -188,14 +199,7 @@ And match response.value == {json.dumps(expected)}
             data['unrelated'] = True; put('behavior.json', json.dumps(data))
             transition('archived', ok=False)
             assert karate_runs() == before, 'stale archive unexpectedly launched a runner'
-            git('init', '-q', '-b', 'main')
-            git('commit', '-q', '--allow-empty', '-m', 'fixture baseline')
-            baseline = git('rev-parse', 'HEAD')
-            git('switch', '-qc', 'feature')
-            git('add', '-A', '--', '.', ':(exclude).mulix/.runtime/**', ':(exclude).mulix/active')
-            git('add', '--force', '--', runtime + '/tests')
-            git('commit', '-qm', 'fixture delivery')
-            candidate = git('rev-parse', 'HEAD')
+            candidate = commit('fixture delivery')
             assert len(scenario_run('verify')) == 3
             record_review()
             preview = cli('integration', 'target', 'local', 'main', '--dry-run')
@@ -210,7 +214,7 @@ And match response.value == {json.dumps(expected)}
             assert karate_runs() == before, 'archive relaunched JAR'
             actual = {f.relative_to(root).as_posix(): f.read_bytes() for f in (root/runtime/'tests').rglob('*') if f.is_file()}
             assert actual == original, 'runtime tests received generated files or changed bytes'
-            print('Karate RC1: 2 scoped RED/GREEN pairs, 1 non-Karate CHECK, full 3-scenario verify, regression/stale archive rejected, receipts closed without rerunning.')
+            print("Karate RC1: 2 features red then green with the template's command, full 3-scenario verify, regression/stale archive rejected, archive without a runner.")
         finally:
             server.shutdown()
             thread.join(timeout=5)

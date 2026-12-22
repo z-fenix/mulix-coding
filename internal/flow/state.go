@@ -2,10 +2,12 @@ package flow
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/integration"
+	"github.com/z-fenix/mulix-coding/internal/layout"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/tracker"
 )
@@ -36,7 +38,7 @@ type DesignTrack string
 
 const (
 	// TrackLight is a bounded change of one task and few criteria that keeps
-	// only the four floors (ADR 0016): no task receipts and no Issues.
+	// only the four floors (ADR 0016): no task records and no Issues.
 	TrackLight         DesignTrack = "light"
 	TrackBounded       DesignTrack = "bounded"
 	TrackArchitectural DesignTrack = "architectural"
@@ -50,7 +52,7 @@ func (t DesignTrack) Valid() bool {
 	return slices.Contains(DesignTracks, t)
 }
 
-// ExecutionMethod is how the build phase executes tasks.md, chosen by the
+// ExecutionMethod is how the build phase executes the tasks, chosen by the
 // human at the start of the build phase.
 type ExecutionMethod string
 
@@ -62,8 +64,8 @@ const (
 	// whole-branch review at the end.
 	ExecInline ExecutionMethod = "inline"
 	// ExecParallel: a fresh implementer per ready task, each in its own
-	// worktree at once, integrated one at a time in the main checkout where
-	// the receipts are taken. Only with commit authorization.
+	// worktree at once, integrated one at a time in the main checkout. Only
+	// with commit authorization.
 	ExecParallel ExecutionMethod = "parallel"
 )
 
@@ -111,7 +113,6 @@ type State struct {
 	Tracker        *tracker.ChangeBinding `yaml:"tracker,omitempty"`
 
 	SpecPath   string `yaml:"spec_path,omitempty"`
-	TasksPath  string `yaml:"tasks_path,omitempty"`
 	ReportPath string `yaml:"report_path,omitempty"`
 
 	// SpecApproved records the human's confirmation of the spec. For a
@@ -131,7 +132,7 @@ type State struct {
 	SingleTask bool `yaml:"single_task,omitempty"`
 
 	// ExecutionMethod is the human's choice, at the start of the build
-	// phase, of how tasks.md's "## Task N" sections get executed.
+	// phase, of how the tasks get executed.
 	ExecutionMethod ExecutionMethod `yaml:"execution_method,omitempty"`
 	// CommitAuthorized records the human's one-time permission, given with
 	// the task confirmation or else in build, to commit completed tasks
@@ -154,9 +155,13 @@ type State struct {
 	// and holds the human's decision from the second on (ADR 0015).
 	ReviewBlocked *quality.ReviewBlock `yaml:"review_blocked,omitempty"`
 
-	// QualityRuns are written by the test/verify commands, never state set.
-	// Reports are readable summaries; these receipts drive readiness checks.
-	QualityRuns []quality.RunRecord `yaml:"quality_runs,omitempty"`
+	// TaskCommits names, for each finished task, the commit that finished it.
+	// mulix task done writes it.
+	TaskCommits map[int]string `yaml:"task_commits,omitempty"`
+	// FinalRun is the latest final verification, which only mulix verify
+	// writes. The report is its readable summary; this record drives the
+	// readiness checks.
+	FinalRun *quality.RunRecord `yaml:"final_run,omitempty"`
 	// BaselineResults show how tests that failed in a final run came out on
 	// the change's base commit; BaselineWaivers are the failures a human let
 	// pass on them (ADR 0015). Only the baseline commands write them.
@@ -211,8 +216,8 @@ func (s *State) RecordArchiveFeedback(reason string, at time.Time) {
 	if s.Integration != nil && s.Integration.Candidate != nil {
 		f.CandidateOID = s.Integration.Candidate.OID
 	}
-	if r, ok := quality.Latest(s.QualityRuns, 0, "verify"); ok {
-		f.VerificationID = r.ID
+	if s.FinalRun != nil {
+		f.VerificationID = s.FinalRun.ID
 	}
 	s.ArchiveFeedback = append(slices.Clone(s.ArchiveFeedback), f)
 }
@@ -242,9 +247,9 @@ func (s *State) RememberIntegrationPreparation() {
 	}
 }
 
-// invalidateVerification keeps task provenance but requires a new final run
-// after corrective work or entry into a new verification cycle. Clone the
-// receipt slice because flow.Apply is a pure copy operation.
+// invalidateVerification requires a new final run after corrective work or
+// entry into a new verification cycle. It copies the record because flow.Apply
+// is a pure copy operation.
 func (s *State) invalidateVerification() {
 	s.VerifyResult = VerifyPending
 	// They concern a merge result the change will no longer have.
@@ -253,26 +258,27 @@ func (s *State) invalidateVerification() {
 		s.RememberIntegrationPreparation()
 		s.Integration = &integration.State{Target: s.Integration.Target}
 	}
-	s.QualityRuns = slices.Clone(s.QualityRuns)
-	for i := range s.QualityRuns {
-		if s.QualityRuns[i].Task == 0 && s.QualityRuns[i].Stage == "verify" {
-			s.QualityRuns[i].Success = false
-			s.QualityRuns[i].Error = "verification invalidated by phase transition; run mulix verify again"
-		}
+	if s.FinalRun != nil {
+		r := *s.FinalRun
+		r.Success, r.Error = false, "verification invalidated by phase transition; run mulix verify again"
+		s.FinalRun = &r
 	}
 }
 
-// RuntimeIssuesLayout identifies configured changes with per-issue artifacts.
-// runtime-issues-v1 is retired (ADR 0009): state.Load refuses changes pinned to it.
+// RecordTaskCommit records oid as the commit that finished task n.
+func (s *State) RecordTaskCommit(n int, oid string) {
+	commits := maps.Clone(s.TaskCommits)
+	if commits == nil {
+		commits = map[int]string{}
+	}
+	commits[n] = oid
+	s.TaskCommits = commits
+}
+
+// RuntimeIssuesLayout is the one artifact layout: a change's spec, task cards,
+// report and authored tests live in its runtime directory (ADR 0009).
+// state.Load refuses changes on an earlier one.
 const RuntimeIssuesLayout = "runtime-issues-v2"
-
-// PlanPath returns the issue directory for configured changes and the legacy plan file otherwise.
-func (s State) PlanPath() string {
-	if s.ArtifactLayout == RuntimeIssuesLayout {
-		return s.TasksDir
-	}
-	return s.TasksPath
-}
 
 // Light reports whether the change is delivered as a light one (ADR 0016). An
 // amended light change is not: it keeps the track only until it leaves
@@ -292,8 +298,6 @@ func (s State) AsLight() State {
 func (s State) CheckLight() error {
 	const exits = "leave specify by design-skipped (bounded) or spec-complete (architectural)"
 	switch {
-	case s.ArtifactLayout != RuntimeIssuesLayout:
-		return fmt.Errorf("a light change needs the %s layout; %s", RuntimeIssuesLayout, exits)
 	case len(s.Amendments) != 0:
 		return fmt.Errorf("an amended change is no longer light; %s", exits)
 	case s.DesignTrack != "":
@@ -306,40 +310,34 @@ func (s State) CheckLight() error {
 
 // QualityProject supplies the pinned inputs to every quality consumer.
 func (s State) QualityProject(root string) quality.Project {
-	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, ReportPath: s.ReportPath, DesignPath: s.DesignPath, Waivers: s.BaselineWaivers, Owed: s.OwedSuites}
+	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, TasksDir: s.TasksDir, ReportPath: s.ReportPath, DesignPath: s.DesignPath,
+		SingleTask: s.SingleTask, Light: s.Light(), TaskSet: s.TaskSet(), Waivers: s.BaselineWaivers, Owed: s.OwedSuites}
 	if s.Phase == PhaseArchive {
 		// Only verify-pass checks tracking Issues, so a final run taken after
 		// it may pass on the waivers it confirmed, and on no other.
 		p.Waivers = slices.DeleteFunc(slices.Clone(p.Waivers), func(w quality.BaselineWaiver) bool { return w.IssueOpenAt.IsZero() })
 	}
-	if s.ArtifactLayout == RuntimeIssuesLayout {
-		p.TasksDir, p.SingleTask, p.Light = s.PlanPath(), s.SingleTask, s.Light()
-	} else {
-		p.TasksPath = s.PlanPath()
-	}
-	p.TaskSet = s.TaskSet()
-	if a := s.LatestAmendment(); a != nil {
-		p.AmendedContract = a.ApprovedPlan
-		for _, task := range a.RetainedPrefix() {
-			p.RetainedTasks = append(p.RetainedTasks, task.Number)
-		}
-	}
 	return p
 }
 
 // New returns a fresh State for a newly created change, starting in the
-// first phase of the workflow.
+// first phase of the workflow, with a local Markdown tracker.
 func New(change, branch string) State {
 	now := time.Now().UTC()
 	return State{
-		Schema:       SchemaVersion,
-		Change:       change,
-		Branch:       branch,
-		Phase:        PhaseSpecify,
-		Workflow:     WorkflowV2,
-		VerifyResult: VerifyPending,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		Schema:         SchemaVersion,
+		Change:         change,
+		Branch:         branch,
+		Phase:          PhaseSpecify,
+		Workflow:       WorkflowV2,
+		ArtifactLayout: RuntimeIssuesLayout,
+		Tracker:        &tracker.ChangeBinding{Target: tracker.Target{Kind: "markdown"}},
+		SpecPath:       layout.ChangeRuntimePath(change, layout.RuntimeSpecFile),
+		TasksDir:       layout.ChangeRuntimePath(change, layout.RuntimeIssuesDir),
+		ReportPath:     layout.ChangeRuntimePath(change, layout.RuntimeReportFile),
+		VerifyResult:   VerifyPending,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 }
 

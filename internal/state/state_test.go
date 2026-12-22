@@ -2,6 +2,7 @@ package state
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,7 +18,8 @@ import (
 func TestSaveThenLoad_RoundTrips(t *testing.T) {
 	root := t.TempDir()
 	s := flow.New("add-login", "feat/add-login")
-	s.SpecPath = "docs/specs/001-add-login/spec.md"
+	s.DesignPath = ".mulix/.runtime/add-login/specs/design.md"
+	s.RecordTaskCommit(2, strings.Repeat("a", 40))
 
 	if err := Save(root, s); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -27,7 +29,7 @@ func TestSaveThenLoad_RoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if loaded.Change != s.Change || loaded.Phase != s.Phase || loaded.SpecPath != s.SpecPath {
+	if loaded.Change != s.Change || loaded.Phase != s.Phase || loaded.DesignPath != s.DesignPath || !maps.Equal(loaded.TaskCommits, s.TaskCommits) {
 		t.Fatalf("round trip mismatch: got %+v, want fields from %+v", loaded, s)
 	}
 	if loaded.UpdatedAt.IsZero() {
@@ -38,28 +40,28 @@ func TestSaveThenLoad_RoundTrips(t *testing.T) {
 func stateWithMultilineQualityOutput() flow.State {
 	s := flow.New("funds-read", "feature/funds-read")
 	s.Phase = flow.PhaseBuild
-	s.QualityRuns = []quality.RunRecord{{
-		ID: "b21b6220bcce499bb26bb9795a201321", Task: 1, Stage: "red", Success: true,
+	s.FinalRun = &quality.RunRecord{
+		ID: "b21b6220bcce499bb26bb9795a201321", Success: true,
 		Suites: []quality.SuiteResult{{
 			ID: "ui", Command: []string{"ui-test"}, CWD: ".", Format: "json", ExitCode: 1, Failed: 1,
 			Tests:        []quality.TestResult{{Name: "funds does not show old totals", Status: "fail"}},
 			StdoutDigest: strings.Repeat("a", 64), StderrDigest: strings.Repeat("b", 64),
 			Output: "     <p>diagnostic</p>\n  </section>\n</div>\n    at assertion\n",
 		}},
-	}}
+	}
 	return s
 }
 
 func TestSaveWritesReadableQualityOutput(t *testing.T) {
 	for name, output := range map[string]string{
-		"uneven spaces": stateWithMultilineQualityOutput().QualityRuns[0].Suites[0].Output,
+		"uneven spaces": stateWithMultilineQualityOutput().FinalRun.Suites[0].Output,
 		"leading tab":   "\tfirst line\nsecond line\n",
 		"binary tail":   "\xfffirst line\nsecond line\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			want := stateWithMultilineQualityOutput()
-			want.QualityRuns[0].Suites[0].Output = output
+			want.FinalRun.Suites[0].Output = output
 			if err := Save(root, want); err != nil {
 				t.Fatal(err)
 			}
@@ -71,8 +73,8 @@ func TestSaveWritesReadableQualityOutput(t *testing.T) {
 			if err := yaml.Unmarshal(data, &got); err != nil {
 				t.Fatalf("Save wrote unreadable YAML: %v", err)
 			}
-			if got.QualityRuns[0].Suites[0].Output != output || !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) {
-				t.Fatalf("quality receipt changed after saving: %+v", got.QualityRuns)
+			if got.FinalRun.Suites[0].Output != output || !reflect.DeepEqual(got.FinalRun, want.FinalRun) {
+				t.Fatalf("quality receipt changed after saving: %+v", got.FinalRun)
 			}
 		})
 	}
@@ -90,12 +92,12 @@ func TestSavePreservesQualityCommandArguments(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := stateWithMultilineQualityOutput()
-			want.QualityRuns[0].Suites[0].Command = append([]string{}, tc.argv...)
+			want.FinalRun.Suites[0].Command = append([]string{}, tc.argv...)
 			root := t.TempDir()
 			if err := Save(root, want); err != nil {
 				t.Fatalf("could not save command arguments: %v", err)
 			}
-			if command := want.QualityRuns[0].Suites[0].Command; !reflect.DeepEqual(command, tc.argv) {
+			if command := want.FinalRun.Suites[0].Command; !reflect.DeepEqual(command, tc.argv) {
 				t.Fatalf("save modified its input argv: got %q, want %q", command, tc.argv)
 			}
 			data, err := os.ReadFile(PathFor(root, want.Change))
@@ -106,8 +108,8 @@ func TestSavePreservesQualityCommandArguments(t *testing.T) {
 			if err != nil {
 				t.Fatalf("saved argv did not parse directly: %v", err)
 			}
-			if !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) {
-				t.Fatalf("argv or quality receipt changed after saving: %+v", got.QualityRuns)
+			if !reflect.DeepEqual(got.FinalRun, want.FinalRun) {
+				t.Fatalf("argv or quality receipt changed after saving: %+v", got.FinalRun)
 			}
 		})
 	}
@@ -115,7 +117,7 @@ func TestSavePreservesQualityCommandArguments(t *testing.T) {
 
 func TestLoadKeepsTheDeclaredIndentOfReadableYAML(t *testing.T) {
 	s := stateWithMultilineQualityOutput()
-	s.QualityRuns[0].Suites[0].Output = "  expected\n    actual\n"
+	s.FinalRun.Suites[0].Output = "  expected\n    actual\n"
 	readable, err := yaml.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +129,7 @@ func TestLoadKeepsTheDeclaredIndentOfReadableYAML(t *testing.T) {
 	if err := yaml.Unmarshal(readable, &direct); err != nil {
 		t.Fatalf("fixture must be valid YAML: %v", err)
 	}
-	if direct.QualityRuns[0].Suites[0].Output != want {
+	if direct.FinalRun.Suites[0].Output != want {
 		t.Fatal("fixture did not produce the intended explicitly indented scalar")
 	}
 	root := t.TempDir()
@@ -142,14 +144,14 @@ func TestLoadKeepsTheDeclaredIndentOfReadableYAML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.QualityRuns[0].Suites[0].Output != want {
-		t.Fatalf("reading valid YAML changed the diagnostic: got %q, want %q", got.QualityRuns[0].Suites[0].Output, want)
+	if got.FinalRun.Suites[0].Output != want {
+		t.Fatalf("reading valid YAML changed the diagnostic: got %q, want %q", got.FinalRun.Suites[0].Output, want)
 	}
 }
 
 func TestLoadRecoversLegacyTestNameWithoutRewritingDiagnosticText(t *testing.T) {
 	want := stateWithMultilineQualityOutput()
-	suite := &want.QualityRuns[0].Suites[0]
+	suite := &want.FinalRun.Suites[0]
 	suite.Command = []string{"bash", "-c", "  first command\nsecond command\n"}
 	suite.Tests[0].Name = "  invalid label\nunexpected total\n"
 	suite.Output = "  suite log\n- name: |4\n    this line is diagnostic text\n"
@@ -173,8 +175,8 @@ func TestLoadRecoversLegacyTestNameWithoutRewritingDiagnosticText(t *testing.T) 
 	if err != nil {
 		t.Fatalf("historical receipt with a multiline test name could not be read: %v", err)
 	}
-	if !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) {
-		t.Fatalf("recovery changed the receipt, including its diagnostic text: %+v", got.QualityRuns)
+	if !reflect.DeepEqual(got.FinalRun, want.FinalRun) {
+		t.Fatalf("recovery changed the receipt, including its diagnostic text: %+v", got.FinalRun)
 	}
 	if err := Save(root, got); err != nil {
 		t.Fatal(err)
@@ -183,7 +185,7 @@ func TestLoadRecoversLegacyTestNameWithoutRewritingDiagnosticText(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := yaml.Unmarshal(fixed, &direct); err != nil || !reflect.DeepEqual(direct.QualityRuns, want.QualityRuns) {
+	if err := yaml.Unmarshal(fixed, &direct); err != nil || !reflect.DeepEqual(direct.FinalRun, want.FinalRun) {
 		t.Fatalf("resaving did not persist a standard, lossless YAML receipt: %v", err)
 	}
 }
@@ -231,7 +233,7 @@ func TestLoadRecoversLegacyQualityOutputWithoutChangingEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load could not recover the old receipt: %v", err)
 	}
-	if !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) || got.Phase != want.Phase || got.VerifyResult != want.VerifyResult {
+	if !reflect.DeepEqual(got.FinalRun, want.FinalRun) || got.Phase != want.Phase || got.VerifyResult != want.VerifyResult {
 		t.Fatalf("legacy receipt or workflow changed: %+v", got)
 	}
 	stillLegacy, err := os.ReadFile(p)
@@ -245,7 +247,7 @@ func TestLoadRecoversLegacyQualityOutputWithoutChangingEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := yaml.Unmarshal(fixed, &direct); err != nil || !reflect.DeepEqual(direct.QualityRuns, want.QualityRuns) {
+	if err := yaml.Unmarshal(fixed, &direct); err != nil || !reflect.DeepEqual(direct.FinalRun, want.FinalRun) {
 		t.Fatalf("resaving did not preserve a readable receipt: %v", err)
 	}
 }
@@ -264,15 +266,15 @@ func TestLoadRecoversLegacyLeadingTabs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			want := stateWithMultilineQualityOutput()
 			if tc.mixed {
-				tab := stateWithMultilineQualityOutput().QualityRuns[0]
-				tab.ID = strings.Repeat("c", 32)
+				tab := stateWithMultilineQualityOutput().FinalRun.Suites[0]
+				tab.ID = "tabs"
 				if tc.commandTab {
-					tab.Suites[0].Command = []string{"example", "\tfirst argument line\nsecond argument line\n"}
+					tab.Command = []string{"example", "\tfirst argument line\nsecond argument line\n"}
 				}
-				tab.Suites[0].Output = tc.output
-				want.QualityRuns = append([]quality.RunRecord{tab}, want.QualityRuns...)
+				tab.Output = tc.output
+				want.FinalRun.Suites = append([]quality.SuiteResult{tab}, want.FinalRun.Suites...)
 			} else {
-				want.QualityRuns[0].Suites[0].Output = tc.output
+				want.FinalRun.Suites[0].Output = tc.output
 			}
 			legacy, err := yaml.Marshal(want)
 			if err != nil {
@@ -291,8 +293,8 @@ func TestLoadRecoversLegacyLeadingTabs(t *testing.T) {
 			}
 			checkEvidence := func(got flow.State) {
 				t.Helper()
-				if got.Change != want.Change || got.Phase != want.Phase || got.VerifyResult != want.VerifyResult || !reflect.DeepEqual(got.QualityRuns, want.QualityRuns) {
-					t.Fatalf("legacy Tab recovery changed workflow or receipt bytes: %+v", got.QualityRuns)
+				if got.Change != want.Change || got.Phase != want.Phase || got.VerifyResult != want.VerifyResult || !reflect.DeepEqual(got.FinalRun, want.FinalRun) {
+					t.Fatalf("legacy Tab recovery changed workflow or receipt bytes: %+v", got.FinalRun)
 				}
 			}
 			got, err := Load(root, want.Change)
@@ -321,7 +323,7 @@ func TestLoadRecoversLegacyLeadingTabs(t *testing.T) {
 
 func TestLoadRejectsEditedLegacyLeadingTabs(t *testing.T) {
 	want := stateWithMultilineQualityOutput()
-	want.QualityRuns[0].Suites[0].Output = "\tfirst line\nsecond line\n"
+	want.FinalRun.Suites[0].Output = "\tfirst line\nsecond line\n"
 	legacy, err := yaml.Marshal(want)
 	if err != nil {
 		t.Fatal(err)

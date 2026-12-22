@@ -23,22 +23,17 @@ run `mulix handoff` and work from its list, not from the review conversation.
 Route each finding to the Task ID whose task file owns the behavior or code it
 cites.
 
-- **spec:** write or correct the test that asserts the AC, run
-  `mulix test run --task N --stage red` with the task's `--test` arguments,
-  that test included, and observe its failure, fix the source, then run the
-  same command with `--stage green`. A corrected
-  test that passes before any source change cannot go RED: report it to the
-  human instead of forcing a receipt.
-- **standards:** fix the source, then run `--stage green` again; the task's
-  RED still holds while its tests are unchanged. A documentation or
-  verification task runs `--stage check`.
+- **spec:** write or correct the test that asserts the AC, watch it fail for
+  the finding's reason, then fix the source and watch it pass. A corrected test
+  that passes before any source change shows the finding does not hold: report
+  that to the human instead of forcing a failure.
+- **standards:** fix the source and keep the task's tests passing.
 
 A fix that needs a new AC, a new seam or a task no file owns is an amendment:
 stop and raise it with the human.
 
 ## Done
 
-Close each touched task again with `- Task N: complete` once its new
-GREEN/CHECK passed, as build's loop does, and commit it on the change branch
-when commits are authorized. When every listed finding has its fix and a current receipt, run
-`mulix state transition build-complete`.
+Commit the batch on the change branch, naming the task each fix belongs to. When
+every listed finding has its fix, run `mulix state transition build-complete`: a
+finished task stays recorded with its original commit.

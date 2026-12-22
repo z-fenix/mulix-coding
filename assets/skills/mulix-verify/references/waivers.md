@@ -21,8 +21,8 @@ first, then ask.
    same commit add up. `no usable result` means that the checkout is not ready
    or that the suite lacks the test there: read the output files it names.
 4. **Stay red where the record does not help.** A test that never failed on the
-   base, is absent there, is mapped to an AC or was registered by a task cannot
-   be waived, and neither can a Karate scenario: `verify-fail`.
+   base, is absent there or is mapped to an AC cannot be waived, and neither can
+   a Karate scenario: `verify-fail`.
 5. **Ask the human, one test at a time.** Show the failure in this change, the
    one on the base from those output files, its counts, and whether both look
    like the same cause: mulix compares only the test's name. Ask for the reason

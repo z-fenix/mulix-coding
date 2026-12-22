@@ -268,9 +268,9 @@ func TestFailedSuiteCannotBeOwed(t *testing.T) {
 
 	// An attempt that never finished does not wash the failure away.
 	s := o.f.load()
-	failed, _ := quality.Latest(s.QualityRuns, 0, "verify")
+	failed := *s.FinalRun
 	s.SuiteFailures = quality.AddSuiteFailures(s.SuiteFailures, failed)
-	replaceRun(&s, quality.RunRecord{Schema: quality.RunRecordSchema, ID: "pending-x", Stage: "verify", Started: failed.Started})
+	s.FinalRun = &quality.RunRecord{ID: "pending-x", Started: failed.Started}
 	saveStateForTest(t, o.f.root, s)
 	o.refused(t, acceptOwed(), "in final run "+failed.ID)
 

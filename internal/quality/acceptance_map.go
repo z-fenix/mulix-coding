@@ -20,10 +20,6 @@ type AcceptanceEntry struct {
 	Criterion string `yaml:"criterion" json:"criterion"`
 	Suite     string `yaml:"suite" json:"suite"`
 	Test      string `yaml:"test" json:"test"`
-	// Unregistered marks a test no task's closing receipt registered. It
-	// proves its criterion like any other; the report marks it so the Spec
-	// axis weighs whether it asserts the criterion (ADR 0015).
-	Unregistered bool `yaml:"unregistered,omitempty" json:"unregistered,omitempty"`
 }
 
 var (
@@ -99,15 +95,10 @@ func ParseAcceptanceMap(report []byte) ([]AcceptanceEntry, error) {
 
 // CheckAcceptanceMap requires every acceptance criterion of the spec to be
 // mapped, and every mapped test to name a suite of the policy. Whether a
-// mapped test exists is the run's to show: it must execute and pass, whoever
-// wrote it (ADR 0015).
-func CheckAcceptanceMap(p Project, c Contract, entries []AcceptanceEntry) error {
-	policy, err := executionPolicy(p, c)
-	if err != nil {
-		return err
-	}
+// mapped test exists is the run's to show: it must execute and pass.
+func CheckAcceptanceMap(c Contract, entries []AcceptanceEntry) error {
 	suites := map[string]bool{}
-	for _, s := range policy.Suites {
+	for _, s := range c.Policy().Suites {
 		suites[s.ID] = true
 	}
 	known := map[string]bool{}
@@ -134,33 +125,6 @@ func CheckAcceptanceMap(p Project, c Contract, entries []AcceptanceEntry) error 
 		return fmt.Errorf("acceptance criteria without a mapped test: %s", strings.Join(missing, ", "))
 	}
 	return nil
-}
-
-// MarkUnregistered returns the mapping with every test marked that no task's
-// closing receipt registered. A light change has no receipts (ADR 0016), so a
-// mark on each of its tests would say nothing.
-func (c Contract) MarkUnregistered(records []RunRecord, entries []AcceptanceEntry) []AcceptanceEntry {
-	if c.light {
-		return entries
-	}
-	registered := map[[2]string]bool{}
-	for _, t := range registeredTests(c, records) {
-		registered[[2]string{t.Suite, t.Test}] = true
-	}
-	out := slices.Clone(entries)
-	for i, e := range out {
-		out[i].Unregistered = !registered[[2]string{e.Suite, e.Test}]
-	}
-	return out
-}
-
-// WithAcceptance attaches the report's mapping to the final run, whose
-// receipt keeps it for the verification guard.
-func (c Contract) WithAcceptance(entries []AcceptanceEntry) Contract {
-	if c.native != nil {
-		c.acceptance = entries
-	}
-	return c
 }
 
 // acceptanceOutcome judges each criterion by its mapped tests in the final
@@ -269,9 +233,6 @@ func acceptanceSummary(r RunRecord) string {
 				test += " not run, its suite is owed"
 			} else if statuses {
 				test += " " + resultStatus(results, e.Suite, e.Test)
-			}
-			if e.Unregistered {
-				test += ", not registered by a task"
 			}
 			tests = append(tests, test)
 		}

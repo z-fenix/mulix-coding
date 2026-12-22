@@ -459,10 +459,6 @@ func newTrackerFixtureFor(t *testing.T, kind string) trackerFixture {
 	f := fakeTrackerProject(t)
 	s := flow.New("delivery", "")
 	t.Setenv("MULIX_TRACKER_WORKFLOW_CHANGE", s.Change)
-	s.ArtifactLayout = flow.RuntimeIssuesLayout
-	s.SpecPath = layout.ChangeRuntimePath(s.Change, layout.RuntimeSpecFile)
-	s.TasksDir = layout.ChangeRuntimePath(s.Change, layout.RuntimeIssuesDir)
-	s.ReportPath = layout.ChangeRuntimePath(s.Change, layout.RuntimeReportFile)
 	var err error
 	s.Tracker, err = tracker.NewChangeBinding(tracker.Target{Kind: kind, Host: "tracker.example.test", Project: "team/project"})
 	if err != nil {

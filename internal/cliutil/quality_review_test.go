@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
-	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
@@ -21,7 +20,7 @@ type cancelAfterSuiteContext struct {
 
 func (c *cancelAfterSuiteContext) Err() error {
 	pc, _, _, _ := runtime.Caller(1)
-	if fn := runtime.FuncForPC(pc); fn != nil && strings.HasSuffix(fn.Name(), "/quality.RunWith") {
+	if fn := runtime.FuncForPC(pc); fn != nil && strings.HasSuffix(fn.Name(), "/quality.Run") {
 		c.cancel()
 	}
 	return c.Context.Err()
@@ -30,9 +29,9 @@ func prepareQualityVerification(t *testing.T, root string) {
 	t.Helper()
 	initMulixRoot(t, root)
 	setupQualityCLI(t, root, "quality")
-	realTaskEvidence(t, root)
+	buildValue(t, root)
 	qualityCommand(t, "state", "transition", "build-complete")
-	qualityCLIFile(t, root, "docs/changes/quality/report.md", "```mulix-review\nreviewer: independent test reviewer\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
+	qualityCLIFile(t, root, qualityReportPath, approvedReport)
 }
 func TestQualityCLICancelledAfterFinalSuiteCannotPersistPass(t *testing.T) {
 	root := chdirTemp(t)
@@ -53,12 +52,11 @@ func TestQualityCLICancelledAfterFinalSuiteCannotPersistPass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt, ok := quality.Latest(loaded.QualityRuns, 0, "verify")
-	if !ok || receipt.Success || receipt.Error == "" || loaded.VerifyResult == flow.VerifyPass {
+	if loaded.FinalRun == nil || loaded.FinalRun.Success || loaded.FinalRun.Error == "" || loaded.VerifyResult == flow.VerifyPass {
 		t.Fatalf("cancelled execution persisted pass: %+v", loaded)
 	}
 	if _, err := runPresetCLI(t, "state", "transition", "verify-pass"); err == nil {
-		t.Fatal("cancelled receipt accepted by normal gate")
+		t.Fatal("cancelled run accepted by normal gate")
 	}
 }
 func TestQualityCLIVerificationCannotSurviveCorrectivePhaseCycle(t *testing.T) {
@@ -71,16 +69,15 @@ func TestQualityCLIVerificationCannotSurviveCorrectivePhaseCycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			previous, _ := quality.Latest(before.QualityRuns, 0, "verify")
 			if start == "archive" {
 				recordFixtureReview(t)
 				qualityCommand(t, "state", "transition", "verify-pass")
 			}
 			// A blocked review returns the change to build while its final
 			// verification still passed.
-			report := "docs/changes/quality/report.md"
+			report := qualityReportPath
 			approved := trackerRead(t, filepath.Join(root, report))
-			qualityCLIFile(t, root, report, "```mulix-review\nreviewer: independent test reviewer\nresult: blocked\naxes:\n  standards: approved\n  spec: blocked\nblocking:\n  - 'spec: AC-001 needs another case'\n```\n")
+			qualityCLIFile(t, root, report, issueAcceptanceMap+"```mulix-review\nreviewer: independent test reviewer\nresult: blocked\naxes:\n  standards: approved\n  spec: blocked\nblocking:\n  - 'spec: AC-001 needs another case'\n```\n")
 			recordFixtureReview(t)
 			qualityCommand(t, "state", "transition", "verify-fail")
 			qualityCommand(t, "state", "transition", "build-complete")
@@ -94,9 +91,8 @@ func TestQualityCLIVerificationCannotSurviveCorrectivePhaseCycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			current, _ := quality.Latest(after.QualityRuns, 0, "verify")
-			if current.ID == previous.ID {
-				t.Fatal("fresh verification did not replace old receipt")
+			if after.FinalRun.ID == before.FinalRun.ID {
+				t.Fatal("fresh verification did not replace the old run")
 			}
 			recordFixtureReview(t)
 			qualityCommand(t, "state", "transition", "verify-pass")

@@ -2,6 +2,7 @@ package quality
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/z-fenix/mulix-coding/internal/gitread"
@@ -9,19 +10,8 @@ import (
 
 // Go can compile ignored source alongside tracked files. Treat known Go build
 // inputs as source even when Git's normal untracked inventory hides them.
-func ignoredGoInputs(ctx context.Context, p Project, c Contract, task int) ([]string, error) {
-	policy, err := executionPolicy(p, c)
-	if err != nil {
-		return nil, err
-	}
-	goSuite := false
-	for _, suite := range policy.Suites {
-		if suite.Format == "go-json" && suiteSelected(c, suite.ID, task) {
-			goSuite = true
-			break
-		}
-	}
-	if !goSuite {
+func ignoredGoInputs(ctx context.Context, p Project, c Contract) ([]string, error) {
+	if !slices.ContainsFunc(c.Policy().Suites, func(s Suite) bool { return s.Format == "go-json" }) {
 		return nil, nil
 	}
 	args := []string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"}
@@ -34,7 +24,7 @@ func ignoredGoInputs(ctx context.Context, p Project, c Contract, task int) ([]st
 	}
 	var paths []string
 	for rel := range strings.SplitSeq(string(out), "\x00") {
-		if rel != "" && !excluded(p, rel) {
+		if rel != "" && !excluded(rel) {
 			paths = append(paths, rel)
 		}
 	}

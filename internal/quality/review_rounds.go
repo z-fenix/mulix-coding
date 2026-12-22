@@ -47,8 +47,7 @@ func NextReviewBlock(prev *ReviewBlock, subject ReviewSubject, verdict, revision
 }
 
 // Rounds counts the reviews in a row that blocked the change, up to this one:
-// an approval ends the count and an amendment starts it over. A record from
-// before mulix counted is the first.
+// an approval ends the count and an amendment starts it over.
 func (b *ReviewBlock) Rounds() int {
 	if b == nil || b.Amended {
 		return 0

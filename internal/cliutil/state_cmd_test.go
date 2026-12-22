@@ -73,7 +73,7 @@ func TestTransition_ArchivingActiveChangeClearsActiveMarker(t *testing.T) {
 	dir := chdirTemp(t)
 	initMulixRoot(t, dir)
 
-	readyLegacyArchiveFixture(t, dir, "add-login")
+	readyArchiveFixture(t, dir, "add-login")
 	qualityCommand(t, "state", "transition", "archived")
 
 	if _, err := os.Stat(filepath.Join(dir, ".mulix", "active")); !os.IsNotExist(err) {
@@ -88,7 +88,7 @@ func TestTransition_ArchivingNonActiveChangeLeavesActiveMarkerAlone(t *testing.T
 	dir := chdirTemp(t)
 	initMulixRoot(t, dir)
 
-	readyLegacyArchiveFixture(t, dir, "add-login")
+	readyArchiveFixture(t, dir, "add-login")
 
 	other := flow.New("other-change", "")
 	saveStateForTest(t, dir, other)

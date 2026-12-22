@@ -16,15 +16,15 @@ func reviewApprovalFixture(t *testing.T, p Project, c Contract) ReviewApproval {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := CurrentReviewReference(p)
-	if err != nil || ref != "independent reviewer" {
-		t.Fatalf("reviewer = %q, %v; want the recorded reviewer without extra whitespace", ref, err)
+	v, err := CurrentReviewVerdict(p)
+	if err != nil || v.Reviewer != "independent reviewer" {
+		t.Fatalf("verdict = %+v, %v; want the recorded reviewer without extra whitespace", v, err)
 	}
-	return ReviewApproval{Subject: subject, Reviewer: ref, At: time.Unix(1_800_000_000, 0).UTC()}
+	return ReviewApproval{Subject: subject, Verdict: v.Digest(), At: time.Unix(1_800_000_000, 0).UTC()}
 }
 
 func TestContentReviewBindsDeliveryInputsNotVerificationReportProse(t *testing.T) {
-	p := nativeApprovalFixture(t)
+	p := fixture(t)
 	put(t, p.Root, p.ReportPath, approvedReviewFixture)
 	c := mustLoadQualityContract(t, p)
 	approval := reviewApprovalFixture(t, p, c)
@@ -79,7 +79,7 @@ func TestContentReviewBindsDeliveryInputsNotVerificationReportProse(t *testing.T
 }
 
 func TestContentReviewRequiresCurrentRecordedVerdictAndReviewer(t *testing.T) {
-	p := nativeApprovalFixture(t)
+	p := fixture(t)
 	put(t, p.Root, p.ReportPath, approvedReviewFixture)
 	c := mustLoadQualityContract(t, p)
 	approval := reviewApprovalFixture(t, p, c)
@@ -89,11 +89,6 @@ func TestContentReviewRequiresCurrentRecordedVerdictAndReviewer(t *testing.T) {
 	undated.At = time.Time{}
 	requireQualityError(t, ValidateContentReview(p, c, &undated), "no content-bound approval")
 
-	wrongReport := p
-	wrongReport.ReportPath = p.ReportPath + ".alternate"
-	put(t, p.Root, wrongReport.ReportPath, approvedReviewFixture)
-	requireQualityError(t, ValidateContentReview(wrongReport, c, &approval), "verification report must be "+p.ReportPath)
-
 	t.Run("reviewed design is unavailable", func(t *testing.T) {
 		missing := p
 		missing.DesignPath += ".missing"
@@ -101,11 +96,11 @@ func TestContentReviewRequiresCurrentRecordedVerdictAndReviewer(t *testing.T) {
 	})
 	t.Run("cached contract no longer matches disk", func(t *testing.T) {
 		editQualityInput(t, p, p.SpecPath, func(text string) string { return text + "\nThe input is supplied by the caller.\n" })
-		requireQualityError(t, ValidateContentReview(p, c, &approval), "native acceptance contract changed after it was read")
+		requireQualityError(t, ValidateContentReview(p, c, &approval), "acceptance contract changed after it was read")
 	})
 
 	put(t, p.Root, p.ReportPath, strings.Replace(approvedReviewFixture, "independent reviewer", "another reviewer", 1))
-	requireQualityError(t, ValidateContentReview(p, c, &approval), "reviewer no longer matches")
+	requireQualityError(t, ValidateContentReview(p, c, &approval), "verdict changed since it was recorded")
 	// A fresh blocking verdict invalidates approval even if its reviewer is unchanged.
 	put(t, p.Root, p.ReportPath, strings.Replace(approvedReviewFixture, "blocking: []", "blocking: [value lost]", 1))
 	requireQualityError(t, ValidateContentReview(p, c, &approval), "approved result and no blocking findings")
@@ -116,51 +111,31 @@ func TestContentReviewRequiresCurrentRecordedVerdictAndReviewer(t *testing.T) {
 	requireQualityError(t, ValidateContentReview(p, c, &approval), "read review verdict")
 }
 
-// State binds the report's verdict by digest (ADR 0010); approvals recorded
-// before that keep their reviewer comparison.
+// State binds the report's verdict by digest (ADR 0010).
 func TestReviewBindingsFollowTheReportVerdict(t *testing.T) {
-	p := nativeApprovalFixture(t)
+	p := fixture(t)
 	put(t, p.Root, p.ReportPath, approvedReviewFixture)
 	c := mustLoadQualityContract(t, p)
-	legacy := reviewApprovalFixture(t, p, c)
-	v, err := CurrentReviewVerdict(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bound := ReviewApproval{Subject: legacy.Subject, Verdict: v.Digest(), At: legacy.At}
-	if err := ValidateContentReview(p, c, &bound); err != nil {
-		t.Fatalf("bound approval: %v", err)
-	}
-	if err := ValidateContentReview(p, c, &legacy); err != nil {
-		t.Fatalf("legacy approval: %v", err)
-	}
+	approval := reviewApprovalFixture(t, p, c)
 	deferred := strings.Replace(approvedReviewFixture, "blocking: []", "blocking: []\ndeferred:\n  - axis: standards\n    finding: 'rename later'", 1)
 	put(t, p.Root, p.ReportPath, deferred)
-	requireQualityError(t, ValidateContentReview(p, c, &bound), "verdict changed since it was recorded")
-	if err := ValidateContentReview(p, c, &legacy); err != nil {
-		t.Fatalf("a legacy approval compares only its reviewer: %v", err)
-	}
+	requireQualityError(t, ValidateContentReview(p, c, &approval), "verdict changed since it was recorded")
 
 	blocked := strings.NewReplacer("result: approved", "result: blocked", "spec: approved", "spec: blocked", "blocking: []", "blocking:\n  - 'spec: AC-001 misses a case'").Replace(approvedReviewFixture)
 	put(t, p.Root, p.ReportPath, blocked)
-	requireQualityError(t, ValidateContentReview(p, c, &bound), "verdict changed since it was recorded")
-	bv, err := CurrentReviewVerdict(p)
-	if err != nil || bv.Result != ReviewBlocked {
-		t.Fatalf("blocked fixture: %+v %v", bv, err)
+	requireQualityError(t, ValidateContentReview(p, c, &approval), "verdict changed since it was recorded")
+	v, err := CurrentReviewVerdict(p)
+	if err != nil || v.Result != ReviewBlocked {
+		t.Fatalf("blocked fixture: %+v %v", v, err)
 	}
-	block := ReviewBlock{Subject: legacy.Subject, Verdict: bv.Digest(), At: legacy.At}
-	oldBlock := ReviewBlock{Subject: legacy.Subject, Reviewer: bv.Reviewer, Blocking: bv.Blocking, At: legacy.At}
-	for name, b := range map[string]*ReviewBlock{"bound": &block, "legacy": &oldBlock} {
-		if err := ValidateBlockedReview(p, c, b); err != nil {
-			t.Errorf("%s block: %v", name, err)
-		}
+	block := ReviewBlock{Subject: approval.Subject, Verdict: v.Digest(), At: approval.At}
+	if err := ValidateBlockedReview(p, c, &block); err != nil {
+		t.Fatal(err)
 	}
 	if got, err := BlockedVerdict(p, &block); err != nil || got.Reviewer != "independent reviewer" || len(got.Blocking) != 1 {
 		t.Fatalf("the findings come from the report: %+v %v", got, err)
 	}
 	put(t, p.Root, p.ReportPath, strings.Replace(blocked, "misses a case", "misses two cases", 1))
-	for _, b := range []*ReviewBlock{&block, &oldBlock} {
-		requireQualityError(t, ValidateBlockedReview(p, c, b), "different verdict")
-	}
+	requireQualityError(t, ValidateBlockedReview(p, c, &block), "different verdict")
 	requireQualityError(t, ValidateBlockedReview(p, c, nil), "no blocked review recorded")
 }

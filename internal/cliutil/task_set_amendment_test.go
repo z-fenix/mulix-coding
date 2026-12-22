@@ -2,6 +2,7 @@ package cliutil
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,15 +11,13 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
-func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
+func TestTaskSetAmendmentKeepsIDsAndReopensReplacedTasks(t *testing.T) {
 	root := chdirTemp(t)
 	initMulixRoot(t, root)
 	s := setupIssueQualityCLI(t, root, "issue", flow.PhaseTasks)
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	issueTaskEvidence(t, root)
-	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-	one := mustTaskReceipt(t, 1)
-	retired := mustTaskReceipt(t, 2)
+	one := buildValue(t, root)
+	finishTask(t, root, 2)
 	oldDoc := filepath.Join(root, filepath.FromSlash(s.TasksDir+"/02-existing.md"))
 	oldBody := trackerRead(t, oldDoc)
 	args := []string{"tasks", "--task-order", "1,new,new", "--reason", "split the old check into two checks of the same behavior"}
@@ -36,27 +35,19 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 	qualityCLIFile(t, root, s.TasksDir+"/03-new.md", issueTaskText(3, "Check client", "verification", "TestExisting"))
 	qualityCLIFile(t, root, s.TasksDir+"/04-new.md", issueTaskText(4, "Check composed behavior", "verification", "TestFinal"))
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	if id := mustTaskReceipt(t, 1); id != one {
-		t.Fatalf("unchanged Task 1 lost its actual receipt: %q", id)
+	finished := func(want map[int]string) {
+		t.Helper()
+		if got := taskCommits(t, root, s.Change); !maps.Equal(got, want) {
+			t.Fatalf("finished tasks = %v, want %v", got, want)
+		}
 	}
-	rejectTaskReceipt(t, 2, "task 2")
-	rejectTaskReceipt(t, 3, "evidence")
+	finished(map[int]string{1: one})
+	rejectDeliveryCommand(t, "Task 2 is not an active task", "task", "done", "2")
 	if trackerRead(t, oldDoc) != oldBody {
 		t.Fatal("old task document was overwritten")
 	}
-	data := trackerRead(t, state.PathFor(root, s.Change))
-	if !strings.Contains(data, retired) {
-		t.Fatal("retired receipt was lost")
-	}
-	qualityCommand(t, issueRunArgs(3, "check", "TestExisting")...)
-	qualityCommand(t, issueRunArgs(4, "check", "TestFinal")...)
-	three := mustTaskReceipt(t, 3)
-	four := mustTaskReceipt(t, 4)
-	if three == retired || four == retired {
-		t.Fatal("new task adopted the retired receipt")
-	}
-	ledger := fmt.Sprintf("# SDD progress — plan: %s\n- Task 1: complete (receipt %s)\n- Task 2: complete (receipt %s)\n- Task 3: complete (receipt %s)\n- Task 4: complete (receipt %s)\n", s.TasksDir, one, retired, three, four)
-	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", ledger)
+	finishTask(t, root, 3)
+	finishTask(t, root, 4)
 	qualityCommand(t, "state", "transition", "build-complete")
 	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap+"```mulix-review\nreviewer: new scope fixture\nresult: approved\naxes:\n  standards: approved\n  spec: approved\nblocking: []\n```\n")
 	recordFixtureReview(t)
@@ -69,16 +60,13 @@ func TestTaskSetAmendmentKeepsIDsAndRetiresReplacedReceipts(t *testing.T) {
 	if view := qualityCommand(t, "state", "show"); !strings.Contains(view, "task_order:    4,1,3") {
 		t.Fatalf("execution order was sorted by ID:\n%s", view)
 	}
-	rejectTaskReceipt(t, 4, "evidence")
-	qualityCommand(t, issueRunArgs(4, "check", "TestFinal")...)
-	prefixReceipt := mustTaskReceipt(t, 4)
+	finished(nil)
+	prefix := finishTask(t, root, 4)
 	confirmAmendment(t, "tasks", "--from-task", "1", "--reason", "revise the second task without touching its predecessor")
 	first := s.TasksDir + "/01-value.md"
 	qualityCLIFile(t, root, first, issueTaskText(1, "Revised implementation notes", "code", "TestValue"))
 	qualityCommand(t, "state", "transition", "tasks-complete")
-	if id := mustTaskReceipt(t, 4); id != prefixReceipt {
-		t.Fatal("a subsequent 2A amendment retained by numeric comparison instead of by position")
-	}
+	finished(map[int]string{4: prefix}) // kept by position, not by number
 }
 
 func TestTaskSetCanChangeInTasksAfterAnEarlierAmendment(t *testing.T) {
@@ -103,28 +91,4 @@ func TestTaskSetCanChangeInTasksAfterAnEarlierAmendment(t *testing.T) {
 	if view := qualityCommand(t, "state", "show"); !strings.Contains(view, "task_order:    2,3") || !strings.Contains(view, "approved=true path="+design) {
 		t.Fatalf("structural follow-up lost the accepted inputs:\n%s", view)
 	}
-}
-
-func TestLegacyTaskSetUsesApprovedOrderAndDoesNotReuseRemovedIDs(t *testing.T) {
-	root := chdirTemp(t)
-	initMulixRoot(t, root)
-	s := setupQualityCLI(t, root, "legacy")
-	s.Phase = flow.PhaseTasks
-	saveStateForTest(t, root, s)
-	qualityCommand(t, "state", "transition", "tasks-complete")
-	oldPlan := trackerRead(t, filepath.Join(root, filepath.FromSlash(s.TasksPath)))
-	confirmAmendment(t, "tasks", "--task-order", "new,1", "--reason", "add a prerequisite CHECK before the existing task")
-	rejectDeliveryCommand(t, "task", "guard", "tasks-complete")
-	view := qualityCommand(t, "state", "show")
-	if !strings.Contains(view, "task_order:    2,1") {
-		t.Fatalf("position is not separate from identity:\n%s", view)
-	}
-	if trackerRead(t, filepath.Join(root, filepath.FromSlash(s.TasksPath))) != oldPlan {
-		t.Fatal("structural approval rewrote task files")
-	}
-	plan := strings.Replace(oldPlan, "tasks:\n", "tasks:\n  - number: 2\n    kind: verification\n    reason: check the existing baseline\n", 1)
-	plan = strings.Replace(plan, "cases:\n", "cases:\n  - id: TC-002\n    criterion: AC-001\n    task: 2\n    point: baseline availability\n    given: a configured fixture\n    when: checking its initial state\n    then: it returns the initial value\n    suite: unit\n    test: fixture#TestBaseline\n    file: value_test.go\n", 1)
-	plan = strings.Replace(plan, "## Task 1:", "## Task 2: Check baseline\n\n## Task 1:", 1)
-	qualityCLIFile(t, root, s.TasksPath, plan)
-	qualityCommand(t, "state", "transition", "tasks-complete")
 }

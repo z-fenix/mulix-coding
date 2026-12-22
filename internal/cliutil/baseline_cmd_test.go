@@ -84,9 +84,8 @@ func reviewedForgeChange(t *testing.T, policy, checkout string) (f trackerFixtur
 	qualityCommand(t, "state", "transition", "tasks-complete", "--single-task")
 	rejectDeliveryCommand(t, "belong to an active verify phase", "baseline", "run", "--checkout", checkout)
 	rejectDeliveryCommand(t, "the full backstop runs once the change merged", "regression", "run", "--checkout", checkout)
-	issueTaskEvidence(t, root)
-	qualityCLIFile(t, root, ".mulix/.runtime/"+id+"/sdd/issues/progress.md", "# SDD progress — plan: "+f.s.TasksDir+"\n- Task 1: complete\n")
-	commit("value returns two")
+	buildValue(t, root)
+	commit("the finished task's record")
 	qualityCommand(t, "state", "transition", "build-complete")
 	qualityCLIFile(t, root, f.s.ReportPath, "# Delivery review\n\n"+issueAcceptanceMap+"\n"+fixtureReview)
 	qualityCommand(t, "review")
@@ -298,9 +297,9 @@ func TestVerifyPassConfirmsWaiverIssues(t *testing.T) {
 		return quality.BaselineWaiver{Baseline: quality.BaselineResult{Suite: "legacy", Test: test}, Issue: issue, Reason: "known"}
 	}
 	s.BaselineWaivers = []quality.BaselineWaiver{waiver("old#Calendar", "77"), waiver("old#Clock", "77"), waiver("old#Flaky", "78")}
-	s.QualityRuns = []quality.RunRecord{{ID: "final", Stage: "verify", Success: true, Waivers: s.BaselineWaivers,
+	s.FinalRun = &quality.RunRecord{ID: "final", Success: true, Waivers: s.BaselineWaivers,
 		Suites: []quality.SuiteResult{{ID: "legacy", ExitCode: 1, Failed: 1, Passed: 2, Tests: []quality.TestResult{
-			{Name: "old#Calendar", Status: "fail"}, {Name: "old#Clock", Status: "pass"}, {Name: "old#Flaky", Status: "pass"}}}}}}
+			{Name: "old#Calendar", Status: "fail"}, {Name: "old#Clock", Status: "pass"}, {Name: "old#Flaky", Status: "pass"}}}}}
 	confirm := func(event flow.Event) error { return confirmWaiverIssues(t.Context(), f.root, &s, event) }
 	if err := confirm(flow.EventArchived); err != nil || f.calls("calls") != "" {
 		t.Fatalf("archived asked for an Issue: %v", err)

@@ -57,7 +57,12 @@ import (
 // it after the merge. A contract-9 binary rejects both, and would archive
 // without the owed suite if it did not. It also rejects the time each suite
 // took in a receipt.
-const CLIContract = 10
+//
+// 11: change state records the commit that finished each task and one final
+// run, in place of a receipt per test run (ADR 0018). The installed skills call
+// mulix task done, which a contract-10 binary lacks. It also rejects the new
+// state and would demand RED and GREEN receipts of the build.
+const CLIContract = 11
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.

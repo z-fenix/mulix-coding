@@ -11,7 +11,7 @@ import (
 // covering every criterion, and the only snapshot the tracker compares.
 func TestSingleTaskPlanIsTheSpec(t *testing.T) {
 	p := Project{Root: t.TempDir(), Change: "001-x", SpecPath: ".mulix/.runtime/001-x/spec.md", TasksDir: ".mulix/.runtime/001-x/issues", SingleTask: true}
-	put(t, p.Root, p.SpecPath, nativeSpecFixture)
+	put(t, p.Root, p.SpecPath, specFixture)
 	put(t, p.Root, PolicyPath, policyFixture)
 
 	// Git keeps no empty directory, so a missing one is the same empty plan.
@@ -19,18 +19,18 @@ func TestSingleTaskPlanIsTheSpec(t *testing.T) {
 	if err != nil || len(docs) != 1 {
 		t.Fatalf("the spec should be the one task: %+v %v", docs, err)
 	}
-	if d := docs[0]; d.Number != 1 || d.Path != p.SpecPath || string(d.Markdown) != nativeSpecFixture || d.Title != "Spec: preserve the requested value" || d.Blockers != nil {
+	if d := docs[0]; d.Number != 1 || d.Path != p.SpecPath || string(d.Markdown) != specFixture || d.Title != "Spec: preserve the requested value" || d.Blockers != nil {
 		t.Fatalf("task 1 should read the spec itself: %+v", d)
 	}
 	if snapshots, err := ReadTaskSnapshotInputs(p); err != nil || len(snapshots) != 0 {
 		t.Fatalf("no task file is a tracker snapshot: %+v %v", snapshots, err)
 	}
 	c, err := LoadContract(p)
-	if err != nil || len(c.Tasks) != 1 || c.Tasks[0].Number != 1 || len(c.Criteria) == 0 {
+	if err != nil || len(c.Tasks) != 1 || c.Tasks[0] != 1 || len(c.Criteria) == 0 {
 		t.Fatalf("contract should have one task and the spec's criteria: %+v %v", c, err)
 	}
-	if in := c.native.inputs; len(in) != 2 || in[0].Path != p.SpecPath || in[1].Path != PolicyPath {
-		t.Fatalf("the contract's inputs are the spec and the policy: %+v", c.native.inputs)
+	if in := c.version.inputs; len(in) != 2 || in[0].Path != p.SpecPath || in[1].Path != PolicyPath {
+		t.Fatalf("the contract's inputs are the spec and the policy: %+v", c.version.inputs)
 	}
 	if in, err := ReadAmendmentInputs(p); err != nil || len(in.Tasks) != 0 || in.PlanPath != p.TasksDir {
 		t.Fatalf("an amendment sees no card to keep: %+v %v", in, err)

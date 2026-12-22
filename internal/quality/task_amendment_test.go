@@ -1,11 +1,9 @@
 package quality
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +13,7 @@ import (
 
 const exactValueImplementation = "package fixture\nfunc Value(requested int) int { return requested }\n"
 
-func nativeApprovalFixture(t *testing.T) Project {
+func fixture(t *testing.T) Project {
 	t.Helper()
 	const change = "001-x"
 	p := Project{
@@ -26,7 +24,7 @@ func nativeApprovalFixture(t *testing.T) Project {
 		DesignPath: layout.ChangeRuntimePath(change, "specs/design.md"),
 		ReportPath: layout.ChangeRuntimePath(change, layout.RuntimeReportFile),
 	}
-	put(t, p.Root, p.SpecPath, nativeSpecFixture)
+	put(t, p.Root, p.SpecPath, specFixture)
 	put(t, p.Root, p.DesignPath, "# Approved design\nPreserve the requested value without changing the API.\n")
 	put(t, p.Root, p.TasksDir+"/01-value.md", nativeTaskCard("value: the requested value comes back unchanged"))
 	put(t, p.Root, PolicyPath, policyFixture)
@@ -89,15 +87,6 @@ func mustLoadQualityContract(t *testing.T, p Project) Contract {
 	return c
 }
 
-func mustContractVersion(t *testing.T, p Project, c Contract) string {
-	t.Helper()
-	version, err := ContractVersion(p, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return version
-}
-
 func editQualityInput(t *testing.T, p Project, rel string, edit func(string) string) {
 	t.Helper()
 	before, err := ReadProjectFile(p.Root, rel)
@@ -113,7 +102,7 @@ func editQualityInput(t *testing.T, p Project, rel string, edit func(string) str
 }
 
 func TestNativeDraftAmendmentSeparatesReservedActiveAndRetiredTaskIDs(t *testing.T) {
-	p := nativeApprovalFixture(t)
+	p := fixture(t)
 	retiredPath := putNativeValueCheck(t, p, 2, "zero-value", "TestZero")
 	before := mustReadAmendmentInputs(t, p)
 	set, prefix, err := ProposeTaskSet(before.Tasks, nil, "new,1")
@@ -143,7 +132,7 @@ func TestNativeDraftAmendmentSeparatesReservedActiveAndRetiredTaskIDs(t *testing
 		t.Fatal(err)
 	}
 	c := mustLoadQualityContract(t, p)
-	if len(c.Tasks) != 2 || c.Tasks[0].Number != 3 || c.Tasks[1].Number != 1 {
+	if len(c.Tasks) != 2 || c.Tasks[0] != 3 || c.Tasks[1] != 1 {
 		t.Fatalf("accepted contract renumbered or sorted active tasks: %+v", c.Tasks)
 	}
 	retiredBytes, err := ReadProjectFile(p.Root, retiredPath)
@@ -170,132 +159,32 @@ func TestNativeDraftAmendmentSeparatesReservedActiveAndRetiredTaskIDs(t *testing
 	requireQualityError(t, err, "does not belong to the approved active or retired task set")
 }
 
-func TestAmendmentRetainsReceiptsOnlyForUnchangedDependencyPrefix(t *testing.T) {
-	t.Setenv("GOWORK", "off")
-	t.Setenv("GOPROXY", "off")
-	t.Setenv("GOTOOLCHAIN", "local")
-	t.Setenv("GOFLAGS", "")
-	p := nativeApprovalFixture(t)
+// The plan version covers the spec and the task documents in their order. A
+// policy change, reviewed on its own, leaves it the same.
+func TestPlanVersionBindsTheSpecAndTheTasks(t *testing.T) {
+	p := fixture(t)
 	predecessor := putNativeValueCheck(t, p, 4, "zero-value", "TestZero")
-	putNativeValueCheck(t, p, 2, "negative-value", "TestNegative")
-	p.TaskSet = &TaskSet{Order: []int{4, 1, 2}}
-	before := mustReadAmendmentInputs(t, p)
-	original := mustLoadQualityContract(t, p)
-	policy, err := LoadPolicy(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	scratch := t.TempDir()
-	run := func(task int, stage string) RunRecord {
+	p.TaskSet = &TaskSet{Order: []int{4, 1}}
+	version := func() string {
 		t.Helper()
-		test, reason := "fixture#TestValue", ""
-		if stage == "check" {
-			test, reason = "fixture#TestNegative", "verify an existing value path without implementing it"
-		}
-		c, err := original.ForRun(p, task, stage, []TestRef{{Suite: "unit", Test: test, File: "value_test.go"}}, reason)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r, err := Run(t.Context(), p, c, policy, task, stage, scratch)
-		if err != nil {
-			t.Fatalf("Task %d %s: %v", task, stage, err)
-		}
-		return r
+		return mustLoadQualityContract(t, p).PlanVersion()
 	}
-	put(t, p.Root, "value.go", strings.Replace(exactValueImplementation, "return requested", "return 0", 1))
-	red := run(1, "red")
-	put(t, p.Root, "value.go", exactValueImplementation)
-	green := run(1, "green")
-	retiredCheck := run(2, "check")
-	records := []RunRecord{red, green, retiredCheck}
-	wantInputs := []ArtifactInput{before.Spec, before.Tasks[0].ArtifactInput, before.Tasks[1].ArtifactInput, before.Tasks[2].ArtifactInput, before.Policy}
-	if !slices.Equal(red.ArtifactInputs, wantInputs) || !slices.Equal(green.ArtifactInputs, wantInputs) {
-		t.Fatalf("RED/GREEN lost the approved execution order or original inputs: %+v / %+v", red.ArtifactInputs, green.ArtifactInputs)
-	}
-
-	set, prefix, err := ProposeTaskSet(before.Tasks, p.TaskSet, "4,1,new")
-	if err != nil || prefix != 2 || !slices.Equal(set.Order, []int{4, 1, 5}) {
-		t.Fatalf("replace Task 2 without touching its predecessors: set %+v, prefix %d, error %v", set, prefix, err)
-	}
-	p.TaskSet = set
-	putNativeValueCheck(t, p, 5, "negative-value", "TestNegative")
-	amended := mustLoadQualityContract(t, p)
-	p.AmendedContract = mustContractVersion(t, p, amended)
-	p.RetainedTasks = set.Order[:prefix]
-	if p.AmendedContract == green.Snapshot.Contract {
-		t.Fatal("a different task set did not get a new contract version")
-	}
-	if got, err := ValidateTaskReceipt(p, amended, records, 1); err != nil || !reflect.DeepEqual(got, green) {
-		t.Fatalf("unchanged Task 1 must keep its original receipt %s, got %s (%v)", green.ID, got.ID, err)
-	}
-	_, err = ValidateTaskReceipt(p, amended, records, 2)
-	requireQualityError(t, err, "unknown task 2")
-	_, err = ValidateTaskReceipt(p, amended, records, 5)
-	requireQualityError(t, err, "task 5 lacks runner-generated green or check evidence")
-
-	t.Run("amended version was not approved", func(t *testing.T) {
-		unapproved := p
-		unapproved.AmendedContract = green.Snapshot.Contract
-		_, err := ValidateTaskReceipt(unapproved, amended, records, 1)
-		requireQualityError(t, err, "does not match the current native contract inputs")
-	})
-	for _, tc := range []struct{ name, path, added string }{
-		{"predecessor changed", predecessor, "\nConfirm the result from the public API rather than a fixture value.\n"},
-		{"spec changed", p.SpecPath, "\nThe returned value must also remain portable.\n"},
-		{"test input changed", "value_test.go", "\nfunc TestAnotherValue(t *testing.T) { if Value(17) != 17 { t.Fail() } }\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			editQualityInput(t, p, tc.path, func(text string) string {
-				if tc.path == predecessor {
-					return strings.Replace(text, "## Acceptance criteria", strings.TrimPrefix(tc.added, "\n")+"\n## Acceptance criteria", 1)
+	before := version()
+	for rel, changes := range map[string]bool{p.SpecPath: true, predecessor: true, PolicyPath: false, "value_test.go": false} {
+		t.Run(rel, func(t *testing.T) {
+			editQualityInput(t, p, rel, func(text string) string {
+				if rel == predecessor {
+					return strings.Replace(text, "## Acceptance criteria", "Confirm the result from the public API.\n\n## Acceptance criteria", 1)
 				}
-				return text + tc.added
+				return text + "\n"
 			})
-			live := mustLoadQualityContract(t, p)
-			changed := p
-			changed.AmendedContract = mustContractVersion(t, p, live)
-			_, err := ValidateTaskReceipt(changed, live, records, 1)
-			requireQualityError(t, err, "does not match the current native contract inputs")
+			if now := version(); (now != before) != changes {
+				t.Fatalf("changing %s moved the plan version: %v, want %v", rel, now != before, changes)
+			}
 		})
 	}
-
-	// A retained receipt binds the suites it ran, not the whole policy, and
-	// an amendment approved now records its plan without the policy (ADR 0012).
-	planned := p
-	if planned.AmendedContract, err = ApprovedPlanVersion(p, amended); err != nil {
-		t.Fatal(err)
+	p.TaskSet = &TaskSet{Order: []int{1, 4}}
+	if version() == before {
+		t.Fatal("another task order kept the plan version")
 	}
-	t.Run("a policy edit outside its suites keeps the retention", func(t *testing.T) {
-		editQualityInput(t, p, PolicyPath, func(text string) string {
-			return text + "  - id: other\n    command: [go, test, -json, ./other/...]\n    cwd: .\n    format: go-json\n    timeout_seconds: 30\n"
-		})
-		live := mustLoadQualityContract(t, p)
-		if got, err := ValidateTaskReceipt(planned, live, records, 1); err != nil || got.ID != green.ID {
-			t.Fatalf("an added suite ended Task 1's retention: %v", err)
-		}
-	})
-	t.Run("a reconfigured suite it ran ends the receipt, not the retention", func(t *testing.T) {
-		editQualityInput(t, p, PolicyPath, func(text string) string { return strings.Replace(text, "-count=1", "-count=2", 1) })
-		live := mustLoadQualityContract(t, p)
-		_, err := ValidateTaskReceipt(planned, live, records, 1)
-		var changed *SuiteChangedError
-		if !errors.As(err, &changed) || !slices.Equal(changed.Suites, []string{"unit"}) {
-			t.Fatalf("a reconfigured suite did not name the change: %v", err)
-		}
-		requireQualityError(t, err, "take GREEN; its RED stands while the task's test files are unchanged")
-	})
-
-	t.Run("later source changes preserve history but cannot close the task", func(t *testing.T) {
-		editQualityInput(t, p, "value.go", func(text string) string { return text + "func DefaultValue() int { return Value(42) }\n" })
-		task, ok := amended.Task(1)
-		if !ok {
-			t.Fatal("surviving task missing from amended contract")
-		}
-		got, current, err := InspectTaskEvidence(p, amended, records, task)
-		if err != nil || current || !reflect.DeepEqual(got, green) {
-			t.Fatalf("historical evidence = %s, current %v, error %v; want historical %s only", got.ID, current, err, green.ID)
-		}
-		_, err = ValidateTaskReceipt(p, amended, records, 1)
-		requireQualityError(t, err, "receipt is stale")
-	})
 }

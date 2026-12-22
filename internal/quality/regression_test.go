@@ -342,10 +342,8 @@ func TestRegressionWaiversFollowTheBaselineRules(t *testing.T) {
 		t.Fatal("--repeat 0 was accepted")
 	}
 
-	c := f.contract()
-	f.records = []RunRecord{{Task: 1, Stage: "green", Tests: []TestRef{{Suite: "unit", Test: "old#Registered"}}}}
 	waive := func(results []BaselineResult, test, reason string, base func(string) error) (BaselineWaiver, error) {
-		return NewRegressionWaiver(c, policy, f.records, f.mapped, results, test, "77", reason, base)
+		return NewRegressionWaiver(policy, f.mapped, results, test, "77", reason, base)
 	}
 	passed := run.Results[1]
 	passed.Test, passed.Failed = "old#Clock", 0
@@ -358,7 +356,6 @@ func TestRegressionWaiversFollowTheBaselineRules(t *testing.T) {
 		{"regression:fixture#TestValue", "known", "maps `unit` `fixture#TestValue` to AC-001"},
 		{"regression:old#Absent", "known", "has no baseline record"},
 		{"regression:old#Clock", "known", "it failed 0 of 1 run(s)"},
-		{"regression:old#Registered", "known", "Task 1 registered `unit` `old#Registered`"},
 	} {
 		if _, err := waive(seen, tc.test, tc.reason, f.base); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s: error = %v, want %q", tc.test, err, tc.want)
@@ -372,7 +369,7 @@ func TestRegressionWaiversFollowTheBaselineRules(t *testing.T) {
 		t.Fatalf("waiver = %+v, %v", w, err)
 	}
 	// The change's own failure stays: the result passes only without it.
-	inForce := RegressionWaiversInForce(c, policy, f.records, f.mapped, []BaselineWaiver{w})
+	inForce := RegressionWaiversInForce(policy, f.mapped, []BaselineWaiver{w})
 	if len(inForce) != 1 || failed.PassedWith(inForce) || strings.Join(failed.Failures(inForce), ",") != "fixture#TestValue" {
 		t.Fatalf("waivers in force = %+v", inForce)
 	}
@@ -394,17 +391,17 @@ func TestRegressionWaiversFollowTheBaselineRules(t *testing.T) {
 	if policy, err = LoadPolicy(f.p.Root); err != nil {
 		t.Fatal(err)
 	}
-	if got := RegressionWaiversInForce(c, policy, f.records, f.mapped, []BaselineWaiver{w}); len(got) != 0 {
+	if got := RegressionWaiversInForce(policy, f.mapped, []BaselineWaiver{w}); len(got) != 0 {
 		t.Fatalf("a waiver of another command holds: %+v", got)
 	}
-	if _, err := NewRegressionWaiver(c, policy, f.records, f.mapped, seen, "regression:old#Calendar", "77", "known", f.base); err == nil || !strings.Contains(err.Error(), "regression command changed") {
+	if _, err := NewRegressionWaiver(policy, f.mapped, seen, "regression:old#Calendar", "77", "known", f.base); err == nil || !strings.Contains(err.Error(), "regression command changed") {
 		t.Fatalf("a record of another command was used: %v", err)
 	}
 	policy.Regression = nil
-	if got := RegressionWaiversInForce(c, policy, f.records, f.mapped, []BaselineWaiver{w}); got != nil {
+	if got := RegressionWaiversInForce(policy, f.mapped, []BaselineWaiver{w}); got != nil {
 		t.Fatalf("waivers hold without a command: %+v", got)
 	}
-	if _, err := NewRegressionWaiver(c, policy, f.records, f.mapped, seen, "regression:old#Calendar", "77", "known", f.base); err == nil || !strings.Contains(err.Error(), "declares no regression command") {
+	if _, err := NewRegressionWaiver(policy, f.mapped, seen, "regression:old#Calendar", "77", "known", f.base); err == nil || !strings.Contains(err.Error(), "declares no regression command") {
 		t.Fatalf("a waiver without a command: %v", err)
 	}
 }

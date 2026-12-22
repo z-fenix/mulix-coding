@@ -96,19 +96,19 @@ func newOwedSuite(root string, s flow.State, suite, reason string) (quality.Owed
 		return quality.OwedSuite{}, nil, fmt.Errorf("a suite is owed for the final run, in an active verify phase; this change is in %s", s.Phase)
 	}
 	c, policy, mapping, err := baselineInputs(root, s)
-	if err == nil && s.ArtifactLayout == flow.RuntimeIssuesLayout {
-		err = quality.CheckAcceptanceMap(s.QualityProject(root), c, mapping)
+	if err == nil {
+		err = quality.CheckAcceptanceMap(c, mapping)
 	}
 	if err != nil {
 		return quality.OwedSuite{}, nil, fmt.Errorf("whether the change can owe a suite depends on its acceptance mapping: %w", err)
 	}
-	now, err := quality.ExecutionFingerprint(s.QualityProject(root), c, 0)
+	now, err := quality.ExecutionFingerprint(s.QualityProject(root), c)
 	if err != nil {
 		return quality.OwedSuite{}, nil, err
 	}
 	failures := s.SuiteFailures
-	if final, ok := quality.Latest(s.QualityRuns, 0, "verify"); ok {
-		failures = quality.AddSuiteFailures(failures, final)
+	if s.FinalRun != nil {
+		failures = quality.AddSuiteFailures(failures, *s.FinalRun)
 	}
 	owed, err := quality.NewOwedSuite(c, policy, mapping, s.OwedSuites, failures, now.Source, suite, reason)
 	return owed, failures, err
@@ -128,10 +128,7 @@ func missingSuitesAdvice(err error, s flow.State) error {
 	if !errors.As(err, &missing) {
 		return err
 	}
-	switch {
-	case s.ArtifactLayout != flow.RuntimeIssuesLayout:
-		return fmt.Errorf("%w. Fix the environment, or verify on a machine that has it, and run again", err)
-	case s.Phase != flow.PhaseVerify:
+	if s.Phase != flow.PhaseVerify {
 		return fmt.Errorf("%w. Fix the environment and run again; a new decision to owe a suite needs the verify phase", err)
 	}
 	var commands []string
@@ -294,11 +291,10 @@ func savePayments(ctx context.Context, root string, initial flow.State, payments
 
 // owedByFinalRun are the suites the change's final run left out.
 func owedByFinalRun(s flow.State) []quality.OwedSuite {
-	final, ok := quality.Latest(s.QualityRuns, 0, "verify")
-	if !ok {
+	if s.FinalRun == nil {
 		return nil
 	}
-	return final.OwedSuites()
+	return s.FinalRun.OwedSuites()
 }
 
 type unpaidSuite struct{ suite, seen string }

@@ -29,46 +29,36 @@ func nativeVerifyFixture(t *testing.T, policy string, prepare ...func(root strin
 	for _, f := range prepare {
 		f(root)
 	}
-	issueTaskEvidence(t, root)
-	qualityCommand(t, issueRunArgs(2, "check", "TestExisting")...)
-	check := mustTaskReceipt(t, 2)
-	closures := fmt.Sprintf("\n- Task 1: complete\n- Task 2: complete (receipt %s)\n", check)
-	qualityCLIFile(t, root, ".mulix/.runtime/issue/sdd/issues/progress.md", "# SDD progress — plan: "+s.TasksDir+closures)
+	buildValue(t, root)
+	finishTask(t, root, 2)
 	qualityCommand(t, "state", "transition", "build-complete")
 	qualityCLIFile(t, root, s.ReportPath, issueAcceptanceMap)
 	return root, s
 }
 
-// The review comes before any run: handoff gives it the mapping, marks the
-// tests no task registered and the tasks closed by CHECK, and runs nothing
-// (ADR 0017). The approval then stays bound through the one final run.
+// The review comes before any run: handoff gives it the mapping and runs
+// nothing (ADR 0017). The approval then stays bound through the one final run.
 func TestReviewPrecedesTheOneFinalRun(t *testing.T) {
 	root, s := nativeVerifyFixture(t, issueTaskPolicy)
 	qualityCLIFile(t, root, s.ReportPath, "## Acceptance mapping\n\n- AC-001: `unit` `fixture#TestValue`; `final` `fixture#TestFinal`\n\n")
 	out := qualityCommand(t, "handoff")
-	for _, want := range []string{
-		"no test was run for this list:\n  - AC-001: `unit` `fixture#TestValue`\n  - AC-001: `final` `fixture#TestFinal` (not registered by a task)\n",
-		"tasks closed by CHECK, without a RED; weigh each reason:\n  - Task 2: CHECK ",
-		": " + issueCheckReason + "\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("handoff should print %q:\n%s", want, out)
-		}
+	if want := "no test was run for this list:\n  - AC-001: `unit` `fixture#TestValue`\n  - AC-001: `final` `fixture#TestFinal`\n"; !strings.Contains(out, want) {
+		t.Errorf("handoff should print %q:\n%s", want, out)
 	}
 	loaded, err := state.Load(root, s.Change)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := quality.Latest(loaded.QualityRuns, 0, "verify"); ok || loaded.VerifyResult == flow.VerifyPass {
+	if loaded.FinalRun != nil || loaded.VerifyResult == flow.VerifyPass {
 		t.Fatal("handoff recorded a run")
 	}
 
 	report := trackerRead(t, filepath.Join(root, s.ReportPath))
 	qualityCLIFile(t, root, s.ReportPath, report+"\n"+fixtureReview)
 	recordFixtureReview(t)
-	const marked = "- AC-001: pass (`unit` `fixture#TestValue`; `final` `fixture#TestFinal`, not registered by a task)\n"
-	if out := qualityCommand(t, "verify"); !strings.Contains(out, marked) {
-		t.Fatalf("the final run does not mark the unregistered test:\n%s", out)
+	const judged = "- AC-001: pass (`unit` `fixture#TestValue`; `final` `fixture#TestFinal`)\n"
+	if out := qualityCommand(t, "verify"); !strings.Contains(out, judged) {
+		t.Fatalf("the final run does not judge every mapped test:\n%s", out)
 	}
 	qualityCommand(t, "state", "transition", "verify-pass")
 }
@@ -105,33 +95,6 @@ func TestCorrectedMappingKeepsApprovalAndPassedSuites(t *testing.T) {
 	qualityCommand(t, "state", "transition", "verify-pass")
 }
 
-// A change verified by an earlier mulix keeps its named receipt; nothing reads
-// it, and it does not stand in for the final run (ADR 0017).
-func TestEarlierNamedReceiptIsKeptAndIgnored(t *testing.T) {
-	root, s := nativeVerifyFixture(t, issueTaskPolicy)
-	rejectDeliveryCommand(t, "unknown flag: --named", "verify", "--named")
-	_, err := state.Update(t.Context(), root, s.Change, func(s *flow.State) error {
-		s.QualityRuns = append(s.QualityRuns, quality.RunRecord{Schema: quality.RunRecordSchema, ID: "named-by-0.7.0", Stage: "named", Started: time.Now().UTC(), Finished: time.Now().UTC(), Success: true, Tests: []quality.TestRef{{Suite: "unit", Test: "fixture#TestValue"}}})
-		return nil
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	report := trackerRead(t, filepath.Join(root, s.ReportPath))
-	qualityCLIFile(t, root, s.ReportPath, report+fixtureReview)
-	recordFixtureReview(t)
-	rejectDeliveryCommand(t, "verification-evidence-current", "state", "transition", "verify-pass")
-	qualityCommand(t, "verify")
-	qualityCommand(t, "state", "transition", "verify-pass")
-	loaded, err := state.Load(root, s.Change)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r, ok := quality.Latest(loaded.QualityRuns, 0, "named"); !ok || r.ID != "named-by-0.7.0" || loaded.Phase != flow.PhaseArchive {
-		t.Fatalf("the earlier receipt was lost or stopped the change: %+v, phase %s", r, loaded.Phase)
-	}
-}
-
 // A failing preflight is an environment failure: no suite runs and the
 // change's state, including the earlier result, is untouched (ADR 0013).
 func TestFailingPreflightLeavesStateUntouched(t *testing.T) {
@@ -143,8 +106,7 @@ func TestFailingPreflightLeavesStateUntouched(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		final, _ := quality.Latest(loaded.QualityRuns, 0, "verify")
-		return fmt.Sprintf("%s %d %s %v", loaded.VerifyResult, len(loaded.QualityRuns), final.ID, final.Success)
+		return fmt.Sprintf("%s %s %v", loaded.VerifyResult, loaded.FinalRun.ID, loaded.FinalRun.Success)
 	}
 	before := snapshot()
 	failing := strings.Replace(issueTaskPolicy, "suites:\n", "preflight:\n  command: [go, help, no-such-topic-for-mulix]\n  timeout_seconds: 60\nsuites:\n", 1)
@@ -182,7 +144,7 @@ func TestFinalRetryReusesPassedSuites(t *testing.T) {
 	if strings.Count(report, cause) != 1 {
 		t.Fatalf("the retry lost the recorded cause of the failed run:\n%s", report)
 	}
-	if !strings.Contains(report, " verify: fail; 2 suite(s); failed: final\n") || !strings.Contains(report, "(reused from run ") {
+	if !strings.Contains(report, ": fail; 2 suite(s); failed: final\n") || !strings.Contains(report, "(reused from run ") {
 		t.Fatalf("the report hides the retry:\n%s", report)
 	}
 	qualityCLIFile(t, root, s.ReportPath, report+"\n"+fixtureReview)
@@ -217,7 +179,7 @@ func TestFinalRunWaitsForTheMachineLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := quality.Latest(loaded.QualityRuns, 0, "verify"); ok {
+	if loaded.FinalRun != nil {
 		t.Fatal("a run waiting for the lock recorded a final run")
 	}
 }

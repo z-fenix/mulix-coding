@@ -1,17 +1,15 @@
 package quality
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
 
-const specFixture = "# Example\n\n- FR-001: Preserve the requested value.\n\n```mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: The requested value is returned unchanged.\n```\n"
-const planFixture = "# Plan\n\n```mulix-tests\ntasks:\n  - number: 1\n    kind: code\ncases:\n  - id: TC-001\n    criterion: AC-001\n    task: 1\n    point: exact value preservation\n    given: a literal input\n    when: the public operation runs\n    then: the returned value equals the literal input\n    suite: unit\n    test: fixture#TestValue\n    file: value_test.go\n```\n\n## Task 1: Preserve value\n- [ ] **Step 1: Write a test**\n"
 const policyFixture = "schema: mulix.quality.v1\nsuites:\n  - id: unit\n    command: [go, test, -json, -count=1, ./...]\n    cwd: .\n    format: go-json\n    timeout_seconds: 30\n"
 
 func put(t *testing.T, root, rel, data string) {
@@ -24,52 +22,51 @@ func put(t *testing.T, root, rel, data string) {
 		t.Fatal(err)
 	}
 }
-func fixture(t *testing.T) Project {
-	t.Helper()
-	p := Project{Root: t.TempDir(), Change: "001-x", SpecPath: "docs/specs/001-x/spec.md", TasksPath: "docs/changes/001-x/tasks.md"}
-	put(t, p.Root, p.SpecPath, specFixture)
-	put(t, p.Root, p.TasksPath, planFixture)
-	put(t, p.Root, ".mulix/quality.yaml", policyFixture)
-	put(t, p.Root, "value_test.go", "package fixture\n// independently derived test fixture\n")
-	put(t, p.Root, "value.go", "package fixture\n")
-	return p
-}
-func TestContractTraceability(t *testing.T) {
+func TestContractHoldsCriteriaTasksAndPolicy(t *testing.T) {
 	p := fixture(t)
-	c, err := LoadContract(p)
-	if err != nil {
-		t.Fatal(err)
+	putNativeValueCheck(t, p, 2, "zero-value", "TestZero")
+	c := mustLoadQualityContract(t, p)
+	want := []Criterion{{ID: "AC-001", Requirement: "US 1", Expected: "The requested value is returned unchanged."}}
+	if !slices.Equal(c.Criteria, want) || !slices.Equal(c.Tasks, []int{1, 2}) || len(c.Policy().Suites) != 1 || c.Policy().Suites[0].ID != "unit" {
+		t.Fatalf("contract = %+v, policy %+v", c, c.Policy())
 	}
-	if len(c.Criteria) != 1 || len(c.Tasks) != 1 || len(c.Cases) != 1 || c.Cases[0].Then != "the returned value equals the literal input" {
-		t.Fatalf("contract = %+v", c)
+	if none := (Contract{}); none.PlanVersion() != "" || len(none.Policy().Suites) != 0 {
+		t.Fatal("a contract nobody loaded has a plan or a policy")
 	}
 }
-func TestContractRejectsIncompleteAndAmbiguousMappings(t *testing.T) {
-	tests := []struct{ name, spec, plan string }{
-		{"acceptance only in long fence", "# Spec\n````mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Return the literal value.\n````\n", planFixture},
-		{"acceptance only in tilde fence", "# Spec\n~~~mulix-acceptance\ncriteria:\n  - id: AC-001\n    requirement: FR-001\n    expected: Return the literal value.\n~~~\n", planFixture},
-		{"excluded mapped file", specFixture, strings.Replace(planFixture, "file: value_test.go", "file: .mulix/.runtime/001-x/report.md", 1)},
-		{"missing acceptance", "# Spec\nFR-001: Value\n", planFixture},
-		{"duplicate fence", specFixture + "\n```mulix-acceptance\ncriteria: []\n```\n", planFixture},
-		{"unmapped requirement", specFixture + "\nFR-002: Also preserve errors.\n", planFixture},
-		{"unknown criterion", specFixture, strings.Replace(planFixture, "criterion: AC-001", "criterion: AC-999", 1)},
-		{"unknown task", specFixture, strings.Replace(planFixture, "task: 1", "task: 2", 1)},
-		{"heading mismatch", specFixture, strings.Replace(planFixture, "## Task 1:", "## Task 2:", 1)},
-		{"missing expected result", strings.Replace(specFixture, "The requested value is returned unchanged.", "", 1), planFixture},
-		{"missing independent expectation", specFixture, strings.Replace(planFixture, "then: the returned value equals the literal input", "then: TBD", 1)},
-		{"unreasoned exemption", specFixture, strings.Replace(planFixture, "kind: code", "kind: documentation", 1)},
-		{"unknown field", strings.Replace(specFixture, "criteria:", "unknown: true\ncriteria:", 1), planFixture},
-		{"trailing YAML document", strings.Replace(specFixture, "```\n", "---\ncriteria: []\n```\n", 1), planFixture},
+
+// Only one complete fence of the tag counts, whatever its marker; the same
+// text quoted in another fence is an example.
+func TestBlockReadsExactlyOneTaggedFence(t *testing.T) {
+	const fence = "```data\nname: a\n```\n"
+	read := func(md string) (string, error) {
+		var v struct {
+			Name string `yaml:"name"`
+		}
+		err := Block([]byte(md), "data", &v)
+		return v.Name, err
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			p := fixture(t)
-			put(t, p.Root, p.SpecPath, tt.spec)
-			put(t, p.Root, p.TasksPath, tt.plan)
-			if _, err := LoadContract(p); err == nil {
-				t.Fatal("invalid contract accepted")
-			}
-		})
+	for name, md := range map[string]string{
+		"plain":           "# Title\n\n" + fence,
+		"long marker":     "````data\nname: a\n````\n",
+		"beside a quoted": "````markdown\n" + fence + "````\n" + fence,
+	} {
+		if got, err := read(md); err != nil || got != "a" {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+	for name, md := range map[string]string{
+		"missing":        "# Title\n",
+		"twice":          fence + fence,
+		"only quoted":    "~~~markdown\n" + fence + "~~~\n",
+		"not closed":     "```data\nname: a\n",
+		"unknown field":  strings.Replace(fence, "name: a", "name: a\nother: b", 1),
+		"two documents":  strings.Replace(fence, "name: a", "name: a\n---\nname: b", 1),
+		"another marker": "```data\nname: a\n~~~\n",
+	} {
+		if got, err := read(md); err == nil {
+			t.Errorf("%s: accepted %q", name, got)
+		}
 	}
 }
 func TestPolicyRejectsInvalidExecutionDefinitions(t *testing.T) {
@@ -90,63 +87,50 @@ func TestPolicyRejectsInvalidExecutionDefinitions(t *testing.T) {
 		})
 	}
 }
-func TestFingerprintChangesAndCheckboxNormalization(t *testing.T) {
+func TestFingerprintBindsEveryInput(t *testing.T) {
 	p := fixture(t)
-	c, err := LoadContract(p)
-	if err != nil {
-		t.Fatal(err)
+	take := func() Snapshot {
+		t.Helper()
+		s, err := Fingerprint(p, mustLoadQualityContract(t, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
-	before, err := Fingerprint(p, c, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const legacyContract = "99dbb3524673ab6508e359b96ef649f8cf327bc89d8ca6a8110f6f50e183d15b"
-	if before.Contract != legacyContract {
-		t.Fatalf("legacy contract digest = %s, want %s", before.Contract, legacyContract)
-	}
-	put(t, p.Root, p.TasksPath, strings.Replace(planFixture, "[ ] **Step", "[X] **Step", 1))
-	after, err := Fingerprint(p, c, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if before != after {
-		t.Fatal("status-only checkbox edit invalidated the snapshot")
-	}
-	for _, tt := range []struct{ name, rel, data string }{
-		{"source", "value.go", "package fixture\n// changed\n"},
-		{"test", "value_test.go", "package fixture\n// changed assertion\n"},
-		{"policy", ".mulix/quality.yaml", policyFixture + "# reviewed policy change\n"},
-		{"spec", p.SpecPath, specFixture + "\nAdditional business constraint.\n"},
-		{"plan", p.TasksPath, planFixture + "\nAdditional task constraint.\n"},
+	before := take()
+	same := func(change func(*Snapshot)) Snapshot { s := before; change(&s); return s }
+	for _, tt := range []struct {
+		name, rel, add string
+		// what stays as it was once the changed field is set aside
+		rest func(now Snapshot) Snapshot
+	}{
+		{"source", "value.go", "\n// changed\n", func(now Snapshot) Snapshot { return same(func(s *Snapshot) { s.Source = now.Source }) }},
+		{"test", "value_test.go", "\n// changed assertion\n", func(now Snapshot) Snapshot { return same(func(s *Snapshot) { s.Source = now.Source }) }},
+		{"policy", PolicyPath, "# reviewed policy change\n", func(now Snapshot) Snapshot { return same(func(s *Snapshot) { s.Contract = now.Contract }) }},
+		{"spec", p.SpecPath, "\nAdditional business constraint.\n", func(now Snapshot) Snapshot { return same(func(s *Snapshot) { s.Contract = now.Contract }) }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			old, err := os.ReadFile(filepath.Join(p.Root, tt.rel))
-			if err != nil {
-				t.Fatal(err)
+			editQualityInput(t, p, tt.rel, func(text string) string { return text + tt.add })
+			if now := take(); now == before || now != tt.rest(now) {
+				t.Fatalf("changing the %s moved the snapshot from %+v to %+v", tt.name, before, now)
 			}
-			put(t, p.Root, tt.rel, tt.data)
-			changed, err := Fingerprint(p, c, 1)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if changed == before {
-				t.Fatal("input mutation did not invalidate snapshot")
-			}
-			put(t, p.Root, tt.rel, string(old))
 		})
+	}
+	if take() != before {
+		t.Fatal("restoring the inputs did not restore the snapshot")
 	}
 }
 func TestFingerprintExcludesOnlyWorkflowOutputAndBindsProject(t *testing.T) {
 	p := fixture(t)
 	c, _ := LoadContract(p)
-	before, err := Fingerprint(p, c, 1)
+	before, err := Fingerprint(p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{".mulix/.runtime/001-x/state.yaml", ".mulix/.locks/change.lock", ".mulix/sessions/x.json", ".mulix/.installed/template.md", "docs/changes/001-x/report.md"} {
+	for _, rel := range []string{p.ReportPath, ".mulix/.runtime/001-x/state.yaml", ".mulix/.locks/change.lock", ".mulix/sessions/x.json", ".mulix/.installed/template.md"} {
 		put(t, p.Root, rel, "runtime output")
 	}
-	after, err := Fingerprint(p, c, 1)
+	after, err := Fingerprint(p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,12 +139,12 @@ func TestFingerprintExcludesOnlyWorkflowOutputAndBindsProject(t *testing.T) {
 	}
 	other := fixture(t)
 	otherContract, _ := LoadContract(other)
-	different, err := Fingerprint(other, otherContract, 1)
+	different, err := Fingerprint(other, otherContract)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if before.Project == different.Project {
-		t.Fatal("receipt can be reused in another project")
+		t.Fatal("a run can be reused in another project")
 	}
 }
 func TestFingerprintGitIncludesDirtyUntrackedAndDeletedFiles(t *testing.T) {
@@ -176,12 +160,12 @@ func TestFingerprintGitIncludesDirtyUntrackedAndDeletedFiles(t *testing.T) {
 		}
 	}
 	c, _ := LoadContract(p)
-	before, err := Fingerprint(p, c, 1)
+	before, err := Fingerprint(p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	put(t, p.Root, "new.go", "package fixture\n")
-	untracked, err := Fingerprint(p, c, 1)
+	untracked, err := Fingerprint(p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +178,7 @@ func TestFingerprintGitIncludesDirtyUntrackedAndDeletedFiles(t *testing.T) {
 	if err := os.Remove(filepath.Join(p.Root, "value.go")); err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := Fingerprint(p, c, 1)
+	deleted, err := Fingerprint(p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,14 +186,19 @@ func TestFingerprintGitIncludesDirtyUntrackedAndDeletedFiles(t *testing.T) {
 		t.Fatal("tracked deletion ignored")
 	}
 }
-func TestFingerprintRejectsMissingOrLinkedTestInput(t *testing.T) {
+func TestFingerprintStampsLinksAndMissingFiles(t *testing.T) {
 	p := fixture(t)
-	c, _ := LoadContract(p)
+	c := mustLoadQualityContract(t, p)
+	before, err := Fingerprint(p, c)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(filepath.Join(p.Root, "value_test.go")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Fingerprint(p, c, 1); err == nil {
-		t.Fatal("missing test file accepted")
+	missing, err := Fingerprint(p, c)
+	if err != nil || missing.Source == before.Source {
+		t.Fatalf("a removed test file kept the source: %v", err)
 	}
 	outside := filepath.Join(t.TempDir(), "test.go")
 	if err := os.WriteFile(outside, []byte("outside"), 0600); err != nil {
@@ -218,8 +207,9 @@ func TestFingerprintRejectsMissingOrLinkedTestInput(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(p.Root, "value_test.go")); err != nil {
 		t.Skip("symlink unavailable")
 	}
-	if _, err := Fingerprint(p, c, 1); err == nil {
-		t.Fatal("linked test input accepted")
+	linked, err := Fingerprint(p, c)
+	if err == nil && (linked.Source == before.Source || linked.Source == missing.Source) {
+		t.Fatal("a linked test file reads as the original or as no file")
 	}
 }
 
@@ -242,7 +232,7 @@ func policySnapshotGitProbe(args []string, replacement string) int {
 	return 0
 }
 
-func TestIssueTaskPolicySnapshot(t *testing.T) {
+func TestRunsUseThePolicyReadWithTheContract(t *testing.T) {
 	probe := t.TempDir()
 	git := filepath.Join(probe, "git")
 	if runtime.GOOS == "windows" {
@@ -259,23 +249,19 @@ func TestIssueTaskPolicySnapshot(t *testing.T) {
 	if err := os.WriteFile(git, binary, 0700); err != nil {
 		t.Fatal(err)
 	}
-	p := Project{Root: t.TempDir(), Change: "001-x", SpecPath: ".mulix/.runtime/001-x/spec.md", TasksDir: ".mulix/.runtime/001-x/issues"}
-	put(t, p.Root, p.SpecPath, nativeSpecFixture)
-	put(t, p.Root, p.TasksDir+"/01-value.md", nativeTaskCard("value: the requested value comes back unchanged"))
-	put(t, p.Root, PolicyPath, policyFixture)
-	put(t, p.Root, "value_test.go", "package fixture\n")
+	p := fixture(t)
 	accepted, err := LoadContract(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := Fingerprint(p, accepted, 0)
+	before, err := Fingerprint(p, accepted)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const alternate = policyFixture + "  - id: extra\n    format: karate-jsonl\n    karate:\n      version: 2.1.5.RC1\n      sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
 	for _, tc := range []struct {
 		name string
-		read func(Project, Contract, int) (Snapshot, error)
+		read func(Project, Contract) (Snapshot, error)
 	}{
 		{"Karate sources", Fingerprint},
 		{"Karate runtime", ExecutionFingerprint},
@@ -296,7 +282,7 @@ func TestIssueTaskPolicySnapshot(t *testing.T) {
 			}
 			t.Setenv("MULIX_POLICY_PROBE", replacement)
 			t.Setenv("PATH", probe+string(os.PathListSeparator)+os.Getenv("PATH"))
-			got, err := tc.read(p, accepted, 0)
+			got, err := tc.read(p, accepted)
 			if written, readErr := ReadProjectFile(p.Root, PolicyPath); readErr != nil || string(written) != alternate {
 				t.Fatalf("fixture did not replace policy at the Git boundary: %v", readErr)
 			}
@@ -306,12 +292,8 @@ func TestIssueTaskPolicySnapshot(t *testing.T) {
 		})
 	}
 	put(t, p.Root, PolicyPath, alternate)
-	requested, err := LoadPolicy(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := Run(context.Background(), p, accepted, requested, 1, "green", t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "accepted native contract policy") || len(r.Suites) != 0 {
-		t.Fatalf("run did not reject policy outside the accepted version before execution: %+v %v", r, err)
+	r, err := Run(t.Context(), p, accepted, t.TempDir(), RunOptions{})
+	if err == nil || !strings.Contains(err.Error(), "changed after it was read") || len(r.Suites) != 0 {
+		t.Fatalf("a run started on a policy it had not read: %+v %v", r, err)
 	}
 }

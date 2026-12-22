@@ -9,8 +9,7 @@ import (
 
 // The verification report keeps the runs of `mulix verify` in one section
 // the runner owns (ADR 0013): the latest run in full, each earlier run on
-// one line. Reports written before kept every run in full, appended at the
-// end; the next run folds those blocks into lines too.
+// one line.
 
 // QualityRunsHeading opens the runner-owned section of a verification report.
 const QualityRunsHeading = "## Quality runs"
@@ -19,7 +18,7 @@ const qualityRunsIntro = "Written by `mulix verify`: the latest run in full, eac
 
 var (
 	runHeading   = regexp.MustCompile(`^### Quality run (\S+)\s*$`)
-	runStage     = regexp.MustCompile(`^- Stage: (\S+); task: (-?[0-9]+); success: (true|false)\s*$`)
+	runSuccess   = regexp.MustCompile(`^- Success: (true|false)\s*$`)
 	runStarted   = regexp.MustCompile(`^- Started: (\S+)\s*$`)
 	runSuite     = regexp.MustCompile(`^- Suite (\S+): exit (-?[0-9]+); passed ([0-9]+), failed ([0-9]+), skipped ([0-9]+)(; failures waived)?(?:; took [0-9.]+s)?( \(reused from run \S+.*\))?\s*$`)
 	runNone      = regexp.MustCompile(`^- Suite (\S+): not applicable: .*?( \(reused from run \S+, started \S+\))?\s*$`)
@@ -168,19 +167,19 @@ func ReportWithRun(report []byte, r RunRecord) []byte {
 }
 
 // runLine condenses one run's Summary block into a history line: its ID,
-// start, stage and result, how many suites it holds, how many of them were
+// start and result, how many suites it holds, how many of them were
 // not applicable, reused or owed, how many failures were waived, which suites
 // failed and which proved unstable.
 func runLine(block []string) string {
 	id := runHeading.FindStringSubmatch(block[0])[1]
-	stage, success, started, failure, waived := "?", "?", "?", "", ""
+	success, started, failure, waived := "?", "?", "", ""
 	var failed, unstable []string
 	suites, none, reused := 0, 0, 0
 	var owed []string
 	current := ""
 	for _, line := range block[1:] {
-		if m := runStage.FindStringSubmatch(line); m != nil {
-			stage, success = m[1], m[3]
+		if m := runSuccess.FindStringSubmatch(line); m != nil {
+			success = m[1]
 		} else if m := runStarted.FindStringSubmatch(line); m != nil {
 			started = m[1]
 		} else if m := runSuite.FindStringSubmatch(line); m != nil {
@@ -223,7 +222,7 @@ func runLine(block []string) string {
 		result = "?"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "- `%s` %s %s: %s; %d suite(s)", id, started, stage, result, suites)
+	fmt.Fprintf(&b, "- `%s` %s: %s; %d suite(s)", id, started, result, suites)
 	if none > 0 {
 		fmt.Fprintf(&b, ", %d not applicable", none)
 	}
@@ -253,8 +252,8 @@ func runLine(block []string) string {
 
 // summaryPrefixes start the lines Summary writes under a run's heading.
 var summaryPrefixes = []string{
-	"- Stage: ", "- Started: ", "- Finished: ", "- Source: ", "- Contract: ", "- Revision: ",
-	"- Test inputs: ", "- Base: ", "- Input ", "- Test `", "- Named tests: ", "- Reason: ", "- Suite ",
+	"- Success: ", "- Started: ", "- Finished: ", "- Source: ", "- Contract: ", "- Revision: ",
+	"- Test inputs: ", "- Base: ", "- Input ", "- Named tests: ", "- Suite ",
 	"- Waived failures: ", "- Unused waivers: ", "- Failure: ", "- AC-", "  - ", "#### Acceptance mapping results",
 }
 
