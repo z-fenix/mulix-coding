@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
@@ -13,7 +14,7 @@ func TestStateMutation_ExplicitChangeCannotBypassBindingOrFallback(t *testing.T)
 	root, s := sessionProject(t)
 	selectForSession(t, s, "A", "X")
 	for _, id := range []string{"A", "B"} {
-		if out, err := runPresetCLI(t, "state", "set", "spec_path", "other", "--change", "Y", "--session-id", id); err == nil {
+		if out, err := runPresetCLI(t, "state", "set", "archive_confirmation", "confirmed", "--change", "Y", "--session-id", id); err == nil {
 			t.Fatalf("%s bypass: %s", id, out)
 		}
 		out, err := runPresetCLI(t, "state", "show", "--change", "Y", "--session-id", id)
@@ -21,13 +22,13 @@ func TestStateMutation_ExplicitChangeCannotBypassBindingOrFallback(t *testing.T)
 			t.Fatalf("query: %s %v", out, err)
 		}
 	}
-	out, err := runPresetCLI(t, "state", "set", "spec_path", "owned", "--session-id", "A")
+	out, err := runPresetCLI(t, "state", "set", "archive_confirmation", "confirmed", "--session-id", "A")
 	if err != nil {
 		t.Fatalf("%s %v", out, err)
 	}
 	x, _ := state.Load(root, "X")
 	y, _ := state.Load(root, "Y")
-	if x.SpecPath != "owned" || y.SpecPath != "" {
+	if x.ArchiveConfirmation != flow.ArchiveConfirmed || y.ArchiveConfirmation == flow.ArchiveConfirmed {
 		t.Fatal("mutation crossed binding")
 	}
 }

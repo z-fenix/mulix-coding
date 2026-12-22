@@ -67,6 +67,9 @@ func TestTaskDoneRecordsTheCommitThatFinishedATask(t *testing.T) {
 	base := commitFixture(t, root, "base")
 	first := buildValue(t, root)
 
+	// Setup's ignore rules keep mulix's local files out of git status.
+	qualityCLIFile(t, root, ".git/info/exclude", ".mulix/.locks/\n.mulix/active\n")
+
 	path := state.PathFor(root, s.Change)
 	refuse := func(reason string, args ...string) {
 		t.Helper()

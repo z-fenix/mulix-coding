@@ -10,6 +10,7 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/guard"
+	"github.com/z-fenix/mulix-coding/internal/layout"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
@@ -77,8 +78,14 @@ the first.`,
 				return err
 			}
 			fmt.Printf("Task %d of %s is finished by %s %s\n", n, r.Change, oid, strings.TrimSpace(string(subject)))
-			// Other tasks may be under way, so this is no error.
-			if files, err := gitread.Uncommitted(ctx, root); err == nil && len(files) > 0 {
+			// Other tasks may be under way, so this is no error. The change's own
+			// record is committed before its integration.
+			files, err := gitread.Uncommitted(ctx, root)
+			if err != nil {
+				return nil
+			}
+			files = slices.DeleteFunc(files, func(f string) bool { return strings.HasPrefix(f, layout.RuntimeDir+"/") })
+			if len(files) > 0 {
 				fmt.Printf("note: %d file(s) here are not committed, so they belong to no finished task: %s\n", len(files), strings.Join(files, ", "))
 			}
 			return nil
