@@ -102,11 +102,11 @@ class Repository:
         self.git("add", "-A")
         self.git("commit", "-qm", "work", days=days)
 
-    def merge(self, change, days, *versions, kind="bounded", state=None, **code):
+    def merge(self, change, days, *versions, state=None, **code):
         """Merge a change whose report had these versions; returns the merge."""
         home = f".mulix/.runtime/{change}/"
         self.git("switch", "-qc", change)
-        files = {home + "spec.md": f"> Change: `{change}` · Classification: {kind}\n", **{f"{k}.go": v for k, v in code.items()}}
+        files = {home + "spec.md": f"> Change: `{change}`\n", **{f"{k}.go": v for k, v in code.items()}}
         for report in versions:
             self.commit(days + 1, {**files, home + "report.md": report})
         self.git("switch", "-q", "main")
@@ -149,11 +149,11 @@ class VerifyStatsTest(unittest.TestCase):
         repo = Repository(self.root, "shop")
         ago = lambda days: (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
         repo.merge("change-before", 35, OLD)
-        repo.merge("change-light", 20, CURRENT, kind="light", state=STATE.format(at=ago(10)))
+        repo.merge("change-paid", 20, CURRENT, state=STATE.format(at=ago(10)))
         repo.merge("change-late", 20, STAGED, state=STATE.format(at=ago(2)))
         repo.merge("change-overdue", 19, CURRENT, state="archived: false\n")
         repo.merge("change-open", 3, CURRENT, state="archived: false\n")
-        repo.merge("change-elsewhere", 3, CURRENT, kind="architectural")
+        repo.merge("change-elsewhere", 3, CURRENT)
         repo.merge("change-old-format", 2, BLOCKED, OLD)
         repo.merge("change-unverified", 1, "# Report\n\nMerged without a final run.\n")
         before = repo.git("status", "--porcelain", "--ignored"), repo.git("for-each-ref")
@@ -161,7 +161,7 @@ class VerifyStatsTest(unittest.TestCase):
         out = self.count(repo.root, "--no-prs")
         self.assertLines(
             out,
-            "changes with a report 7 (light 1, bounded 5, architectural 1)",
+            "changes with a report 7",
             "without a final run 1 of 7 (14%)",
             "first final run passed 1 of 6 (17%)",
             "final runs failed 10 of 21 (48%); 5 before any suite ran",
@@ -223,7 +223,7 @@ class VerifyStatsTest(unittest.TestCase):
             {"number": 9, "files": files("last.go"), "mergeCommit": {"oid": "0" * 40}},
         ])
         out = self.count(shop.root, web.root)
-        self.assertLines(out, "code PRs without report 2 of 3 (67%)", "#9, #12", "all 2 repositories", "code PRs without report 5 of 6 (83%)", "changes with a report 2 (bounded 2)")
+        self.assertLines(out, "code PRs without report 2 of 3 (67%)", "#9, #12", "all 2 repositories", "code PRs without report 5 of 6 (83%)", "changes with a report 2")
         asked = [c for c in self.commands if c[0] == "gh"]
         self.assertEqual([c[1:3] for c in asked], [["pr", "list"]] * 2)
         self.assertNotIn("not counted", out)

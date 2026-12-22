@@ -1,5 +1,7 @@
 # ADR 0003 实施规格：交付流程 v2（结合 Matt Pocock skills）
 
+> **历史记录。** 写于旧流程，记录当时的做法。现在的流程见 [ADR 0018](../adr/0018-one-flow-on-matts-skills.md)。
+
 ## Problem Statement
 
 方向已经明确的小改动，在 Mulix 里仍要经过七个固定阶段：

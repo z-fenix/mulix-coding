@@ -1,5 +1,7 @@
 # 通用技能、Superpowers 与 Karate 两级验证实施计划
 
+> **历史记录。** 写于旧流程，记录当时的做法。现在的流程见 [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md)。
+
 ## Context
 
 已批准的[可行性方案](../specs/2026-11-27-generic-skills-karate-feasibility.md)要求去除默认包的特定工作台约定、刷新内嵌上游，并在现有质量门禁下实现任务定向验证与最终全量验收。真实 JAR 探测已确认 RC1 的 JSONL、空跑及独立滚动日志行为；本计划不重新选择执行架构。

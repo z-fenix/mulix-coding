@@ -1,5 +1,7 @@
 # 通用技能、Superpowers 升级与 Karate 测试接入：可行性方案
 
+> **历史记录。** 写于旧流程，记录当时的做法。现在的流程见 [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md)。
+
 **日期：2026-11-27 · 本文记录设计基线和实施前的 JAR 实测；实施见[开发计划](../plans/2026-11-27-generic-skills-karate-verification.md)。**
 
 **结论：可行。** 从默认安装中移出项目专属工作台适配，保留原生验收门禁；将内嵌 Superpowers 升至官方 `v7.0.2`；在每个变更下增加 `.mulix/.runtime/<change>/tests/`，只保存用例和自动化代码。**任务阶段只做定向验证，最终验收在当前版本上全量执行。** 首版用指定 JAR 的 `run` 执行 `.feature`，以逐场景 JSONL 接入 `mulix test run` 和 `mulix verify`。报告和滚动日志分别写入会话临时目录；JAR 不放进 `tests/`，也不打进 Go 二进制。

@@ -1,5 +1,7 @@
 # Same-change Amendment and Review Binding (2A) Implementation Plan
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans or superpowers:subagent-driven-development. Do not commit without authorization.
 
 **Goal:** Resume the same unarchived delivery at its earliest affected phase, and qualify only content actually reviewed and a version actually tested.

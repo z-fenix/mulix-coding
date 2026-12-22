@@ -37,6 +37,8 @@ func TestDecideContext_ScratchAndNoChangePolicy(t *testing.T) {
 			{filepath.Join(scratch, "diagnosing-superpowers", "session", "report.md"), false},
 			{filepath.Join(scratch, "verification-other", "tests.log"), false},
 			{filepath.Join(scratch, "tests.log"), false},
+			// Where build puts an implementer's worktree.
+			{filepath.Join(os.TempDir(), "tmp.x", "task-1", "value.go"), phase == flow.PhaseBuild},
 			{filepath.Join(scratch+"-other", "verification", "tests.log"), false},
 			{filepath.Join(foreign, "verification", "tests.log"), false},
 			{filepath.Join(root, ".mulix", ".runtime", "X", "state.yaml"), false},

@@ -12,7 +12,8 @@ is a valid no-change context; a resolution error is not, so stay read-only
 until it is resolved ([session context](references/session-context.md)).
 Output without a `cli_contract:` line, or a CLI contract mismatch, means the
 `mulix` on PATH is too old for this project: stay read-only and ask the human
-to put a current mulix first on PATH.
+to put a current mulix first on PATH. Codex starts a session without mulix's
+message: run `mulix status` there, and close the merged changes it lists.
 
 - **Discussion:** answer read-only in the current context. Don't register,
   select, advance or prototype just to discuss.
@@ -49,7 +50,7 @@ Invoke the current phase's skill before acting. Every phase follows the
 | specify | `mulix-specify` | `grilling`, `domain-modeling`, `codebase-design` | `spec-complete`, or `single-task` straight to build |
 | tasks | `mulix-tasks` | vertical slices | `tasks-complete` |
 | build | `mulix-build` | `tdd`, a fresh context per task | `build-complete` |
-| verify | `mulix-verify` | `two-axis-review` | `verify-pass` / `verify-fail` |
+| verify | `mulix-verify` | two review subagents, one per axis | `verify-pass` / `verify-fail` |
 | archive | `mulix-archive` | `pr` | `archived` after the merge |
 
 Sub-skills are installed unprefixed under `{{SKILLS_DIR}}/`. On Claude Code a
@@ -64,9 +65,8 @@ Keep one session from specify to archive while its context stays small.
   the spec and the breakdown.
 - Build gives each task its own fresh context; run every review in a fresh
   subagent.
-- If the context grows too large, suggest the human run `/clear`, then
-  resume with `mulix handoff`: it names the inputs, the finished tasks with
-  their commits and what can start now, without rerunning anything. Compact only as a last resort.
+- If the context grows too large, suggest the human run `/clear`, then resume
+  with `mulix handoff`, which reruns nothing. Compact only as a last resort.
 
 ## Red flags
 

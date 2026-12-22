@@ -81,7 +81,7 @@ func TestSkillsAskForOneConfirmation(t *testing.T) {
 	}
 	const specify, tasks, archive = "skills/mulix-specify/SKILL.md", "skills/mulix-tasks/SKILL.md", "skills/mulix-archive/SKILL.md"
 	requireSkillText(t, specify, texts[specify], "mulix approve mulix state transition single-task", "ask nothing yet")
-	requireSkillText(t, tasks, texts[tasks], "Present the exact spec and the numbered breakdown together", "Ask one question", "mulix approve mulix tracker publish", "mulix state transition tasks-complete")
+	requireSkillText(t, tasks, texts[tasks], "Present the exact spec and the breakdown together", "Ask one question", "mulix approve mulix tracker publish", "mulix state transition tasks-complete")
 	requireSkillText(t, archive, texts[archive], "so do both without asking", "merging it is their decision", "A local Markdown tracker names no project, so ask once")
 }
 
@@ -106,7 +106,7 @@ func TestSkillsCallNoRetiredCommandOrSkill(t *testing.T) {
 func TestBuildRunsTheThinLoop(t *testing.T) {
 	texts := mulixSkillTexts(t)
 	build := texts["skills/mulix-build/SKILL.md"]
-	for _, want := range []string{"**One task:** run the loop below yourself", "one fresh subagent per task", "at most three", "`tdd`", "the project's own test command", "`mulix task done N`", "`Ruling:", "Commit the task's changes", "one two-axis review in verify", "references/review-fix.md", "blocked review"} {
+	for _, want := range []string{"**One ticket:** build it yourself, in this session", "one fresh subagent and one worktree per ticket", "disjoint from each other", "at most three at the same time", `"tdd"`, "the project's own test command", "`mulix task done N`", "`Ruling:", "commit your work", "one two-axis review in verify", "references/review-fix.md", "blocked review"} {
 		if !strings.Contains(build, want) {
 			t.Errorf("mulix-build should say %q", want)
 		}

@@ -1,0 +1,128 @@
+From grill-with-docs and to-spec: interview, then synthesize. mulix adds what
+to ask, the acceptance criteria and how the phase is left.
+
+@@ upstream
+name: grill-with-docs
+description: A relentless interview to sharpen a plan or design, which also creates docs (ADR's and glossary) as we go.
+disable-model-invocation: true
+---
+@@ mulix
+name: mulix-specify
+description: Use when the active change is in the specify phase, to settle the open questions and write the spec, design included, before any code.
+---
+
+# Specify phase
+
+Ask first, then write. The [shared rules](../mulix-using/references/shared-rules.md) apply throughout.
+
+## Ask until nothing material is open
+@@ end
+
+@@ upstream
+Call the Skill tool twice, for "grilling" and "domain-modeling".
+@@ mulix
+Call the Skill tool twice, for "grilling" and "domain-modeling", before you write anything. An empty request is not a feature: ask for one.
+
+- **Look facts up yourself:** `docs/agents/domain.md` with the glossary and ADRs it points to, `.mulix/memory/constitution.md` and the code. Ask the human only for decisions.
+- **Reproduce a reported defect first.** Run the observable behavior, or for a hard bug follow `diagnosing-bugs` through its feedback loop only, in private scratch. Its actual result goes in the Problem Statement and the expected one becomes an AC; ask only what the reproduction leaves open.
+- **Ask only about the product:** its behavior, scope, acceptance and test seams, where the code, an ADR or a convention leaves it open. Stop when none is; use stated defaults for the rest.
+- **Decide Mulix's own bookkeeping yourself; never ask it as a question:** the number of tasks, glossary and ADR edits, docs the change makes stale. List each with its reason under Assumptions, where the human can overrule it.
+- **Settle the design here too.** Call `codebase-design` when the change adds or reshapes a module's interface.
+- **Write glossary terms and ADRs down as they settle.** The hook permits the registered domain files in this phase.
+- **Size the change to merge in five or six tasks.** For a larger request, propose as a scope question which part ships first as its own change.
+- **A request over two repositories** gets one change in each, one round of questions and one confirmation of both specs.
+
+The confirmation that `grilling` ends with is the delivery confirmation below: write the spec first.
+
+## Write the spec
+@@ end
+
+@@ upstream
+This skill takes the current conversation context and codebase understanding and produces a spec. Do NOT interview the user; just synthesize what you already know.
+
+The issue tracker and triage label vocabulary should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
+
+## Process
+
+@@ mulix
+Take the current conversation context and codebase understanding and produce a spec. Do NOT interview the user again; just synthesize what you already know.
+
+@@ end
+
+@@ upstream
+Check with the user that these seams match their expectations.
+
+3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `ready-for-agent` triage label - no need for additional triage.
+@@ mulix
+The human agrees these seams together with the spec.
+
+3. Write the spec at the pinned `spec_path` on `.mulix/templates/spec-template.md` (or the file `mulix preset resolve spec-template` names), keeping its `##` sections in order; the template below says what goes in each. The file is the spec Issue: no HTML comments, local paths or record of the questions; the glossary's terms, the project's language.
+@@ end
+
+@@ upstream
+<spec-template>
+
+@@ mulix
+<spec-template>
+
+# Spec: the result the user gets, not the work
+
+@@ end
+
+@@ upstream
+A LONG, numbered list of user stories. Each user story should be in the format of:
+@@ mulix
+A numbered list of user stories, as many as the change needs: one to three when a single task delivers it. Each user story should be in the format of:
+@@ end
+
+@@ upstream
+This list of user stories should be extremely extensive and cover all aspects of the feature.
+@@ mulix
+## Acceptance criteria
+
+The observable results that prove the stories. Every user story needs one, and none says "matches the implementation". Each in the format of:
+
+- **AC-001** (US 1) <observable result>
+@@ end
+
+@@ upstream
+- Specific interactions
+@@ mulix
+- Specific interactions
+- Failure handling, any migration, and the ADRs behind a decision
+@@ end
+
+@@ upstream
+- Which modules will be tested
+@@ mulix
+- The agreed seams, and what each catches and misses
+@@ end
+
+@@ upstream
+Any further notes about the feature.
+
+</spec-template>
+@@ mulix
+Open gates and their owners, then `### Assumptions`: each decision you made on the human's behalf and its reason.
+
+</spec-template>
+
+## Leave
+
+Count the tasks: one when a single fresh context can build and test the whole change, several otherwise.
+
+- **One task:** the spec is Task 1, with no task card and no Issue. Present the exact spec and ask for the [delivery confirmation](../mulix-using/references/shared-rules.md#what-waits-for-the-human). On the human's clear yes:
+
+  ```sh
+  mulix approve
+  mulix state transition single-task
+  ```
+
+- **Several tasks:** ask nothing yet. The spec is confirmed once, together with its tasks:
+
+  ```sh
+  mulix state transition spec-complete
+  ```
+
+The guards check the spec's form, not whether it is complete and valuable.
+@@ end

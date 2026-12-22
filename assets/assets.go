@@ -3,7 +3,9 @@ package assets
 
 import "embed"
 
-// Skills embeds the phase skills; setup-mulix is distributed separately for bootstrap.
+// Skills embeds the phase skills; setup-mulix is distributed separately for
+// bootstrap. The SKILL.md of mulix-specify, -tasks, -build and -verify are
+// generated from upstream by scripts/sync-mattpocock.sh.
 //
 //go:embed skills/mulix-*
 var Skills embed.FS
@@ -15,9 +17,9 @@ var Templates embed.FS
 var Presets embed.FS
 
 // MattPocock holds the pinned Matt Pocock leaf skills
-// (mattpocock/skills/<name>/, whole directories) vendored verbatim by
-// scripts/sync-mattpocock.sh except for the code-review → two-axis-review
-// rename, plus the upstream LICENSE and a VERSION stamp.
+// (mattpocock/skills/<name>/, whole directories) that the phases call, vendored
+// verbatim by scripts/sync-mattpocock.sh except for tdd's pointer to the review
+// stage, plus the upstream LICENSE and a VERSION stamp.
 //
 //go:embed mattpocock
 var MattPocock embed.FS

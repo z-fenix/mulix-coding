@@ -1,5 +1,7 @@
 # Behavior slices and resumable handoff (third batch) Implementation Plan
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md).
+
 > **For agentic workers:** Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. Do not commit or publish without authorization.
 
 **Goal:** Get to the first observable check sooner and resume the same change without repeating work that has valid evidence.

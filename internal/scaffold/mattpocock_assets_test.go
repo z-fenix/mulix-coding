@@ -14,12 +14,19 @@ import (
 	"github.com/z-fenix/mulix-coding/assets"
 )
 
-// The pinned Matt Pocock leaf skills, by installed name. code-review is
-// installed as two-axis-review because hosts ship their own /code-review.
+// The pinned Matt Pocock leaf skills.
 var mattPocockLeafSkills = []string{
 	"codebase-design", "diagnosing-bugs", "domain-modeling", "grilling",
-	"pr", "prototype", "research", "retro", "tdd", "two-axis-review",
-	"writing-for-agents",
+	"pr", "prototype", "research", "retro", "tdd", "writing-for-agents",
+}
+
+// generatedSkills are the phase skills whose text comes from upstream's outer
+// skills, by the upstream skills they join (ADR 0018).
+var generatedSkills = map[string][]string{
+	"mulix-specify": {"grill-with-docs", "to-spec"},
+	"mulix-tasks":   {"to-tickets"},
+	"mulix-build":   {"implement-spec", "implement"},
+	"mulix-verify":  {"code-review"},
 }
 
 // Superpowers skills that served only the retired workflow v1.
@@ -44,12 +51,16 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 				t.Errorf("%s/%s/SKILL.md should declare name %q", dir, name, name)
 			}
 		}
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir), "code-review")); !os.IsNotExist(err) {
-			t.Errorf("%s/code-review must not be installed (it collides with the host's /code-review): %v", dir, err)
+		for name, sources := range generatedSkills {
+			for _, source := range append(sources, "two-axis-review") {
+				if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir), source)); !os.IsNotExist(err) {
+					t.Errorf("%s/%s must not be installed beside %s: %v", dir, source, name, err)
+				}
+			}
 		}
 		tdd := readProjectFile(t, root, dir+"/tdd/SKILL.md")
-		if strings.Contains(tdd, "`code-review` skill") || !strings.Contains(tdd, "`two-axis-review` skill") {
-			t.Errorf("%s/tdd should point at the renamed two-axis-review skill", dir)
+		if strings.Contains(tdd, "`code-review` skill") || !strings.Contains(tdd, "`mulix-verify` skill") {
+			t.Errorf("%s/tdd should point at the review stage's mulix-verify", dir)
 		}
 	}
 	// Every bundled file installs byte-for-byte for each host.
@@ -80,8 +91,8 @@ func TestInit_InstallsPinnedMattPocockLeafSkillsVerbatim(t *testing.T) {
 	if license := readProjectFile(t, root, ".mulix/mattpocock/LICENSE"); !strings.HasPrefix(license, "MIT License") {
 		t.Errorf("expected the MIT license, got %q", license)
 	}
-	if version := readProjectFile(t, root, ".mulix/mattpocock/VERSION"); version != "1.3.2+58af1d77d729\n" {
-		t.Errorf("expected pinned version 1.3.2+58af1d77d729, got %q", version)
+	if version := readProjectFile(t, root, ".mulix/mattpocock/VERSION"); version != "1.3.2+6634aff3416b\n" {
+		t.Errorf("expected pinned version 1.3.2+6634aff3416b, got %q", version)
 	}
 
 	files, err := managedFiles([]Host{HostClaude, HostCodex})
@@ -169,8 +180,8 @@ func TestUpdate_FromPreMattPocockInstallAddsLeafSkills(t *testing.T) {
 	}
 }
 
-// A project installed with the design phase and the light track loses their
-// files on update (AC-004). One its team edited stays and is reported.
+// A project installed with the design phase, the light track and the separate
+// review skill loses their files on update (AC-004). One its team edited stays and is reported.
 func TestUpdate_RemovesTheRetiredFlowsFiles(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -178,7 +189,7 @@ func TestUpdate_RemovesTheRetiredFlowsFiles(t *testing.T) {
 		t.Fatalf("Init: %v", err)
 	}
 	const edited = ".agents/skills/mulix-design/SKILL.md"
-	shipped := []string{edited, ".claude/skills/mulix-design/SKILL.md", ".claude/skills/mulix-using/references/light.md", ".agents/skills/mulix-using/references/light.md", ".mulix/templates/light-spec-template.md"}
+	shipped := []string{edited, ".claude/skills/mulix-design/SKILL.md", ".claude/skills/two-axis-review/SKILL.md", ".claude/skills/mulix-using/references/light.md", ".agents/skills/mulix-using/references/light.md", ".mulix/templates/light-spec-template.md"}
 	for _, rel := range shipped {
 		writeProjectFile(t, root, rel, "old\n")
 		writeProjectFile(t, root, ".mulix/.installed/"+rel, "old\n")

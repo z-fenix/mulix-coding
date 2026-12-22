@@ -19,7 +19,6 @@ import subprocess
 import sys
 
 CAUSES = ("change", "existing", "environment", "unknown")
-CLASSES = ("light", "bounded", "architectural")
 PAY_WITHIN = timedelta(days=14)  # ADR 0017
 REPORT = re.compile(r"(?:^|/)\.mulix/\.runtime/[^/]+/report\.md$")
 NO_CODE = re.compile(r"\.md$|(?:^|/)(?:docs|\.mulix|\.claude|\.codex|\.agents)/", re.I)
@@ -160,7 +159,6 @@ def payments(state):
 
 @dataclass
 class Stats:
-    classes: Counter = field(default_factory=Counter)
     changes: int = 0
     verified: int = 0
     first_passed: int = 0
@@ -283,9 +281,6 @@ def count_repository(repo, branch, since, now, prs=True):
         if report is None:
             continue  # removed since
         count_report(stats, report, now, merged, local_state(worktrees, path))
-        spec = git(repo, "show", f"{branch}:{path[:-len('report.md')]}spec.md") or ""
-        kind = re.search(r"Classification\W+(light|bounded|architectural)\b", spec)
-        stats.classes[kind[1] if kind else "unclassified"] += 1
         seen = set()
         for commit in (git(repo, "log", "--format=%H", branch, "--", path) or "").split():
             for v in verdicts(git(repo, "show", f"{commit}:{path}") or ""):
@@ -305,8 +300,7 @@ def share(part, whole):
 
 
 def lines(stats):
-    kinds = [f"{k} {stats.classes[k]}" for k in (*CLASSES, "unclassified") if stats.classes[k]]
-    yield "changes with a report", str(stats.changes) + (f" ({', '.join(kinds)})" if kinds else "")
+    yield "changes with a report", str(stats.changes)
     yield "without a final run", share(stats.changes - stats.verified, stats.changes)
     yield "first final run passed", share(stats.first_passed, stats.verified)
     yield "final runs failed", share(stats.failed, stats.runs) + (f"; {stats.failed_unrun} before any suite ran" if stats.failed_unrun else "")

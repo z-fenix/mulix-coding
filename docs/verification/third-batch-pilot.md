@@ -1,5 +1,7 @@
 # Third-batch workflow pilot
 
+> **History.** Written under an earlier flow, as a record of that time. The current flow is [ADR 0018](../adr/0018-one-flow-on-matts-skills.md).
+
 Compare a pre-third-batch binary/skill installation with the candidate. Use disposable copies of the same project and the same host/model, approved spec, design, task plan, fixtures and mandatory suites. Start each trial with a fresh conversation. Use only synthetic data and a nonproduction tracker fixture; no real Issue edits or Git integration are needed.
 
 | Scenario | Observable check |

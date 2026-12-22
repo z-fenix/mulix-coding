@@ -24,18 +24,18 @@ before the confirmation.
 ## Revise a published text
 
 Use this in an [amendment](../../mulix-using/references/amendment.md), for the
-spec in specify and for a task in tasks. The Issue must change before its
-snapshot, and only after the human's yes:
+spec in specify and for a task in tasks. The Issue follows the local text, and
+only after the human's yes:
 
-1. Draft the revised text in scratch and present it as part of the delivery
-   confirmation, with the cards of any new task.
-2. On a clear yes, edit that same Issue to the confirmed text, keeping its
-   Mulix marker and any `## Parent` section. Its title is the file's H1.
-3. Run `mulix tracker preview <spec|task-N>`. If the Issue reads exactly as
+1. Revise the local file and present it as part of the delivery confirmation,
+   with the cards of any new task.
+2. On a clear yes, record it with `mulix approve`.
+3. Edit that same Issue to the confirmed text, keeping its Mulix marker and any
+   `## Parent` section. Its title is the file's H1.
+4. Run `mulix tracker preview <spec|task-N>`. If the Issue reads exactly as
    confirmed, run `mulix tracker apply <spec|task-N> --expect TOKEN`; any other
    difference is drift, so stop and show it.
-4. Record the confirmation with `mulix approve`, then publish new and retired
-   tasks with `mulix tracker publish`.
+5. Publish new and retired tasks with `mulix tracker publish`.
 
 Change membership or order only with the structural `--task-order` amendment.
 Each surviving task keeps its ID, path and Issue. A retired task's Issue is

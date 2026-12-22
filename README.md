@@ -10,8 +10,8 @@ Code** and **Codex**:
   calls.
 - **Templates, constitution, and presets** — project-owned constitution,
   spec/task/quality templates, and a layered template preset override system.
-- **Bundled skills** — thin `mulix-*` phase skills wrapping vendored
-  [Matt Pocock](#embedded-matt-pocock-skills) skills, with retained artifacts
+- **Bundled skills** — `mulix-*` phase skills, four of them generated from
+  [Matt Pocock's](#embedded-matt-pocock-skills) flow, with retained artifacts
   under `.mulix/.runtime/` and transient output in context-scoped system
   scratch. Every `SKILL.md` `description` is written as trigger conditions
   only (never a process summary).
@@ -45,7 +45,7 @@ specify → [tasks] → build → verify → archive
 | specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open and settles the design, with `codebase-design` where an interface changes; the agent decides the bookkeeping itself and lists it under Assumptions; with a single task you confirm the delivery here | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | tasks   | only with several tasks: vertical slices with `Blocked by`, seams and module-level interfaces, then you confirm the delivery, spec and cards together, and the Issues are published | per-task Markdown in `tasks_dir` |
 | build   | a single task in the build session, several with a fresh subagent and worktree each and independent ones in parallel, at most three: `tdd` with the project's own test commands, then a commit that `mulix task done` records; the documents the change affects are updated before it leaves build | code, tests and one recorded commit per task |
-| verify  | acceptance mapping, then one `two-axis-review` (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when a re-review blocks again | `report_path` and the current final run |
+| verify  | acceptance mapping, then one two-axis review (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when a re-review blocks again | `report_path` and the current final run |
 | archive | push and open a PR with a `pr` body and its `Closes` lines (local Markdown: one question, merge, PR or keep); you merge it; prove the merge, pass each owed suite after it, then close what the merge left open | Git or PR/MR integration evidence |
 
 A change with several tasks leaves specify by `spec-complete`. A change that one
@@ -59,8 +59,8 @@ This mulix reads no unfinished change of workflow v2: finish those on v0.8.0
 before you update. `mulix status` still names the archived ones, and `mulix
 update` changes nothing while any worktree of the repository has an open one.
 
-The phase skills wrap the embedded Matt Pocock skills and replace their
-hand-offs. Rules every phase shares (transitions run their own guards, what
+You start none of the phases yourself: the agent invokes the phase's skill and
+goes on until it needs you. Rules every phase shares (transitions run their own guards, what
 waits for you, tokens and drift, scratch) are written once, in
 `mulix-using`'s [shared
 rules](assets/skills/mulix-using/references/shared-rules.md).
@@ -94,7 +94,7 @@ archive commits them with the change, so they stay on the main branch after
 the merge. `state.yaml` stays local; setup ignores it in `.mulix/.runtime/.gitignore`.
 Visual companions, diagnostics, ad-hoc RED/rerun logs, verification tooling,
 migration manifests and build binaries go in private context-scoped system
-scratch. Put necessary command/output summaries in the report.
+scratch.
 
 Projects that opt into Karate use the `karate-jsonl` suite described in the
 [quality policy template](assets/templates/quality-template.md). `mulix
@@ -230,29 +230,41 @@ identity when neither `--session-id` nor `MULIX_SESSION_ID` is set.
 
 ## Embedded Matt Pocock skills
 
-Eleven [Matt Pocock](https://github.com/mattpocock/skills) skills are
-vendored into `assets/mattpocock/` (MIT; license and version installed to
-`.mulix/mattpocock/`) and installed by `setup-mulix` as plain project skills
-in the host's skills directory (`.claude/skills/` on Claude Code,
+The flow is [Matt Pocock's](https://github.com/mattpocock/skills) (MIT; license
+and version installed to `.mulix/mattpocock/`). mulix keeps it going from one
+phase to the next and holds its gates. `setup-mulix` installs both kinds of
+skill into the host's skills directory (`.claude/skills/` on Claude Code,
 `.agents/skills/` on Codex):
-`grilling`, `domain-modeling`, `codebase-design`, `tdd`, `two-axis-review`,
-`diagnosing-bugs`, `prototype`, `research`, `pr`, `writing-for-agents` and
-`retro`. The phase skills wrap the leaf skills; the bundle has no
-orchestrating skills that publish, commit or hand off on their own. `retro` is
-the one you invoke yourself: run `/retro` after a change is archived for
-suggested fixes to the agent's environment, most severe first. It changes
-nothing and gates nothing.
 
-`scripts/sync-mattpocock.sh <mattpocock-skills-dir>` regenerates the bundle
-from the pinned upstream commit `58af1d77d729302e277e034758973e42561a63f8`:
-`main` after `v1.3.2`, not yet released upstream, so the installed `VERSION`
-reads `1.3.2+58af1d77d729`. The pin moves to the next release tag once
-upstream publishes one.
-Files are copied verbatim except one rename: `code-review` installs as
-`two-axis-review`, because hosts ship their own `/code-review`, and the
-in-bundle reference to it follows. References to unbundled upstream skills
-are reported, not rewritten. Patches must match exactly once, and a failed
-sync leaves the embedded tree unchanged.
+- **Four phase skills are generated from upstream's outer skills**, with a few
+  patches: the agent goes on by itself, the breakdown is confirmed with the
+  spec, the spec has acceptance criteria, a fix is reviewed again, and the final
+  run is judged on the acceptance mapping.
+
+  | Phase skill | Upstream |
+  |---|---|
+  | `mulix-specify` | `grill-with-docs`, `to-spec` |
+  | `mulix-tasks` | `to-tickets` |
+  | `mulix-build` | `implement-spec`, `implement` |
+  | `mulix-verify` | `code-review` |
+
+  `mulix-archive` and `mulix-using` are mulix's own.
+- **Ten leaf skills that the phases call are copied verbatim** into
+  `assets/mattpocock/`: `grilling`, `domain-modeling`, `codebase-design`, `tdd`,
+  `diagnosing-bugs`, `prototype`, `research`, `pr`, `writing-for-agents` and
+  `retro`. Only `tdd`'s pointer to the review stage changes. `retro` is the one
+  you invoke yourself: run `/retro` after a change is archived for suggested
+  fixes to the agent's environment, most severe first. It changes nothing and
+  gates nothing.
+
+`scripts/sync-mattpocock.sh <mattpocock-skills-dir>` regenerates both from the
+pinned upstream commit `6634aff3416b6cd9cc6ac825ab68349096ff35eb`: `main` after
+`v1.3.2`, not yet released upstream, so the installed `VERSION` reads
+`1.3.2+6634aff3416b`. To change a generated `SKILL.md`, edit its patch in
+`scripts/mattpocock/` and run the script again; its `references/` are ordinary
+files. Every patch must match exactly once, and no phase skill may name an
+upstream skill that is not installed. A sync that fails leaves every embedded
+skill unchanged. The leaf skills' own mentions of such skills are only reported.
 
 ## Install into a project
 
@@ -799,10 +811,9 @@ number from 1 without gaps. After a structural amendment, use the approved
 stable IDs, which may be nonconsecutive and out of numeric order. Record
 progress with `mulix task done N`, not in the task Markdown.
 
-The phase skills (`assets/skills/mulix-*`) are thin and stay within 80 lines,
-with edge paths in `references/`. They invoke the embedded Matt Pocock
-skills, and each adds only what mulix needs around a sub-skill — where output goes, which paths
-apply, and how the phase's gate replaces the sub-skill's own hand-off.
+The phase skills (`assets/skills/mulix-*`) keep to their main path, with edge
+paths in `references/`: `mulix-using` and `mulix-archive` within 80 lines, the
+[generated ones](#embedded-matt-pocock-skills) within 1500 words.
 
 ## Presets
 
@@ -887,12 +898,11 @@ changes; labels, state and comments are not part of the snapshot.
 
 ### Close a merged change
 
-`mulix status` and each new session list the changes of every worktree that wait
-for their merge or for what follows it, with their PR, their worktree and what is
-missing. The agent closes a merged one without asking again.
+`mulix status` lists the changes of every worktree that wait for their merge or
+for what follows it, with their PR, their worktree and what is missing. A new
+Claude Code session starts with that list; on Codex `mulix-using` asks for it.
+The agent closes a merged change without asking again.
 
-- **One task:** in active Build, once `mulix task done N` recorded its commit,
-  `mulix tracker close task-N` closes its Issue early, if you want that.
 - **What the merge left open:** after `archived` succeeds, `mulix tracker close
   --change ID` writes the archive timeline: a `needs-triage`
   Issue collecting the review's deferred findings and waivers, if any, with a
@@ -900,7 +910,6 @@ missing. The agent closes a merged one without asking again.
   each task Issue still open; then one summary comment on the spec Issue and
   its closure. Issues the merged request closed are left alone, and each write
   carries a marker, so a rerun writes only what is missing.
-
 - **The local worktree and branch:** `mulix cleanup --change ID`, run from another
   checkout, removes both once the change is archived. It refuses, and lists
   what it found, when the worktree holds uncommitted files or the branch has
@@ -925,7 +934,7 @@ go -C examples/todo-cli test -count=1 ./...
 bash scripts/smoke-e2e.sh       # a change with several tasks and a single-task one, in throwaway Git repositories
 bash scripts/smoke-sessions.sh  # multi-process sessions and stale-state gates
 bash scripts/smoke-update.sh    # resource update/conflict/accept; needs Python 3
-bash scripts/sync-mattpocock.sh <mattpocock-skills-dir>   # re-vendor Matt Pocock skills
+bash scripts/sync-mattpocock.sh <mattpocock-skills-dir>   # regenerate the skills taken from Matt Pocock
 ```
 
 Module: `github.com/z-fenix/mulix-coding`, Go 1.27.

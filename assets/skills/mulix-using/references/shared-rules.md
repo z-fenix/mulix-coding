@@ -71,8 +71,7 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
   migration material. A query error stops creation.
 - Retained runtime output is only what guards and recovery read:
   `state.yaml`, `spec.md`, `issues/`, `report.md` and Karate sources build
-  authors in `tests/`. Keep command summaries in the report rather than in new
-  evidence files. Earlier `specs/`, `sdd/`, `brainstorm/`, `verification/`,
+  authors in `tests/`. Write no other evidence files. Earlier `specs/`, `sdd/`, `brainstorm/`, `verification/`,
   `migrations/` and `_shared/` inside runtime are history, not destinations.
 
 ## Changing approved inputs

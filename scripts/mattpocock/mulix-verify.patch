@@ -1,0 +1,137 @@
+From code-review. mulix fixes the diff, the spec source and who acts on a
+finding, hands the Spec axis the acceptance mapping, and adds the re-review and
+the final run.
+
+@@ upstream
+name: code-review
+description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+---
+
+Two-axis review of the changes since a fixed point the user supplies:
+
+@@ mulix
+name: mulix-verify
+description: Use when the active change is in the verify phase, or archive evidence is stale before archiving.
+---
+
+# Verify phase
+
+Map the acceptance criteria to tests, review the change, then run every suite once. The [shared rules](../mulix-using/references/shared-rules.md) apply throughout (including [evidence before claims](../mulix-using/references/shared-rules.md#evidence-before-claims)).
+
+Read the spec, the approved task files and `.mulix/memory/constitution.md`, then run `mulix handoff`: once the current plan was reviewed, this is a [re-review](#a-re-review). An amendment starts over, with both axes.
+
+## Map the acceptance criteria
+
+Check `.mulix/quality.yaml` and `.mulix/quality.d/` against the real tests: every required unit, integration and final-artifact suite must be declared (see `.mulix/templates/quality-template.md`). When the constitution names an additional gate, run its procedure and record its inputs and actual results.
+
+Write the acceptance mapping in `report_path`: under `## Acceptance mapping`, one ``- AC-001: `suite` `test identity` `` line per acceptance criterion, `; ` between tests. Map any test a suite runs; copy its identity from the suite's own output. Run `mulix handoff` again: the mapping is ready when no `report:` note is left. No suite runs before the review.
+
+The report holds only this mapping, the result of a constitution gate, the review verdict, each red run's cause and the suites that did not run. Anything else you have to say goes into the PR.
+
+## Review
+
+Two-axis review of the changes since a fixed point, the change's target branch:
+
+@@ end
+
+@@ upstream
+Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window.
+
+The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
+
+## Process
+
+### 1. Pin the fixed point
+
+Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main`, `HEAD~5`, etc.). If they didn't specify one, ask for it.
+
+@@ mulix
+Both axes run as **parallel sub-agents** so they don't pollute each other's context, then you classify their findings. Start every sub-agent with a fresh context window; it reviews its own axis directly and starts no further agents. Without sub-agents, run the axes one after the other here.
+
+### 1. Pin the fixed point
+
+The fixed point is the branch the change merges into: `base` of the quality policy, or else the project's default branch (`origin/main`).
+
+@@ end
+
+@@ upstream
+Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
+
+### 2. Identify the spec source
+
+Look for the originating spec, in this order:
+
+1. Issue references in the commit messages (`#123`, `Closes #45`, GitLab `!67`, etc.), fetched via the workflow in the tracker doc.
+2. A path the user passed as an argument.
+3. A spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
+4. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".
+
+@@ mulix
+Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents. If the diff holds work outside this change, stop and ask; never stage, commit, stash or switch. Leave the delivery unchanged from here until the verdict is recorded.
+
+### 2. Identify the spec source
+
+The spec at `spec_path` and the approved task files, with the acceptance mapping as `mulix handoff` lists it.
+
+@@ end
+
+@@ upstream
+Search the repo for every file that documents how code should be written. When `CODING_STANDARDS.md` or `CONTRIBUTING.md` exists, it must be on the list.
+@@ mulix
+Search the repo for every file that documents how code should be written. When `CODING_STANDARDS.md` or `CONTRIBUTING.md` exists, it must be on the list, and so must a constitution with rules in it.
+@@ end
+
+@@ upstream
+- The path or fetched contents of the spec.
+- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding."
+
+If the spec is missing, skip the Spec sub-agent and note this in the final report.
+
+### 5. Aggregate
+
+Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_).
+
+End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
+@@ mulix
+- The full commit messages: `git log <fixed-point>..HEAD`.
+- The paths of the spec and the task files, and the acceptance mapping.
+- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong; (d) open **every** mapped test: one that does not assert its AC, or that would still pass without the behaviour; (e) a `Ruling:` line in the commit messages that does not hold. Quote the spec line for each finding."
+
+### A re-review
+
+Run the Spec sub-agent alone, on the files that `mulix handoff` lists under `re-review`, since the revision it names. Give it every blocking finding of the round before, Standards ones too, or a red final run's failing suites. It reviews only that increment and [states each finding's result](references/review-verdict.md#a-re-review).
+
+### 5. Record the verdict
+
+Open the citation of each finding and classify it: [review verdict](references/review-verdict.md). Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_). Edit `report_path` only inside the `mulix-review` fence; any other edit makes an existing final run stale.
+
+```mulix-review
+reviewer: both review session references
+result: approved
+axes:
+  standards: approved
+  spec: approved
+blocking: []
+deferred: []
+```
+
+Run `mulix review`, for `result: blocked` too. If the delivery changed since the review, review the change instead of recording.
+@@ end
+
+@@ upstream
+Reporting them separately stops one axis from masking the other.
+@@ mulix
+Reporting them separately stops one axis from masking the other.
+
+## Leave
+
+- **Approved:** run `mulix verify` once: every suite, in its scope, and every mapped test.
+  - Green: `mulix state transition verify-pass`.
+  - Red: [record the cause](references/runs.md). Then correct a wrong mapped name and run again, or `mulix state transition verify-fail`; once fixed, re-review that increment first. If only tests the change did not break are red, [take the baseline record, then ask](references/waivers.md): only a human may waive one.
+  - `did not finish`: [no test failed](references/runs.md), so run it again.
+  - `preflight failed: suite …`: only a human may [owe it](references/owed.md).
+- **Blocked:** `mulix state transition verify-fail`; build fixes every listed finding in one batch, then this phase re-reviews.
+- **Blocked again on a re-review:** mulix stops here. Only a human may choose [how it goes on](references/review-verdict.md#waivers-and-the-second-round).
+
+A sync failure is not a test result. After `verify-pass`, an edit or new revision needs `mulix verify` again (red: `verify-fail`); feedback follows `mulix-archive`.
+@@ end

@@ -1,5 +1,7 @@
 # 交付流程 v2：结合 Matt Pocock skills 的设计
 
+> **历史记录。** 写于旧流程，记录当时的做法。现在的流程见 [ADR 0018](../../adr/0018-one-flow-on-matts-skills.md)。
+
 **日期：2026-11-30 · 决策见 [ADR 0003](../../adr/0003-delivery-flow-v2.md)，规格草稿见 [`docs/specs/adr-0003-delivery-flow-v2.md`](../../specs/adr-0003-delivery-flow-v2.md)。**
 
 本文把 2026-11-30 的 grilling 共识落到模块层面，作为拆分任务的输入。上游调研基于 `mattpocock/skills` 的 1.3.2（调研时 main 为 `4bf7591`）和本地缓存 `49dd158`。

@@ -10,17 +10,13 @@ import (
 	"github.com/z-fenix/mulix-coding/assets"
 )
 
-// The build skill keeps only its main path; edge paths load on demand from
-// references that exist.
-func TestBuildSkillKeepsMainPathShort(t *testing.T) {
+// Edge paths of build load on demand from references that exist.
+func TestBuildSkillLinksItsEdgePaths(t *testing.T) {
 	body, err := fs.ReadFile(assets.Skills, "skills/mulix-build/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Count(string(body), "\n"); lines > 80 {
-		t.Errorf("mulix-build SKILL.md has %d lines, want at most 80", lines)
-	}
-	for _, want := range []string{"`tdd`", "mulix handoff", "The delivery confirmation covers this change's commits and worktrees", "references/promotion.md", "references/parallel.md"} {
+	for _, want := range []string{`"tdd"`, "mulix handoff", "The delivery confirmation covers this change's commits and worktrees", "references/promotion.md", "references/review-fix.md"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-build SKILL.md should mention %s", want)
 		}
@@ -35,6 +31,20 @@ func TestBuildSkillKeepsMainPathShort(t *testing.T) {
 	}
 }
 
+// What an implementer writes lies where the hook lets it, and its brief names
+// the files its worktree lacks.
+func TestBuildSkillPlacesWhatImplementersWrite(t *testing.T) {
+	const rel = "skills/mulix-build/SKILL.md"
+	requireSkillText(t, rel, mulixSkillTexts(t)[rel],
+		"under `verification/` in `mulix context show --field scratch-dir`",
+		"first commit what the earlier phases changed outside `.mulix/.runtime/`",
+		"in a fresh temporary directory (`mktemp -d`) outside the project and the scratch directory",
+		"absolute paths to its ticket and the spec in the change's own checkout",
+		"A Karate ticket's scenarios are the exception",
+		"every `mulix` command runs in the change's own checkout",
+	)
+}
+
 // A behavior's documents change with it, before the change leaves build (ADR
 // 0017): the review no longer sends every outdated one back.
 func TestBuildSkillUpdatesDocumentsBeforeItAdvances(t *testing.T) {
@@ -46,24 +56,21 @@ func TestBuildSkillUpdatesDocumentsBeforeItAdvances(t *testing.T) {
 	}
 }
 
-// The verify skill keeps only its main path and records both axes.
-func TestVerifySkillKeepsMainPathShort(t *testing.T) {
+// The first review hands the whole candidate to both axes and records them.
+func TestVerifySkillReviewsTheWholeCandidate(t *testing.T) {
 	body, err := fs.ReadFile(assets.Skills, "skills/mulix-verify/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Count(string(body), "\n"); lines > 80 {
-		t.Errorf("mulix-verify SKILL.md has %d lines, want at most 80", lines)
-	}
-	for _, want := range []string{"`two-axis-review`", "standards: approved", "spec: approved", "uncommitted and untracked"} {
+	for _, want := range []string{"parallel sub-agents", "standards: approved", "spec: approved", "`git diff --merge-base <fixed-point>` plus the untracked files"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("mulix-verify SKILL.md should mention %s", want)
 		}
 	}
-	// two-axis-review reviews uncommitted and untracked changes itself (#62),
-	// so v2 needs neither a worktree package nor a commit-only range.
+	// Upstream's diff holds uncommitted and untracked changes itself (#62), so
+	// verify needs neither a worktree package nor a commit-only range.
 	if strings.Contains(string(body), "review-package") || strings.Contains(string(body), "...HEAD") {
-		t.Error("v2 verify should hand the whole candidate to two-axis-review")
+		t.Error("verify should review the whole candidate")
 	}
 	for _, m := range regexp.MustCompile(`\]\((references/[^)#]+)`).FindAllStringSubmatch(string(body), -1) {
 		if _, err := fs.Stat(assets.Skills, path.Join("skills/mulix-verify", m[1])); err != nil {

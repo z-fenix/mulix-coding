@@ -33,36 +33,39 @@ func requireSkillText(t *testing.T, rel, body string, wants ...string) {
 func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) {
 	const rel = "skills/mulix-verify/SKILL.md"
 	body := readSkillAsset(t, rel)
-	mapping, list, review, final := strings.Index(body, "Write the acceptance mapping"), strings.Index(body, "Run `mulix handoff` again"), strings.Index(body, "Invoke `two-axis-review`"), strings.Index(body, "After an approved review, run `mulix verify` once")
+	mapping, list, review, final := strings.Index(body, "Write the acceptance mapping"), strings.Index(body, "Run `mulix handoff` again"), strings.Index(body, "Two-axis review of the changes"), strings.Index(body, "**Approved:** run `mulix verify` once")
 	if mapping < 0 || mapping > list {
 		t.Errorf("%s should write the acceptance mapping before listing it", rel)
 	}
 	if list < 0 || review < 0 || list > review {
-		t.Errorf("%s should list the mapping before invoking two-axis-review", rel)
+		t.Errorf("%s should list the mapping before the review", rel)
 	}
 	if final < 0 || final < review {
 		t.Errorf("%s should run the final mulix verify after the review", rel)
 	}
 	requireSkillText(t, rel, body,
-		"no further agents",                          // recursion guard for each axis
-		"Spec gets the mapping",                      // Spec axis input
-		"opens **every** mapped test",                // no recorded RED vouches for one (ADR 0018)
+		"starts no further agents",                   // recursion guard for each axis
+		"the task files, and the acceptance mapping", // Spec axis input
+		"The full commit messages: `git log <fixed-point>..HEAD`",
+		"An amendment starts over, with both axes",
+		"open **every** mapped test: one that does not assert its AC, or that would still pass without the behaviour", // no recorded RED vouches for one (ADR 0018)
+		"The report holds only this mapping, the result of a constitution gate, the review verdict, each red run's cause and the suites that did not run",
 		"No suite runs before the review",            // no named run (ADR 0017)
 		"suite, in its scope, and every mapped test", // the check the named run made
-		"open its citation",                          // findings are checked before they block
+		"Open the citation of each finding",          // findings are checked before they block
 		"deferred",                                   // judgement calls are recorded, not blocking
 		"result: blocked",                            // blocked verdict
 		"verify-fail",                                // back to build
-		"run the Spec axis alone",                    // a re-review (ADR 0018)
+		"Run the Spec sub-agent alone",               // a re-review (ADR 0018)
 		"every blocking finding of the round before", // Standards ones too
-		"revision",                                   // incremental re-review start
-		"references/review-verdict.md",               // disclosed classification rules
-		"only inside the `mulix-review` fence",       // other report edits stale the final run
-		"references/runs.md",                         // disclosed run mechanics
-		"only a human may waive",                     // baseline waivers (ADR 0015)
-		"Only a human may choose",                    // after a second blocked review
-		"references/waivers.md",                      // the record before the question
-		"#evidence-before-claims",                    // embedded verification-before-completion rule
+		"revision",                             // incremental re-review start
+		"references/review-verdict.md",         // disclosed classification rules
+		"only inside the `mulix-review` fence", // other report edits stale the final run
+		"references/runs.md",                   // disclosed run mechanics
+		"only a human may waive",               // baseline waivers (ADR 0015)
+		"Only a human may choose",              // after a second blocked review
+		"references/waivers.md",                // the record before the question
+		"#evidence-before-claims",              // embedded verification-before-completion rule
 	)
 	const runs = "skills/mulix-verify/references/runs.md"
 	requireSkillText(t, runs, readSkillAsset(t, runs),
