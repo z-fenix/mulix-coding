@@ -59,11 +59,22 @@ type handoffView struct {
 	// ReviewBlocked is listed until an approval replaces it or the change
 	// is archived.
 	ReviewBlocked *handoffBlockedReview `json:"review_blocked,omitempty"`
+	// ReReview is what a re-review reads, in verify and archive: the change's
+	// own work since the last review.
+	ReReview *handoffReReview `json:"re_review,omitempty"`
 	// Owed lists the suites the change has to pass after its merge.
 	Owed []string `json:"owed,omitempty"`
 	// Acceptance is the Spec axis's input in verify: the report's acceptance
 	// mapping (ADR 0017). No test ran for it.
 	Acceptance []quality.AcceptanceEntry `json:"acceptance,omitempty"`
+}
+
+// handoffReReview scopes a re-review. What clean merges of the target branch
+// brought in and the change's record are left out (ADR 0018).
+type handoffReReview struct {
+	Since string   `json:"since"`
+	Files []string `json:"files"`
+	Notes []string `json:"notes,omitempty"`
 }
 
 func newHandoffCmd() *cobra.Command {
@@ -146,11 +157,11 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 			v.Blockers = append(v.Blockers, "report: "+err.Error())
 		}
 		v.Next = "Check current review and final test evidence through the normal Verify phase."
-		nextAfterBlockedReview(&v)
+		nextAfterReview(ctx, &v, root, s)
 	case flow.PhaseArchive:
 		appendLocalBlockers(&v, root, s, flow.EventArchived)
 		v.Next = "Check the approved target and actual integration through the normal Archive phase."
-		nextAfterBlockedReview(&v)
+		nextAfterReview(ctx, &v, root, s)
 	default:
 		v.Next = fmt.Sprintf("Resume %s from the recorded inputs; mulix state transition runs the phase's guard itself.", s.Phase)
 	}
@@ -180,28 +191,57 @@ func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
 	if b == nil {
 		return nil
 	}
-	view := &handoffBlockedReview{Revision: b.Revision, Status: "unfixed",
+	view := &handoffBlockedReview{Revision: b.Revision, Blocking: b.Findings, Status: "unfixed",
 		Round: b.Rounds(), AwaitsDecision: b.AwaitsDecision(), Decision: b.Decision, record: b}
 	p := s.QualityProject(root)
-	// The findings live in the report; state binds them by digest.
+	// Who reviewed is in the report, until the next verdict replaces it.
 	if v, err := quality.BlockedVerdict(p, b); err == nil {
-		view.Reviewer, view.Axes, view.Blocking = v.Reviewer, v.BlockedAxes, v.Blocking
-	} else {
-		view.Status, view.Note = "unknown", err.Error()
-		return view
+		view.Reviewer, view.Axes = v.Reviewer, v.BlockedAxes
 	}
 	c, err := quality.LoadContract(p)
-	var subject quality.ReviewSubject
 	if err == nil {
-		subject, err = quality.CurrentReviewSubject(p, c)
+		_, err = quality.CurrentReviewSubject(p, c)
 	}
-	switch {
-	case err != nil:
+	if err != nil {
 		view.Status, view.Note = "unknown", "the current content could not be compared with the reviewed content: "+err.Error()
-	case subject != b.Subject:
+	} else if b.CheckContent(p, c) != nil {
 		view.Status = "awaiting-re-review"
 	}
 	return view
+}
+
+// readReReview lists what changed since the last review that no longer covers
+// the content, nil when there is none.
+func readReReview(ctx context.Context, root string, s flow.State) *handoffReReview {
+	p := s.QualityProject(root)
+	c, err := quality.LoadContract(p)
+	if err != nil {
+		return nil
+	}
+	since := ""
+	switch {
+	case s.ReviewApproval != nil:
+		if quality.ValidateContentReview(p, c, s.ReviewApproval) == nil {
+			return nil
+		}
+		since = s.ReviewApproval.Revision
+	case s.Reviewed():
+		if s.ReviewBlocked.CheckContent(p, c) == nil {
+			return nil
+		}
+		since = s.ReviewBlocked.Revision
+	}
+	if since == "" {
+		return nil
+	}
+	changes, err := quality.ChangesSince(ctx, p, c.Policy().Base, since)
+	if err != nil {
+		changes.Notes = append(changes.Notes, err.Error())
+	}
+	if len(changes.Files) == 0 && len(changes.Notes) == 0 {
+		return nil
+	}
+	return &handoffReReview{Since: since, Files: changes.Files, Notes: changes.Notes}
 }
 
 func blockingCount(b *handoffBlockedReview) string {
@@ -211,11 +251,19 @@ func blockingCount(b *handoffBlockedReview) string {
 	return fmt.Sprintf("%d blocking findings", len(b.Blocking))
 }
 
-// nextAfterBlockedReview points Verify and Archive at the blocked review:
-// back to build while it is unfixed, otherwise at the incremental re-review.
-func nextAfterBlockedReview(v *handoffView) {
+// nextAfterReview points Verify and Archive at the last review: back to build
+// while its findings are unfixed, otherwise at the re-review of what changed.
+func nextAfterReview(ctx context.Context, v *handoffView, root string, s flow.State) {
+	v.ReReview = readReReview(ctx, root, s)
 	b := v.ReviewBlocked
 	if b == nil {
+		if r := v.ReReview; r != nil {
+			scope := "only what the change itself did since the approved review of revision " + r.Since + ": the listed files"
+			if len(r.Files) == 0 {
+				scope = "the whole change: what it did since the approved review of revision " + r.Since + " cannot be told"
+			}
+			v.Next = fmt.Sprintf("Re-review on the Spec axis %s. Record the verdict with mulix review, then run mulix verify.", scope)
+		}
 		return
 	}
 	if b.AwaitsDecision {
@@ -234,7 +282,7 @@ func nextAfterBlockedReview(v *handoffView) {
 	if b.Revision != "" {
 		since = "since revision " + b.Revision
 	}
-	v.Next = fmt.Sprintf("Re-review incrementally %s: confirm each listed finding is resolved, review only the changes since, then record the verdict.", since)
+	v.Next = fmt.Sprintf("Re-review incrementally %s, on the Spec axis: state what became of each listed finding, review only the changes since, then record the verdict.", since)
 }
 
 func appendLocalBlockers(v *handoffView, root string, s flow.State, event flow.Event) {
@@ -266,7 +314,10 @@ func printHandoff(w io.Writer, v handoffView) error {
 			fmt.Fprintf(&out, "ready: %s\n", strings.Join(ready, ", "))
 		}
 		if b := v.ReviewBlocked; b != nil {
-			fmt.Fprintf(&out, "blocked review: %s by %q", blockingCount(b), b.Reviewer)
+			fmt.Fprintf(&out, "blocked review: %s", blockingCount(b))
+			if b.Reviewer != "" {
+				fmt.Fprintf(&out, " by %q", b.Reviewer)
+			}
 			if b.Revision != "" {
 				fmt.Fprintf(&out, " at revision %s", b.Revision)
 			}
@@ -285,15 +336,20 @@ func printHandoff(w io.Writer, v handoffView) error {
 			if len(b.Axes) > 0 {
 				fmt.Fprintf(&out, "  axes: %s\n", strings.Join(b.Axes, ", "))
 			}
-			findings := b.Blocking
-			if len(findings) == 0 && b.Decision != nil {
-				findings = b.Decision.Waived // the report already moved them
-			}
-			for _, finding := range findings {
+			for _, finding := range b.Blocking {
 				fmt.Fprintf(&out, "  - %s\n", finding)
 			}
 			if b.Note != "" {
 				fmt.Fprintf(&out, "  note: %s\n", b.Note)
+			}
+		}
+		if r := v.ReReview; r != nil {
+			fmt.Fprintf(&out, "re-review: what the change itself did since revision %s\n", r.Since)
+			for _, file := range r.Files {
+				fmt.Fprintf(&out, "  - %s\n", file)
+			}
+			for _, note := range r.Notes {
+				fmt.Fprintf(&out, "  note: %s\n", note)
 			}
 		}
 		for _, task := range v.Tasks {

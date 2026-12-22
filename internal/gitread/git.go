@@ -13,6 +13,15 @@ import (
 )
 
 func Output(ctx context.Context, root string, args ...string) ([]byte, error) {
+	out, err := output(ctx, root, args...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// output also returns what Git printed before it failed.
+func output(ctx context.Context, root string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-pager", "-C", root}, args...)...)
@@ -26,9 +35,9 @@ func Output(ctx context.Context, root string, args ...string) ([]byte, error) {
 	cmd.Env = append(cmd.Env, "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("read local Git %s: %w", args[0], err)
+		err = fmt.Errorf("read local Git %s: %w", args[0], err)
 	}
-	return out, nil
+	return out, err
 }
 
 func IsOID(value string) bool {
@@ -105,28 +114,8 @@ func IsAncestor(ctx context.Context, root, ancestor, descendant string) (bool, e
 // tip's first-parent history: the commits a branch was at, not the ones it
 // merged.
 func FirstParentAncestor(ctx context.Context, root, commit, tip string) (bool, error) {
-	if !IsOID(commit) || !IsOID(tip) {
-		return false, fmt.Errorf("first-parent history requires exact commit object IDs")
-	}
-	out, err := Output(ctx, root, "rev-list", "--first-parent", tip, "^"+commit, "--")
-	if err != nil {
-		return false, err
-	}
-	walked := strings.Fields(string(out))
-	if len(walked) == 0 {
-		return false, nil // commit is tip or contains it
-	}
-	// The walk stops at the first commit commit has: commit itself, when it
-	// lies on the first-parent line.
-	parent, err := Output(ctx, root, "rev-parse", "--verify", "--end-of-options", walked[len(walked)-1]+"^1^{commit}")
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return false, nil // a root commit
-	}
-	if err != nil {
-		return false, err
-	}
-	return strings.TrimSpace(string(parent)) == commit, nil
+	line, err := FirstParentLine(ctx, root, commit, tip)
+	return len(line) != 0, err
 }
 
 // MergeBase returns the commit two histories last had in common.

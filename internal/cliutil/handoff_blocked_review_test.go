@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,11 @@ type handoffBlockedView struct {
 		Blocking []string `json:"blocking"`
 		Status   string   `json:"status"`
 	} `json:"review_blocked"`
+	ReReview *struct {
+		Since string   `json:"since"`
+		Files []string `json:"files"`
+		Notes []string `json:"notes"`
+	} `json:"re_review"`
 }
 
 func readHandoffBlocked(t *testing.T) handoffBlockedView {
@@ -78,18 +84,22 @@ func TestHandoffListsBlockedReviewUntilApproved(t *testing.T) {
 	if v.ReviewBlocked == nil || v.ReviewBlocked.Status != "awaiting-re-review" || !strings.Contains(v.Next, "since revision "+reviewed) {
 		t.Fatalf("verify handoff did not start the incremental re-review from the reviewed revision: %+v, %s", v.ReviewBlocked, v.Next)
 	}
+	if r := v.ReReview; r == nil || r.Since != reviewed || !slices.Equal(r.Files, []string{"value.go"}) {
+		t.Fatalf("verify handoff did not list the fix to re-review: %+v", r)
+	}
 
 	report, err := os.ReadFile(filepath.Join(root, qualityReportPath))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// State binds the verdict by digest; a report that now says something else
-	// leaves the recorded findings unknown rather than inventing them.
+	// The recorded findings stay whatever the report says by then; only who
+	// found them is read from it.
 	qualityCLIFile(t, root, qualityReportPath, strings.Replace(string(report), "Value ignores the requested input", "Value ignores another input", 1))
-	if v = readHandoffBlocked(t); v.ReviewBlocked == nil || v.ReviewBlocked.Status != "unknown" || len(v.ReviewBlocked.Blocking) != 0 {
+	if v = readHandoffBlocked(t); v.ReviewBlocked == nil || v.ReviewBlocked.Status != "awaiting-re-review" || v.ReviewBlocked.Reviewer != "" ||
+		len(v.ReviewBlocked.Blocking) != 1 || !strings.Contains(v.ReviewBlocked.Blocking[0], "the requested input") {
 		t.Fatalf("handoff trusted a changed report verdict: %+v", v.ReviewBlocked)
 	}
-	qualityCLIFile(t, root, qualityReportPath, strings.Replace(string(report), blocked, twoAxisVerdict("approved", bothAxesApproved, "blocking: []\n"), 1))
+	qualityCLIFile(t, root, qualityReportPath, strings.Replace(string(report), blocked, twoAxisVerdict("approved", specAxisApproved, "blocking: []\n"+resolved("AC-001: Value ignores the requested input (spec FR-001)")), 1))
 	recordFixtureReview(t)
 	if v = readHandoffBlocked(t); v.ReviewBlocked != nil || strings.Contains(qualityCommand(t, "handoff"), "blocked review") {
 		t.Fatalf("handoff still listed a blocked review after approval: %+v", v.ReviewBlocked)
@@ -131,7 +141,7 @@ func TestHandoffBlockedReviewWithoutComparableContent(t *testing.T) {
 	if v.ReviewBlocked == nil || v.ReviewBlocked.Status != "unknown" || len(v.ReviewBlocked.Blocking) != 2 {
 		t.Fatalf("blocked review without comparable content = %+v", v.ReviewBlocked)
 	}
-	if v.Next != "Re-review incrementally since the blocked review: confirm each listed finding is resolved, review only the changes since, then record the verdict." {
+	if v.Next != "Re-review incrementally since the blocked review, on the Spec axis: state what became of each listed finding, review only the changes since, then record the verdict." {
 		t.Fatalf("re-review without a revision: %s", v.Next)
 	}
 	out := qualityCommand(t, "handoff")

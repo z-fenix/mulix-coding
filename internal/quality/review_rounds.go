@@ -32,18 +32,58 @@ type ReviewDecision struct {
 // change had until now, if any. Blocking other content is a new round. The
 // same verdict on the same content is the same review, and keeps the human's
 // decision about it until the change went back to build on it.
-func NextReviewBlock(prev *ReviewBlock, subject ReviewSubject, verdict, revision string, at time.Time) *ReviewBlock {
-	b := &ReviewBlock{Subject: subject, Verdict: verdict, Revision: revision, Round: 1, At: at}
+func NextReviewBlock(prev *ReviewBlock, subject ReviewSubject, v ReviewVerdict, revision string, committed bool, at time.Time) *ReviewBlock {
+	b := &ReviewBlock{Subject: subject, Verdict: v.Digest(), Revision: revision, Committed: committed, Findings: slices.Clone(v.Blocking), Round: 1, At: at}
 	if prev == nil || prev.Amended {
 		return b
 	}
-	b.Round = prev.Rounds()
+	b.Round, b.Before = prev.Rounds(), prev.open(subject, v)
 	if prev.Subject != subject {
 		b.Round++
-	} else if d := prev.Decision; d != nil && !d.Used && prev.Verdict == verdict {
+	} else if d := prev.Decision; d != nil && !d.Used && prev.Verdict == b.Verdict {
 		b.Decision = d
 	}
 	return b
+}
+
+// open are the findings of an earlier round that v, a verdict on subject, has
+// to answer: those of b, or when v only corrects b, those b answered.
+func (b *ReviewBlock) open(subject ReviewSubject, v ReviewVerdict) []string {
+	switch {
+	case b == nil || b.Amended:
+		return nil
+	case v.Result == ReviewBlocked && b.Subject == subject:
+		return b.Before
+	}
+	return b.Findings
+}
+
+// CheckReview refuses a verdict on subject that reviews too little. The first
+// review of a change judges both axes; a re-review needs only the spec axis,
+// and says of every blocking finding of the round before, on either axis, what
+// became of it (ADR 0018).
+func (b *ReviewBlock) CheckReview(subject ReviewSubject, v ReviewVerdict, rereview bool) error {
+	if !rereview && len(v.Axes) != 2 {
+		return errReviewAxesMissing
+	}
+	var missing []string
+	for _, f := range b.open(subject, v) {
+		if !v.answers(f) {
+			missing = append(missing, "- "+oneLine(f))
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("the re-review does not say what became of these blocking findings of the round before. List each, word for word, under resolved with its result, under deferred with the human's waiver, or again under blocking:\n%s", strings.Join(missing, "\n"))
+	}
+	return nil
+}
+
+// answers reports whether v states a result for an earlier blocking finding.
+func (v ReviewVerdict) answers(finding string) bool {
+	want := oneLine(finding)
+	return slices.ContainsFunc(v.Resolved, func(r ResolvedFinding) bool { return oneLine(r.Finding) == want }) ||
+		slices.ContainsFunc(v.Blocking, func(f string) bool { return oneLine(f) == want }) ||
+		slices.ContainsFunc(v.Deferred, func(d DeferredFinding) bool { return d.Waiver != "" && d.waives(finding, "") })
 }
 
 // Rounds counts the reviews in a row that blocked the change, up to this one:

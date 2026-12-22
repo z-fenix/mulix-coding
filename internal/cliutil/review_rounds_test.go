@@ -80,8 +80,13 @@ func (r *reviewRounds) fix() {
 
 var decisionChoices = []string{"a human decides", "mulix review --decide fix", "mulix review --decide waive", "mulix amend"}
 
-func blockedWith(finding string) string {
-	return twoAxisVerdict("blocked", specAxisBlocked, "blocking:\n  - '"+finding+"'\n")
+// blockedWith is a review that blocks on finding and saw the earlier ones fixed.
+func blockedWith(finding string, earlier ...string) string {
+	findings := "blocking:\n  - '" + finding + "'\n"
+	if len(earlier) > 0 {
+		findings += resolved(earlier...)
+	}
+	return twoAxisVerdict("blocked", specAxisBlocked, findings)
 }
 
 func (r *reviewRounds) handoff() (v struct {
@@ -116,7 +121,7 @@ func TestReviewStopsForAHumanFromTheSecondRound(t *testing.T) {
 	}
 
 	r.fix()
-	second := blockedWith("AC-001: Value still ignores the requested input")
+	second := blockedWith("AC-001: Value still ignores the requested input", "AC-001: Value ignores the requested input")
 	out := r.review(second)
 	for _, want := range append([]string{"round 2;", "Stop: "}, decisionChoices...) {
 		if !strings.Contains(out, want) {
@@ -159,13 +164,13 @@ func TestReviewStopsForAHumanFromTheSecondRound(t *testing.T) {
 	r.write(second)
 
 	r.fix()
-	if out := r.review(blockedWith("AC-001: Value ignores zero")); !strings.Contains(out, "round 3;") || !strings.Contains(out, "Stop: ") {
+	if out := r.review(blockedWith("AC-001: Value ignores zero", "AC-001: Value still ignores the requested input")); !strings.Contains(out, "round 3;") || !strings.Contains(out, "Stop: ") {
 		t.Fatalf("third round: %s", out)
 	}
 	r.refused(decisionChoices, "state", "transition", "verify-fail")
 	qualityCommand(t, "review", "--decide", "fix", "--reason", "last try")
 	r.fix()
-	r.review(twoAxisVerdict("approved", bothAxesApproved, "blocking: []\n"))
+	r.review(twoAxisVerdict("approved", specAxisApproved, "blocking: []\n"+resolved("AC-001: Value ignores zero")))
 	if s := r.load(); s.ReviewBlocked != nil || s.ReviewApproval == nil {
 		t.Fatalf("the approval kept the rounds: %+v", s.ReviewBlocked)
 	}
@@ -176,6 +181,23 @@ func TestReviewStopsForAHumanFromTheSecondRound(t *testing.T) {
 	}
 }
 
+// Whichever axis found it, an earlier blocking finding needs a stated result
+// before a re-review of the spec axis alone is recorded (AC-015).
+func TestReReviewStatesWhatBecameOfEveryFinding(t *testing.T) {
+	r := newReviewRounds(t)
+	const standards, spec = "standards: SECURITY.md forbids this input; value.go:2", "spec: AC-001 ignores the requested input"
+	r.review(twoAxisVerdict("blocked", "axes:\n  standards: blocked\n  spec: blocked\n", "blocking:\n  - '"+standards+"'\n  - '"+spec+"'\n"))
+	r.fix()
+	r.write(twoAxisVerdict("approved", specAxisApproved, "blocking: []\n"))
+	r.refused([]string{"what became of these blocking findings", "- " + standards, "- " + spec}, "review")
+	r.write(twoAxisVerdict("approved", specAxisApproved, "blocking: []\n"+resolved(spec)))
+	r.refused([]string{"- " + standards}, "review")
+	r.review(twoAxisVerdict("approved", specAxisApproved, "blocking: []\n"+resolved(spec, standards)))
+	if s := r.load(); s.ReviewBlocked != nil || s.ReviewApproval == nil || !s.ReviewApproval.Committed {
+		t.Fatalf("the re-review was not recorded: %+v, %+v", s.ReviewBlocked, s.ReviewApproval)
+	}
+}
+
 // Waived findings must reach deferred with the human's reason before the
 // approval counts (AC-021).
 func TestWaivedReviewFindingsMoveToDeferred(t *testing.T) {
@@ -183,7 +205,7 @@ func TestWaivedReviewFindingsMoveToDeferred(t *testing.T) {
 	r.review(blockedWith("AC-001: Value ignores the requested input"))
 	r.fix()
 	const findings = "blocking:\n  - 'spec: AC-001 ignores zero'\n  - 'spec: AC-001 ignores one'\n"
-	blocked := twoAxisVerdict("blocked", specAxisBlocked, findings)
+	blocked := twoAxisVerdict("blocked", specAxisBlocked, findings+resolved("AC-001: Value ignores the requested input"))
 	r.review(blocked)
 	const reason = "no caller passes them"
 	out := qualityCommand(t, "review", "--decide", "waive", "--reason", reason)

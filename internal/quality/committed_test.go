@@ -37,7 +37,7 @@ func TestCheckCommittedInputsIncludesScopedKarateHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return CheckCommittedInputs(t.Context(), p, c, snapshot)
+		return CheckCommittedInputs(t.Context(), p, c, RunRecord{Snapshot: snapshot})
 	}
 	if err := check(); err == nil {
 		t.Fatal("an ignored but executed Karate helper was not required in the verified commit")
@@ -95,7 +95,7 @@ func TestCheckCommittedInputsSeparatesTestedBytesFromGitHead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = CheckCommittedInputs(t.Context(), p, c, snapshot)
+			err = CheckCommittedInputs(t.Context(), p, c, RunRecord{Snapshot: snapshot})
 			if (err == nil) != tc.accept {
 				t.Fatalf("committed-input check: accepted=%v, want %v (%v)", err == nil, tc.accept, err)
 			}

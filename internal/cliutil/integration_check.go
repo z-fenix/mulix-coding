@@ -91,7 +91,11 @@ func readArchiveEvidence(ctx context.Context, root string, s flow.State) (*integ
 	if err != nil {
 		return nil, err
 	}
-	if same, err := quality.RecordOnlyChange(ctx, s.QualityProject(root), r.Snapshot.Revision, verifyRevision); err != nil || !same {
+	policy, err := quality.LoadPolicy(root)
+	if err != nil {
+		return nil, err
+	}
+	if same, err := quality.OnlyTookIn(ctx, s.QualityProject(root), policy.Base, r.Snapshot.Revision, verifyRevision); err != nil || !same {
 		return nil, fmt.Errorf("verification must match the local merge result or the exact forge candidate")
 	}
 	if r.Snapshot.Project != candidate.Checkout || r.Snapshot.Contract != candidate.Contract || r.Snapshot.Tests != candidate.Tests || r.Snapshot.Karate != candidate.Karate {

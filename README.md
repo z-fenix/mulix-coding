@@ -695,10 +695,16 @@ earlier run on one line.
   passing mapped test, and when a mapped test is absent or skipped: it then
   names the closest tests the suite has.
 - `report.md` review verdict: one `mulix-review` YAML fence, reviewer reference,
-  `result: approved` and `blocking: []`. Review the actual intended delivery
+  `result: approved` and `blocking: []`. The first review judges both axes,
+  `standards` and `spec`; `mulix review` refuses it with one missing. Review the actual intended delivery
   (including uncommitted files) and acceptance, then run `mulix review` to bind
-  the report's verdict to that content; state keeps only the binding. A report
-  alone cannot qualify a change.
+  the report's verdict to that content; state keeps the binding and, of a
+  blocked review, its findings. A report alone cannot qualify a change.
+- A re-review judges only the `spec` axis, on what `mulix handoff` lists as
+  changed since the last review. `mulix review` refuses it until every blocking
+  finding of the round before, on either axis, is quoted under `resolved` with
+  its `result`, under `deferred` with the human's `waiver`, or again under
+  `blocking`.
 - A `result: blocked` verdict returns the change to build. When a re-review of
   other content blocks again, mulix refuses `verify-fail` (`--force` included)
   and any approval until a human decided
@@ -713,6 +719,15 @@ earlier run on one line.
   change permits review reuse but still requires current execution evidence.
   Rerunning tests cannot approve changed content. Review recording is not
   reviewer identity authentication or authorization to commit, push or merge.
+- A merge commit that takes in the target branch without conflicts or edits
+  keeps both the review and the final run
+  ([ADR 0018](docs/adr/0018-one-flow-on-matts-skills.md)). mulix repeats the
+  merge with `git merge-tree` (Git 2.38 or later) and compares: a conflict
+  someone resolved, or a file someone changed in the merge, voids both, and
+  `mulix handoff` lists exactly those files for the re-review. It knows the
+  target branch by the policy's `base`, by the recorded integration target, or
+  by the remote's default branch; any other merge counts in full, as does a
+  rebase. Both must have been recorded on committed content.
 
 ```sh
 # Build phase, per task: test-first with the project's own commands, then commit

@@ -144,6 +144,13 @@ func (s *State) RecordArchiveFeedback(reason string, at time.Time) {
 	s.ArchiveFeedback = append(slices.Clone(s.ArchiveFeedback), f)
 }
 
+// Reviewed reports whether the change was reviewed as a whole under its
+// current spec and tasks: the next review then is a re-review. An amendment
+// starts over.
+func (s State) Reviewed() bool {
+	return s.ReviewApproval != nil || s.ReviewBlocked != nil && !s.ReviewBlocked.Amended
+}
+
 func (s *State) RetireReviewApproval() {
 	if s.ReviewApproval != nil {
 		s.ReviewHistory = append(slices.Clone(s.ReviewHistory), *s.ReviewApproval)
@@ -219,6 +226,12 @@ func (s State) CheckSingleTask() error {
 func (s State) QualityProject(root string) quality.Project {
 	p := quality.Project{Root: root, Change: s.Change, SpecPath: s.SpecPath, TasksDir: s.TasksDir, ReportPath: s.ReportPath,
 		SingleTask: s.SingleTask, TaskSet: s.TaskSet(), Waivers: s.BaselineWaivers, Owed: s.OwedSuites}
+	if s.Integration != nil {
+		p.Target = s.Integration.Target.BaseRef
+		if c := s.Integration.Candidate; c != nil {
+			p.TargetBefore = c.BeforeOID
+		}
+	}
 	if s.Phase == PhaseArchive {
 		// Only verify-pass checks tracking Issues, so a final run taken after
 		// it may pass on the waivers it confirmed, and on no other.

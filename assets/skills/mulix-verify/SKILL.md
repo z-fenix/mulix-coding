@@ -9,7 +9,7 @@ The [shared rules](../mulix-using/references/shared-rules.md) apply throughout
 (including [evidence before claims](../mulix-using/references/shared-rules.md#evidence-before-claims)).
 
 Read the spec, the approved task files and `.mulix/memory/constitution.md`,
-then run `mulix handoff`: a blocked review it lists makes this a re-review.
+then run `mulix handoff`: once the change was reviewed, this is a re-review.
 
 ## Map the acceptance criteria
 
@@ -38,9 +38,10 @@ left. No suite runs before the review.
    assert its AC, and would it fail without the behavior? It looks for missing,
    wrong or extra behavior, and whether each `Ruling:` line in the change's
    commits holds.
-   **Re-review:** give both axes the handoff's blocking findings, or a red
-   final run's failing suites, and the diff since the revision that block or
-   run recorded; they confirm each resolved and review only that increment.
+   **Re-review:** run the Spec axis alone, on the handoff's `re-review` files
+   since the revision it names, with every blocking finding of the round before,
+   Standards ones too, or a red final run's failing suites. It reviews only that
+   increment and [states each finding's result](references/review-verdict.md#a-re-review).
 4. Classify each finding after you open its citation:
    [review verdict](references/review-verdict.md). Edit `report_path`
    only inside the `mulix-review` fence; any other edit makes an existing final run stale.

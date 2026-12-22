@@ -17,16 +17,37 @@ import (
 
 type committedEntry struct{ mode, oid string }
 
-func CheckCommittedInputs(ctx context.Context, p Project, c Contract, expected Snapshot) error {
+// CheckCommittedInputs checks that HEAD holds exactly the content the final
+// run r proves.
+func CheckCommittedInputs(ctx context.Context, p Project, c Contract, r RunRecord) error {
 	head, err := gitread.Commit(ctx, p.Root, "HEAD")
 	same := false
 	if err == nil {
-		// HEAD may add the change's record to the verified revision.
-		same, err = RecordOnlyChange(ctx, p, expected.Revision, head)
+		// HEAD may add the change's record to the verified revision, and clean
+		// merges of the target branch.
+		same, err = OnlyTookIn(ctx, p, c.Policy().Base, r.Snapshot.Revision, head)
 	}
 	if err != nil || !same {
 		return fmt.Errorf("verification must match the current committed Git revision")
 	}
+	if err := checkCommitted(ctx, p, c, head); err != nil {
+		return err
+	}
+	live, err := ExecutionFingerprint(p, c)
+	if err != nil {
+		return err
+	}
+	if !currentSnapshot(p, r.Snapshot, live) {
+		if _, err := runCarried(p, c, r); err != nil {
+			return fmt.Errorf("verification inputs changed; verify the exact committed candidate again (%w)", err)
+		}
+	}
+	return nil
+}
+
+// checkCommitted checks that the checkout's delivery content is exactly that
+// of its commit head: committed, indexed, and byte for byte the same.
+func checkCommitted(ctx context.Context, p Project, c Contract, head string) error {
 	ignored, err := ignoredGoInputs(ctx, p, c)
 	if err != nil {
 		return err
@@ -120,13 +141,6 @@ func CheckCommittedInputs(ctx context.Context, p Project, c Contract, expected S
 		if hex.EncodeToString(blob.Sum(nil)) != entry.oid {
 			return fmt.Errorf("working tree bytes differ from the committed input: %q", path)
 		}
-	}
-	live, err := ExecutionFingerprint(p, c)
-	if err != nil {
-		return err
-	}
-	if !currentSnapshot(p, expected, live) {
-		return fmt.Errorf("verification inputs changed; verify the exact committed candidate again")
 	}
 	return nil
 }

@@ -117,6 +117,9 @@ type RunRecord struct {
 	// mapped tests its selected suites had to include.
 	Acceptance []AcceptanceEntry `yaml:"acceptance,omitempty" json:"acceptance,omitempty"`
 	Tests      []TestRef         `yaml:"tests,omitempty" json:"tests,omitempty"`
+	// Committed marks a run on exactly the content of Snapshot.Revision: only
+	// that can be told from what a later merge brings in (ADR 0018).
+	Committed bool `yaml:"committed,omitempty" json:"committed,omitempty"`
 }
 
 const outputLimit = 16 << 20
@@ -706,6 +709,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	if after != record.Snapshot {
 		return record, fmt.Errorf("inputs changed during test execution; no successful evidence recorded")
 	}
+	_, record.Committed = CommittedRevision(ctx, p, c)
 	record.Finished = time.Now().UTC()
 	if err = freshOutcome(c, record); err != nil {
 		return record, err

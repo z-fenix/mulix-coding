@@ -16,18 +16,22 @@ type ReviewSubject struct {
 }
 
 // ReviewApproval binds the report's approved verdict to the content it
-// reviewed. The verdict itself lives only in the report (ADR 0018): Verdict
-// is its digest.
+// reviewed. The verdict itself lives in the report: Verdict is its digest.
 type ReviewApproval struct {
 	Subject ReviewSubject `yaml:"subject" json:"subject"`
 	Verdict string        `yaml:"verdict" json:"verdict"`
-	At      time.Time     `yaml:"at" json:"at"`
+	// Revision is the commit checked out when the approval was recorded, and
+	// Committed marks that it held exactly the reviewed content: only that can
+	// be told from what a later merge brings in (ADR 0018).
+	Revision  string    `yaml:"revision,omitempty" json:"revision,omitempty"`
+	Committed bool      `yaml:"committed,omitempty" json:"committed,omitempty"`
+	At        time.Time `yaml:"at" json:"at"`
 }
 
 // Digest identifies a verdict's content: reviewer, result, axes and
-// findings, deferred ones included.
+// findings, resolved and deferred ones included.
 func (v ReviewVerdict) Digest() string {
-	data, _ := json.Marshal([]any{"mulix.review-verdict.v1", v.Reviewer, v.Result, v.BlockedAxes, v.Blocking, v.Deferred})
+	data, _ := json.Marshal([]any{"mulix.review-verdict.v2", v.Reviewer, v.Result, v.Axes, v.BlockedAxes, v.Blocking, v.Resolved, v.Deferred})
 	return Digest(data)
 }
 
@@ -39,6 +43,20 @@ func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
 	return ReviewSubject{Project: s.Project, Change: s.Change, Contract: s.Contract, Source: s.Source, Tests: s.Tests}, nil
 }
 
+// ProvenBy notes the commit that holds the approved content once a final run
+// on that content shows it: a review may come before its content's commit.
+func (a *ReviewApproval) ProvenBy(p Project, c Contract, r RunRecord) *ReviewApproval {
+	if a == nil || !r.Committed || a.Committed {
+		return a
+	}
+	if now, err := CurrentReviewSubject(p, c); err != nil || now != a.Subject {
+		return a
+	}
+	proven := *a
+	proven.Revision, proven.Committed = r.Snapshot.Revision, true
+	return &proven
+}
+
 // ReviewBlock is a recorded two-axis review that found blocking findings in
 // its subject. It justifies returning to build while that subject is current.
 // Like an approval it binds the report's verdict by digest.
@@ -47,7 +65,13 @@ type ReviewBlock struct {
 	Verdict string        `yaml:"verdict" json:"verdict"`
 	// Revision is the Git commit checked out when the verdict was recorded,
 	// the starting point of the incremental re-review. Empty outside Git.
-	Revision string `yaml:"revision,omitempty" json:"revision,omitempty"`
+	// Committed marks that it held exactly the reviewed content.
+	Revision  string `yaml:"revision,omitempty" json:"revision,omitempty"`
+	Committed bool   `yaml:"committed,omitempty" json:"committed,omitempty"`
+	// Findings are the blocking findings: the re-review says what became of
+	// each. Before are those of the round before, which this one answered.
+	Findings []string `yaml:"findings,omitempty" json:"findings,omitempty"`
+	Before   []string `yaml:"before,omitempty" json:"before,omitempty"`
 	// Round counts the reviews in a row that blocked the change; read it with
 	// Rounds. From the second on, Decision is the human's (ADR 0015).
 	Round    int             `yaml:"round,omitempty" json:"round,omitempty"`
@@ -88,27 +112,27 @@ func ValidateBlockedReview(p Project, c Contract, block *ReviewBlock) error {
 	if block == nil || block.At.IsZero() {
 		return fmt.Errorf("no blocked review recorded; record the actual verdict with mulix review")
 	}
-	subject, err := CurrentReviewSubject(p, c)
-	if err != nil {
+	if err := block.CheckContent(p, c); err != nil {
 		return err
 	}
-	if block.Subject != subject {
-		return fmt.Errorf("the blocked review no longer applies: reviewed content or acceptance inputs changed")
-	}
-	_, err = BlockedVerdict(p, block)
+	_, err := BlockedVerdict(p, block)
 	return err
+}
+
+// CheckContent checks that the content b reviewed is still the current one.
+func (b *ReviewBlock) CheckContent(p Project, c Contract) error {
+	if err := checkReviewed(p, c, b.Subject, b.Revision, b.Committed); err != nil {
+		return fmt.Errorf("the blocked review no longer applies: reviewed content or acceptance inputs changed (%w)", err)
+	}
+	return nil
 }
 
 func ValidateContentReview(p Project, c Contract, approval *ReviewApproval) error {
 	if approval == nil || approval.At.IsZero() {
 		return fmt.Errorf("no content-bound approval; obtain an actual review and record it with mulix review")
 	}
-	subject, err := CurrentReviewSubject(p, c)
-	if err != nil {
-		return err
-	}
-	if approval.Subject != subject {
-		return fmt.Errorf("reviewed content or acceptance inputs changed; obtain a new review")
+	if err := checkReviewed(p, c, approval.Subject, approval.Revision, approval.Committed); err != nil {
+		return fmt.Errorf("reviewed content or acceptance inputs changed; obtain a new review (%w)", err)
 	}
 	v, err := CurrentReviewVerdict(p)
 	if err != nil {

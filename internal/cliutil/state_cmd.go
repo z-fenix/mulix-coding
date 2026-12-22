@@ -95,7 +95,7 @@ func newStateShowCmd() *cobra.Command {
 			fmt.Println("review_approval: not recorded")
 		}
 		if b := s.ReviewBlocked; b != nil && !s.Archived {
-			fmt.Println("review_blocked: recorded (the findings are in the report; validity checked at the guard)")
+			fmt.Println("review_blocked: recorded (mulix handoff lists the findings; validity checked at the guard)")
 			fmt.Printf("  round:       %s\n", describeRounds(b))
 			if b.Decision != nil {
 				fmt.Printf("  decision:    %s\n", describeDecision(*b.Decision))

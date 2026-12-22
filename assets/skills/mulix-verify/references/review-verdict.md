@@ -30,8 +30,8 @@ behavior beyond the spec.
 
 ## Record
 
-An approval has both axes `approved`, `blocking: []`, and the deferred
-findings:
+A first review records both axes. An approval has both `approved`,
+`blocking: []`, and the deferred findings:
 
 ```yaml
 deferred:
@@ -54,8 +54,28 @@ deferred:
     finding: 'CONTRIBUTING.md requires a doc comment on exports; cmd.go:12 has none'
 ```
 
-The reviewer reference names both axis sessions. `mulix review`
+The reviewer reference names each axis's session. `mulix review`
 refuses a blocked verdict without a blocked axis or without cited findings.
+
+## A re-review
+
+The Spec axis judges it alone, so leave `standards` out of `axes`. It says what
+became of **every** blocking finding of the round before, Standards ones too,
+quoted word for word as `mulix handoff` lists it:
+
+```yaml
+result: approved
+axes:
+  spec: approved
+blocking: []
+resolved:
+  - finding: 'spec: AC-002 expects exit 2 on a missing file; cmd.go:88 exits 1'
+    result: 'fixed: cmd.go:88 exits 2, asserted by TestMissingFile'
+```
+
+A finding that still holds goes under `blocking` again, word for word; one the
+human waived, under `deferred` with its `waiver`. `mulix review` refuses the
+verdict while an earlier finding is in none of the three.
 
 ## Waivers and the second round
 
@@ -74,7 +94,7 @@ never your own:
   choose this, and move the accepted ones to `deferred` in the next review.
 - **A waiver:** `mulix review --decide waive --reason "<their reason>"`. Then
   move every blocking finding, word for word, to `deferred`, each with a
-  `waiver:` that contains that reason, approve both axes and run `mulix review`.
+  `waiver:` that contains that reason, approve each axis and run `mulix review`.
 - **An amendment:** `mulix amend`, when the spec or the tasks are what is
   wrong. The rounds start over.
 
