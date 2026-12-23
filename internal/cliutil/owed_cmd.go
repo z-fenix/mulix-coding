@@ -153,7 +153,7 @@ directory (or MULIX_REGRESSION_DIR), so every change whose merge result that
 commit contains may use them. Only a pass pays: no waiver covers a failure here.
 A suite that selects by impact is paid by the full backstop instead.`,
 		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-			_, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
+			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
 				return err
 			}
@@ -164,7 +164,7 @@ A suite that selects by impact is paid by the full backstop instead.`,
 				return err
 			}
 			// It fights over databases and ports like a final run (ADR 0013).
-			release, err := holdVerifyLock(cmd, "mulix owed run", r.State.Change)
+			release, err := holdVerifyLock(cmd, "mulix owed run", store.Root(), r.State.Change)
 			if err != nil {
 				return err
 			}

@@ -30,7 +30,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) cli_name=mulix.exe ;; *) cli_name=mu
 cp "$bin" "$work/cli/$cli_name"
 export PATH="$work/cli:$PATH"
 unset MULIX_SESSION_ID CODEX_SESSION_ID
-export MULIX_LOCK_DIR="$work/locks"   # never queue behind this machine's real runs
+export MULIX_LOCK_DIR="$work/locks"   # leave no lock files in the user's cache
 mulix() { "$bin" "$@"; }
 
 mkdir "$work/project"

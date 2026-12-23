@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/lockfile"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/state"
@@ -156,14 +157,14 @@ func TestFinalRetryReusesPassedSuites(t *testing.T) {
 	}
 }
 
-// A second final run on the machine waits for the first and names it; it
-// reads and records nothing while it waits (ADR 0013).
-func TestFinalRunWaitsForTheMachineLock(t *testing.T) {
+// A second final run of the project waits for the first, whichever of the
+// repository's worktrees it runs in, and names it; it reads and records nothing
+// while it waits (ADR 0013).
+func TestFinalRunWaitsForTheProjectsLock(t *testing.T) {
 	root, s := nativeVerifyFixture(t, issueTaskPolicy)
-	held, err := lockfile.AcquireMachine(context.Background(), lockfile.VerifyKey, "mulix verify of change \"other\" in /work/other (pid 1)", nil)
-	if err != nil {
-		t.Skipf("no machine lock here: %v", err)
-	}
+	linked := filepath.Join(t.TempDir(), "linked worktree")
+	deliveryGit(t, root, "worktree", "add", "-q", "--detach", linked)
+	held := holdLockOf(t, linked)
 	defer held.Release()
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
@@ -171,8 +172,8 @@ func TestFinalRunWaitsForTheMachineLock(t *testing.T) {
 	cmd := NewRootCmd()
 	cmd.SetArgs([]string{"verify"})
 	cmd.SetErr(&errOut)
-	err = cmd.ExecuteContext(ctx)
-	if err == nil || !strings.Contains(err.Error(), "verification lock") || !strings.Contains(errOut.String(), `held by mulix verify of change "other" in /work/other (pid 1)`) {
+	err := cmd.ExecuteContext(ctx)
+	if err == nil || !strings.Contains(err.Error(), "verification lock") || !strings.Contains(errOut.String(), `waiting for this project's verification lock, held by mulix verify of change "other" in /work/other (pid 1)`) {
 		t.Fatalf("the second run did not wait for the holder: %v\n%s", err, errOut.String())
 	}
 	loaded, err := state.Load(root, s.Change)
@@ -182,4 +183,53 @@ func TestFinalRunWaitsForTheMachineLock(t *testing.T) {
 	if loaded.FinalRun != nil {
 		t.Fatal("a run waiting for the lock recorded a final run")
 	}
+}
+
+// Another project's final run holds up nothing here (ADR 0013).
+func TestFinalRunIgnoresAnotherProjectsLock(t *testing.T) {
+	root, s := nativeVerifyFixture(t, issueTaskPolicy)
+	other := t.TempDir()
+	deliveryGit(t, other, "init", "-q")
+	held := holdLockOf(t, other)
+	defer held.Release()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	var errOut bytes.Buffer
+	cmd := NewRootCmd()
+	cmd.SetArgs([]string{"verify"})
+	cmd.SetErr(&errOut)
+	if err := cmd.ExecuteContext(ctx); err != nil || strings.Contains(errOut.String(), "waiting for") {
+		t.Fatalf("the run waited for another project: %v\n%s", err, errOut.String())
+	}
+	loaded, err := state.Load(root, s.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.FinalRun == nil || !loaded.FinalRun.Success {
+		t.Fatalf("the run beside another project's recorded no pass: %+v", loaded.FinalRun)
+	}
+}
+
+// Without a repository there is no project to lock: the run stops instead of
+// going unqueued (ADR 0013).
+func TestFinalRunNeedsARepositoryToLock(t *testing.T) {
+	root := chdirTemp(t)
+	initMulixRoot(t, root)
+	setupIssueQualityCLI(t, root, "issue", flow.PhaseVerify)
+	rejectDeliveryCommand(t, "verification lock: a local Git worktree is required", "verify")
+}
+
+// holdLockOf holds the verification lock of the project checked out in dir, as
+// another process would.
+func holdLockOf(t *testing.T, dir string) *lockfile.MachineLock {
+	t.Helper()
+	project, err := gitread.Repository(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := lockfile.AcquireMachine(t.Context(), lockfile.VerifyKey(project), "mulix verify of change \"other\" in /work/other (pid 1)", nil)
+	if err != nil {
+		t.Skipf("no machine lock here: %v", err)
+	}
+	return held
 }

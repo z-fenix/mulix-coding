@@ -16,10 +16,11 @@ merge without conflicts.
 
 `quality.yaml` may also declare one `preflight`: the project's own check that
 the environment the suites need is up (databases, ports, buckets, toolchains).
-`mulix verify` runs it before any suite, after waiting for the machine-wide
-verification lock that keeps one full run per machine. A failing preflight is
-not a test result: nothing is recorded and the earlier result stands. `cwd`
-defaults to `.`, the timeout to 120 seconds (maximum 1800).
+`mulix verify` runs it before any suite, after waiting for the verification lock
+that keeps one full run per project on a machine. Another project's full run may
+be going at the same time, so give the project ports and databases of its own. A
+failing preflight is not a test result: nothing is recorded and the earlier
+result stands. `cwd` defaults to `.`, the timeout to 120 seconds (maximum 1800).
 
 ```yaml
 preflight:
