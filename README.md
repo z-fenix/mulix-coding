@@ -669,11 +669,12 @@ mulix regression run --checkout ../after-merge
 mulix state transition archived
 ```
 
-It waits for this machine's other verifications, fetches the target branch and
-takes a result that covers the merge, if one passed here meanwhile. Otherwise it
-moves the worktree, which must be clean and on no branch, to the newest commit
-and runs there. The result stays on this machine (user cache directory, or
-`MULIX_REGRESSION_DIR`), so one run serves every change merged into that commit.
+It waits for the project's other verifications on this machine, fetches the
+target branch and takes a result that covers the merge, if one passed here
+meanwhile. Otherwise it moves the worktree, which must be clean and on no
+branch, to the newest commit and runs there. The result stays on this machine
+(user cache directory, or `MULIX_REGRESSION_DIR`), so one run serves every
+change merged into that commit.
 A local failure that the target branch had before the merge may be waived as
 above, in archive: `mulix baseline run` in a worktree of the commit before the
 merge, then `mulix baseline waive --test SUITE:IDENTITY ...`, with `regression`
@@ -690,12 +691,13 @@ Verification runs its suites once
 [ADR 0017](docs/adr/0017-owed-suites.md)): the report maps each criterion to its
 tests, the two-axis review opens those tests, as `mulix handoff` lists them, and
 after approval `mulix verify` runs every
-suite, whole or in the scope it reports, and judges each criterion. It holds a
-machine-wide lock first (in the user cache directory, or `MULIX_LOCK_DIR`), so
-only one final run uses a machine at a time; a second one waits and names the
-holder. A retry on unchanged inputs after a final run that did not pass reuses
-the suites it executed and passed, reruns the rest, and marks a suite that
-failed before and passes now as unstable; `--fresh` reruns everything. The
+suite, whole or in the scope it reports, and judges each criterion. It holds
+the project's lock first (in the user cache directory, or `MULIX_LOCK_DIR`),
+which all worktrees of the repository share, so a project has only one final run
+on a machine at a time; a second one waits and names the holder. Other projects
+don't wait, but share the machine's memory. A retry on unchanged inputs after a
+final run that did not pass reuses the suites it executed and passed, reruns the
+rest, and marks a suite that failed before and passes now as unstable; `--fresh` reruns everything. The
 report keeps these runs in its `## Quality runs` section: the latest in full,
 with the time each suite took (a reused suite keeps its original time), and each
 earlier run on one line.

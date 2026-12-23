@@ -49,7 +49,7 @@ state. A failing test the target branch had before the change merged may be
 waived like a final run's: mulix baseline run, then the human's mulix baseline
 waive.`,
 		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-			_, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
+			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
 				return err
 			}
@@ -60,7 +60,7 @@ waive.`,
 				return err
 			}
 			// It fights over databases and ports like a final run (ADR 0013).
-			release, err := holdVerifyLock(cmd, "mulix regression run", r.State.Change)
+			release, err := holdVerifyLock(cmd, "mulix regression run", store.Root(), r.State.Change)
 			if err != nil {
 				return err
 			}

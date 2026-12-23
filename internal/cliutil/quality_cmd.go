@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/z-fenix/mulix-coding/internal/fileutil"
 	"github.com/z-fenix/mulix-coding/internal/flow"
+	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/guard"
 	"github.com/z-fenix/mulix-coding/internal/lockfile"
 	"github.com/z-fenix/mulix-coding/internal/quality"
@@ -25,15 +26,15 @@ func newVerifyCmd() *cobra.Command {
 	var change string
 	var fresh bool
 	cmd := &cobra.Command{Use: "verify", Short: "Run every mandatory suite and bind the delivery report to current inputs", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		// One full run per machine (ADR 0013): concurrent runs fight over
-		// memory, databases and ports, and lose hours to failures that are
+		// One full run per project (ADR 0013): its runs fight over the same
+		// databases, ports and memory, and lose hours to failures that are
 		// not test results. The lock is taken before any input is read.
-		_, r, err := resolveCommandContext(cmd, change, sessionctx.Inspect)
+		store, r, err := resolveCommandContext(cmd, change, sessionctx.Inspect)
 		if err != nil || r.State == nil {
 			// Report the resolution error without queueing for it.
 			return runVerification(cmd, change, fresh)
 		}
-		release, err := holdVerifyLock(cmd, "mulix verify", r.State.Change)
+		release, err := holdVerifyLock(cmd, "mulix verify", store.Root(), r.State.Change)
 		if err != nil {
 			return err
 		}
@@ -45,18 +46,23 @@ func newVerifyCmd() *cobra.Command {
 	return cmd
 }
 
-// holdVerifyLock waits for the machine-wide verification lock, printing who
-// holds it while it waits, and returns its release. A platform without file
-// locks runs unqueued, with a note.
-func holdVerifyLock(cmd *cobra.Command, command, change string) (func(), error) {
+// holdVerifyLock waits for the verification lock of root's project, which every
+// worktree of its repository on this machine shares, printing who holds it
+// while it waits, and returns its release. A platform without file locks runs
+// unqueued, with a note.
+func holdVerifyLock(cmd *cobra.Command, command, root, change string) (func(), error) {
+	project, err := gitread.Repository(cmd.Context(), root)
+	if err != nil {
+		return nil, fmt.Errorf("verification lock: %w", err)
+	}
 	where, _ := os.Getwd()
 	holder := fmt.Sprintf("%s of change %q in %s (pid %d, since %s)", command, change, where, os.Getpid(), time.Now().UTC().Format(time.RFC3339))
 	errOut := cmd.ErrOrStderr()
-	lock, err := lockfile.AcquireMachine(cmd.Context(), lockfile.VerifyKey, holder, func(current string) {
+	lock, err := lockfile.AcquireMachine(cmd.Context(), lockfile.VerifyKey(project), holder, func(current string) {
 		if current == "" {
 			current = "another run"
 		}
-		fmt.Fprintf(errOut, "waiting for this machine's verification lock, held by %s; Ctrl-C stops waiting\n", current)
+		fmt.Fprintf(errOut, "waiting for this project's verification lock, held by %s; Ctrl-C stops waiting\n", current)
 	})
 	if errors.Is(err, lockfile.ErrUnsupported) {
 		fmt.Fprintln(errOut, "note: this platform has no file locks; verification runs unqueued")

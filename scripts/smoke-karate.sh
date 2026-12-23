@@ -28,7 +28,7 @@ with TemporaryDirectory(prefix='mulix Karate smoke ') as directory:
     root = home / 'project 源码'
     temp = home / 'scratch'
     root.mkdir(); temp.mkdir()
-    # Its own lock directory: never queue behind this machine's real runs.
+    # Its own lock directory: leave no lock files in the user's cache.
     env = dict(os.environ, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp), MULIX_LOCK_DIR=str(home / 'locks'))
     env.pop('MULIX_SESSION_ID', None)
 

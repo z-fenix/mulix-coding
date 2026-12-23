@@ -42,7 +42,7 @@ nor removes it. Runs on the same commit add up.`,
 			if strings.TrimSpace(checkout) == "" {
 				return fmt.Errorf("name a worktree at the change's base commit with --checkout DIR")
 			}
-			_, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
+			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
 				return err
 			}
@@ -54,7 +54,7 @@ nor removes it. Runs on the same commit add up.`,
 			}
 			// The same tests fight over the same databases and ports as a final
 			// run; a collision here would pass for an old failure (ADR 0013).
-			release, err := holdVerifyLock(cmd, "mulix baseline run", r.State.Change)
+			release, err := holdVerifyLock(cmd, "mulix baseline run", store.Root(), r.State.Change)
 			if err != nil {
 				return err
 			}

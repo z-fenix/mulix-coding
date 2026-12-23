@@ -106,7 +106,7 @@ type Policy struct {
 
 // Preflight is the project's own check that the environment a verification
 // needs is up: databases, ports, buckets, toolchains (ADR 0013). `mulix
-// verify` runs it under the machine lock, before it invalidates the previous
+// verify` runs it under the verification lock, before it invalidates the previous
 // result; a failing preflight is an environment failure, not a test result,
 // and leaves the change's state untouched.
 type Preflight struct {

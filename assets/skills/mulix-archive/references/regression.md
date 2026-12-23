@@ -15,10 +15,10 @@ unless the policy names only a workflow.
 1. Prepare a worktree of the target branch, on no branch, with its dependencies
    installed and nothing uncommitted: `git fetch origin && git worktree add
    --detach DIR origin/main`.
-2. `mulix regression run --checkout DIR`. It waits for the other verifications
-   of this machine, fetches the target branch, and takes a result that covers
-   the merge if one passed meanwhile. Otherwise it moves DIR to the newest commit
-   and runs there. If that commit needs other dependencies, install them and run
+2. `mulix regression run --checkout DIR`. It waits for the project's other
+   verifications on this machine, fetches the target branch, and takes a result
+   that covers the merge if one passed meanwhile. Otherwise it moves DIR to the
+   newest commit and runs there. If that commit needs other dependencies, install them and run
    it again.
 3. `mulix state transition archived`, which copies the result it uses into
    state. Remove your worktree.

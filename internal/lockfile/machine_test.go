@@ -8,9 +8,11 @@ import (
 	"time"
 )
 
+const testKey = "test"
+
 func TestMachineLockQueuesAndNamesTheHolder(t *testing.T) {
 	t.Setenv(MachineDirEnv, t.TempDir())
-	first, err := AcquireMachine(context.Background(), VerifyKey, "change a in /work/a (pid 1)", nil)
+	first, err := AcquireMachine(context.Background(), testKey, "change a in /work/a (pid 1)", nil)
 	if errors.Is(err, ErrUnsupported) {
 		t.Skip("no file locks on this platform")
 	}
@@ -20,7 +22,7 @@ func TestMachineLockQueuesAndNamesTheHolder(t *testing.T) {
 	seen := make(chan string, 4)
 	got := make(chan *MachineLock, 1)
 	go func() {
-		second, err := AcquireMachine(context.Background(), VerifyKey, "change b in /work/b (pid 2)", func(current string) { seen <- current })
+		second, err := AcquireMachine(context.Background(), testKey, "change b in /work/b (pid 2)", func(current string) { seen <- current })
 		if err != nil {
 			t.Error(err)
 		}
@@ -54,7 +56,7 @@ func TestMachineLockQueuesAndNamesTheHolder(t *testing.T) {
 
 func TestMachineLockWaitEndsWithTheContext(t *testing.T) {
 	t.Setenv(MachineDirEnv, t.TempDir())
-	held, err := AcquireMachine(context.Background(), VerifyKey, "holder", nil)
+	held, err := AcquireMachine(context.Background(), testKey, "holder", nil)
 	if errors.Is(err, ErrUnsupported) {
 		t.Skip("no file locks on this platform")
 	}
@@ -64,7 +66,7 @@ func TestMachineLockWaitEndsWithTheContext(t *testing.T) {
 	defer held.Release()
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	if _, err := AcquireMachine(ctx, VerifyKey, "waiter", nil); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := AcquireMachine(ctx, testKey, "waiter", nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a cancelled wait returned %v", err)
 	}
 }
@@ -91,5 +93,36 @@ func TestMachineDirDefaultsToTheUserCache(t *testing.T) {
 	var none *MachineLock
 	if err := none.Release(); err != nil {
 		t.Fatalf("releasing no lock failed: %v", err)
+	}
+}
+
+// One lock per project: another project's key neither waits for it nor takes
+// over its holder note.
+func TestVerifyKeyKeepsProjectsApart(t *testing.T) {
+	t.Setenv(MachineDirEnv, t.TempDir())
+	a, b := VerifyKey("/work/a/.git"), VerifyKey("/work/b/.git")
+	if a == b || a != VerifyKey("/work/a/.git") {
+		t.Fatalf("keys do not identify their project: %q, %q", a, b)
+	}
+	first, err := AcquireMachine(t.Context(), a, "run of a", nil)
+	if errors.Is(err, ErrUnsupported) {
+		t.Skip("no file locks on this platform")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Release()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	second, err := AcquireMachine(ctx, b, "run of b", func(current string) { t.Errorf("b waited for %q", current) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Release()
+	ctx, cancel = context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	var holder string
+	if _, err := AcquireMachine(ctx, a, "second run of a", func(current string) { holder = current }); !errors.Is(err, context.DeadlineExceeded) || holder != "run of a" {
+		t.Fatalf("a second run of a did not wait for the first: %v, holder %q", err, holder)
 	}
 }

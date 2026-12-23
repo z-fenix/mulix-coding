@@ -2,6 +2,7 @@ package lockfile
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -16,9 +17,12 @@ import (
 // directory holds them.
 const MachineDirEnv = "MULIX_LOCK_DIR"
 
-// VerifyKey names the machine-wide lock a full verification holds: one
-// full run per machine at a time, whatever project or worktree it is in.
-const VerifyKey = "verify"
+// VerifyKey names the machine-wide lock a full verification of project holds.
+// project is the directory of the Git repository, which all its worktrees
+// share: one full run per project at a time, whatever worktree it is in.
+func VerifyKey(project string) string {
+	return fmt.Sprintf("verify-%x", sha256.Sum256([]byte(project)))
+}
 
 // MachineDir is the directory of machine-wide locks.
 func MachineDir() (string, error) {

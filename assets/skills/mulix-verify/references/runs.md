@@ -13,9 +13,10 @@ names a suite, that suite's own preflight failed, and a human may let the change
 [owe the suite](owed.md). A final run then lists it as `owed, not run`: untested,
 never passed.
 
-**The final run** waits while another final run on this machine holds the
-verification lock and prints who holds it. Let it wait; don't start a second
-run or kill the holder.
+**The final run** waits while another final run of this project, in any worktree
+on this machine, holds the verification lock and prints who holds it. Let it
+wait; don't start a second run or kill the holder. Other projects' runs don't
+wait for each other, but they share the machine's memory.
 
 **`did not finish`** on a suite is not a test failure: it timed out, was killed
 or printed more results than mulix keeps, before it reported any failed test. A
