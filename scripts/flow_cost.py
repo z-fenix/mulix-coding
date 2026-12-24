@@ -216,20 +216,12 @@ def owner(changes, time, archived):
     return name
 
 
-def collect(logs):
-    """The changes in the logs, by ID."""
-    changes, archived, sessions, seen = defaultdict(Change), {}, {}, set()
-    for log in logs:
-        for time, name, came, to in log.moves:
-            changes[name].moves.add((time, came, to))
-            if came == "archive" and to not in ("build", "tasks", "design", "specify"):
-                archived[name] = time
-        for time, name, blocked in log.verdicts:
-            changes[name].verdicts.add((time, blocked))
-        if not log.agent:
-            sessions[log.session] = log.changes
-    for change in changes.values():
-        change.order()
+def attribution(logs, changes):
+    """The function that names the change, of those given by ID, that a
+    transcript was on at a time."""
+    archived = {name: time for log in logs for time, name, came, to in log.moves
+                if came == "archive" and to not in ("build", "tasks", "design", "specify")}
+    sessions = {log.session: log.changes for log in logs if not log.agent}
 
     def of(log, time):
         if log.agent and log.changes:
@@ -239,6 +231,21 @@ def collect(logs):
             return asked
         named = sessions.get(log.session)
         return owner(named, time, archived) if named else None
+
+    return of
+
+
+def collect(logs):
+    """The changes in the logs, by ID."""
+    changes, seen = defaultdict(Change), set()
+    for log in logs:
+        for time, name, came, to in log.moves:
+            changes[name].moves.add((time, came, to))
+        for time, name, blocked in log.verdicts:
+            changes[name].verdicts.add((time, blocked))
+    for change in changes.values():
+        change.order()
+    of = attribution(logs, changes)
 
     # Which review a reviewer belongs to depends on all of them.
     begun = [min((m.time for m in log.messages.values()), default=0) for log in logs]

@@ -969,7 +969,10 @@ The pinned-tool six-platform native CI workflow ends in **P1 required**.
 
 `scripts/verify_stats.py` counts how verification went in repositories that use
 mulix; see [docs/verification/verify-stats.md](docs/verification/verify-stats.md).
-`scripts/flow_cost.py` shows from this machine's Claude Code logs where the
+`scripts/flow_time.py` shows from this machine's Claude Code logs how long
+changes took from their confirmation to a passed final run, and what they waited
+for: [docs/verification/flow-time.md](docs/verification/flow-time.md).
+`scripts/flow_cost.py` shows from the same logs where the
 output tokens of each change went; see
 [docs/verification/flow-cost.md](docs/verification/flow-cost.md).
 
