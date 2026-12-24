@@ -50,20 +50,20 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 		"An amendment starts over, with both axes",
 		"open **every** mapped test: one that does not assert its AC, or that would still pass without the behaviour", // no recorded RED vouches for one (ADR 0018)
 		"The report holds only this mapping, the result of a constitution gate, the review verdict, each red run's cause and the suites that did not run",
-		"No suite runs before the review",            // no named run (ADR 0017)
-		"suite, in its scope, and every mapped test", // the check the named run made
-		"Open the citation of each finding",          // findings are checked before they block
-		"deferred",                                   // judgement calls are recorded, not blocking
-		"result: blocked",                            // blocked verdict
-		"verify-fail",                                // back to build
-		"Run the Spec sub-agent alone",               // a re-review (ADR 0018)
+		"No suite runs before the review",                   // no named run (ADR 0017)
+		"suite, in its scope, and every mapped test",        // the check the named run made
+		"Open the citation and the grounds of each finding", // findings are checked before they block
+		"deferred",                     // judgement calls are recorded, not blocking
+		"result: blocked",              // blocked verdict
+		"verify-fail",                  // back to build
+		"Run the Spec sub-agent alone", // a re-review (ADR 0018)
 		"every blocking finding of the round before", // Standards ones too
 		"revision",                             // incremental re-review start
 		"references/review-verdict.md",         // disclosed classification rules
 		"only inside the `mulix-review` fence", // other report edits stale the final run
 		"references/runs.md",                   // disclosed run mechanics
 		"only a human may waive",               // baseline waivers (ADR 0015)
-		"Only a human may choose",              // after a second blocked review
+		"Only a human may choose",              // after a third blocked re-review (ADR 0019)
 		"references/waivers.md",                // the record before the question
 		"#evidence-before-claims",              // embedded verification-before-completion rule
 	)
@@ -88,7 +88,7 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 	verdict := readSkillAsset(t, ref)
 	requireSkillText(t, ref, verdict,
 		"**Blocking finding**", "**Deferred**", "behavior beyond the spec", "amendment",
-		"waiver", "spec: AC-", "second blocked review",
+		"waiver", "spec: AC-", "When the third re-review blocks too",
 		"leave `standards` out", "resolved:", "word for word",
 		// A human decides after it, and mulix waits for that (ADR 0015).
 		"mulix review --decide fix --reason", "mulix review --decide waive --reason", "never your own",
@@ -147,6 +147,63 @@ func TestReviewBlocksOnlyOnSpecGapsAndHarmfulBreaches(t *testing.T) {
 	// A rule deferred twice is one a static check should hold.
 	const archive = "skills/mulix-archive/SKILL.md"
 	requireSkillText(t, archive, texts[archive], "propose a static check", "deferred for the second time")
+}
+
+// A finding that some input goes wrong blocks only on grounds, which the
+// reviewers are asked for; security, permissions and money need none (ADR 0019).
+func TestAWrongResultBlocksOnlyOnGrounds(t *testing.T) {
+	texts := mulixSkillTexts(t)
+	const ref = "skills/mulix-verify/references/review-verdict.md"
+	requireSkillText(t, ref, texts[ref],
+		"an existing sample, test data or an example in the spec",
+		"steps that a user or an upstream system can take through a public interface",
+		"Without grounds it is deferred",
+		"security, permissions or money needs none",
+	)
+	const verify, taskReview = "skills/mulix-verify/SKILL.md", "skills/mulix-build/references/task-review.md"
+	requireSkillText(t, verify, texts[verify], "Give both briefs, and a re-review's, the [grounds]", "#grounds")
+	requireSkillText(t, taskReview, texts[taskReview], "review-verdict.md#grounds")
+}
+
+// A product question the spec leaves open and that is easy to undo does not
+// stop the change: the PR lists the ruling first and the merge accepts it (ADR 0019).
+func TestProvisionalRulingsReachTheMerge(t *testing.T) {
+	texts := mulixSkillTexts(t)
+	requireSkillText(t, sharedRules, texts[sharedRules],
+		"`Provisional: <decision>; instead: <the alternative>; to undo: <what it takes>`",
+		"the human's yes to merging accepts them",
+		"finish the work that does not depend on it",
+	)
+	for _, asks := range []string{"changes what the spec states", "migrates or deletes data", "a public interface or a permission boundary", "spends money"} {
+		if !strings.Contains(texts[sharedRules], asks) {
+			t.Errorf("%s does not say that a ruling that %s still waits", sharedRules, asks)
+		}
+	}
+	const build, archive = "skills/mulix-build/SKILL.md", "skills/mulix-archive/SKILL.md"
+	requireSkillText(t, build, texts[build], "`Provisional:`")
+	requireSkillText(t, archive, texts[archive], "**Provisional rulings**, first of all", "every `Provisional:` line", "change what the human overrules before the merge")
+	if body := texts[archive]; strings.Index(body, "**Provisional rulings**") > strings.Index(body, "**Summary:**") {
+		t.Errorf("%s does not put the provisional rulings first", archive)
+	}
+}
+
+// Each ticket of several is reviewed as it lands, which holds nothing up and
+// replaces no review; the target branch comes in before the first review (ADR 0019).
+func TestBuildReviewsEachTicketAndMergesTheTargetFirst(t *testing.T) {
+	texts := mulixSkillTexts(t)
+	const build, ref = "skills/mulix-build/SKILL.md", "skills/mulix-build/references/task-review.md"
+	requireSkillText(t, build, texts[build],
+		"[review the ticket](references/task-review.md)", "in the background", "do not wait for it",
+		"[check your own work](references/task-review.md#one-ticket)",
+		"**Merge the target branch**, before the first review only", "one two-axis review in verify",
+	)
+	requireSkillText(t, ref, texts[ref],
+		"one fresh Spec reviewer", "starts no further agents", "back to the implementer that built it",
+		"before `build-complete`", "It is no gate", "mulix records nothing", "## One ticket",
+	)
+	if body := texts[build]; strings.Index(body, "**Merge the target branch**") > strings.Index(body, "mulix state transition build-complete") {
+		t.Errorf("%s merges the target only after leaving build", build)
+	}
 }
 
 // A failed final run gets its cause in the report, outside the section the

@@ -3,9 +3,8 @@
 `mulix handoff` lists the blocked review: its blocking findings, each led by
 its axis, and the revision it reviewed. Fix every listed finding as one batch;
 verify then re-reviews only the changes since that revision, on the Spec axis,
-and states what became of each finding. From the second
-round on it also gives the human's decision: follow its reason, since a review
-that blocks after this round stops for the human again.
+and states what became of each finding. Once a human decided how the change goes
+on, it also gives their decision: follow its reason.
 
 The report's `mulix-review` fence also lists `deferred` findings. Fix every
 `deferred` breach of a documented standard, the ones that cite a file and rule,

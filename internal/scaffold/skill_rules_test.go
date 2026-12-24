@@ -39,8 +39,9 @@ func TestCrossPhaseRulesAreWrittenOnce(t *testing.T) {
 	for rule, phrase := range map[string]string{
 		"guards run inside transitions":        "runs that event's guards itself",
 		"what the one confirmation covers":     "It covers the change's own Issue writes, commits, worktrees, pushes of its branch and its PR",
-		"what it never covers":                 "No confirmation covers it, a baseline waiver, an owed suite or how a second blocked review goes on",
+		"what it never covers":                 "No confirmation covers it, a baseline waiver, an owed suite or how a review that keeps blocking goes on",
 		"an expired token means preview again": "read the fresh preview before using its token",
+		"what a provisional ruling is":         "that the spec leaves open and that is easy to undo",
 		"drift is never forced":                "drift is never fixed with `--force`",
 		"forcing records recovery only":        "`--force`",
 		"scratch rules":                        "Temporary material goes under",

@@ -39,16 +39,16 @@ merge locally (`mulix integration target local BASE`), open a PR or keep the wor
 ## Write the PR body
 
 **REQUIRED SUB-SKILL:** `pr` for a PR or MR body, in the glossary's terms.
+- **Provisional rulings**, first of all: every `Provisional:` line of the change's
+  commits. Merging accepts them; change what the human overrules before the merge.
 - **Summary:** the smallest view that shows the change.
-- **Acceptance**, for a single-task change: every AC in the spec's words, its
-  final result and the tests that prove it.
+- **Acceptance** (single task): every AC verbatim, its final result and its tests.
 - **Evidence:** from `report_path`, the final run, each suite's scope, each
   waived failure's full line and each `Not run before the merge` line of
   `integration prepare`; the review's `deferred` findings, and every `Ruling:`
   line of the change's commits. No more.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
-- **Closes:** the `Closes #N` lines of `integration prepare`, or the Issue a
-  single-task change came from.
+- **Closes:** `integration prepare`'s `Closes #N` lines, or a single task's Issue.
 
 ## Merge and close in one go
 

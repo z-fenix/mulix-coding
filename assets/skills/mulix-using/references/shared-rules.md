@@ -41,8 +41,7 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
 ## What waits for the human
 
 - **Ask only what needs a human:** product behavior, scope and acceptance,
-  and anything hard to undo (a data migration, a public interface or
-  permission boundary, deleting what others rely on). Everything else whose
+  and anything hard to undo. Everything else whose
   answer follows from the code, the ADRs, the constitution or an existing
   convention, take your recommendation without asking and record it as a
   ruling: under the spec's Assumptions until the spec is confirmed, then as a
@@ -50,13 +49,23 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
   carries it. The delivery confirmation and the PR's Evidence show the rulings
   for the human to overrule; a question whose answer would be your
   recommendation wastes a stop.
+- **A provisional ruling** answers a product question that comes up after the
+  confirmation, that the spec leaves open and that is easy to undo. Go on with
+  your recommendation, and give it one
+  `Provisional: <decision>; instead: <the alternative>; to undo: <what it takes>`
+  line in the message of the commit that carries it. The PR lists these lines
+  first, and the human's yes to merging accepts them. Ask instead when the answer
+  changes what the spec states, migrates or deletes data, moves a public
+  interface or a permission boundary, or spends money. While you wait for an
+  answer, finish the work that does not depend on it.
 - **The delivery confirmation** is one question about the exact spec and, with
   several tasks, their cards. An explicit yes is recorded with `mulix approve`;
   silence is not a yes. It covers the change's own Issue writes, commits,
   worktrees, pushes of its branch and its PR: do those without asking again.
   Changing a confirmed text ends it.
 - **Merging** is the human's second and last fixed stop. No confirmation covers
-  it, a baseline waiver, an owed suite or how a second blocked review goes on.
+  it, a baseline waiver, an owed suite or how a review that keeps blocking goes
+  on.
 - A test seam that neither the spec's Testing Decisions nor a confirmed
   task card names needs the human's confirmation before a test relies on
   it. A change to acceptance goes back to specify.
