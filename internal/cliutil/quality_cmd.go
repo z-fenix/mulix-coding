@@ -254,6 +254,11 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 	if reused := quality.ReusedSuites(record); len(reused) > 0 {
 		fmt.Printf("note: reused %d suite(s) from run %s on the same inputs (%s); mulix verify --fresh runs them again\n", len(reused), opts.Previous.ID, strings.Join(reused, ", "))
 	}
+	if record.Success {
+		for _, suite := range quality.UnstableSuites(record) {
+			fmt.Printf("note: unstable %s\n", suite)
+		}
+	}
 	for _, o := range record.OwedSuites() {
 		fmt.Printf("note: suite %s did not run, so not every suite passed; the change owes it: %s. %s\n", o.Suite, o.Reason, owedPayoff(policy, o.Suite))
 	}

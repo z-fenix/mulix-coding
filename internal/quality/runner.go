@@ -58,6 +58,12 @@ type SuiteResult struct {
 	// WaiversChanged qualifies FailedBefore: other tests were waived in that
 	// run, which alone can turn a gate that depends on them green (ADR 0015).
 	WaiversChanged bool `yaml:"waivers_changed,omitempty" json:"waivers_changed,omitempty"`
+	// FirstAttempt is the failure of the suite's first attempt in this very
+	// run, when the result is that of the second (ADR 0019): the suite passed,
+	// but it is unstable. Rerun says, of a failure that stands, why there was
+	// no second attempt or how it went.
+	FirstAttempt *FirstAttempt `yaml:"first_attempt,omitempty" json:"first_attempt,omitempty"`
+	Rerun        string        `yaml:"rerun,omitempty" json:"rerun,omitempty"`
 	// StoppedEarly marks a Go package that panicked or exited before it ran
 	// every test, so failures may be missing from Tests.
 	StoppedEarly bool `yaml:"stopped_early,omitempty" json:"stopped_early,omitempty"`
@@ -626,6 +632,102 @@ func newRunID() (string, error) {
 	return hex.EncodeToString(id[:]), nil
 }
 
+// suiteRuns takes the suites of one final run.
+type suiteRuns struct {
+	p       Project
+	c       Contract
+	scratch string
+	record  *RunRecord
+	// previous is the run whose results on the same inputs may count here,
+	// or nil.
+	previous *RunRecord
+	// changed are the files the change touched, when a suite selects by
+	// impact; files are what decides on a second attempt.
+	changed []string
+	files   changeFiles
+}
+
+// before is the suite's result in the previous run, when it is one of the same
+// definition.
+func (r suiteRuns) before(s Suite) (SuiteResult, bool) {
+	if r.previous == nil || s.Format == KarateFormat {
+		return SuiteResult{}, false
+	}
+	i := slices.IndexFunc(r.previous.Suites, func(b SuiteResult) bool { return b.ID == s.ID })
+	if i < 0 || r.previous.Suites[i].Definition != suiteDigest(s) || r.previous.Suites[i].Owed != nil {
+		return SuiteResult{}, false
+	}
+	return r.previous.Suites[i], true
+}
+
+// touched lists the files of the suite's impact paths that the change touched.
+func (r suiteRuns) touched(s Suite) []string {
+	if s.Impact == nil {
+		return nil
+	}
+	return s.Impact.touched(r.changed)
+}
+
+// withoutRunning is the result of a suite that the previous run passed, or
+// that the change owes; any other suite has to run.
+func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
+	before, known := r.before(s)
+	// A selection is reused only if it still covers the change and the
+	// tests named since: the mapping and the base can move on their own.
+	covered := s.Impact == nil || before.ranAll(r.c.includedTests(s.ID)) && (before.Scope != ScopeNone || len(r.touched(s)) == 0)
+	// Only what the previous run executed is reused, except that a run
+	// which merely did not finish hands on what it had reused itself.
+	if known && before.passedWith(r.record.Waivers) && (before.ReusedFrom == "" || r.previous.Incomplete) && covered {
+		if before.ReusedFrom == "" {
+			before.ReusedFrom, before.ReusedStarted = r.previous.ID, r.previous.Started
+		}
+		return before, true
+	}
+	if owed := r.c.owes(s.ID); owed != nil {
+		return owedResult(s, *owed), true
+	}
+	return SuiteResult{}, false
+}
+
+// attempt runs the suite; id names its output.
+func (r suiteRuns) attempt(ctx context.Context, s Suite, id string) SuiteResult {
+	result := executeSuite(ctx, r.p, r.c, s, finalStage, r.scratch, id, r.record.Snapshot)
+	result.Definition = suiteDigest(s)
+	if touched := r.touched(s); result.Error == "" && result.Scope == ScopeNone && len(touched) != 0 {
+		result.Error = fmt.Sprintf("suite %s reports that it is not applicable, but the change touches its impact paths: %s", s.ID, listFiles(touched))
+	}
+	return result
+}
+
+// settle is what the suite's result in the run is, given its first attempt: a
+// failure gets a second one unless it may be the change's own, and keeps the
+// first result unless the second makes up for it (ADR 0019).
+func (r suiteRuns) settle(ctx context.Context, s Suite, result SuiteResult) SuiteResult {
+	waivers := r.record.Waivers
+	if result.Incomplete == "" && !result.passedWith(waivers) {
+		if why := r.files.standing(r.c, s, result); why != "" {
+			result.Rerun = "none: " + why
+		} else if err := ctx.Err(); err != nil {
+			result.Rerun = "none: the run was stopped: " + err.Error()
+		} else {
+			failed := result.unwaived(waivers)
+			second := r.attempt(ctx, s, r.record.ID+".rerun")
+			if result.Rerun = second.failedAgain(failed, waivers); result.Rerun == "" {
+				second.FirstAttempt = &FirstAttempt{Failed: failed, Seconds: result.Seconds, StdoutDigest: result.StdoutDigest, StderrDigest: result.StderrDigest}
+				result = second
+			}
+		}
+	}
+	if before, known := r.before(s); known && (result.Incomplete != "" || result.passedWith(waivers)) {
+		if before.Incomplete != "" {
+			result.FailedBefore, result.WaiversChanged = before.FailedBefore, before.WaiversChanged
+		} else if !before.passedWith(waivers) {
+			result.FailedBefore, result.WaiversChanged = r.previous.ID, !coversWaived(r.previous.Waivers, waivers)
+		}
+	}
+	return result
+}
+
 // Run runs every suite of the policy and judges the acceptance mapping by the
 // results: the final run of a change.
 func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOptions) (record RunRecord, err error) {
@@ -654,17 +756,16 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	record.Waivers = slices.Clone(c.waivers)
 	// What the change touched since it left the target branch is read before
 	// any suite runs; the snapshot comparison below covers the rest of the run.
-	var changed []string
+	run := suiteRuns{p: p, c: c, scratch: scratch, record: &record}
 	if record.Base, err = ChangeBase(ctx, p.Root, policy); err != nil {
 		return record, err
 	}
 	if record.Base != "" {
-		if changed, err = changedFiles(ctx, p, record.Base); err != nil {
+		if run.changed, err = changedFiles(ctx, p, record.Base); err != nil {
 			return record, err
 		}
 	}
-	var previous map[string]SuiteResult
-	waiversChanged := false
+	run.files = readChangeFiles(ctx, p, policy)
 	// Only a retry reuses: after a previous run that did not pass, or that
 	// passed on a waiver replaced since. A rerun after any other green one
 	// runs everything again, and so does one whose suites were told to leave
@@ -672,49 +773,12 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	if prev := opts.Previous; prev != nil &&
 		(!prev.Success || prev.checkWaivers(record.Waivers) != nil) && coversWaived(record.Waivers, prev.Waivers) &&
 		!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(p, prev.Snapshot, record.Snapshot) {
-		previous = map[string]SuiteResult{}
-		waiversChanged = !coversWaived(prev.Waivers, record.Waivers)
-		for _, s := range prev.Suites {
-			previous[s.ID] = s
-		}
+		run.previous = prev
 	}
 	for _, suite := range policy.Suites {
-		definition := suiteDigest(suite)
-		before, known := previous[suite.ID]
-		known = known && before.Definition == definition && suite.Format != KarateFormat && before.Owed == nil
-		var touched []string
-		if suite.Impact != nil {
-			touched = suite.Impact.touched(changed)
-		}
-		// A selection is reused only if it still covers the change and the
-		// tests named since: the mapping and the base can move on their own.
-		covered := suite.Impact == nil || before.ranAll(c.includedTests(suite.ID)) && (before.Scope != ScopeNone || len(touched) == 0)
-		// Only what the previous run executed is reused, except that a run
-		// which merely did not finish hands on what it had reused itself.
-		if known && before.passedWith(record.Waivers) && (before.ReusedFrom == "" || opts.Previous.Incomplete) && covered {
-			reused := before
-			if reused.ReusedFrom == "" {
-				reused.ReusedFrom, reused.ReusedStarted = opts.Previous.ID, opts.Previous.Started
-			}
-			reused.FailedBefore, reused.WaiversChanged = "", false
-			record.Suites = append(record.Suites, reused)
-			continue
-		}
-		if owed := c.owes(suite.ID); owed != nil {
-			record.Suites = append(record.Suites, owedResult(suite, *owed))
-			continue
-		}
-		result := executeSuite(ctx, p, c, suite, finalStage, scratch, record.ID, record.Snapshot)
-		result.Definition = definition
-		if result.Error == "" && result.Scope == ScopeNone && len(touched) != 0 {
-			result.Error = fmt.Sprintf("suite %s reports that it is not applicable, but the change touches its impact paths: %s", suite.ID, listFiles(touched))
-		}
-		if known && (result.Incomplete != "" || result.passedWith(record.Waivers)) {
-			if before.Incomplete != "" {
-				result.FailedBefore, result.WaiversChanged = before.FailedBefore, before.WaiversChanged
-			} else if !before.passedWith(record.Waivers) {
-				result.FailedBefore, result.WaiversChanged = opts.Previous.ID, waiversChanged
-			}
+		result, ready := run.withoutRunning(suite)
+		if !ready {
+			result = run.settle(ctx, suite, run.attempt(ctx, suite, record.ID))
 		}
 		record.Suites = append(record.Suites, result)
 		if err = ctx.Err(); err != nil {

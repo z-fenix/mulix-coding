@@ -701,8 +701,16 @@ which all worktrees of the repository share, so a project has only one final run
 on a machine at a time; a second one waits and names the holder. Other projects
 don't wait, but share the machine's memory. A retry on unchanged inputs after a
 final run that did not pass reuses the suites it executed and passed, reruns the
-rest, and marks a suite that failed before and passes now as unstable; `--fresh` reruns everything. The
-report keeps these runs in its `## Quality runs` section: the latest in full,
+rest; `--fresh` reruns everything.
+
+A suite that fails runs once more in the same run
+([ADR 0019](docs/adr/0019-stop-less-review-earlier.md)), unless a failing test
+proves a criterion, is in a file the change touched, or has a name that does not
+tell its file. A suite that failed and then passed on the same content, in this
+run or a retry, passes as unstable: the report, `mulix verify` and `mulix
+integration prepare` name it for whoever merges.
+
+The report keeps these runs in its `## Quality runs` section: the latest in full,
 with the time each suite took (a reused suite keeps its original time), and each
 earlier run on one line.
 
