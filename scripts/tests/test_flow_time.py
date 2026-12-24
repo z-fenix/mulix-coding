@@ -1,6 +1,8 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -178,6 +180,20 @@ class FlowTimeTest(unittest.TestCase):
         self.assertNotIn(open_, out)
         self.assertIn("several tasks: 0 change(s)", self.run_main("--since", "2026-12-23"))
         self.assertIn("several tasks: 0 change(s)", self.run_main("--until", "2026-12-20"))
+
+    def test_it_leaves_nothing_beside_itself(self):
+        """Python would keep a compiled copy of flow_cost.py there."""
+        self.session().ask(0).move(0, "specify", "build").move(90, "verify", "archive")
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        for name in ("flow_time.py", "flow_cost.py"):
+            shutil.copy(SCRIPT.with_name(name), scripts)
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+        done = subprocess.run([sys.executable, str(scripts / "flow_time.py"), "--logs", str(self.logs), str(self.repo)],
+                              env=env, capture_output=True, encoding="utf-8", timeout=120)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn(NAME, done.stdout)
+        self.assertEqual(sorted(p.name for p in scripts.rglob("*")), ["flow_cost.py", "flow_time.py"])
 
     def test_no_session(self):
         self.logs.mkdir()
