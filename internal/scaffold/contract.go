@@ -63,7 +63,12 @@ import (
 // for every change, with no classes (ADR 0018). The installed skills call mulix
 // task done and the single-task event, which a contract-10 binary lacks. It
 // also rejects the new state.
-const CLIContract = 11
+//
+// 12: the first two re-reviews that block return to build without a human
+// (ADR 0019), as the installed skills say. A contract-11 binary stops at the
+// first of them and refuses to go on, and lacks tracker close --task, with which
+// they close a finished task's Issue.
+const CLIContract = 12
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.

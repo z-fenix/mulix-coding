@@ -127,8 +127,8 @@ func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (arc
 			return archivePlan{}, fmt.Errorf("%s has no current snapshot", tracker.SlotName(slot))
 		}
 		issue := verified[i].issue
-		// The merged request closed what it names; only the spec still gets
-		// its summary then.
+		// A task's Issue closed when the task was finished or the request
+		// merged; the spec's gets its summary and closes here.
 		step := archiveStep{Slot: slot, Issue: issue, Close: !issue.Closed}
 		event := "landed"
 		if slot == 0 {

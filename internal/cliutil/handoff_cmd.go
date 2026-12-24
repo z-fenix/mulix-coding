@@ -27,9 +27,9 @@ type handoffBlockedReview struct {
 	// comparison.
 	Status string `json:"status"`
 	Note   string `json:"note,omitempty"`
-	// Round counts the reviews in a row that blocked the change. From the
-	// second on a human decides how it goes on; AwaitsDecision holds until
-	// Decision records it (ADR 0015).
+	// Round counts the reviews in a row that blocked the change. Once the
+	// third re-review blocks, a human decides how it goes on (ADR 0019);
+	// AwaitsDecision holds until Decision records it.
 	Round          int                     `json:"round"`
 	AwaitsDecision bool                    `json:"awaits_decision,omitempty"`
 	Decision       *quality.ReviewDecision `json:"decision,omitempty"`
@@ -147,7 +147,7 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 			v.Next = fmt.Sprintf("Start Task %d. Once its work is committed, record it with mulix task done %d.", v.NextTask, v.NextTask)
 			return v
 		}
-		v.Next = "Every task is finished. Advance with mulix state transition build-complete; it runs the guard itself."
+		v.Next = "Every task is finished. Settle the findings of their reviews, update the documents and, before the first review, merge the target branch, as mulix-build says. Then advance with mulix state transition build-complete; it runs the guard itself."
 		fix := "test-first, commit it, then run mulix state transition build-complete"
 		if b := v.ReviewBlocked; b != nil && b.Status == "unfixed" && !b.record.Waived() {
 			v.Next = fmt.Sprintf("Fix the %s from the blocked review in one batch, %s.", blockingCount(b), fix)
@@ -279,7 +279,7 @@ func nextAfterReview(ctx context.Context, v *handoffView, root string, s flow.St
 		return
 	}
 	if b.record.Waived() {
-		v.Next = nextOnDecision(b.record)
+		v.Next = nextOnDecision(b.record, s.Phase)
 		return
 	}
 	if b.Status == "unfixed" {

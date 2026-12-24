@@ -78,11 +78,11 @@ The tickets are not a list of steps. They are a **task graph** with blocking rel
    - builds the ticket in that worktree only. It runs no `mulix` command, writes nothing under `.mulix/` and dispatches no subagents: the change's state is in its own checkout alone. A Karate ticket's scenarios are the exception: they go to `tests/features/task-N/` of the change in its own checkout, and you brief the output directory;
    - merges the integration branch tip into its own branch before reporting done, with its commit IDs and rulings, or what blocks it
 
-5. Once an **implementer subagent** completes, merge its branch to the integration branch in the change's own checkout, one ticket at a time. Run the ticket's tests and those of the code it touches with the project's own test commands, then record it with `mulix task done N`: N is the ticket's stable ID, not its position, and every `mulix` command runs in the change's own checkout, where the hook's context is. A conflict or a failing test, other than one the card of a wide refactor's batch announces, stops that ticket: undo its merge (`git merge --abort`, or `git reset --keep` to the tip before it) and send the finding back to the implementer.
+5. Once an **implementer subagent** completes, merge its branch to the integration branch in the change's own checkout, one ticket at a time. Run the ticket's tests and those of the code it touches with the project's own test commands, then record it with `mulix task done N`: N is the ticket's stable ID, not its position, and every `mulix` command runs in the change's own checkout, where the hook's context is. A conflict or a failing test, other than one the card of a wide refactor's batch announces, stops that ticket: undo its merge (`git merge --abort`, or `git reset --keep` to the tip before it) and send the finding back to the implementer. Then [review the ticket](references/task-review.md) in the background; do not wait for it.
 
 6. If this changes the **frontier** of available tickets, kick off more **implementer subagents** to work on the new tickets. This allows for maximum concurrency.
 
-7. Clean up all **implementer subagent** worktrees and their branches.
+7. Once the findings of every task review are settled, clean up all **implementer subagent** worktrees and their branches.
 @@ end
 
 @@ upstream
@@ -109,12 +109,13 @@ Call the Skill tool with "tdd" at pre-agreed seams: those that the spec's Testin
 
 Run typechecking regularly and single test files regularly. The full suites run once, in verify.
 
-Once done, commit your work to the current branch. The message carries one `Ruling: <decision>; if wrong: <cost>` line per decision you made on the human's behalf.
+Once done, commit your work to the current branch. The message carries one `Ruling: <decision>; if wrong: <cost>` line per decision you made on the human's behalf, and one `Provisional:` line per [provisional ruling](../mulix-using/references/shared-rules.md#what-waits-for-the-human).
 
-In this session, record the ticket too: `mulix task done N` takes HEAD as the commit that finished it, `--commit REV` another one, such as the commit that delivered the behavior before this change was registered.
+In this session, record the ticket too: `mulix task done N` takes HEAD as the commit that finished it, `--commit REV` another one, such as the commit that delivered the behavior before this change was registered. Then [check your own work](references/task-review.md#one-ticket).
 
 ## Leave
 
 1. **Update the documents.** Search the README, `docs/`, ADRs, glossary and help text for every command, field, default and term this change altered. Fix each document it made wrong or incomplete and commit it; with none to fix, say why in your report.
-2. Report every ruling in the change's commits to the human, then run `mulix state transition build-complete`. The whole change gets one two-axis review in verify.
+2. **Merge the target branch**, before the first review only: fetch the quality policy's `base`, or else the default branch, merge it into the change's branch, resolve what conflicts and run the tests of the code that came together. The review then covers the result. Later, merge it only when the PR conflicts.
+3. Report every ruling in the change's commits to the human, then run `mulix state transition build-complete`. The whole change gets one two-axis review in verify.
 @@ end

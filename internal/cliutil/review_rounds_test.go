@@ -105,10 +105,10 @@ func (r *reviewRounds) handoff() (v struct {
 	return v
 }
 
-// The first blocked review returns to build on its own. From the second on
-// mulix stops until a human decided, and each fix decision covers one round
-// (AC-019, AC-020, AC-022, AC-023).
-func TestReviewStopsForAHumanFromTheSecondRound(t *testing.T) {
+// The first review and two re-reviews return to build on their own when they
+// block (ADR 0019). From the third re-review on mulix stops until a human
+// decided, and each fix decision covers one round (ADR 0015).
+func TestReviewStopsForAHumanAtTheThirdReReview(t *testing.T) {
 	r := newReviewRounds(t)
 	first := blockedWith("AC-001: Value ignores the requested input")
 	if out := r.review(first); !strings.Contains(out, "round 1; no tests were run. Return to build") {
@@ -120,12 +120,29 @@ func TestReviewStopsForAHumanFromTheSecondRound(t *testing.T) {
 		t.Fatalf("the same review counted twice: %s", out)
 	}
 
+	earlier := "AC-001: Value ignores the requested input"
+	for round := 2; round <= 3; round++ {
+		r.fix()
+		finding := fmt.Sprintf("AC-001: Value ignores input %d", round)
+		if out := r.review(blockedWith(finding, earlier)); !strings.Contains(out, fmt.Sprintf("round %d; no tests were run. Return to build", round)) || strings.Contains(out, "Stop: ") {
+			t.Fatalf("round %d: %s", round, out)
+		}
+		if v := r.handoff(); v.ReviewBlocked.Round != round || v.ReviewBlocked.AwaitsDecision || !strings.Contains(v.Next, "verify-fail") {
+			t.Fatalf("handoff in round %d: %+v", round, v)
+		}
+		if show := qualityCommand(t, "state", "show"); !strings.Contains(show, fmt.Sprintf("  round:       %d\n  next:        Return to build with mulix state transition verify-fail.\n", round)) {
+			t.Fatalf("state show in round %d:\n%s", round, show)
+		}
+		earlier = finding
+	}
+
 	r.fix()
-	second := blockedWith("AC-001: Value still ignores the requested input", "AC-001: Value ignores the requested input")
+	const still = "AC-001: Value still ignores the requested input"
+	second := blockedWith(still, earlier)
 	out := r.review(second)
-	for _, want := range append([]string{"round 2;", "Stop: "}, decisionChoices...) {
+	for _, want := range append([]string{"round 4;", "Stop: "}, decisionChoices...) {
 		if !strings.Contains(out, want) {
-			t.Fatalf("the second round lacks %q:\n%s", want, out)
+			t.Fatalf("the third re-review lacks %q:\n%s", want, out)
 		}
 	}
 	r.review(second)
@@ -135,28 +152,31 @@ func TestReviewStopsForAHumanFromTheSecondRound(t *testing.T) {
 	r.refused(append([]string{"cannot record the approval"}, decisionChoices...), "review")
 	r.refused([]string{"the report must still hold it"}, "review", "--decide", "fix", "--reason", "go on")
 	r.write(second)
-	if v := r.handoff(); v.ReviewBlocked.Round != 2 || !v.ReviewBlocked.AwaitsDecision || !strings.HasPrefix(v.Next, "Stop: ") || !strings.Contains(v.Next, "--decide waive") {
+	if v := r.handoff(); v.ReviewBlocked.Round != 4 || !v.ReviewBlocked.AwaitsDecision || !strings.HasPrefix(v.Next, "Stop: ") || !strings.Contains(v.Next, "--decide waive") {
 		t.Fatalf("handoff does not stop: %+v", v)
 	}
-	if show := qualityCommand(t, "state", "show"); !strings.Contains(show, "  round:       2 (awaits the human's decision)\n") {
-		t.Fatalf("state show does not name the round:\n%s", show)
+	show := qualityCommand(t, "state", "show")
+	for _, want := range append([]string{"  round:       4 (awaits the human's decision)\n"}, decisionChoices...) {
+		if !strings.Contains(show, want) {
+			t.Fatalf("state show lacks %q:\n%s", want, show)
+		}
 	}
 	for _, args := range [][]string{{"--decide", ""}, {"--reason", "go on"}, {"--decide", "amend", "--reason", "go on"}, {"--decide", "fix"}} {
 		r.refused([]string{"--decide"}, append([]string{"review"}, args...)...)
 	}
 
 	// One more round, on the human's word.
-	if out := qualityCommand(t, "review", "--decide", "fix", "--reason", "the input is one line away"); !strings.Contains(out, `round 2 of the review of quality: fix, because "the input is one line away"`) || !strings.Contains(out, "verify-fail") {
+	if out := qualityCommand(t, "review", "--decide", "fix", "--reason", "the input is one line away"); !strings.Contains(out, `round 4 of the review of quality: fix, because "the input is one line away"`) || !strings.Contains(out, "verify-fail") {
 		t.Fatalf("decision: %s", out)
 	}
 	r.review(second)
 	if v := r.handoff(); v.ReviewBlocked.AwaitsDecision || v.ReviewBlocked.Decision.Choice != quality.DecideFix || v.ReviewBlocked.Decision.Reason != "the input is one line away" || !strings.Contains(v.Next, "verify-fail") {
 		t.Fatalf("handoff after the decision: %+v", v)
 	}
-	if show := qualityCommand(t, "state", "show"); !strings.Contains(show, "  round:       2\n  decision:    fix, because \"the input is one line away\"\n") {
+	if show := qualityCommand(t, "state", "show"); !strings.Contains(show, "  round:       4\n  decision:    fix, because \"the input is one line away\"\n") {
 		t.Fatalf("state show does not name the decision:\n%s", show)
 	}
-	if text := qualityCommand(t, "handoff"); !strings.Contains(text, "  round: 2\n  decision: fix, because \"the input is one line away\"\n") {
+	if text := qualityCommand(t, "handoff"); !strings.Contains(text, "  round: 4\n  decision: fix, because \"the input is one line away\"\n") {
 		t.Fatalf("handoff does not name the decision:\n%s", text)
 	}
 	r.write(twoAxisVerdict("approved", bothAxesApproved, "blocking: []\n"))
@@ -164,8 +184,8 @@ func TestReviewStopsForAHumanFromTheSecondRound(t *testing.T) {
 	r.write(second)
 
 	r.fix()
-	if out := r.review(blockedWith("AC-001: Value ignores zero", "AC-001: Value still ignores the requested input")); !strings.Contains(out, "round 3;") || !strings.Contains(out, "Stop: ") {
-		t.Fatalf("third round: %s", out)
+	if out := r.review(blockedWith("AC-001: Value ignores zero", still)); !strings.Contains(out, "round 5;") || !strings.Contains(out, "Stop: ") {
+		t.Fatalf("the round after the decision: %s", out)
 	}
 	r.refused(decisionChoices, "state", "transition", "verify-fail")
 	qualityCommand(t, "review", "--decide", "fix", "--reason", "last try")
@@ -198,8 +218,8 @@ func TestReReviewStatesWhatBecameOfEveryFinding(t *testing.T) {
 	}
 }
 
-// Waived findings must reach deferred with the human's reason before the
-// approval counts (AC-021).
+// A human may decide before mulix stops for them. Waived findings must reach
+// deferred with the human's reason before the approval counts (ADR 0015).
 func TestWaivedReviewFindingsMoveToDeferred(t *testing.T) {
 	r := newReviewRounds(t)
 	r.review(blockedWith("AC-001: Value ignores the requested input"))
@@ -228,8 +248,38 @@ func TestWaivedReviewFindingsMoveToDeferred(t *testing.T) {
 	}
 }
 
+// The rounds that return to build on their own do not end the human's chance to
+// decide: they may waive the findings while the fix is under way (ADR 0019).
+func TestAHumanMayWaiveWhileTheFixIsUnderWay(t *testing.T) {
+	r := newReviewRounds(t)
+	r.review(blockedWith("AC-001: Value ignores the requested input"))
+	qualityCommand(t, "state", "transition", "verify-fail")
+	r.refused([]string{"only a review that blocks again"}, "review", "--decide", "waive", "--reason", "too early")
+	qualityCLIFile(t, r.root, "value.go", "package fixture\nfunc Value() int {return 2}\n// first fix\n")
+	finishTask(t, r.root, 1)
+	qualityCommand(t, "state", "transition", "build-complete")
+	r.review(blockedWith("AC-001: Value ignores zero", "AC-001: Value ignores the requested input"))
+	qualityCommand(t, "state", "transition", "verify-fail")
+
+	if out := qualityCommand(t, "review", "--decide", "fix", "--reason", "worth a round"); strings.Contains(out, "verify-fail") || !strings.Contains(out, "Go on with the fix") {
+		t.Fatalf("a fix decision in build: %s", out)
+	}
+	const reason = "no caller passes zero"
+	if out := qualityCommand(t, "review", "--decide", "waive", "--reason", reason); !strings.Contains(out, "mulix state transition build-complete") || !strings.Contains(out, "from blocking to deferred") {
+		t.Fatalf("a waiver in build: %s", out)
+	}
+	r.refused([]string{"in verify or archive"}, "review")
+	qualityCommand(t, "state", "transition", "build-complete")
+	r.write(twoAxisVerdict("approved", bothAxesApproved, "blocking: []\n"))
+	r.refused([]string{"- AC-001: Value ignores zero"}, "review")
+	r.review(twoAxisVerdict("approved", bothAxesApproved, "blocking: []\ndeferred:\n  - axis: spec\n    finding: 'AC-001: Value ignores zero'\n    waiver: '"+reason+"'\n"))
+	if s := r.load(); s.ReviewBlocked != nil || s.ReviewApproval == nil {
+		t.Fatalf("the waived review was not approved: %+v", s.ReviewBlocked)
+	}
+}
+
 // A red final run is no way past the stop; an amendment is one, and starts the count over (AC-019, AC-022).
-func TestSecondBlockStopsARedRunUntilAnAmendment(t *testing.T) {
+func TestRepeatedBlockStopsARedRunUntilAnAmendment(t *testing.T) {
 	root, s, _, _ := waiverInVerify(t)
 	load := func() flow.State {
 		t.Helper()
@@ -248,11 +298,13 @@ func TestSecondBlockStopsARedRunUntilAnAmendment(t *testing.T) {
 	if got := load(); got.VerifyResult != flow.VerifyFail {
 		t.Fatalf("the final run is not red: %s", got.VerifyResult)
 	}
-	qualityCommand(t, "guard", "verify-fail")
-	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("other content\n"), 0600); err != nil {
-		t.Fatal(err)
+	for round := 2; round <= 4; round++ {
+		qualityCommand(t, "guard", "verify-fail")
+		if err := os.WriteFile(filepath.Join(root, "notes.txt"), fmt.Appendf(nil, "other content %d\n", round), 0600); err != nil {
+			t.Fatal(err)
+		}
+		recordFixtureReview(t)
 	}
-	recordFixtureReview(t)
 	rejectDeliveryCommand(t, "blocked-review-decided", "state", "transition", "verify-fail")
 
 	confirmAmendment(t, "tasks", "--reason", "the criterion was wrong")

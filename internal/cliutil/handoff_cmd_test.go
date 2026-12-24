@@ -156,7 +156,7 @@ func TestHandoffNextActionNamesTheTransitionNotGuard(t *testing.T) {
 		setupQualityCLI(t, root, "quality")
 		buildValue(t, root)
 		next := readHandoffBlocked(t).Next
-		if !strings.Contains(next, "mulix state transition build-complete") || strings.Contains(next, "normal build-complete guard") {
+		if !strings.Contains(next, "mulix state transition build-complete") || !strings.Contains(next, "Settle the findings") || !strings.Contains(next, "target branch") || strings.Contains(next, "normal build-complete guard") {
 			t.Fatalf("build handoff does not name the build-complete transition: %s", next)
 		}
 	})

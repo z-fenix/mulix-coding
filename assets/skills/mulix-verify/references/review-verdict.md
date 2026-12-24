@@ -24,9 +24,23 @@ behavior beyond the spec.
     edit voids the approval. Build fixes it only along with a blocked review.
   - A judgement call: a code smell from the review's baseline, or a style
     preference no documented rule requires.
-- **Behavior beyond the spec**: stop and ask the human. Removing it makes it
-  a blocking finding; keeping it is an amendment, not a
-  review outcome.
+- **Behavior beyond the spec**: when a `Provisional:` line of the change's
+  commits covers it, the human decides on it at the merge. Otherwise stop and
+  ask them. Removing it makes it a blocking finding; keeping it is an amendment,
+  not a review outcome.
+
+## Grounds
+
+A reviewer can always construct one more input that goes wrong. A finding that
+some input or order of events gives a wrong result blocks only when it names one
+of these grounds:
+
+- an existing sample, test data or an example in the spec that shows it;
+- steps that a user or an upstream system can take through a public interface to
+  get there.
+
+Without grounds it is deferred; say that the input was constructed. A finding
+about security, permissions or money needs none.
 
 ## Record
 
@@ -77,20 +91,24 @@ A finding that still holds goes under `blocking` again, word for word; one the
 human waived, under `deferred` with its `waiver`. `mulix review` refuses the
 verdict while an earlier finding is in none of the three.
 
-## Waivers and the second round
+## Waivers and repeated blocks
 
 Only the human waives. A waived blocking finding moves to `deferred` with a
 `waiver:` line that gives the human's reason.
 
-A re-review that still finds blocking findings is a **second blocked review**.
-Record it with `mulix review`, which counts the rounds. mulix then refuses
-`verify-fail`, also after a red final run or as a recovery, and any approval,
-until a human decided. Report the findings, ask, and record the human's answer,
-never your own:
+Record every blocked re-review with `mulix review`, which counts the rounds. The
+first two go back to build like the first review, without a question. When the
+fix would change the spec, its acceptance or its scope, don't use up the rounds:
+that is an amendment now.
+
+When the third re-review blocks too, mulix refuses `verify-fail`, also after a red
+final run or as a recovery, and any approval, until a human decided. Report the
+findings, ask, and record the human's answer, never your own. They may also
+decide earlier, from the first re-review on, while you fix in build too:
 
 - **Another fix round:** `mulix review --decide fix --reason "<their reason>"`,
-  then `verify-fail`. It covers one round: a re-review that blocks after it
-  stops again. When the human accepts some findings and wants the others fixed,
+  then `verify-fail`. It covers one round: past the third re-review, one that
+  blocks after it stops again. When the human accepts some findings and wants the others fixed,
   choose this, and move the accepted ones to `deferred` in the next review.
 - **A waiver:** `mulix review --decide waive --reason "<their reason>"`. Then
   move every blocking finding, word for word, to `deferred`, each with a

@@ -103,6 +103,11 @@ func newStateShowCmd() *cobra.Command {
 			if b.Decision != nil {
 				fmt.Printf("  decision:    %s\n", describeDecision(*b.Decision))
 			}
+			if err := b.CheckDecided(); err != nil {
+				fmt.Printf("  next:        %v\n", err)
+			} else if b.Waived() || s.Phase != flow.PhaseBuild && readBlockedReview(store.Root(), s).Status == "unfixed" {
+				fmt.Printf("  next:        %s\n", nextOnDecision(b, s.Phase))
+			}
 		}
 		if a := s.LatestAmendment(); a != nil {
 			fmt.Printf("amendments:    %d (latest %s -> %s; reason: %q)\n", len(s.Amendments), a.From, a.To, a.Reason)

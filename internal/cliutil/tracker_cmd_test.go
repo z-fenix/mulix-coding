@@ -154,6 +154,9 @@ func init() {
 	if gitlab && args[1] == "graphql" && len(args) == 8 && args[4] == "-f" && args[6] == "-f" && strings.Contains(args[5], "workItemUpdate(input:{id:$id,stateEvent:CLOSE})") {
 		fakeCloseIssue(dir, file, issues, strings.TrimPrefix(args[7], "id="), "", gitlab)
 	}
+	if gitlab && args[1] == "graphql" && len(args) == 8 && args[4] == "-f" && args[6] == "-f" && strings.Contains(args[5], "workItemUpdate(input:{id:$id,stateEvent:REOPEN})") {
+		fakeSetIssueState(dir, file, issues, strings.TrimPrefix(args[7], "id="), "open", "", gitlab)
+	}
 	if (args[1] == "graphql" && !gitlab || args[1] == endpoint && gitlab) && callOptions == "--method POST --input - --header Content-Type: application/json" {
 		var request struct {
 			Query       string         `json:"query"`
@@ -195,6 +198,9 @@ func init() {
 		}
 		if !gitlab && strings.Contains(request.Query, "closeIssue(input:{issueId:$issue,stateReason:NOT_PLANNED})") {
 			fakeCloseIssue(dir, file, issues, variable("issue"), "not_planned", gitlab)
+		}
+		if !gitlab && strings.Contains(request.Query, "reopenIssue(input:{issueId:$issue})") {
+			fakeSetIssueState(dir, file, issues, variable("issue"), "open", "", gitlab)
 		}
 		if !gitlab && strings.Contains(request.Query, "addComment(input:{subjectId:$issue,body:$body})") {
 			fakeComment(dir, file, issues, variable("issue"), variable("body"), gitlab)
@@ -423,19 +429,28 @@ func fakeCloseIssue(dir, file string, issues []fakeHostedIssue, id, reason strin
 		fmt.Fprintln(os.Stderr, "close failed: fake-sensitive-token")
 		os.Exit(1)
 	}
+	fakeSetIssueState(dir, file, issues, id, "closed", reason, gitlab)
+}
+
+func fakeSetIssueState(dir, file string, issues []fakeHostedIssue, id, status, reason string, gitlab bool) {
+	shown, operation := "CLOSED", "closeIssue"
+	if status == "open" {
+		shown, operation = "OPEN", "reopenIssue"
+		logFakeTrackerCall(dir, "reopens", id)
+	}
 	for i, issue := range issues {
 		if !gitlab && id != issue.NodeID || gitlab && id != "gid://gitlab/WorkItem/"+strconv.Itoa(issue.ID) {
 			continue
 		}
-		issues[i].Status, issues[i].Reason = "closed", reason
+		issues[i].Status, issues[i].Reason = status, reason
 		data, err := json.Marshal(issues)
 		if err != nil || os.WriteFile(file, data, 0600) != nil {
 			os.Exit(2)
 		}
 		if gitlab {
-			fmt.Printf(`{"data":{"workItemUpdate":{"workItem":{"id":%q,"iid":%q,"state":"CLOSED"},"errors":[]}}}`, id, strconv.Itoa(issue.Number))
+			fmt.Printf(`{"data":{"workItemUpdate":{"workItem":{"id":%q,"iid":%q,"state":%q},"errors":[]}}}`, id, strconv.Itoa(issue.Number), shown)
 		} else {
-			fmt.Printf(`{"data":{"closeIssue":{"issue":{"id":%q,"number":%d,"state":"CLOSED"}}}}`, id, issue.Number)
+			fmt.Printf(`{"data":{%q:{"issue":{"id":%q,"number":%d,"state":%q}}}}`, operation, id, issue.Number, shown)
 		}
 		os.Exit(0)
 	}

@@ -89,7 +89,7 @@ func trackerTarget(ctx context.Context, root string, s flow.State) (integration.
 
 func newIntegrationPrepareCmd(change *string) *cobra.Command {
 	var adopt bool
-	cmd := &cobra.Command{Use: "prepare", Short: "Pin the current verified, committed candidate and print the request's Closes lines", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "prepare", Short: "Pin the current verified, committed candidate and print the request's Refs and Closes lines", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
 		var closes, unrun []string
 		err := updateIntegration(cmd, *change, func(root string, s *flow.State) error {
@@ -196,8 +196,9 @@ func newIntegrationLinkCmd(change *string) *cobra.Command {
 }
 
 // closingLines are the lines a PR or MR body carries so that merging it
-// closes the spec Issue and every active task Issue (ADR 0009). A request
-// on another host or provider cannot close them; archive does instead.
+// closes every active task Issue still open, and names the spec Issue, which
+// only the archive closes (ADR 0019). A request on another host or provider
+// cannot close them; archive does instead.
 func closingLines(s flow.State) []string {
 	if s.Tracker == nil || s.Tracker.Target.Kind == "markdown" || s.Integration == nil || s.Integration.Target.Forge == nil {
 		return nil
@@ -220,7 +221,11 @@ func closingLines(s flow.State) []string {
 	slices.Sort(slots)
 	var lines []string
 	for _, slot := range slots {
-		lines = append(lines, "Closes "+prefix+s.Tracker.Issues[slot].Number)
+		word := "Closes "
+		if slot == 0 {
+			word = "Refs "
+		}
+		lines = append(lines, word+prefix+s.Tracker.Issues[slot].Number)
 	}
 	return lines
 }
@@ -229,7 +234,7 @@ func printClosingLines(out io.Writer, lines []string) {
 	if len(lines) == 0 {
 		return
 	}
-	fmt.Fprintln(out, "Put these lines in the request body so merging it closes the Issues:")
+	fmt.Fprintln(out, "Put these lines in the request body. Merging it closes the task Issues; the spec's closes with the archive:")
 	for _, line := range lines {
 		fmt.Fprintln(out, line)
 	}

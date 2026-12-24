@@ -137,6 +137,38 @@ func TestCloseNotPlannedRecordsTheReasonOnGitHub(t *testing.T) {
 	}
 }
 
+func TestReopenConfirmsTheSameIssue(t *testing.T) {
+	const github, gitlab = "gh api repos/team/repo/issues/7 --hostname github.com", "glab api projects/74/issues/7 --hostname gitlab.com"
+	gitlabReopen := strings.Replace(testGitLabCloseCall("gitlab.com"), "stateEvent:CLOSE", "stateEvent:REOPEN", 1)
+	for _, tc := range []struct {
+		name, state string
+		ok          bool
+	}{{"open", "OPEN", true}, {"still closed", "CLOSED", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeProviderCLIs(t)
+			setIssueRoutes(t, map[string]issueRoute{
+				testGitHubProbe: testGitHubProbeRoute(),
+				github:          {Response: `{"id":512,"number":7,"node_id":"I_original","repository_url":"https://api.github.com/repos/team/repo","state":"closed","body":"body"}`},
+				testGitHubGraphQL: {
+					Request: map[string]any{
+						"query":     `mutation($issue:ID!){reopenIssue(input:{issueId:$issue}){issue{id number state}}}`,
+						"variables": map[string]any{"issue": "I_original"},
+					},
+					Response: `{"data":{"reopenIssue":{"issue":{"id":"I_original","number":7,"state":"` + tc.state + `"}}}}`,
+				},
+				gitlab:       {Response: `{"id":512,"iid":7,"project_id":74,"description":"body","state":"closed"}`},
+				gitlabReopen: {Response: strings.Replace(testGitLabClosed, "CLOSED", tc.state, 1)},
+			})
+			if err := (tracker.Client{}).Reopen(t.Context(), testGitHubTarget, tracker.Issue{ID: "512", Number: "7", NodeID: "I_original", Body: "body"}); (err == nil) != tc.ok {
+				t.Errorf("GitHub: %v", err)
+			}
+			if err := (tracker.Client{}).Reopen(t.Context(), testGitLabTarget, tracker.Issue{ID: "512", Number: "7", Body: "body"}); (err == nil) != tc.ok {
+				t.Errorf("GitLab: %v", err)
+			}
+		})
+	}
+}
+
 func TestCloseNotPlannedOnGitLabClosesTheWorkItem(t *testing.T) {
 	fakeProviderCLIs(t)
 	setIssueRoutes(t, map[string]issueRoute{

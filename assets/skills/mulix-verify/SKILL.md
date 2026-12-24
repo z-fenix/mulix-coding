@@ -77,7 +77,9 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 - Both diff commands and the commit list.
 - The full commit messages: `git log <fixed-point>..HEAD`.
 - The paths of the spec and the task files, and the acceptance mapping.
-- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong; (d) open **every** mapped test: one that does not assert its AC, or that would still pass without the behaviour; (e) a `Ruling:` line in the commit messages that does not hold. Quote the spec line for each finding."
+- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong; (d) open **every** mapped test: one that does not assert its AC, or that would still pass without the behaviour; (e) a `Ruling:` or `Provisional:` line in the commit messages that does not hold. Quote the spec line for each finding."
+
+Give both briefs, and a re-review's, the [grounds](references/review-verdict.md#grounds) that a finding about a wrong result needs to block.
 
 ### A re-review
 
@@ -85,7 +87,7 @@ Run the Spec sub-agent alone, on the files that `mulix handoff` lists under `re-
 
 ### 5. Record the verdict
 
-Open the citation of each finding and classify it: [review verdict](references/review-verdict.md). Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_). Edit `report_path` only inside the `mulix-review` fence; any other edit makes an existing final run stale.
+Open the citation and the grounds of each finding and classify it: [review verdict](references/review-verdict.md). Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_). Edit `report_path` only inside the `mulix-review` fence; any other edit makes an existing final run stale.
 
 ```mulix-review
 reviewer: both review session references
@@ -116,6 +118,6 @@ Reporting them separately stops one axis from masking the other.
   - `did not finish`: [no test failed](references/runs.md), so run it again.
   - `preflight failed: suite …`: only a human may [owe it](references/owed.md).
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed finding in one batch, then this phase re-reviews.
-- **Blocked again on a re-review:** mulix stops here. Only a human may choose [how it goes on](references/review-verdict.md#waivers-and-the-second-round).
+- **Blocked on the third re-review:** mulix stops here. Only a human may choose [how it goes on](references/review-verdict.md#waivers-and-repeated-blocks).
 
 A sync failure is not a test result. After `verify-pass`, an edit or new revision needs `mulix verify` again (red: `verify-fail`); feedback follows `mulix-archive`.

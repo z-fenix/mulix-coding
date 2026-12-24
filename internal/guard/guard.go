@@ -147,8 +147,8 @@ func checkVerifyResultFail(root string, s flow.State) Result {
 	return Result{Name: "verification-failed", Pass: false, Next: next}
 }
 
-// checkReviewDecided keeps a change whose re-review still blocks out of build
-// until a human decided how it goes on (ADR 0015). Forcing recovery cannot
+// checkReviewDecided keeps a change whose third re-review still blocks out of
+// build until a human decided how it goes on (ADR 0019). Forcing recovery cannot
 // stand in for that decision, which one command records.
 func checkReviewDecided(_ string, s flow.State) Result {
 	r := qualityResult("blocked-review-decided", s.ReviewBlocked.CheckDecided())

@@ -44,9 +44,9 @@ specify → [tasks] → build → verify → archive
 |---------|--------------|----------|
 | specify | a reported defect is reproduced first (`diagnosing-bugs` for a hard one) and its result becomes the problem and an AC; `grilling` with `domain-modeling` asks only product decisions (behavior, scope, acceptance, test seams) until none is open and settles the design, with `codebase-design` where an interface changes; the agent decides the bookkeeping itself and lists it under Assumptions; with a single task you confirm the delivery here | `spec_path` with Implementation and Testing Decisions; glossary and ADR updates |
 | tasks   | only with several tasks: vertical slices with `Blocked by`, seams and module-level interfaces, then you confirm the delivery, spec and cards together, and the Issues are published | per-task Markdown in `tasks_dir` |
-| build   | a single task in the build session, several with a fresh subagent and worktree each and independent ones in parallel, at most three: `tdd` with the project's own test commands, then a commit that `mulix task done` records; the documents the change affects are updated before it leaves build | code, tests and one recorded commit per task |
-| verify  | acceptance mapping, then one two-axis review (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when a re-review blocks again | `report_path` and the current final run |
-| archive | push and open a PR with a `pr` body and its `Closes` lines (local Markdown: one question, merge, PR or keep); you merge it; prove the merge, pass each owed suite after it, then close what the merge left open | Git or PR/MR integration evidence |
+| build   | a single task in the build session, several with a fresh subagent and worktree each and independent ones in parallel, at most three: `tdd` with the project's own test commands, then a commit that `mulix task done` records, and a review of each task as it lands that holds nothing up; the target branch is merged in and the documents the change affects are updated before it leaves build | code, tests and one recorded commit per task |
+| verify  | acceptance mapping, then one two-axis review (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when the third re-review still blocks | `report_path` and the current final run |
+| archive | push and open a PR with a `pr` body and its `Refs` and `Closes` lines (local Markdown: one question, merge, PR or keep); you merge it; prove the merge, pass each owed suite after it, then close what the merge left open | Git or PR/MR integration evidence |
 
 A change with several tasks leaves specify by `spec-complete`. A change that one
 task delivers leaves by `single-task` straight for build: the spec is Task 1, so
@@ -71,9 +71,11 @@ recorded by `mulix approve`. It covers the change's Issues, commits, worktrees,
 pushes of its branch and its PR, so the agent asks for none of them again. The
 second is merging. A changed text ends the confirmation: entering build,
 publishing Issues and `verify-pass` refuse until you confirm again, and
-`--force` does not get past that. Product questions, waivers, owed suites and a
-review that blocks twice still come to you
-([ADR 0018](docs/adr/0018-one-flow-on-matts-skills.md)).
+`--force` does not get past that. Waivers, owed suites, a third re-review that
+still blocks, and product questions that touch the spec or are hard to undo still
+come to you. The agent answers any other product question with a **provisional
+ruling** and goes on: the PR lists these first, and merging accepts them
+([ADR 0019](docs/adr/0019-stop-less-review-earlier.md)).
 
 ### Layout
 
@@ -508,9 +510,10 @@ and its commit never finish a new one.
 
 For a remote tracker, the amendment makes no remote edits or closures.
 After the new confirmation `mulix tracker publish` creates the new tasks'
-Issues and closes each retired task's open one as not planned, after a comment
-naming the tasks that supersede it and the amendment's reason. Surviving tasks
-keep their Issues. If a revised plan is still in Tasks, you can supersede it to withdraw an
+Issues, reopens the closed one of a task that has to be built again, and closes
+each retired task's open one as not planned, after a comment naming the tasks that
+supersede it and the amendment's reason. One already closed only gets the comment.
+Surviving tasks keep their Issues. If a revised plan is still in Tasks, you can supersede it to withdraw an
 unpublished reservation without creating an Issue. Its ID stays retired.
 If creation was attempted but the outcome is uncertain, reconcile the pending
 intent before changing that scope or publishing another batch.
@@ -534,8 +537,9 @@ Commit the deliverable, run `mulix verify` if needed, commit the change's
 record, then run `mulix integration prepare`. Preparation refuses, listing the paths, while
 the record has changes Git has not committed, and pins HEAD as the candidate.
 For a GitHub or GitLab delivery on the tracker's own host, preparation prints
-a `Closes #N` line for the spec Issue and each active task Issue; put them in
-the request body so merging it closes those Issues.
+a `Closes #N` line for each active task Issue and `Refs #N` for the spec Issue; put
+them in the request body. Merging it closes the task Issues still open. The spec's
+stays open until the change is archived.
 Preparation checks the actual tested inputs against the commit, including
 authored tests; Git status and a matching HEAD alone are insufficient. Go
 suites fingerprint ignored Go build inputs and reject such inputs outside
@@ -732,10 +736,11 @@ earlier run on one line.
   finding of the round before, on either axis, is quoted under `resolved` with
   its `result`, under `deferred` with the human's `waiver`, or again under
   `blocking`.
-- A `result: blocked` verdict returns the change to build. When a re-review of
-  other content blocks again, mulix refuses `verify-fail` (`--force` included)
-  and any approval until a human decided
-  ([ADR 0015](docs/adr/0015-honest-verification-evidence.md)):
+- A `result: blocked` verdict returns the change to build, and so do the first two
+  re-reviews that still block. When the third blocks too, mulix refuses
+  `verify-fail` (`--force` included) and any approval until a human decided, who
+  may also do so earlier
+  ([ADR 0019](docs/adr/0019-stop-less-review-earlier.md)):
   `mulix review --decide fix --reason "..."` allows one more fix round;
   `mulix review --decide waive --reason "..."` accepts the findings, which the
   report then lists under `deferred`, each with that reason as its `waiver`;
@@ -904,6 +909,16 @@ A binding drifts when the local document or the Issue's title or body
 changes; labels, state and comments are not part of the snapshot.
 `verify-fail` returns to Build locally without checking the remote.
 
+### Close a finished task
+
+A task's Issue closes when its work is on the change's branch and its review is
+settled, long before the merge
+([ADR 0019](docs/adr/0019-stop-less-review-earlier.md)): `mulix tracker close
+--task N` comments which commit finished it and closes it. It checks that commit
+and the Issue's text, not whether the task was reviewed. The spec Issue stays open
+until the whole change is accepted, merged and archived. When an amendment opens a
+closed task again, the next `mulix tracker publish` reopens its Issue.
+
 ### Close a merged change
 
 `mulix status` lists the changes of every worktree that wait for their merge or
@@ -955,7 +970,10 @@ The pinned-tool six-platform native CI workflow ends in **P1 required**.
 
 `scripts/verify_stats.py` counts how verification went in repositories that use
 mulix; see [docs/verification/verify-stats.md](docs/verification/verify-stats.md).
-`scripts/flow_cost.py` shows from this machine's Claude Code logs where the
+`scripts/flow_time.py` shows from this machine's Claude Code logs how long
+changes took from their confirmation to a passed final run, and what they waited
+for: [docs/verification/flow-time.md](docs/verification/flow-time.md).
+`scripts/flow_cost.py` shows from the same logs where the
 output tokens of each change went; see
 [docs/verification/flow-cost.md](docs/verification/flow-cost.md).
 
