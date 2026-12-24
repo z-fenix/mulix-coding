@@ -35,7 +35,22 @@ func TestUnstableSuiteReachesWhoeverMerges(t *testing.T) {
 	if report := trackerRead(t, filepath.Join(root, m.f.s.ReportPath)); !strings.Contains(report, "  - Unstable: `go.mod::old` failed, then passed") {
 		t.Fatalf("the report hides the unstable suite:\n%s", report)
 	}
-	if prepared := m.deliver(t, commit); !strings.Contains(prepared, "Tell whoever merges, in the request body if there is one:\n- Unstable: "+unstable+"\n") {
+	// A run that ends before any suite runs, here on a mistyped mapping, does
+	// not take the mark along: the content is still the same.
+	reportPath := filepath.Join(root, m.f.s.ReportPath)
+	report := trackerRead(t, reportPath)
+	qualityCLIFile(t, root, m.f.s.ReportPath, strings.Replace(report, "`unit` `", "`unti` `", 1))
+	if _, err := runPresetCLI(t, "verify"); err == nil || !strings.Contains(err.Error(), "unti") {
+		t.Fatalf("verify with a mistyped suite = %v", err)
+	}
+	qualityCLIFile(t, root, m.f.s.ReportPath, strings.Replace(trackerRead(t, reportPath), "`unti` `", "`unit` `", 1))
+	legacy(passes)
+	run := m.f.load().SuiteFailures[0].Run
+	const again = "suite `legacy`: failed in run "
+	if out := qualityCommand(t, "verify"); !strings.Contains(out, "\nnote: unstable "+again+run+" on the same content and passed since\n") {
+		t.Fatalf("verify lost the mark:\n%s", out)
+	}
+	if prepared := m.deliver(t, commit); !strings.Contains(prepared, "Tell whoever merges, in the request body if there is one:\n- Unstable: "+again+run+" on the same content and passed since\n") {
 		t.Fatalf("integration prepare hides the unstable suite:\n%s", prepared)
 	}
 	qualityCommand(t, "state", "transition", "archived")

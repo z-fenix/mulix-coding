@@ -20,6 +20,8 @@ func TestVerifyStatsReadsTheCurrentReportFormat(t *testing.T) {
 	reused.ReusedFrom, reused.ReusedStarted = "run2", time.Date(2026, 12, 15, 1, 2, 3, 0, time.UTC)
 	slow := SuiteResult{ID: "api", ExitCode: -1, Incomplete: IncompleteTimeout, Error: "timed out after 90s", Passed: 1, Seconds: 90}
 	fixed := SuiteResult{ID: "api", Passed: 2, Seconds: 61.5, FailedBefore: "run2"}
+	settled := unit
+	settled.FirstAttempt, settled.FailedBefore, settled.PassedSince = nil, "run2", true
 	none := SuiteResult{ID: "web", Scope: ScopeNone, ScopeReason: "no change under web/", Seconds: 0.4}
 
 	report := []byte("# Report\n\n## Final run failures\n\n- `run1`: environment: the database was down\n- `run2`: api: change: AC-002 broke\n\n" + reviewFence)
@@ -27,7 +29,7 @@ func TestVerifyStatsReadsTheCurrentReportFormat(t *testing.T) {
 		reportRun("run1", false),
 		reportRun("run2", false, unit, broken, left),
 		reportRun("run3", false, reused, slow, left),
-		reportRun("run4", true, reused, fixed, left, none),
+		reportRun("run4", true, settled, fixed, left, none),
 	} {
 		r.Started = r.Started.Add(time.Duration(i) * time.Hour)
 		r.Finished = r.Started.Add(90 * time.Second)

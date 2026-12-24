@@ -87,7 +87,7 @@ func TestFinalRunReusesSuitesPassedOnTheSameInputs(t *testing.T) {
 		t.Fatalf("steady took %v and is reported as %v, flaky as %v", took, steady.Seconds, flaky.Seconds)
 	}
 	summary := Summary(second)
-	for _, want := range []string{fmt.Sprintf("- Suite steady: exit 0; passed 1, failed 0, skipped 0; took %.1fs (reused from run %s", took, first.ID), "  - Unstable: failed in run " + first.ID + " on the same inputs\n"} {
+	for _, want := range []string{fmt.Sprintf("- Suite steady: exit 0; passed 1, failed 0, skipped 0; took %.1fs (reused from run %s", took, first.ID), "  - Unstable: failed in run " + first.ID + " on the same content\n"} {
 		if !strings.Contains(summary, want) {
 			t.Fatalf("summary lacks %q:\n%s", want, summary)
 		}

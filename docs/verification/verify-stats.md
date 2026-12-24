@@ -17,7 +17,7 @@ python3 scripts/verify_stats.py --since 2026-12-21 ../shop ../shop-web
 | without a final run | Of those, reports that hold no final run |
 | first final run passed | Changes whose earliest final run passed |
 | final runs failed | Every final run in the reports, folded ones included; named runs from before v0.8.0 are left out |
-| runs with unstable suites | Final runs with a suite that failed and then passed on the same content, in that run or over a retry, and how often each suite did. A retry that reuses such a suite does not count it again; one that runs it afresh on the same content does. A gate that a new waiver turned green counts too. Before v0.11.0 no suite ran again within a run, and reuse dropped the mark |
+| runs with unstable suites | Final runs with a suite that failed and then passed on the same content, in that run or over a retry, and how often each suite did. A later run on that content does not count it again, unless the suite fails again. A gate that a new waiver turned green counts too. Before v0.11.0 no suite ran again within a run, and reuse dropped the mark |
 | their causes | The `## Final run failures` lines; a run with several causes counts once for each |
 | failed by the change | Final runs with the cause `change` |
 | review findings | The `deferred` findings of each report's last verdict |

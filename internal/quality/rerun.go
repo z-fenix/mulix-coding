@@ -165,8 +165,11 @@ func (s SuiteResult) unstable() string {
 	if s.FirstAttempt != nil {
 		how = append(how, quoteTests(s.FirstAttempt.Failed)+" failed, then passed when the suite ran again in the same run")
 	}
-	if s.FailedBefore != "" && s.Incomplete == "" { // unfinished, it may still fail again
-		failed := "failed in run " + s.FailedBefore + " on the same inputs"
+	if s.FailedBefore != "" {
+		failed := "failed in run " + s.FailedBefore + " on the same content"
+		if s.PassedSince {
+			failed += " and passed since"
+		}
 		if s.WaiversChanged {
 			failed += " (other tests were waived then, which alone can turn a gate green)"
 		}

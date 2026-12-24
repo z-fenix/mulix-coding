@@ -202,35 +202,49 @@ func TestReuseKeepsASuiteUnstable(t *testing.T) {
 		t.Fatalf("legacy = %+v, gate = %+v", legacy, gate)
 	}
 	const again = "suite `legacy`: `" + untouched + "` failed, then passed when the suite ran again in the same run"
-	if got := UnstableSuites(second); !slices.Equal(got, []string{again, "suite `gate`: failed in run " + first.ID + " on the same inputs"}) {
+	if got := UnstableSuites(second); !slices.Equal(got, []string{again, "suite `gate`: failed in run " + first.ID + " on the same content"}) {
 		t.Fatalf("unstable suites = %q", got)
 	}
-	if next := string(ReportWithRun(ReportWithRun(nil, second), reportRun("next", true))); !strings.Contains(next, ": pass; 3 suite(s), 2 reused; unstable: legacy (reused), gate\n") {
+	if next := string(ReportWithRun(ReportWithRun(nil, second), reportRun("next", true))); !strings.Contains(next, ": pass; 3 suite(s), 2 reused; unstable: legacy (earlier), gate\n") {
 		t.Fatalf("history = %s", next)
 	}
 
 	// The mark of an earlier run's failure outlives reuse too. What was reused
 	// already runs afresh, and passes.
-	marked := []string{"suite `legacy`: failed in run " + first.ID + " on the same inputs", "suite `gate`: failed in run " + first.ID + " on the same inputs"}
+	mark := "failed in run " + first.ID + " on the same content"
+	legacyMark, gateMark := "suite `legacy`: "+mark, "suite `gate`: "+mark
+	marked := []string{legacyMark + " and passed since", gateMark + " and passed since"}
 	retried := second
 	retried.Success = false
 	f.last = &retried
 	third, err := f.final()
-	if err != nil || suiteByID(t, third, "legacy").ReusedFrom != "" || suiteByID(t, third, "gate").ReusedFrom != second.ID || !slices.Equal(UnstableSuites(third), marked) {
+	if err != nil || suiteByID(t, third, "legacy").ReusedFrom != "" || suiteByID(t, third, "gate").ReusedFrom != second.ID || !slices.Equal(UnstableSuites(third), []string{legacyMark + " and passed since", gateMark}) {
 		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(third))
 	}
 
-	// So does it outlive a run after a green one, and one that takes nothing.
+	if next := string(ReportWithRun(ReportWithRun(nil, third), reportRun("next", true))); !strings.Contains(next, "; unstable: legacy (earlier), gate (earlier)\n") {
+		t.Fatalf("history = %s", next)
+	}
+
+	// So does it outlive a run after a green one, one that ended before any
+	// suite ran, and one that takes nothing.
 	f.print("gate", "change", results("gate#Coverage pass"))
-	if fourth, err := f.final(); err != nil || len(ReusedSuites(fourth)) != 0 || !slices.Equal(UnstableSuites(fourth), marked) {
-		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(fourth))
+	for _, last := range []*RunRecord{f.last, {ID: "pending-1", Error: "execution started but has not completed"}} {
+		f.last = last
+		if run, err := f.final(); err != nil || len(ReusedSuites(run)) != 0 || !slices.Equal(UnstableSuites(run), marked) {
+			t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(run))
+		}
 	}
 	fresh, err := Run(t.Context(), f.p, f.contract().ForFinal(f.mapped), t.TempDir(), RunOptions{Previous: &first, Fresh: true})
-	if err != nil || len(ReusedSuites(fresh)) != 0 || !slices.Equal(UnstableSuites(fresh), marked) {
+	if err != nil || len(ReusedSuites(fresh)) != 0 || !slices.Equal(UnstableSuites(fresh), []string{legacyMark + " and passed since", gateMark}) {
 		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(fresh))
 	}
 
-	// Other content is another matter.
+	// Another definition of the suite, or other content, is another matter.
+	f.setPolicy(func(p *Policy) { p.Suites[1].TimeoutSeconds++ })
+	if redefined, err := f.final(); err != nil || !slices.Equal(UnstableSuites(redefined), marked[1:]) {
+		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(redefined))
+	}
 	put(t, f.p.Root, "value.go", exactValueImplementation+"\n// changed again\n")
 	if changed, err := f.final(); err != nil || len(UnstableSuites(changed)) != 0 {
 		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(changed))

@@ -174,21 +174,33 @@ type SuiteFailure struct {
 	Suite  string `yaml:"suite" json:"suite"`
 	Source string `yaml:"source" json:"source"`
 	Run    string `yaml:"run" json:"run"`
+	// Definition is the digest of the suite's definition, and Waived that of
+	// the tests with a waiver, empty without any.
+	Definition string `yaml:"definition_sha256,omitempty" json:"definition_sha256,omitempty"`
+	Waived     string `yaml:"waived_sha256,omitempty" json:"waived_sha256,omitempty"`
+	// Passed says that the suite has passed on that content since.
+	Passed bool `yaml:"passed,omitempty" json:"passed,omitempty"`
 }
 
 // AddSuiteFailures records which suites failed in final. It outlives the
 // run record, which the next attempt replaces: a suite that failed cannot be owed
-// on the same content once its environment is gone. A later pass on that
-// content ends the record; a run that did not finish changes nothing.
+// on the same content once its environment is gone, and one that passes on it
+// later is unstable (ADR 0019). A run that did not finish changes nothing.
 func AddSuiteFailures(failures []SuiteFailure, final RunRecord) []SuiteFailure {
 	out := slices.Clone(failures)
 	for _, s := range final.Suites {
 		if s.Owed != nil || s.Incomplete != "" || final.Snapshot.Source == "" {
 			continue
 		}
-		out = slices.DeleteFunc(out, func(f SuiteFailure) bool { return f.Suite == s.ID && f.Source == final.Snapshot.Source })
-		if !s.passedWith(final.Waivers) {
-			out = append(out, SuiteFailure{Suite: s.ID, Source: final.Snapshot.Source, Run: final.ID})
+		passed := s.passedWith(final.Waivers)
+		at := slices.IndexFunc(out, func(f SuiteFailure) bool { return f.Suite == s.ID && f.Source == final.Snapshot.Source })
+		if !passed || s.FirstAttempt != nil && s.ReusedFrom == "" {
+			if at >= 0 {
+				out = slices.Delete(out, at, at+1)
+			}
+			out = append(out, SuiteFailure{Suite: s.ID, Source: final.Snapshot.Source, Run: final.ID, Definition: s.Definition, Waived: waivedDigest(final.Waivers), Passed: passed})
+		} else if at >= 0 {
+			out[at].Passed = true
 		}
 	}
 	return out
@@ -208,7 +220,7 @@ func NewOwedSuite(c Contract, policy Policy, mapping []AcceptanceEntry, owed []O
 	if reason = oneLine(reason); !concrete(reason) {
 		return OwedSuite{}, fmt.Errorf("an owed suite needs --reason: why it cannot run before the change merges, in the human's words")
 	}
-	if i := slices.IndexFunc(failures, func(f SuiteFailure) bool { return f.Suite == suite && f.Source == source }); i >= 0 {
+	if i := slices.IndexFunc(failures, func(f SuiteFailure) bool { return f.Suite == suite && f.Source == source && !f.Passed }); i >= 0 {
 		return OwedSuite{}, fmt.Errorf("suite %s ran and failed on this very content in final run %s, so it cannot be owed: fix the failure, or show it on the base commit with mulix baseline run", suite, failures[i].Run)
 	}
 	ids := []string{suite}

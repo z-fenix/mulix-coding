@@ -27,7 +27,7 @@ var (
 	runWaived    = regexp.MustCompile(`^- Waived failures: ([0-9]+);`)
 	runFailure   = regexp.MustCompile(`^- (?:Failure|(Did not finish), and no test failed): (.*)$`)
 	historyLine  = regexp.MustCompile("^- `[^`]+` ")
-	unstableLine = regexp.MustCompile(`^  - Unstable: `)
+	unstableLine = regexp.MustCompile(`^  - Unstable: (failed in run \S+ on the same content and passed since)?`)
 )
 
 // ReportWithRun returns report with its quality runs section rewritten for
@@ -170,7 +170,8 @@ func ReportWithRun(report []byte, r RunRecord) []byte {
 // runLine condenses one run's Summary block into a history line: its ID,
 // start and result, how many suites it holds, how many of them were
 // not applicable, reused or owed, how many failures were waived, which suites
-// failed, did not finish or proved unstable, and of these which it reused.
+// failed, did not finish or proved unstable. A suite that proved so in an
+// earlier run is marked, for verify_stats.py to count it once.
 func runLine(block []string) string {
 	id := runHeading.FindStringSubmatch(block[0])[1]
 	success, started, failure, waived := "?", "?", "", ""
@@ -213,11 +214,12 @@ func runLine(block []string) string {
 			if len(failed) == 0 || failed[len(failed)-1] != current {
 				failed = append(failed, current)
 			}
-		} else if unstableLine.MatchString(line) && current != "" {
-			if reusedNow {
-				current += " (reused)"
+		} else if m := unstableLine.FindStringSubmatch(line); m != nil && current != "" {
+			name := current
+			if reusedNow || m[1] != "" {
+				name += " (earlier)"
 			}
-			unstable = append(unstable, current)
+			unstable = append(unstable, name)
 		} else if m := runWaived.FindStringSubmatch(line); m != nil {
 			waived = m[1]
 		} else if m := runFailure.FindStringSubmatch(line); m != nil {

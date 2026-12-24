@@ -35,6 +35,7 @@ SUITE = re.compile(r"^- Suite (\S+): (.*)$")
 TOOK = re.compile(r"; took (\d+(?:\.\d+)?)s(?: \(reused from run .*\))?$")
 OWED = re.compile(r", \d+ owed and not run \(([^)]*)\)")
 UNSTABLE = re.compile(r"; unstable: ([^;]*)")
+EARLIER = re.compile(r"^  - Unstable: failed in run \S+ on the same content and passed since")
 CAUSE = re.compile(r"^- `([^`]+)`: (.*)$")
 
 
@@ -81,9 +82,9 @@ class Run:
 
 
 def listed(pattern, line):
-    """The suites that a run's line names there and did not reuse."""
+    """The suites that a run's line names there, without those that proved unstable in an earlier run."""
     found = pattern.search(line)
-    return [suite for suite in found[1].split(", ") if not suite.endswith(" (reused)")] if found else []
+    return [suite for suite in found[1].split(", ") if not suite.endswith(" (earlier)")] if found else []
 
 
 def final_runs(report):
@@ -114,7 +115,7 @@ def final_runs(report):
         elif m := TIME.match(line):
             setattr(block, m[1].lower(), moment(m[2]))
         elif line.startswith("  - Unstable: "):
-            block.unstable += [] if reused else [suite]
+            block.unstable += [] if reused or EARLIER.match(line) else [suite]
         elif m := SUITE.match(line):
             suite, reused = m[1], "(reused from run " in m[2]
             block.suites += 1
