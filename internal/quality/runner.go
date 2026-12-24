@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -689,6 +690,28 @@ func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
 	return SuiteResult{}, false
 }
 
+// together takes suites that run at the same time, most often a single one.
+// Those that fail get their second attempt alone, once all have ended: that
+// they ran together may be why they failed.
+func (r suiteRuns) together(ctx context.Context, group []Suite) []SuiteResult {
+	results := make([]SuiteResult, len(group))
+	ran := make([]bool, len(group))
+	var running sync.WaitGroup
+	for i, s := range group {
+		result, ready := r.withoutRunning(s)
+		if results[i], ran[i] = result, !ready; !ready {
+			running.Go(func() { results[i] = r.attempt(ctx, s, r.record.ID) })
+		}
+	}
+	running.Wait()
+	for i, s := range group {
+		if ran[i] {
+			results[i] = r.settle(ctx, s, results[i])
+		}
+	}
+	return results
+}
+
 // attempt runs the suite; id names its output.
 func (r suiteRuns) attempt(ctx context.Context, s Suite, id string) SuiteResult {
 	result := executeSuite(ctx, r.p, r.c, s, finalStage, r.scratch, id, r.record.Snapshot)
@@ -775,12 +798,15 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 		!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(p, prev.Snapshot, record.Snapshot) {
 		run.previous = prev
 	}
+	place := func(id string) int {
+		return slices.IndexFunc(policy.Suites, func(s Suite) bool { return s.ID == id })
+	}
 	for _, suite := range policy.Suites {
-		result, ready := run.withoutRunning(suite)
-		if !ready {
-			result = run.settle(ctx, suite, run.attempt(ctx, suite, record.ID))
+		if slices.ContainsFunc(record.Suites, func(s SuiteResult) bool { return s.ID == suite.ID }) {
+			continue // it ran with an earlier suite
 		}
-		record.Suites = append(record.Suites, result)
+		record.Suites = append(record.Suites, run.together(ctx, policy.together(suite.ID))...)
+		slices.SortFunc(record.Suites, func(a, b SuiteResult) int { return place(a.ID) - place(b.ID) })
 		if err = ctx.Err(); err != nil {
 			record.Incomplete = record.noFailure()
 			return record, err

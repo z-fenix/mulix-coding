@@ -710,6 +710,10 @@ tell its file. A suite that failed and then passed on the same content, in this
 run or a retry, passes as unstable: the report, `mulix verify` and `mulix
 integration prepare` name it for whoever merges.
 
+Suites run one after another, since on one machine they compete for memory. A
+project names those that may run at the same time in `parallel` of
+`quality.yaml`.
+
 The report keeps these runs in its `## Quality runs` section: the latest in full,
 with the time each suite took (a reused suite keeps its original time), and each
 earlier run on one line.

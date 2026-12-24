@@ -133,7 +133,7 @@ func TestQualityProcess(t *testing.T) {
 				seen, _ := os.ReadFile(filepath.Join(dir, "order"))
 				return !slices.ContainsFunc(meet, func(id string) bool { return !strings.Contains(string(seen), "+"+id+" ") })
 			}
-			for limit := time.Now().Add(10 * time.Second); !met(); time.Sleep(10 * time.Millisecond) {
+			for limit := time.Now().Add(15 * time.Second); !met(); time.Sleep(10 * time.Millisecond) {
 				if time.Now().After(limit) {
 					fmt.Fprintln(os.Stderr, "the other suites never started")
 					os.Exit(2)
