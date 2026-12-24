@@ -174,10 +174,13 @@ type SuiteFailure struct {
 	Suite  string `yaml:"suite" json:"suite"`
 	Source string `yaml:"source" json:"source"`
 	Run    string `yaml:"run" json:"run"`
-	// Definition is the digest of the suite's definition, and Waived that of
-	// the tests with a waiver, empty without any.
-	Definition string `yaml:"definition_sha256,omitempty" json:"definition_sha256,omitempty"`
-	Waived     string `yaml:"waived_sha256,omitempty" json:"waived_sha256,omitempty"`
+	// Definition is the digest of the suite's definition; contract 12 recorded
+	// neither it nor what follows. Failed are the tests that failed without a
+	// waiver, none if the suite broke, and Waived is the digest of those with
+	// one.
+	Definition string   `yaml:"definition_sha256,omitempty" json:"definition_sha256,omitempty"`
+	Failed     []string `yaml:"failed,omitempty" json:"failed,omitempty"`
+	Waived     string   `yaml:"waived_sha256,omitempty" json:"waived_sha256,omitempty"`
 	// Passed says that the suite has passed on that content since.
 	Passed bool `yaml:"passed,omitempty" json:"passed,omitempty"`
 }
@@ -198,12 +201,26 @@ func AddSuiteFailures(failures []SuiteFailure, final RunRecord) []SuiteFailure {
 			if at >= 0 {
 				out = slices.Delete(out, at, at+1)
 			}
-			out = append(out, SuiteFailure{Suite: s.ID, Source: final.Snapshot.Source, Run: final.ID, Definition: s.Definition, Waived: waivedDigest(final.Waivers), Passed: passed})
+			failure := SuiteFailure{Suite: s.ID, Source: final.Snapshot.Source, Run: final.ID, Definition: s.Definition, Waived: waivedDigest(final.Waivers), Passed: passed}
+			if passed {
+				failure.Failed = s.FirstAttempt.Failed
+			} else if s.broken() == "" {
+				failure.Failed = s.unwaived(final.Waivers)
+			}
+			out = append(out, failure)
 		} else if at >= 0 {
 			out[at].Passed = true
 		}
 	}
 	return out
+}
+
+// waived reports whether a human has let every test of the failure fail since,
+// so that it says nothing about the suite's stability.
+func (f SuiteFailure) waived(waivers []BaselineWaiver) bool {
+	return len(f.Failed) > 0 && !slices.ContainsFunc(f.Failed, func(test string) bool {
+		return !slices.ContainsFunc(waivers, func(w BaselineWaiver) bool { return w.names(f.Suite, test) })
+	})
 }
 
 // NewOwedSuite checks a human's decision to owe one suite; everything but the

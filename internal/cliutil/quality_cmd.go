@@ -167,14 +167,15 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 	// Invalidate the old result before starting subprocesses. Interruptions and
 	// failed final writes must never leave an earlier green usable.
 	pending := quality.RunRecord{ID: "pending-" + rand.Text(), Started: time.Now().UTC(), Error: "execution started but has not completed"}
-	var opts quality.RunOptions
+	opts := quality.RunOptions{Fresh: fresh}
 	_, err = state.Update(cmd.Context(), p.Root, r.Change, func(current *flow.State) error {
 		if !inputsMatch(current) {
 			return fmt.Errorf("change phase or inputs changed before execution")
 		}
+		opts.Failures = current.SuiteFailures
 		if previous := current.FinalRun; previous != nil {
 			// The run it replaces is what it may reuse (ADR 0013).
-			opts = quality.RunOptions{Previous: previous, Fresh: fresh, Failures: current.SuiteFailures}
+			opts.Previous = previous
 			current.SuiteFailures = quality.AddSuiteFailures(current.SuiteFailures, *previous)
 		}
 		current.FinalRun, current.VerifyResult = &pending, flow.VerifyPending

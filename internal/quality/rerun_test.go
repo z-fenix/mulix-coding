@@ -183,6 +183,17 @@ func TestARerunLeavesWaivedFailuresAlone(t *testing.T) {
 	if run, err = f.final(); err != nil || suiteByID(t, run, "legacy").FirstAttempt != nil || len(f.received("legacy", "change")) != 1 {
 		t.Fatalf("a suite that passes with its waivers ran again: %v", err)
 	}
+
+	// A failure waived since does not make its suite unstable (AC-005).
+	f.failures = []SuiteFailure{{Suite: "legacy", Source: run.Snapshot.Source, Run: "one", Definition: suiteByID(t, run, "legacy").Definition, Failed: []string{touched}}}
+	if run, err = f.final(); err != nil || len(UnstableSuites(run)) != 0 {
+		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(run))
+	}
+	// One that contract 12 recorded names no test, waiver or definition.
+	f.last, f.failures = nil, []SuiteFailure{{Suite: "legacy", Source: run.Snapshot.Source, Run: "one"}}
+	if run, err = f.final(); err != nil || !slices.Equal(UnstableSuites(run), []string{"suite `legacy`: failed in run one on the same content"}) {
+		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(run))
+	}
 }
 
 // A suite stays unstable on the content it failed on, whether a later run

@@ -750,11 +750,11 @@ func (r suiteRuns) settle(ctx context.Context, s Suite, result SuiteResult) Suit
 	// been on other content.
 	if s.Format != KarateFormat && result.passedWith(waivers) {
 		if i := slices.IndexFunc(r.failures, func(f SuiteFailure) bool {
-			return f.Suite == s.ID && f.Source == r.record.Snapshot.Source && f.Definition == result.Definition
+			return f.Suite == s.ID && f.Source == r.record.Snapshot.Source && (f.Definition == result.Definition || f.Definition == "") && !f.waived(waivers)
 		}); i >= 0 {
 			failed := r.failures[i]
 			result.FailedBefore, result.PassedSince = failed.Run, failed.Passed
-			result.WaiversChanged = failed.Waived != waivedDigest(waivers)
+			result.WaiversChanged = failed.Definition != "" && failed.Waived != waivedDigest(waivers)
 		}
 	}
 	return result

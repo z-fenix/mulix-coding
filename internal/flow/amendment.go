@@ -61,6 +61,8 @@ func (s *State) BeginAmendment(a Amendment) {
 			r.Suites[i].Output = ""
 		}
 		a.RetiredRun = &r
+		// What failed did so on the content, whatever the plan says next.
+		s.SuiteFailures = quality.AddSuiteFailures(s.SuiteFailures, *s.FinalRun)
 	}
 	// Only the tasks before the first affected one stay finished.
 	prefix := a.RetainedPrefix()

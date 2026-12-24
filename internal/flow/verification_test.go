@@ -73,6 +73,16 @@ func TestReturnToBuildUsesTheReviewDecision(t *testing.T) {
 	}
 }
 
+// An amendment that leaves the content alone leaves its suites unstable.
+func TestAmendmentKeepsWhichSuitesFailed(t *testing.T) {
+	failed := quality.RunRecord{ID: "one", Snapshot: quality.Snapshot{Source: "a"}, Suites: []quality.SuiteResult{{ID: "unit", ExitCode: 1, Failed: 1}}}
+	s := State{Phase: PhaseVerify, FinalRun: &failed}
+	s.BeginAmendment(Amendment{From: PhaseVerify, To: PhaseTasks})
+	if s.FinalRun != nil || len(s.SuiteFailures) != 1 || s.SuiteFailures[0].Suite != "unit" || s.SuiteFailures[0].Run != "one" {
+		t.Fatalf("suite failures after the amendment = %+v", s.SuiteFailures)
+	}
+}
+
 // An amendment answers a blocked review: its findings stay for the work to
 // come, and the rounds start over.
 func TestAmendmentRestartsTheReviewRounds(t *testing.T) {
