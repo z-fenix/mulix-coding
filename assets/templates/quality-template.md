@@ -59,6 +59,51 @@ Formats:
 A suite runs whole in `mulix verify` unless it declares `impact`. While building,
 run the project's own test commands; mulix records no result of theirs.
 
+### Suites that fail once
+
+A suite that fails runs once more, whole, before the next suite starts. When
+every test that failed passes then, the suite passes and is reported as
+unstable. The failure stands at once when a failing test may be the change's
+own: it proves an acceptance criterion, or is in a file that differs from the
+target branch. So does one that mulix cannot place, so:
+
+- Declare `base`, the target branch as a ref this clone has. Without it mulix
+  does not know what the change touched.
+- Name each test after its file or class: `tests/test_save.py::test_empty`,
+  `src/save.spec.ts#saves an empty form` (from the suite's `cwd` or the project
+  root), `org.example.SaveTest#savesAnEmptyForm`. `go-json` names a package, whose
+  test files all count. Any other name, such as `lint`, rules a second attempt
+  out.
+- Report every result: a suite that breaks, or exits nonzero without a failing
+  test, does not run again.
+
+mulix looks at the file of the test alone, not at the helpers or base classes it
+uses. Karate suites do not run again.
+
+### Suites that run at the same time
+
+Suites run one after another, in the policy's order. Those that don't get in each
+other's way may run at the same time; `quality.yaml` groups them by ID:
+
+```yaml
+schema: mulix.quality.v1
+suites:
+  - {id: lint, command: [node, scripts/lint.mjs], cwd: ., format: json, timeout_seconds: 300}
+  - {id: unit, command: [node, scripts/unit.mjs], cwd: ., format: json, timeout_seconds: 900}
+  - {id: e2e, command: [node, scripts/e2e.mjs], cwd: ., format: json, timeout_seconds: 900}
+parallel: [[lint, unit]]
+```
+
+- A group starts when the first of its suites is due, and the next suite waits
+  for all of them. Each suite belongs to one group at most.
+- Group suites only when the machine has the memory for all of them at once,
+  next to another project's final run, and when they share no port, database,
+  build directory or file. Leave a suite that reads another's output, such as a
+  coverage gate, out of its group and after it.
+- Compare the run's total time before and after: suites that compete are slower
+  together, and time out. Those that fail run again one by one after the group.
+- Only `mulix verify` runs suites together; the full backstop does not.
+
 ### Suites that select tests by impact
 
 A `json` suite too slow to run whole for every change may pick its tests by

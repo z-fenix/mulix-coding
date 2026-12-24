@@ -26,6 +26,20 @@ the machine, or have a human raise the suite's `timeout_seconds`. When the
 change itself made it slow or hang, go back to build with what shows it:
 `mulix state transition verify-fail --reason "<evidence>"`.
 
+**A suite that fails runs once more by itself**, in the same final run and
+before the next suite starts. It passes when every test that failed passes then.
+Otherwise its first result stands, and `Rerun:` in the report says why: how the
+second attempt went, or `none` and what ruled it out. Take `none` as a failure
+of this change until you have evidence of another cause: a failing test proves
+an AC, is in a file the change touched, or has a name that does not tell its
+file.
+
+**`Unstable`** marks a suite that failed and then passed on the same content, in
+one run or over a retry. It passed, so go on; the mark goes to whoever merges,
+in the lines `mulix integration prepare` prints for the PR. `Failed before … with
+other waivers` marks one too, unless it is a gate that a new waiver turned green;
+add that line to the PR yourself.
+
 **A failed final run** gets its cause recorded before you run anything again:
 one line under `## Final run failures` in `report_path`, a section of your own
 outside `## Quality runs`, which later runs rewrite.
@@ -61,8 +75,6 @@ failed and a human let them: the run passed with waivers, not every test did.
 the target branch and run again; nothing was recorded.
 
 **A retry on unchanged inputs** reruns only the suites the previous final run
-did not pass. The report names each reused suite and each unstable one (failed
-before, passes now on the same inputs). `Failed before … with other waivers`
-marks one too, unless it is a gate that a new waiver turned green. Carry
-unstable suites into the PR's Evidence. A selected suite also reruns when the mapping names a test its
-earlier result lacks. Add `--fresh` only when a reused result itself is in doubt.
+did not pass. The report names each reused suite. A selected suite also reruns
+when the mapping names a test its earlier result lacks. Add `--fresh` only when a
+reused result itself is in doubt.

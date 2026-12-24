@@ -13,7 +13,7 @@ import (
 // report's format changes, change the script too.
 func TestVerifyStatsReadsTheCurrentReportFormat(t *testing.T) {
 	owed := OwedSuite{Suite: "stack", Reason: "no stack here", Preflight: "exited 3"}
-	unit := SuiteResult{ID: "unit", Passed: 3, Seconds: 12.3}
+	unit := SuiteResult{ID: "unit", Passed: 3, Seconds: 12.3, FirstAttempt: &FirstAttempt{Failed: []string{"tests/test_a.py::test_b"}, Seconds: 9}}
 	broken := SuiteResult{ID: "api", ExitCode: 1, Passed: 1, Failed: 1, Seconds: 30}
 	left := SuiteResult{ID: "stack", ExitCode: -1, Owed: &owed}
 	reused := unit

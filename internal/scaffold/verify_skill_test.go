@@ -69,8 +69,14 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 	)
 	const runs = "skills/mulix-verify/references/runs.md"
 	requireSkillText(t, runs, readSkillAsset(t, runs),
-		"the closest names the suite did run", "the review stays\napproved and the suites that passed are reused", "**`named tests that did not run`**", "**`preflight failed`** is not a test result", "verification lock", "unstable", "--fresh",
+		"the closest names the suite did run", "the review stays\napproved and the suites that passed are reused", "**`named tests that did not run`**", "**`preflight failed`** is not a test result", "verification lock", "--fresh",
 		"never passed", "MULIX_INCLUDE_TESTS", "`reported no scope`", "`quality policy base … is not a commit`",
+	)
+
+	// mulix runs a failed suite again itself; the agent takes a failure without
+	// a second attempt as the change's, and hands the mark on (ADR 0019).
+	requireSkillText(t, runs, readSkillAsset(t, runs),
+		"**A suite that fails runs once more by itself**", "Take `none` as a failure\nof this change until you have evidence", "**`Unstable`** marks a suite that failed and then passed on the same content", "`mulix integration prepare` prints for the PR",
 	)
 
 	// Waiving takes the baseline record before the question, and never reads
@@ -118,7 +124,7 @@ func TestOwedSuitesNeedAHumanAndArePaidBeforeArchive(t *testing.T) {
 	}
 
 	const archive = "skills/mulix-archive/SKILL.md"
-	requireSkillText(t, archive, texts[archive], "each `Not run before the merge` line of `integration prepare`", "references/owed.md#pay-it-after-the-merge", "there is no forced archive")
+	requireSkillText(t, archive, texts[archive], "each `Not run before the merge` and `Unstable` line of `integration prepare`, as printed", "references/owed.md#pay-it-after-the-merge", "there is no forced archive")
 }
 
 // Only a spec gap, a standards breach with an effect, or an unresolved
