@@ -86,7 +86,7 @@ func TestReturnToBuildAwaitsTheDecisionOnASecondBlock(t *testing.T) {
 	}{{flow.PhaseVerify, flow.EventVerifyFail}, {flow.PhaseArchive, flow.EventVerifyFail}, {flow.PhaseArchive, flow.EventArchiveFeedback}}
 	for _, exit := range exits {
 		s.Phase = exit.phase
-		s.ReviewBlocked = &quality.ReviewBlock{Round: 2, At: at}
+		s.ReviewBlocked = &quality.ReviewBlock{Round: 4, At: at}
 		r := decided(exit.event)
 		if r.Pass || !r.BlocksRecovery {
 			t.Fatalf("%s from %s did not stop: %+v", exit.event, exit.phase, r)
@@ -99,7 +99,8 @@ func TestReturnToBuildAwaitsTheDecisionOnASecondBlock(t *testing.T) {
 		for name, b := range map[string]*quality.ReviewBlock{
 			"no block":    nil,
 			"first round": {Round: 1, At: at},
-			"decided":     {Round: 2, Decision: &quality.ReviewDecision{Choice: quality.DecideFix, Reason: "known", At: at}, At: at},
+			"third round": {Round: 3, At: at},
+			"decided":     {Round: 4, Decision: &quality.ReviewDecision{Choice: quality.DecideFix, Reason: "known", At: at}, At: at},
 			"amended":     {Amended: true, At: at},
 		} {
 			if s.ReviewBlocked = b; !decided(exit.event).Pass {

@@ -73,7 +73,7 @@ type ReviewBlock struct {
 	Findings []string `yaml:"findings,omitempty" json:"findings,omitempty"`
 	Before   []string `yaml:"before,omitempty" json:"before,omitempty"`
 	// Round counts the reviews in a row that blocked the change; read it with
-	// Rounds. From the second on, Decision is the human's (ADR 0015).
+	// Rounds. From the second on it may hold the human's Decision (ADR 0015).
 	Round    int             `yaml:"round,omitempty" json:"round,omitempty"`
 	Decision *ReviewDecision `yaml:"decision,omitempty" json:"decision,omitempty"`
 	// Amended marks that an amendment answered the block: the findings stay

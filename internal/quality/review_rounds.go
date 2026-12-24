@@ -7,7 +7,12 @@ import (
 	"time"
 )
 
-// Choices a human has once a re-review still blocks (ADR 0015). The third, an
+// autoFixRounds is how many blocked reviews in a row return to build on their
+// own: the first review and two re-reviews (ADR 0019). When the third re-review
+// blocks too, a human decides.
+const autoFixRounds = 3
+
+// Choices a human has once a re-review blocks (ADR 0015). The third, an
 // amendment, is recorded by mulix amend.
 const (
 	DecideFix   = "fix"
@@ -95,9 +100,11 @@ func (b *ReviewBlock) Rounds() int {
 	return max(b.Round, 1)
 }
 
-// AwaitsDecision reports whether the change waits for a human: a re-review
-// blocked it again and nobody decided how it goes on.
-func (b *ReviewBlock) AwaitsDecision() bool { return b.Rounds() > 1 && b.Decision == nil }
+// AwaitsDecision reports whether the change waits for a human: the rounds it
+// may fix on its own are used up and nobody decided how it goes on.
+func (b *ReviewBlock) AwaitsDecision() bool {
+	return b.Rounds() > autoFixRounds && b.Decision == nil
+}
 
 // Waived reports whether a human accepted the findings that block.
 func (b *ReviewBlock) Waived() bool {
@@ -117,7 +124,8 @@ func (b *ReviewBlock) CheckDecided() error {
 }
 
 // Decide returns b with a human's choice about its findings, which are read
-// from the report. A later choice replaces an earlier one.
+// from the report. They may choose from the first re-review on, before the
+// change waits for them. A later choice replaces an earlier one.
 func (b *ReviewBlock) Decide(p Project, choice, reason string, at time.Time) (*ReviewBlock, error) {
 	if choice != DecideFix && choice != DecideWaive {
 		return nil, fmt.Errorf("--decide takes fix or waive, got %q; an amendment is recorded by mulix amend", choice)

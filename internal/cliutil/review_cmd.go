@@ -20,9 +20,11 @@ func newReviewCmd() *cobra.Command {
 	var change, decide, reason string
 	cmd := &cobra.Command{Use: "review", Short: "Record the report's actual review verdict on the current delivery content", Long: `Record the report's actual review verdict on the current delivery content.
 
-A first blocked review returns to build. When a re-review still blocks, mulix
-neither returns to build nor records an approval until a human decided how the
-change goes on; record that decision, never your own, with --decide:
+A blocked review returns to build, and so do the first two re-reviews that
+still block. When the third blocks too, mulix neither returns to build nor
+records an approval until a human decided how the change goes on. They may also
+decide earlier, from the first re-review on. Record that decision, never your
+own, with --decide:
 
   fix    one more fix round; a review that blocks after it stops again
   waive  the findings are accepted: move each one to the report's deferred

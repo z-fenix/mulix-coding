@@ -30,8 +30,11 @@ func TestReviewRoundsCountBlockedContent(t *testing.T) {
 		{"the same review again", &ReviewBlock{Subject: a, Verdict: v, Round: 1, At: at}, a, "v", 1, false},
 		{"another verdict on the same content", &ReviewBlock{Subject: a, Verdict: v, Round: 2, Decision: fix(false), At: at}, a, "w", 2, false},
 		{"the same decided review again", &ReviewBlock{Subject: a, Verdict: v, Round: 2, Decision: fix(false), At: at}, a, "v", 2, true},
-		{"unchanged after its fix round", &ReviewBlock{Subject: a, Verdict: v, Round: 2, Decision: fix(true), At: at}, a, "v", 2, false},
-		{"still blocked after its fix round", &ReviewBlock{Subject: a, Verdict: v, Round: 2, Decision: fix(true), At: at}, b, "w", 3, false},
+		{"unchanged after its fix round", &ReviewBlock{Subject: a, Verdict: v, Round: 4, Decision: fix(true), At: at}, a, "v", 4, false},
+		{"the second re-review", &ReviewBlock{Subject: a, Verdict: v, Round: 2, At: at}, b, "w", 3, false},
+		{"the third re-review", &ReviewBlock{Subject: a, Verdict: v, Round: 3, At: at}, b, "w", 4, false},
+		{"the third after an early decision", &ReviewBlock{Subject: a, Verdict: v, Round: 3, Decision: fix(true), At: at}, b, "w", 4, false},
+		{"still blocked after its fix round", &ReviewBlock{Subject: a, Verdict: v, Round: 4, Decision: fix(true), At: at}, b, "w", 5, false},
 		{"after an amendment", &ReviewBlock{Subject: a, Verdict: v, Amended: true, At: at}, b, "w", 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -39,7 +42,7 @@ func TestReviewRoundsCountBlockedContent(t *testing.T) {
 			if got.Rounds() != tc.rounds || (got.Decision != nil) != tc.decided || got.Amended || got.Subject != tc.subject || got.Verdict != verdict(tc.verdict).Digest() || got.Revision != "rev" || !got.Committed || !slices.Equal(got.Findings, []string{tc.verdict}) {
 				t.Fatalf("block = %+v, want round %d, decided %v", got, tc.rounds, tc.decided)
 			}
-			if wait := tc.rounds > 1 && !tc.decided; got.AwaitsDecision() != wait || (got.CheckDecided() != nil) != wait {
+			if wait := tc.rounds > 3 && !tc.decided; got.AwaitsDecision() != wait || (got.CheckDecided() != nil) != wait {
 				t.Fatalf("awaits a decision: %v, want %v", got.AwaitsDecision(), wait)
 			}
 		})
@@ -84,9 +87,13 @@ func TestReviewDecisionAnswersTheRecordedVerdict(t *testing.T) {
 		return ReviewVerdict{Reviewer: "r", Result: ReviewApproved, Deferred: deferred}
 	}
 	changed := ReviewSubject{Source: "third"}
-	// Undecided, no approval passes, whatever changed.
+	// Undecided, the third re-review lets no approval pass, whatever changed.
+	stopped := NextReviewBlock(&ReviewBlock{Subject: ReviewSubject{Source: "first"}, Round: 3, At: at}, subject, v, "", false, at)
 	for _, s := range []ReviewSubject{subject, changed} {
-		requireQualityError(t, block.CheckApproval(s, approved()), "a human decides")
+		requireQualityError(t, stopped.CheckApproval(s, approved()), "a human decides")
+		if err := block.CheckApproval(s, approved()); err != nil {
+			t.Fatalf("an earlier round waits for a human: %v", err)
+		}
 	}
 
 	fix, err := block.Decide(p, DecideFix, "one more\nround", at)

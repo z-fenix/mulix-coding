@@ -27,9 +27,9 @@ type handoffBlockedReview struct {
 	// comparison.
 	Status string `json:"status"`
 	Note   string `json:"note,omitempty"`
-	// Round counts the reviews in a row that blocked the change. From the
-	// second on a human decides how it goes on; AwaitsDecision holds until
-	// Decision records it (ADR 0015).
+	// Round counts the reviews in a row that blocked the change. Once the
+	// third re-review blocks, a human decides how it goes on (ADR 0019);
+	// AwaitsDecision holds until Decision records it.
 	Round          int                     `json:"round"`
 	AwaitsDecision bool                    `json:"awaits_decision,omitempty"`
 	Decision       *quality.ReviewDecision `json:"decision,omitempty"`
