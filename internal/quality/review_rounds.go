@@ -27,8 +27,8 @@ type ReviewDecision struct {
 	// Waived are the blocking findings a waiver covers. The report moves them
 	// to deferred, so the verdict no longer names them as blocking.
 	Waived []string `yaml:"waived,omitempty" json:"waived,omitempty"`
-	// Used marks that the change went back to build on the decision. The next
-	// blocked verdict then needs a new one.
+	// Used marks that the change went back to build on the decision. It does
+	// not answer the next blocked verdict.
 	Used bool      `yaml:"used,omitempty" json:"used,omitempty"`
 	At   time.Time `yaml:"at" json:"at"`
 }
@@ -152,7 +152,8 @@ func (b *ReviewBlock) Decide(p Project, choice, reason string, at time.Time) (*R
 }
 
 // CheckApproval refuses an approval that passes over the human's decision
-// about b, the blocked review it would replace. A first round needs none.
+// about b, the blocked review it would replace. None is needed
+// while the change may still fix on its own.
 func (b *ReviewBlock) CheckApproval(subject ReviewSubject, v ReviewVerdict) error {
 	if err := b.CheckDecided(); err != nil {
 		return fmt.Errorf("cannot record the approval: %w", err)

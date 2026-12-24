@@ -510,9 +510,10 @@ and its commit never finish a new one.
 
 For a remote tracker, the amendment makes no remote edits or closures.
 After the new confirmation `mulix tracker publish` creates the new tasks'
-Issues and closes each retired task's open one as not planned, after a comment
-naming the tasks that supersede it and the amendment's reason. Surviving tasks
-keep their Issues. If a revised plan is still in Tasks, you can supersede it to withdraw an
+Issues, reopens the closed one of a task that has to be built again, and closes
+each retired task's open one as not planned, after a comment naming the tasks that
+supersede it and the amendment's reason. One already closed only gets the comment.
+Surviving tasks keep their Issues. If a revised plan is still in Tasks, you can supersede it to withdraw an
 unpublished reservation without creating an Issue. Its ID stays retired.
 If creation was attempted but the outcome is uncertain, reconcile the pending
 intent before changing that scope or publishing another batch.

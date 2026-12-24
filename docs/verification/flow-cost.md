@@ -16,7 +16,7 @@ Sessions that started in a repository or below it count, worktrees under it incl
 | planning | Everything before build that is no flow step: questions, spec, design, tasks, and checks of the design |
 | implementation | Everything from build on that no other column counts |
 | fixes | The same, once a review blocked, a final run failed or feedback came |
-| first review | The reviewers of the first round and what started them. Reviews of single tasks, in changes from before v0.7.0, count here too |
+| first review | The reviewers of the first round and what started them. Reviews of single tasks, in changes from before v0.7.0 and since v0.10.0, count here too |
 | re-review | Reviewers that say they review again, or that start after the first verdict |
 | flow steps | mulix commands, the recorded test runs before v0.9.0 included, the report, and reading the mulix skills |
 | re-review rounds | Rounds of re-review; reviewers belong to one round until files change or a verdict is recorded |

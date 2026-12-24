@@ -9,6 +9,25 @@ import (
 	"testing"
 )
 
+// The contract covers what the installed skills say: an older binary lacks it,
+// and must refuse the project instead of failing halfway.
+func TestCLIContract_CoversWhatTheSkillsRelyOn(t *testing.T) {
+	texts := mulixSkillTexts(t)
+	for _, tc := range []struct {
+		rel, relies string
+		since       int
+	}{
+		{"skills/mulix-build/SKILL.md", "mulix task done", 11},
+		{"skills/mulix-build/references/task-review.md", "mulix tracker close --task", 12},
+		{"skills/mulix-verify/SKILL.md", "Blocked on the third re-review", 12},
+	} {
+		requireSkillText(t, tc.rel, texts[tc.rel], tc.relies)
+		if CLIContract < tc.since {
+			t.Errorf("%s relies on %q, which binaries before contract %d lack; the contract is %d", tc.rel, tc.relies, tc.since, CLIContract)
+		}
+	}
+}
+
 func TestCLIContract_SetupRecordsIt(t *testing.T) {
 	root := t.TempDir()
 	if got, err := ProjectCLIContract(root); err != nil || got != 0 {

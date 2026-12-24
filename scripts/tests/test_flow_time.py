@@ -125,6 +125,17 @@ class FlowTimeTest(unittest.TestCase):
         self.assertTrue(course.several)
         self.assert_minutes(course, work=45, waiting=2, review=5, final_run=30)
 
+    def test_a_run_moved_to_the_background_goes_on(self):
+        s = self.session().ask(0).move(1, "tasks", "build").move(1, "build", "verify")
+        s.mulix(1, "verify", "Command did not complete within its 600s timeout and was moved to the background (ID: b7). Output is being written to: x", end=11)
+        s.ask(41, "<task-notification>\n<task-id>b7</task-id>\n</task-notification>").move(41, "verify", "archive")
+        self.assert_minutes(self.courses()[NAME], final_run=40)
+
+    def test_a_change_whose_confirmation_is_not_in_the_logs_is_left_out(self):
+        self.session().ask(0).move(1, "verify", "build").move(2, "build", "verify").move(3, "verify", "archive")
+        self.assertIsNone(self.courses()[NAME].confirmed)
+        self.assertNotIn(NAME, self.run_main())
+
     def test_a_question_dialog_is_waiting(self):
         s = self.session().ask(0).move(1, "tasks", "build").tool(1, 31, "AskUserQuestion", "yes")
         s.move(31, "build", "verify").move(31, "verify", "archive")
@@ -156,7 +167,9 @@ class FlowTimeTest(unittest.TestCase):
         self.session("b").ask(0).move(0, "tasks", "build", other).verdict(2, False, other).move(240, "verify", "archive", other)
         self.session("c").ask(0).move(0, "specify", "build", third).verdict(2, True, third).move(90, "verify", "archive", third)
         self.session("d").ask(0).move(0, "specify", "build", open_).verdict(2, True, open_)
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         out = self.run_main()
+        self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, before)
         for want in ("several tasks: 2 change(s), median 7.0 h", "  first review blocked: 1 of 2 (50%)",
                      "single task: 1 change(s), median 1.5 h", "  first review blocked: 2 of 2 (100%)",
                      "not passed yet: 1 change(s)"):

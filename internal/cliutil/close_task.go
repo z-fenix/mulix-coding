@@ -13,8 +13,8 @@ import (
 
 // runCloseTask closes the Issue of a finished task before the change merges
 // (ADR 0019): a marked comment names the commit that finished it, then the
-// Issue closes. It writes no local state. The spec's Issue stays open until the
-// archive.
+// Issue closes, unless it already is. It writes no local state. The spec's Issue
+// stays open until the archive.
 func runCloseTask(cmd *cobra.Command, change string, n int, dryRun bool) error {
 	if n < 1 {
 		return fmt.Errorf("name the task by its number, not %d", n)
@@ -49,10 +49,6 @@ func runCloseTask(cmd *cobra.Command, change string, n int, dryRun bool) error {
 		if err != nil {
 			return err
 		}
-		if issue.Closed {
-			fmt.Fprintf(out, "%s Issue #%s is already closed\n", name, issue.Number)
-			return nil
-		}
 		// The marker names the commit: a task built again gets a new comment.
 		marker := b.EventMarker(name + "-" + commit)
 		comment := fmt.Sprintf("Finished by %s on the change's branch. It lands with the change's PR, once the whole change of #%s is accepted.", commit, b.Issues[0].Number)
@@ -60,18 +56,28 @@ func runCloseTask(cmd *cobra.Command, change string, n int, dryRun bool) error {
 		if err != nil {
 			return err
 		}
+		if issue.Closed && posted {
+			fmt.Fprintf(out, "%s Issue #%s is already closed\n", name, issue.Number)
+			return nil
+		}
 		if dryRun {
 			printTrackerTarget(out, b.Target, s.Change)
 			if !posted {
 				fmt.Fprintf(out, "Comment %q on %s Issue #%s\n", comment, name, issue.Number)
 			}
-			fmt.Fprintf(out, "Close %s Issue #%s (ID %s)\n", name, issue.Number, issue.ID)
+			if !issue.Closed {
+				fmt.Fprintf(out, "Close %s Issue #%s (ID %s)\n", name, issue.Number, issue.ID)
+			}
 			return nil
 		}
 		if !posted {
 			if err := c.Comment(ctx, b.Target, issue, marker+"\n"+comment); err != nil {
 				return fmt.Errorf("commenting on %s Issue #%s; run it again to finish: %w", name, issue.Number, err)
 			}
+		}
+		if issue.Closed {
+			fmt.Fprintf(out, "Commented on closed %s Issue #%s\n", name, issue.Number)
+			return nil
 		}
 		if err := c.Close(ctx, b.Target, issue); err != nil {
 			return fmt.Errorf("closing %s Issue #%s; run it again to finish: %w", name, issue.Number, err)

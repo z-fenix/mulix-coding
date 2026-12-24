@@ -128,7 +128,8 @@ func TestRetiredTaskIssueClosesAsNotPlanned(t *testing.T) {
 }
 
 // A retire-only amendment publishes no Issue; publish still retires,
-// and says no task supersedes it. One closed by hand is left alone.
+// and says no task supersedes it. One already closed, as a finished task's is,
+// stays as it is and gets the comment.
 func TestRetireOnlyAmendmentClosesWithoutReplacement(t *testing.T) {
 	f := newTrackerFixture(t)
 	f.publishTwoTasks()
@@ -148,7 +149,14 @@ func TestRetireOnlyAmendmentClosesWithoutReplacement(t *testing.T) {
 	issues = f.remote()
 	issues[2].Status = "closed"
 	f.setRemote(issues)
-	if out := f.success("publish", "--dry-run"); !strings.Contains(out, "Nothing to publish") {
-		t.Fatalf("an Issue closed by hand needs no retirement:\n%s", out)
+	if out := f.success("publish", "--dry-run"); !strings.Contains(out, "Comment on closed retired task-2 Issue #12, superseded by no task") {
+		t.Fatalf("a closed Issue must say that its task was retired:\n%s", out)
+	}
+	f.publish()
+	if issue := f.remote()[2]; issue.Status != "closed" || issue.Reason != "" || len(issue.Notes) != 1 || f.calls("closes") != "" {
+		t.Fatalf("a closed Issue gets the comment only: %+v", issue)
+	}
+	if out := f.success("publish"); !strings.Contains(out, "Nothing to publish") {
+		t.Fatalf("a finished retirement plans nothing:\n%s", out)
 	}
 }

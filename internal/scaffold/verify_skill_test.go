@@ -195,13 +195,14 @@ func TestBuildReviewsEachTicketAndMergesTheTargetFirst(t *testing.T) {
 	requireSkillText(t, build, texts[build],
 		"[review the ticket](references/task-review.md)", "in the background", "do not wait for it",
 		"[check your own work](references/task-review.md#one-ticket)",
-		"**Merge the target branch**, before the first review only", "one two-axis review in verify",
+		"**Merge the target branch**, before the first review only", "Later, merge it only when the PR conflicts", "one two-axis review in verify",
 	)
 	requireSkillText(t, ref, texts[ref],
 		"one fresh Spec reviewer", "starts no further agents", "back to the implementer that built it",
 		"before `build-complete`", "It is no gate", "mulix records nothing", "## One ticket",
 		// The ticket's Issue closes then; the spec's waits for the archive.
-		"`mulix tracker close --task N`", "stays open until the change is archived", "fixed under the spec",
+		"close the ticket's Issue once its findings are settled: `mulix tracker close --task N`", "stays open until the change is archived",
+		"What verify later finds in a closed ticket is fixed under the spec, without reopening it",
 	)
 	if body := texts[build]; strings.Index(body, "**Merge the target branch**") > strings.Index(body, "mulix state transition build-complete") {
 		t.Errorf("%s merges the target only after leaving build", build)

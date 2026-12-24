@@ -27,6 +27,7 @@ Of several things that go on at once, the first row that applies counts:
 
 - A tool call that waits for a permission counts as work, and so does an answer interrupted by the computer going to sleep.
 - A command with `sleep` in it counts as waiting. One that waits some other way counts as work, and so does a final run started through a script of your own.
+- A change whose confirmation the logs no longer show is left out.
 - Waiting does not say for whom: for the human, another change, or a usage limit.
 - When a session works on several changes, its time goes to the change that mulix named last. The others show as waiting meanwhile.
 - Work of other tools than Claude Code is not seen, and shows as waiting.
@@ -37,8 +38,10 @@ Run it once with `--until` the release day and once with `--since`. Before the r
 
 | | passed | median | waiting, median | first review blocked |
 | --- | --- | --- | --- | --- |
-| several tasks | 6 | 10.3 h | 4.6 h | 14 of 15 |
-| single task | 5 | 2.9 h | 0.9 h | 7 of 9 |
+| several tasks | 6 | 10.3 h | 5.0 h | 14 of 15 |
+| single task | 4 | 1.7 h | 0.5 h | 6 of 8 |
+
+These are few changes. One of the four single ones only tried mulix out, in two minutes; without it their median is 2.9 h.
 
 [ADR 0019](../adr/0019-stop-less-review-earlier.md) quotes 11.3 h, 2.4 h and 26 of 31. Those were counted by another script, over the changes that were still going on in these two days, confirmed earlier or not. Compare with the table.
 

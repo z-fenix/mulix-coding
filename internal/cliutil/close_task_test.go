@@ -67,6 +67,15 @@ func TestFinishedTaskClosesItsIssueBeforeTheMerge(t *testing.T) {
 			if f.stateBytes() != before {
 				t.Fatal("closing a task's Issue changed the change's state")
 			}
+			// Another commit finished it after all: the Issue names that one too.
+			redone := finishTask(t, f.root, 1)
+			if out := f.success("close", "--task", "1", "--dry-run"); !strings.Contains(out, redone) || strings.Contains(out, "Close task-1") {
+				t.Fatalf("preview of a closed Issue with a new commit:\n%s", out)
+			}
+			f.success("close", "--task", "1")
+			if issue := f.remote()[1]; issue.Status != "closed" || len(issue.Notes) != 2 || !strings.Contains(issue.Notes[1], redone) {
+				t.Fatalf("a closed Issue must name the commit that now finishes the task: %+v", issue)
+			}
 
 			// A closed Issue is still current for the phases that follow.
 			finishTask(t, f.root, 2)
@@ -83,6 +92,17 @@ func TestPublishReopensTheIssueOfAnAmendedTask(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			f := newTrackerFixtureFor(t, kind)
 			f.publishTwoTasks()
+			// Without an amendment no finished task opened again: whoever closed
+			// this Issue meant to.
+			byHand := f.remote()
+			byHand[2].Status = "closed"
+			f.setRemote(byHand)
+			if out := f.success("publish"); !strings.Contains(out, "Nothing to publish") || f.remote()[2].Status != "closed" {
+				t.Fatalf("publish reopened an Issue closed by hand:\n%s", out)
+			}
+			byHand[2].Status = "open"
+			f.setRemote(byHand)
+
 			qualityCommand(t, "state", "transition", "tasks-complete")
 			buildValue(t, f.root)
 			finishTask(t, f.root, 2)

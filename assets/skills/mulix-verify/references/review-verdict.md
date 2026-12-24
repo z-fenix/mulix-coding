@@ -104,11 +104,11 @@ that is an amendment now.
 When the third re-review blocks too, mulix refuses `verify-fail`, also after a red
 final run or as a recovery, and any approval, until a human decided. Report the
 findings, ask, and record the human's answer, never your own. They may also
-decide earlier, from the first re-review on:
+decide earlier, from the first re-review on, while you fix in build too:
 
 - **Another fix round:** `mulix review --decide fix --reason "<their reason>"`,
-  then `verify-fail`. It covers one round: a re-review that blocks after it
-  stops again. When the human accepts some findings and wants the others fixed,
+  then `verify-fail`. It covers one round: past the third re-review, one that
+  blocks after it stops again. When the human accepts some findings and wants the others fixed,
   choose this, and move the accepted ones to `deferred` in the next review.
 - **A waiver:** `mulix review --decide waive --reason "<their reason>"`. Then
   move every blocking finding, word for word, to `deferred`, each with a

@@ -220,8 +220,9 @@ func TestLandedLineQualifiesAnotherProject(t *testing.T) {
 	}
 }
 
-// A request on the tracker's own host and provider closes the spec and every
-// active task Issue when merged; retired and unpublished slots are skipped.
+// A request on the tracker's own host and provider closes every active task
+// Issue when merged and names the spec's; retired and unpublished slots are
+// skipped.
 func TestClosingLinesNameEveryActiveIssue(t *testing.T) {
 	issues := tracker.Target{Kind: "github", Host: "github.com", Project: "team/project", ProjectID: "1"}
 	forge := issues

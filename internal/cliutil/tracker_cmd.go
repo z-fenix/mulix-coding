@@ -172,7 +172,8 @@ type publicationLink struct {
 
 // publicationRetirement closes a retired task's Issue as not planned, after
 // a marked comment naming the tasks that supersede it (ADR 0009). Comment is
-// false once a rerun finds that comment already posted.
+// false once a rerun finds that comment already posted. An Issue already closed,
+// as a finished task's is, only gets the comment.
 type publicationRetirement struct {
 	Slot         int
 	Issue        tracker.Issue
@@ -483,7 +484,9 @@ func planPublication(ctx context.Context, root string, s flow.State) (publicatio
 			if err != nil {
 				return p, err
 			}
-			if _, finished := s.TaskCommits[d.Slot]; d.Slot != 0 && issue.Closed && !finished {
+			// Before any amendment no finished task can have opened again: an
+			// Issue closed then was closed by hand, and stays so.
+			if _, finished := s.TaskCommits[d.Slot]; d.Slot != 0 && issue.Closed && !finished && s.LatestAmendment() != nil {
 				p.Reopen = append(p.Reopen, publicationReopening{Slot: d.Slot, Issue: issue})
 			}
 			continue
@@ -645,6 +648,9 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 			}
 			fmt.Fprintf(w, "Commented on retired %s Issue #%s\n", name, r.Issue.Number)
 		}
+		if r.Issue.Closed {
+			continue
+		}
 		if err := c.CloseNotPlanned(ctx, b.Target, r.Issue); err != nil {
 			return fmt.Errorf("retiring %s is pending; run mulix tracker publish again to finish it: %w", name, err)
 		}
@@ -654,7 +660,7 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 }
 
 // plannedRetirements lists the bound Issues of retired tasks that are still
-// open. One closed by hand is left as it is.
+// open, or closed without the comment that says the task was retired.
 func plannedRetirements(ctx context.Context, c tracker.Client, b tracker.ChangeBinding, s flow.State) ([]publicationRetirement, error) {
 	set := s.TaskSet()
 	if set == nil {
@@ -673,12 +679,12 @@ func plannedRetirements(ctx context.Context, c tracker.Client, b tracker.ChangeB
 		if issue.ID != m.ID || issue.NodeID != m.NodeID {
 			return nil, fmt.Errorf("retired %s Issue #%s no longer has its bound identity", tracker.SlotName(task.Number), m.Number)
 		}
-		if issue.Closed {
-			continue
-		}
 		posted, err := c.HasComment(ctx, b.Target, issue, retirementMarker(b, task.Number))
 		if err != nil {
 			return nil, err
+		}
+		if issue.Closed && posted {
+			continue
 		}
 		reason, replacements := supersession(s, task.Number)
 		out = append(out, publicationRetirement{Slot: task.Number, Issue: issue, Reason: reason, Replacements: replacements, Comment: !posted})
@@ -744,6 +750,9 @@ func describeRetirement(r publicationRetirement) string {
 	by := "no task"
 	if len(names) != 0 {
 		by = strings.Join(names, ", ")
+	}
+	if r.Issue.Closed {
+		return fmt.Sprintf("Comment on closed retired %s Issue #%s, superseded by %s", tracker.SlotName(r.Slot), r.Issue.Number, by)
 	}
 	action := "Comment on and close"
 	if !r.Comment {

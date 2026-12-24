@@ -48,7 +48,7 @@ merge locally (`mulix integration target local BASE`), open a PR or keep the wor
   `integration prepare`; the review's `deferred` findings, and every `Ruling:`
   line of the change's commits. No more.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
-- **Closes:** the lines `integration prepare` prints, or a single task's Issue.
+- **Closes:** the lines `integration prepare` prints, or a single task's origin Issue.
 
 ## Merge and close in one go
 

@@ -28,7 +28,7 @@ KINDS = ("final run", "work", "review", "waiting")
 RUN, WORK, REVIEW, WAITING = KINDS
 
 VERIFY = re.compile(r"\bmulix\s+verify\b")
-LAUNCHED = re.compile(r"running in background with ID: ([\w-]+)")
+LAUNCHED = re.compile(r"(?:running in background with |moved to the background \()ID: ([\w-]+)")
 ENDED = re.compile(r"<task-id>([^<]+)</task-id>")
 # Tools that only wait: for the human, or for what runs in the background.
 WAITS = ("AskUserQuestion", "Monitor", "ScheduleWakeup", "TaskOutput")
@@ -142,7 +142,7 @@ def courses(files):
     result = {}
     for name, change in changes.items():
         course = result[name] = Course(several=any(came == "tasks" for _, came, _ in change.moves))
-        course.confirmed = next((t for t, _, to in change.moves if to == "build"), None)
+        course.confirmed = next((t for t, came, to in change.moves if to == "build" and came not in ("verify", "archive")), None)
         if change.verdicts:
             course.blocked = min(change.verdicts)[1]
         if course.confirmed is not None:

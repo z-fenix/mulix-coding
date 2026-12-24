@@ -63,10 +63,10 @@ func TestVerifyFailAcceptsCurrentBlockedReview(t *testing.T) {
 	}
 }
 
-// ADR 0015: once a re-review blocks again, a change leaves neither verify nor
+// ADR 0019: once the third re-review blocks, a change leaves neither verify nor
 // archive for build before a human decided, also with a red final run, and
 // forcing recovery does not replace the decision.
-func TestReturnToBuildAwaitsTheDecisionOnASecondBlock(t *testing.T) {
+func TestReturnToBuildAwaitsTheDecisionPastTheRoundLimit(t *testing.T) {
 	root, s := buildFixture(t, "none")
 	s.Workflow, s.VerifyResult = flow.WorkflowV3, flow.VerifyFail
 	at := time.Unix(1_800_000_000, 0).UTC()

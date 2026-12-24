@@ -35,9 +35,11 @@ only after the human's yes:
 4. Run `mulix tracker preview <spec|task-N>`. If the Issue reads exactly as
    confirmed, run `mulix tracker apply <spec|task-N> --expect TOKEN`; any other
    difference is drift, so stop and show it.
-5. Publish new and retired tasks with `mulix tracker publish`.
+5. Run `mulix tracker publish`: it creates new tasks' Issues, reopens the closed
+   ones of tasks to be built again and retires the rest.
 
 Change membership or order only with the structural `--task-order` amendment.
 Each surviving task keeps its ID, path and Issue. A retired task's Issue is
 closed as not planned, after a comment naming the tasks that supersede it and
-the amendment's reason; one a human already closed is left alone.
+the amendment's reason; one already closed, as a finished task's is, only gets
+the comment.

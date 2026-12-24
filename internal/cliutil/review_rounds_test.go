@@ -130,7 +130,7 @@ func TestReviewStopsForAHumanAtTheThirdReReview(t *testing.T) {
 		if v := r.handoff(); v.ReviewBlocked.Round != round || v.ReviewBlocked.AwaitsDecision || !strings.Contains(v.Next, "verify-fail") {
 			t.Fatalf("handoff in round %d: %+v", round, v)
 		}
-		if show := qualityCommand(t, "state", "show"); !strings.Contains(show, fmt.Sprintf("  round:       %d\n", round)) {
+		if show := qualityCommand(t, "state", "show"); !strings.Contains(show, fmt.Sprintf("  round:       %d\n  next:        Return to build with mulix state transition verify-fail.\n", round)) {
 			t.Fatalf("state show in round %d:\n%s", round, show)
 		}
 		earlier = finding
@@ -155,8 +155,11 @@ func TestReviewStopsForAHumanAtTheThirdReReview(t *testing.T) {
 	if v := r.handoff(); v.ReviewBlocked.Round != 4 || !v.ReviewBlocked.AwaitsDecision || !strings.HasPrefix(v.Next, "Stop: ") || !strings.Contains(v.Next, "--decide waive") {
 		t.Fatalf("handoff does not stop: %+v", v)
 	}
-	if show := qualityCommand(t, "state", "show"); !strings.Contains(show, "  round:       4 (awaits the human's decision)\n") {
-		t.Fatalf("state show does not name the round:\n%s", show)
+	show := qualityCommand(t, "state", "show")
+	for _, want := range append([]string{"  round:       4 (awaits the human's decision)\n"}, decisionChoices...) {
+		if !strings.Contains(show, want) {
+			t.Fatalf("state show lacks %q:\n%s", want, show)
+		}
 	}
 	for _, args := range [][]string{{"--decide", ""}, {"--reason", "go on"}, {"--decide", "amend", "--reason", "go on"}, {"--decide", "fix"}} {
 		r.refused([]string{"--decide"}, append([]string{"review"}, args...)...)
@@ -240,6 +243,36 @@ func TestWaivedReviewFindingsMoveToDeferred(t *testing.T) {
 		t.Fatalf("handoff lost the waived findings once the report moved them:\n%s", text)
 	}
 	r.review(twoAxisVerdict("approved", bothAxesApproved, "blocking: []\ndeferred:\n  - axis: spec\n    finding: 'AC-001 ignores zero'\n    waiver: '"+reason+"'\n  - axis: spec\n    finding: 'AC-001 ignores one'\n    waiver: '"+reason+"'\n"))
+	if s := r.load(); s.ReviewBlocked != nil || s.ReviewApproval == nil {
+		t.Fatalf("the waived review was not approved: %+v", s.ReviewBlocked)
+	}
+}
+
+// The rounds that return to build on their own do not end the human's chance to
+// decide: they may waive the findings while the fix is under way (ADR 0019).
+func TestAHumanMayWaiveWhileTheFixIsUnderWay(t *testing.T) {
+	r := newReviewRounds(t)
+	r.review(blockedWith("AC-001: Value ignores the requested input"))
+	qualityCommand(t, "state", "transition", "verify-fail")
+	r.refused([]string{"only a review that blocks again"}, "review", "--decide", "waive", "--reason", "too early")
+	qualityCLIFile(t, r.root, "value.go", "package fixture\nfunc Value() int {return 2}\n// first fix\n")
+	finishTask(t, r.root, 1)
+	qualityCommand(t, "state", "transition", "build-complete")
+	r.review(blockedWith("AC-001: Value ignores zero", "AC-001: Value ignores the requested input"))
+	qualityCommand(t, "state", "transition", "verify-fail")
+
+	if out := qualityCommand(t, "review", "--decide", "fix", "--reason", "worth a round"); strings.Contains(out, "verify-fail") || !strings.Contains(out, "Go on with the fix") {
+		t.Fatalf("a fix decision in build: %s", out)
+	}
+	const reason = "no caller passes zero"
+	if out := qualityCommand(t, "review", "--decide", "waive", "--reason", reason); !strings.Contains(out, "mulix state transition build-complete") || !strings.Contains(out, "from blocking to deferred") {
+		t.Fatalf("a waiver in build: %s", out)
+	}
+	r.refused([]string{"in verify or archive"}, "review")
+	qualityCommand(t, "state", "transition", "build-complete")
+	r.write(twoAxisVerdict("approved", bothAxesApproved, "blocking: []\n"))
+	r.refused([]string{"- AC-001: Value ignores zero"}, "review")
+	r.review(twoAxisVerdict("approved", bothAxesApproved, "blocking: []\ndeferred:\n  - axis: spec\n    finding: 'AC-001: Value ignores zero'\n    waiver: '"+reason+"'\n"))
 	if s := r.load(); s.ReviewBlocked != nil || s.ReviewApproval == nil {
 		t.Fatalf("the waived review was not approved: %+v", s.ReviewBlocked)
 	}

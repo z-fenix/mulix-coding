@@ -23,10 +23,11 @@ func newReviewCmd() *cobra.Command {
 A blocked review returns to build, and so do the first two re-reviews that
 still block. When the third blocks too, mulix neither returns to build nor
 records an approval until a human decided how the change goes on. They may also
-decide earlier, from the first re-review on. Record that decision, never your
-own, with --decide:
+decide earlier, from the first re-review on, in build too. Record that decision,
+never your own, with --decide:
 
-  fix    one more fix round; a review that blocks after it stops again
+  fix    one more fix round; past the third re-review, a review that blocks
+         after it stops again
   waive  the findings are accepted: move each one to the report's deferred
          list with a waiver that gives the reason, then record the approval
 
@@ -90,7 +91,7 @@ The third choice is an amendment, which mulix amend records.`, Args: cobra.NoArg
 				fmt.Printf("\nStop: %v.\n", err)
 				return nil
 			}
-			fmt.Println(" " + nextOnDecision(block))
+			fmt.Println(" " + nextOnDecision(block, flow.PhaseVerify))
 			return nil
 		}
 		fmt.Printf("recorded content-bound review for %s by %q; no tests were run\n", r.Change, verdict.Reviewer)
@@ -106,10 +107,16 @@ The third choice is an amendment, which mulix amend records.`, Args: cobra.NoArg
 // (ADR 0015).
 func decideReview(cmd *cobra.Command, store *sessionctx.Store, r sessionctx.Resolved, choice, reason string) error {
 	var block *quality.ReviewBlock
+	var phase flow.Phase
 	_, err := state.Update(cmd.Context(), store.Root(), r.Change, func(s *flow.State) error {
-		if err := requireReviewPhase(*s); err != nil {
-			return err
+		// While the fix of a round that went back on its own is under way, a
+		// human may still decide (ADR 0019).
+		if s.Phase != flow.PhaseBuild {
+			if err := requireReviewPhase(*s); err != nil {
+				return err
+			}
 		}
+		phase = s.Phase
 		var err error
 		if block, err = s.ReviewBlocked.Decide(s.QualityProject(store.Root()), choice, reason, time.Now().UTC()); err != nil {
 			return err
@@ -120,7 +127,7 @@ func decideReview(cmd *cobra.Command, store *sessionctx.Store, r sessionctx.Reso
 	if err != nil {
 		return err
 	}
-	fmt.Printf("recorded the human's decision on round %d of the review of %s: %s\n%s\n", block.Rounds(), r.Change, describeDecision(*block.Decision), nextOnDecision(block))
+	fmt.Printf("recorded the human's decision on round %d of the review of %s: %s\n%s\n", block.Rounds(), r.Change, describeDecision(*block.Decision), nextOnDecision(block, phase))
 	for _, f := range block.Decision.Waived {
 		fmt.Printf("- %s\n", f)
 	}
@@ -145,9 +152,15 @@ func describeRounds(b *quality.ReviewBlock) string {
 
 // nextOnDecision says how the change goes on from a blocked review that
 // awaits no decision.
-func nextOnDecision(b *quality.ReviewBlock) string {
-	if b.Waived() {
-		return "Move each waived finding, word for word, from blocking to deferred with a waiver that gives the human's reason, approve each axis and run mulix review."
+func nextOnDecision(b *quality.ReviewBlock, phase flow.Phase) string {
+	const waived = "ove each waived finding, word for word, from blocking to deferred with a waiver that gives the human's reason, approve each axis and run mulix review."
+	switch {
+	case b.Waived() && phase == flow.PhaseBuild:
+		return "Leave build with mulix state transition build-complete, then m" + waived
+	case b.Waived():
+		return "M" + waived
+	case phase == flow.PhaseBuild:
+		return "Go on with the fix in build."
 	}
 	return "Return to build with mulix state transition verify-fail."
 }

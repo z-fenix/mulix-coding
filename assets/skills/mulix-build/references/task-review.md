@@ -28,8 +28,10 @@ axes.
 5. On a GitHub or GitLab tracker, close the ticket's Issue once its findings are
    settled: `mulix tracker close --task N`. The spec's Issue stays open until the
    change is archived. What verify later finds in a closed ticket is fixed under
-   the spec, without reopening it. After an interruption, a finished ticket whose
-   Issue is still open has a review left to settle.
+   the spec, without reopening it.
+
+After an interruption, review each finished ticket again whose Issue is still
+open; on a local tracker, each whose settled review you cannot find.
 
 Without subagents, check each ticket yourself as below.
 
