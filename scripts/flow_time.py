@@ -20,6 +20,8 @@ import re
 from statistics import median
 import sys
 
+# Importing flow_cost would leave a compiled copy of it in the checkout.
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flow_cost  # noqa: E402
 
