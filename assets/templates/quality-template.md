@@ -64,8 +64,8 @@ run the project's own test commands; mulix records no result of theirs.
 A suite that fails runs once more, whole, before the next suite starts. When
 every test that failed passes then, the suite passes and is reported as
 unstable. The failure stands at once when a failing test may be the change's
-own: it proves an acceptance criterion, or is in a file that differs from the
-target branch. So does one that mulix cannot place, so:
+own: it proves an acceptance criterion, or is in a file the change touched. So
+does one that mulix cannot place, so:
 
 - Declare `base`, the target branch as a ref this clone has. Without it mulix
   does not know what the change touched.

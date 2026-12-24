@@ -174,9 +174,7 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 		}
 		if previous := current.FinalRun; previous != nil {
 			// The run it replaces is what it may reuse (ADR 0013).
-			if !fresh {
-				opts.Previous = previous
-			}
+			opts.Previous, opts.Fresh = previous, fresh
 			current.SuiteFailures = quality.AddSuiteFailures(current.SuiteFailures, *previous)
 		}
 		current.FinalRun, current.VerifyResult = &pending, flow.VerifyPending

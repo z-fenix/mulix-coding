@@ -704,11 +704,11 @@ final run that did not pass reuses the suites it executed and passed, reruns the
 rest; `--fresh` reruns everything.
 
 A suite that fails runs once more in the same run
-([ADR 0019](docs/adr/0019-stop-less-review-earlier.md)), unless a failing test
-proves a criterion, is in a file the change touched, or has a name that does not
-tell its file. A suite that failed and then passed on the same content, in this
-run or a retry, passes as unstable: the report, `mulix verify` and `mulix
-integration prepare` name it for whoever merges.
+([ADR 0019](docs/adr/0019-stop-less-review-earlier.md)), unless the failure may
+be the change's own; the report says what ruled a second attempt out. A suite
+that failed and then passed on the same content, in this run or a retry, passes
+as unstable: the report, `mulix verify` and `mulix integration prepare` name it
+for whoever merges.
 
 Suites run one after another, since on one machine they compete for memory. A
 project names those that may run at the same time in `parallel` of

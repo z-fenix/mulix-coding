@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // order returns the order in which the suites started (+) and ended (-) since
@@ -80,11 +82,11 @@ func TestAFailureThatMayBeTheChangesStands(t *testing.T) {
 		{name: "in a new file", first: results("new_test.py::test_it fail"), why: "`new_test.py::test_it`: the change touched new_test.py",
 			prepare: func(f *baselineFixture) { put(f.t, f.p.Root, "new_test.py", "") }},
 		{name: "with a name that tells no file", first: results(untouched+" fail", "old#Calendar fail"), why: "`old#Calendar`: its name does not tell mulix which file holds it"},
-		{name: "without a base", first: results(untouched + " fail"), why: PolicyPath + " declares no base, so mulix cannot tell which tests are the change's",
+		{name: "without a base", first: results(untouched + " fail"), why: PolicyPath + " declares no base",
 			prepare: func(f *baselineFixture) { f.setPolicy(func(p *Policy) { p.Base = "" }) }},
 		{name: "with a base this clone lacks", first: results(untouched + " fail"), why: `quality policy base "origin/main" is not a commit in this repository`,
 			prepare: func(f *baselineFixture) { f.setPolicy(func(p *Policy) { p.Base = "origin/main" }) }},
-		{name: "on a branch without changes", first: results(untouched + " fail"), why: "nothing differs from the target branch, so mulix cannot tell which tests are the change's",
+		{name: "on a branch without changes", first: results(untouched + " fail"), why: "the change touched nothing since it left the target branch",
 			prepare: func(f *baselineFixture) { fixtureGit(f.t, f.p, "branch", "-f", "main", "HEAD") }},
 		{name: "in a suite that broke", first: "exit 3\n" + results(untouched+" pass"), why: "it gave no complete result: exit 3 does not match 0 failed test(s)"},
 		{name: "in a suite without results", first: "exit 1\n", why: "it gave no complete result"},
@@ -130,7 +132,7 @@ func TestASecondFailureStands(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if runtime.GOOS == "windows" && strings.Contains(tc.second, "137") {
-				return // Windows reports no signals.
+				t.Skip("Windows does not report signals")
 			}
 			f := newBaselineFixture(t)
 			f.print("legacy", "change", first, tc.second, results(untouched+" pass", "old#Fine pass"))
@@ -153,24 +155,24 @@ func TestASecondFailureStands(t *testing.T) {
 	}
 }
 
-// Only failures without a waiver call for another attempt, and only they have
-// to pass in it (AC-001).
+// Only failures without a waiver call for another attempt or rule it out, and
+// only they have to pass in it (AC-001, AC-002).
 func TestARerunLeavesWaivedFailuresAlone(t *testing.T) {
 	f := newBaselineFixture(t)
-	f.print("legacy", "change", results("old#Calendar fail"))
+	f.print("legacy", "change", results(touched+" fail"))
 	if _, err := f.final(); err == nil {
 		t.Fatal("the failure passed without a waiver")
 	}
-	f.print("legacy", "base", results("old#Calendar fail"))
+	f.print("legacy", "base", results(touched+" fail"))
 	seen, err := f.baseline(1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.waive(seen.Results, "legacy:old#Calendar")
+	f.waive(seen.Results, "legacy:"+touched)
 	f.last = nil
 	f.received("legacy", "change")
 
-	f.print("legacy", "change", results("old#Calendar fail", untouched+" fail"), results("old#Calendar fail", untouched+" pass"))
+	f.print("legacy", "change", results(touched+" fail", untouched+" fail"), results(touched+" fail", untouched+" pass"))
 	run, err := f.final()
 	legacy := suiteByID(t, run, "legacy")
 	if err != nil || legacy.FirstAttempt == nil || !slices.Equal(legacy.FirstAttempt.Failed, []string{untouched}) || !legacy.failuresWaived(run.Waivers) {
@@ -183,8 +185,8 @@ func TestARerunLeavesWaivedFailuresAlone(t *testing.T) {
 	}
 }
 
-// A retry that reuses a suite keeps its mark: the merge still rests on it
-// (AC-005).
+// A suite stays unstable on the content it failed on, whether a later run
+// reuses its result or it passes afresh (AC-005).
 func TestReuseKeepsASuiteUnstable(t *testing.T) {
 	f := newBaselineFixture(t)
 	f.print("legacy", "change", results(untouched+" fail"), results(untouched+" pass"))
@@ -203,19 +205,84 @@ func TestReuseKeepsASuiteUnstable(t *testing.T) {
 	if got := UnstableSuites(second); !slices.Equal(got, []string{again, "suite `gate`: failed in run " + first.ID + " on the same inputs"}) {
 		t.Fatalf("unstable suites = %q", got)
 	}
-	if next := string(ReportWithRun(ReportWithRun(nil, second), reportRun("next", true))); !strings.Contains(next, ": pass; 3 suite(s), 2 reused; unstable: legacy, gate\n") {
+	if next := string(ReportWithRun(ReportWithRun(nil, second), reportRun("next", true))); !strings.Contains(next, ": pass; 3 suite(s), 2 reused; unstable: legacy (reused), gate\n") {
 		t.Fatalf("history = %s", next)
 	}
 
-	// The mark of an earlier run's failure outlives reuse too.
-	second.Success = false
-	f.last = &second
+	// The mark of an earlier run's failure outlives reuse too. What was reused
+	// already runs afresh, and passes.
+	marked := []string{"suite `legacy`: failed in run " + first.ID + " on the same inputs", "suite `gate`: failed in run " + first.ID + " on the same inputs"}
+	retried := second
+	retried.Success = false
+	f.last = &retried
 	third, err := f.final()
+	if err != nil || suiteByID(t, third, "legacy").ReusedFrom != "" || suiteByID(t, third, "gate").ReusedFrom != second.ID || !slices.Equal(UnstableSuites(third), marked) {
+		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(third))
+	}
+
+	// So does it outlive a run after a green one, and one that takes nothing.
+	f.print("gate", "change", results("gate#Coverage pass"))
+	if fourth, err := f.final(); err != nil || len(ReusedSuites(fourth)) != 0 || !slices.Equal(UnstableSuites(fourth), marked) {
+		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(fourth))
+	}
+	fresh, err := Run(t.Context(), f.p, f.contract().ForFinal(f.mapped), t.TempDir(), RunOptions{Previous: &first, Fresh: true})
+	if err != nil || len(ReusedSuites(fresh)) != 0 || !slices.Equal(UnstableSuites(fresh), marked) {
+		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(fresh))
+	}
+
+	// Other content is another matter.
+	put(t, f.p.Root, "value.go", exactValueImplementation+"\n// changed again\n")
+	if changed, err := f.final(); err != nil || len(UnstableSuites(changed)) != 0 {
+		t.Fatalf("run = %v, unstable suites = %q", err, UnstableSuites(changed))
+	}
+}
+
+// What a contract-12 mulix recorded keeps counting: a retry reuses the suite
+// that now passes on a waiver and leaves the owed one out (AC-013).
+func TestRecordsOfTheContractBeforeKeepCounting(t *testing.T) {
+	f := newBaselineFixture(t)
+	f.setPolicy(func(p *Policy) {
+		p.Suites[2].Preflight = &Preflight{Command: []string{"stack-up"}, CWD: ".", TimeoutSeconds: 5}
+	})
+	gate, _ := f.policy.suite("gate")
+	final := func(previous *RunRecord) (RunRecord, error) {
+		c := f.contract().ForFinal(f.mapped).WithWaivers(f.mapped, f.waivers)
+		c.owed = []OwedSuite{{Suite: gate.ID, Definition: owedDefinition(gate), Reason: "no stack here", Preflight: "exited 3"}}
+		return Run(t.Context(), f.p, c, t.TempDir(), RunOptions{Previous: previous})
+	}
+	f.print("legacy", "change", results("old#Calendar fail"))
+	failed, err := final(nil)
+	requireRunError(t, failed, err, "suite legacy failed")
+	f.last = &failed
+	f.print("legacy", "base", results("old#Calendar fail"))
+	seen, err := f.baseline(1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gate := suiteByID(t, third, "gate"); gate.ReusedFrom != second.ID || gate.FailedBefore != first.ID || !strings.Contains(Summary(third), "  - Unstable: failed in run "+first.ID+" on the same inputs\n") {
-		t.Fatalf("gate = %+v\n%s", gate, Summary(third))
+	f.waive(seen.Results, "legacy:old#Calendar")
+
+	// A record of contract 12 lacks what contract 13 adds.
+	data, err := yaml.Marshal(failed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range raw["suites"].([]any) {
+		delete(s.(map[string]any), "rerun")
+	}
+	if data, err = yaml.Marshal(raw); err != nil {
+		t.Fatal(err)
+	}
+	var before RunRecord
+	if err := decodeStrict(data, &before); err != nil || suiteByID(t, before, "legacy").Rerun != "" {
+		t.Fatalf("record = %+v, %v", before, err)
+	}
+	run, err := final(&before)
+	if err != nil || !slices.Equal(ReusedSuites(run), []string{"unit", "legacy"}) || len(run.UsedWaivers()) != 1 || suiteByID(t, run, "gate").Owed == nil {
+		t.Fatalf("run = %v, reused %q", err, ReusedSuites(run))
 	}
 }
 
@@ -280,7 +347,7 @@ func TestAChangedGoTestFileMakesItsPackageTheChanges(t *testing.T) {
 	if got := work.standing(Contract{}, s, failed); got != "`example.org/app/store#TestOpen`: the change touched store/save_test.go" {
 		t.Fatalf("standing = %q", got)
 	}
-	work.changed = []string{"store/open.go"}
+	work.changed = []string{"store/open.go"} // no test file
 	if got := work.standing(Contract{}, s, failed); got != "" {
 		t.Fatalf("standing = %q, want another attempt", got)
 	}
@@ -289,7 +356,8 @@ func TestAChangedGoTestFileMakesItsPackageTheChanges(t *testing.T) {
 		t.Fatalf("standing = %q", got)
 	}
 	karate := SuiteResult{ID: "karate", Format: KarateFormat, ExitCode: 1, Failed: 1, Tests: []TestResult{{Name: "a.feature#x", Status: "fail"}}}
-	if got := work.standing(Contract{}, Suite{ID: "karate", Format: KarateFormat}, karate); !strings.Contains(got, "Karate scenarios belong to the change") {
+	s = Suite{ID: "karate", Format: KarateFormat}
+	if got := work.standing(Contract{version: &contractVersion{policy: Policy{Suites: []Suite{s}}}}, s, karate); !strings.Contains(got, "Karate scenarios belong to the change") {
 		t.Fatalf("standing = %q", got)
 	}
 }
@@ -300,5 +368,21 @@ func TestSuiteDefinitionsKeepTheirDigest(t *testing.T) {
 	s := Suite{ID: "web", Command: []string{"node", "test.mjs"}, CWD: "web", Format: "json", TimeoutSeconds: 900, Impact: &Impact{Paths: []string{"web/**"}}}
 	if got := suiteDigest(s); got != "d77e46e5f980b1c914aee848057429d18e9a2bff9d11c2cf8299e7f9a12441bc" {
 		t.Fatalf("digest = %s", got)
+	}
+}
+
+// A test file the change deleted may have held what the others of its package
+// rely on (AC-002).
+func TestADeletedGoTestFileCountsAsChanged(t *testing.T) {
+	f := newBaselineFixture(t)
+	fixtureGit(t, f.p, "rm", "-q", "value_test.go")
+	put(t, f.p.Root, "other_test.go", "package fixture\n")
+	fixtureGit(t, f.p, "add", "-A")
+	fixtureGit(t, f.p, "commit", "-qm", "delete a test file")
+	files := readChangeFiles(t.Context(), f.p, f.policy)
+	failed := SuiteResult{ExitCode: 1, Failed: 1, Tests: []TestResult{{Name: "fixture#TestOther", Status: "fail"}}}
+	fixtureGit(t, f.p, "rm", "-q", "other_test.go")
+	if got := files.standing(Contract{}, Suite{ID: "unit", Format: "go-json", CWD: "."}, failed); !strings.HasPrefix(got, "`fixture#TestOther`: the change touched ") || !slices.Contains(files.holding(Suite{Format: "go-json", CWD: "."}, "fixture#TestOther"), "value_test.go") {
+		t.Fatalf("standing = %q", got)
 	}
 }

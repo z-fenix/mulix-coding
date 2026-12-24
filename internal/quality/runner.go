@@ -101,6 +101,9 @@ func (s SuiteResult) passed() bool {
 
 // RunOptions carries what a run may take from earlier runs.
 type RunOptions struct {
+	// Fresh runs every suite although Previous passed some. A suite that
+	// failed there is still unstable when it passes now.
+	Fresh bool
 	// Previous is the latest earlier final run. A final run on the same
 	// inputs reuses the suites it ran and passed, and marks the suites it
 	// failed that now pass (ADR 0013). Nil runs every suite.
@@ -639,13 +642,11 @@ type suiteRuns struct {
 	c       Contract
 	scratch string
 	record  *RunRecord
-	// previous is the run whose results on the same inputs may count here,
-	// or nil.
+	// previous is the run before on the same inputs, or nil; reuse lets the
+	// suites it passed count here.
 	previous *RunRecord
-	// changed are the files the change touched, when a suite selects by
-	// impact; files are what decides on a second attempt.
-	changed []string
-	files   changeFiles
+	reuse    bool
+	files    changeFiles
 }
 
 // before is the suite's result in the previous run, when it is one of the same
@@ -666,7 +667,7 @@ func (r suiteRuns) touched(s Suite) []string {
 	if s.Impact == nil {
 		return nil
 	}
-	return s.Impact.touched(r.changed)
+	return s.Impact.touched(r.files.changed)
 }
 
 // withoutRunning is the result of a suite that the previous run passed, or
@@ -678,7 +679,7 @@ func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
 	covered := s.Impact == nil || before.ranAll(r.c.includedTests(s.ID)) && (before.Scope != ScopeNone || len(r.touched(s)) == 0)
 	// Only what the previous run executed is reused, except that a run
 	// which merely did not finish hands on what it had reused itself.
-	if known && before.passedWith(r.record.Waivers) && (before.ReusedFrom == "" || r.previous.Incomplete) && covered {
+	if known && r.reuse && before.passedWith(r.record.Waivers) && (before.ReusedFrom == "" || r.previous.Incomplete) && covered {
 		if before.ReusedFrom == "" {
 			before.ReusedFrom, before.ReusedStarted = r.previous.ID, r.previous.Started
 		}
@@ -690,10 +691,10 @@ func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
 	return SuiteResult{}, false
 }
 
-// together takes suites that run at the same time, most often a single one.
+// runGroup takes suites that run at the same time, most often a single one.
 // Those that fail get their second attempt alone, once all have ended: that
 // they ran together may be why they failed.
-func (r suiteRuns) together(ctx context.Context, group []Suite) []SuiteResult {
+func (r suiteRuns) runGroup(ctx context.Context, group []Suite) []SuiteResult {
 	results := make([]SuiteResult, len(group))
 	ran := make([]bool, len(group))
 	var running sync.WaitGroup
@@ -742,13 +743,24 @@ func (r suiteRuns) settle(ctx context.Context, s Suite, result SuiteResult) Suit
 		}
 	}
 	if before, known := r.before(s); known && (result.Incomplete != "" || result.passedWith(waivers)) {
-		if before.Incomplete != "" {
-			result.FailedBefore, result.WaiversChanged = before.FailedBefore, before.WaiversChanged
-		} else if !before.passedWith(waivers) {
-			result.FailedBefore, result.WaiversChanged = r.previous.ID, !coversWaived(r.previous.Waivers, waivers)
-		}
+		result.FailedBefore, result.WaiversChanged = r.failure(before)
 	}
 	return result
+}
+
+// failure names the run in which a suite failed on these inputs, given its
+// result in the previous one, and whether other tests were waived then. A pass
+// since does not end it: the suite is unstable on this content.
+func (r suiteRuns) failure(before SuiteResult) (run string, waiversChanged bool) {
+	switch waivers := r.record.Waivers; {
+	case before.Incomplete == "" && !before.passedWith(waivers):
+		return r.previous.ID, !coversWaived(r.previous.Waivers, waivers)
+	case before.FirstAttempt == nil:
+		return before.FailedBefore, before.WaiversChanged
+	case before.ReusedFrom != "":
+		return before.ReusedFrom, false
+	}
+	return r.previous.ID, false
 }
 
 // Run runs every suite of the policy and judges the acceptance mapping by the
@@ -779,24 +791,22 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	record.Waivers = slices.Clone(c.waivers)
 	// What the change touched since it left the target branch is read before
 	// any suite runs; the snapshot comparison below covers the rest of the run.
-	run := suiteRuns{p: p, c: c, scratch: scratch, record: &record}
-	if record.Base, err = ChangeBase(ctx, p.Root, policy); err != nil {
-		return record, err
-	}
-	if record.Base != "" {
-		if run.changed, err = changedFiles(ctx, p, record.Base); err != nil {
+	// Without it no failed suite gets a second attempt; only a suite that
+	// selects by impact cannot run.
+	run := suiteRuns{p: p, c: c, scratch: scratch, record: &record, files: readChangeFiles(ctx, p, policy)}
+	if policy.selects() {
+		if err = run.files.err; err != nil {
 			return record, err
 		}
+		record.Base = run.files.base
 	}
-	run.files = readChangeFiles(ctx, p, policy)
-	// Only a retry reuses: after a previous run that did not pass, or that
-	// passed on a waiver replaced since. A rerun after any other green one
-	// runs everything again, and so does one whose suites were told to leave
-	// out a test that is no longer waived.
-	if prev := opts.Previous; prev != nil &&
-		(!prev.Success || prev.checkWaivers(record.Waivers) != nil) && coversWaived(record.Waivers, prev.Waivers) &&
-		!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(p, prev.Snapshot, record.Snapshot) {
+	if prev := opts.Previous; prev != nil && !strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(p, prev.Snapshot, record.Snapshot) {
+		// Only a retry reuses: after a previous run that did not pass, or that
+		// passed on a waiver replaced since. A rerun after any other green one
+		// runs everything again, and so does one whose suites were told to
+		// leave out a test that is no longer waived.
 		run.previous = prev
+		run.reuse = !opts.Fresh && (!prev.Success || prev.checkWaivers(record.Waivers) != nil) && coversWaived(record.Waivers, prev.Waivers)
 	}
 	place := func(id string) int {
 		return slices.IndexFunc(policy.Suites, func(s Suite) bool { return s.ID == id })
@@ -805,7 +815,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 		if slices.ContainsFunc(record.Suites, func(s SuiteResult) bool { return s.ID == suite.ID }) {
 			continue // it ran with an earlier suite
 		}
-		record.Suites = append(record.Suites, run.together(ctx, policy.together(suite.ID))...)
+		record.Suites = append(record.Suites, run.runGroup(ctx, policy.groupOf(suite.ID))...)
 		slices.SortFunc(record.Suites, func(a, b SuiteResult) int { return place(a.ID) - place(b.ID) })
 		if err = ctx.Err(); err != nil {
 			record.Incomplete = record.noFailure()

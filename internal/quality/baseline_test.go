@@ -241,7 +241,7 @@ func TestFinalRunPassesOnWaivedFailures(t *testing.T) {
 	summary := withoutTimes(Summary(third))
 	for _, want := range []string{
 		"- Suite legacy: exit 1; passed 1, failed 2, skipped 0; failures waived (reused from run " + second.ID,
-		"  - Failed before: in run " + second.ID + " on the same inputs, with other waivers; unstable unless a waiver explains it\n",
+		"  - Unstable: failed in run " + second.ID + " on the same inputs (other tests were waived then, which alone can turn a gate green)\n",
 		"- Waived failures: 2; not every test passed",
 		"  - `legacy` `old#Calendar`: failed 2 of 2 run(s) on base " + run.Commit + "; Issue #77; fails on main since the calendar change\n",
 		"  - `legacy` `old#Flaky`: failed 1 of 2 run(s) on base " + run.Commit,
@@ -261,7 +261,7 @@ func TestFinalRunPassesOnWaivedFailures(t *testing.T) {
 		t.Fatalf("a rerun after a green run: %v, reused %v", err, ReusedSuites(fourth))
 	}
 	report := ReportWithRun(ReportWithRun(nil, third), fourth)
-	if want := ": pass; 3 suite(s), 1 reused, 2 failure(s) waived\n"; !strings.Contains(string(report), want) {
+	if want := ": pass; 3 suite(s), 1 reused, 2 failure(s) waived; unstable: gate\n"; !strings.Contains(string(report), want) {
 		t.Fatalf("history lacks %q:\n%s", want, report)
 	}
 	if want := "- Unused waivers: 1; these tests did not fail in this run\n  - `legacy` `old#Flaky`: "; !strings.Contains(string(report), want) || len(fourth.UsedWaivers()) != 1 {

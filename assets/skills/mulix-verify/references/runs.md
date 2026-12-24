@@ -30,15 +30,12 @@ change itself made it slow or hang, go back to build with what shows it:
 before the next suite starts. It passes when every test that failed passes then.
 Otherwise its first result stands, and `Rerun:` in the report says why: how the
 second attempt went, or `none` and what ruled it out. Take `none` as a failure
-of this change until you have evidence of another cause: a failing test proves
-an AC, is in a file the change touched, or has a name that does not tell its
-file.
+of this change until you have evidence of another cause.
 
 **`Unstable`** marks a suite that failed and then passed on the same content, in
-one run or over a retry. It passed, so go on; the mark goes to whoever merges,
-in the lines `mulix integration prepare` prints for the PR. `Failed before … with
-other waivers` marks one too, unless it is a gate that a new waiver turned green;
-add that line to the PR yourself.
+one run or over a retry. It passed, so go on. The mark stays while the content
+does and goes to whoever merges, in the lines `mulix integration prepare` prints
+for the PR.
 
 **A failed final run** gets its cause recorded before you run anything again:
 one line under `## Final run failures` in `report_path`, a section of your own

@@ -26,50 +26,41 @@ type FirstAttempt struct {
 // changeFiles tells which tests are the change's own.
 type changeFiles struct {
 	root string
-	// all are the project's files, changed those the change touched since it
-	// left the target branch.
+	// base is the commit where the change left the target branch, changed are
+	// the files the change touched since, and all those and the project's.
+	base         string
 	all, changed []string
-	// unknown says why changed cannot be told.
-	unknown string
+	// err says why they cannot be read.
+	err error
 }
 
-// readChangeFiles reads what the change touched. Not knowing it only rules
-// reruns out.
 func readChangeFiles(ctx context.Context, p Project, policy Policy) changeFiles {
-	const untold = ", so mulix cannot tell which tests are the change's"
-	files := changeFiles{root: p.Root}
-	if policy.Base == "" {
-		files.unknown = PolicyPath + " declares no base" + untold
-		return files
+	f := changeFiles{root: p.Root}
+	if f.base, f.err = BaseCommit(ctx, p.Root, policy); f.err == nil {
+		f.changed, f.err = changedFiles(ctx, p, f.base)
 	}
-	base, err := BaseCommit(ctx, p.Root, policy)
-	if err == nil {
-		files.changed, err = changedFiles(ctx, p, base)
+	if f.err == nil {
+		f.all, _, f.err = sourcePaths(p)
 	}
-	if err == nil {
-		files.all, _, err = sourcePaths(p)
-	}
-	switch {
-	case err != nil:
-		files.unknown = err.Error()
-	case len(files.changed) == 0:
-		// The target branch already has the change.
-		files.unknown = "nothing differs from the target branch" + untold
-	}
-	return files
+	// A deleted file may have held what a test of its package relies on.
+	f.all = append(f.all, f.changed...)
+	slices.Sort(f.all)
+	f.all = slices.Compact(f.all)
+	return f
 }
 
 // standing says why the failure of suite s stands without another attempt, or
 // returns "".
 func (f changeFiles) standing(c Contract, s Suite, failed SuiteResult) string {
-	if s.Format == KarateFormat {
-		return "Karate scenarios belong to the change"
-	}
 	if why := failed.broken(); why != "" {
 		return "it gave no complete result: " + why
 	}
-	if f.unknown != "" {
-		return f.unknown
+	if f.err != nil {
+		return f.err.Error()
+	}
+	if len(f.changed) == 0 {
+		// The target branch has it already, so no file tells it any more.
+		return "the change touched nothing since it left the target branch"
 	}
 	for _, test := range failed.unwaived(c.waivers) {
 		why := unwaivable(c.Policy(), c.acceptance, s.ID, test)
@@ -174,10 +165,12 @@ func (s SuiteResult) unstable() string {
 	if s.FirstAttempt != nil {
 		how = append(how, quoteTests(s.FirstAttempt.Failed)+" failed, then passed when the suite ran again in the same run")
 	}
-	// An unfinished suite may still fail again, and a waiver granted since
-	// may be what turned a gate green.
-	if s.FailedBefore != "" && s.Incomplete == "" && !s.WaiversChanged {
-		how = append(how, "failed in run "+s.FailedBefore+" on the same inputs")
+	if s.FailedBefore != "" && s.Incomplete == "" { // unfinished, it may still fail again
+		failed := "failed in run " + s.FailedBefore + " on the same inputs"
+		if s.WaiversChanged {
+			failed += " (other tests were waived then, which alone can turn a gate green)"
+		}
+		how = append(how, failed)
 	}
 	return oneLine(strings.Join(how, "; "))
 }

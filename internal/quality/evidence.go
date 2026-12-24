@@ -288,9 +288,6 @@ func Summary(r RunRecord) string {
 		if how := s.unstable(); how != "" {
 			fmt.Fprintf(&b, "  - Unstable: %s\n", how)
 		}
-		if s.FailedBefore != "" && s.WaiversChanged && s.Incomplete == "" {
-			fmt.Fprintf(&b, "  - Failed before: in run %s on the same inputs, with other waivers; unstable unless a waiver explains it\n", s.FailedBefore)
-		}
 		if s.ReusedFrom != "" {
 			continue
 		}

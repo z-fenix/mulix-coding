@@ -76,7 +76,7 @@ func TestVerifySkillReviewsBeforeTheOneRunAndReturnsBlocksToBuild(t *testing.T) 
 	// mulix runs a failed suite again itself; the agent takes a failure without
 	// a second attempt as the change's, and hands the mark on (ADR 0019).
 	requireSkillText(t, runs, readSkillAsset(t, runs),
-		"**A suite that fails runs once more by itself**", "Take `none` as a failure\nof this change until you have evidence", "**`Unstable`** marks a suite that failed and then passed on the same content", "`mulix integration prepare` prints for the PR",
+		"**A suite that fails runs once more by itself**", "Take `none` as a failure\nof this change until you have evidence", "**`Unstable`** marks a suite that failed and then passed on the same content", "`mulix integration prepare` prints\nfor the PR",
 	)
 
 	// Waiving takes the baseline record before the question, and never reads

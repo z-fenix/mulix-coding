@@ -21,7 +21,7 @@ Written by `mulix verify`: the latest run in full, each earlier run on one line.
 
 - `run1` 2026-12-15T01:02:03Z: fail; 0 suite(s); execution started but has not completed
 - `run2` 2026-12-15T02:02:03Z: fail; 3 suite(s), 1 owed and not run (stack); failed: api; unstable: unit
-- `run3` 2026-12-15T03:02:03Z: incomplete; 3 suite(s), 1 reused, 1 owed and not run (stack); did not finish: api; unstable: unit
+- `run3` 2026-12-15T03:02:03Z: incomplete; 3 suite(s), 1 reused, 1 owed and not run (stack); did not finish: api; unstable: unit (reused)
 
 ### Quality run run4
 

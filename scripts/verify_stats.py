@@ -81,15 +81,15 @@ class Run:
 
 
 def listed(pattern, line):
-    """The suites that a run's line names there."""
+    """The suites that a run's line names there and did not reuse."""
     found = pattern.search(line)
-    return found[1].split(", ") if found else []
+    return [suite for suite in found[1].split(", ") if not suite.endswith(" (reused)")] if found else []
 
 
 def final_runs(report):
     """The final runs in a report, oldest first. Reports from before v0.6.0
     keep every run in full, later ones only the latest."""
-    runs, block, stage, suite = [], None, "", ""
+    runs, block, stage, suite, reused = [], None, "", "", False
 
     def close():
         if block is not None and stage == "verify" and block.started:
@@ -114,9 +114,9 @@ def final_runs(report):
         elif m := TIME.match(line):
             setattr(block, m[1].lower(), moment(m[2]))
         elif line.startswith("  - Unstable: "):
-            block.unstable.append(suite)
+            block.unstable += [] if reused else [suite]
         elif m := SUITE.match(line):
-            suite = m[1]
+            suite, reused = m[1], "(reused from run " in m[2]
             block.suites += 1
             if m[2].startswith("owed, not run: "):
                 block.owed.append(m[1])

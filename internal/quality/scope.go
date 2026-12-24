@@ -150,11 +150,16 @@ func checkScopeRecorded(s Suite, r SuiteResult) error {
 	return nil
 }
 
+// selects reports whether a suite picks its tests by the change's impact.
+func (p Policy) selects() bool {
+	return slices.ContainsFunc(p.Suites, func(s Suite) bool { return s.Impact != nil })
+}
+
 // ChangeBase returns the commit the change is compared with: where HEAD and
 // the policy's base parted. It is empty when no suite selects by impact, and
 // reads only local refs: mulix never fetches.
 func ChangeBase(ctx context.Context, root string, policy Policy) (string, error) {
-	if !slices.ContainsFunc(policy.Suites, func(s Suite) bool { return s.Impact != nil }) {
+	if !policy.selects() {
 		return "", nil
 	}
 	return BaseCommit(ctx, root, policy)

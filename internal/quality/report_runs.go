@@ -170,7 +170,7 @@ func ReportWithRun(report []byte, r RunRecord) []byte {
 // runLine condenses one run's Summary block into a history line: its ID,
 // start and result, how many suites it holds, how many of them were
 // not applicable, reused or owed, how many failures were waived, which suites
-// failed, did not finish or proved unstable.
+// failed, did not finish or proved unstable, and of these which it reused.
 func runLine(block []string) string {
 	id := runHeading.FindStringSubmatch(block[0])[1]
 	success, started, failure, waived := "?", "?", "", ""
@@ -178,7 +178,7 @@ func runLine(block []string) string {
 	incomplete := false
 	suites, none, reused := 0, 0, 0
 	var owed []string
-	current := ""
+	current, reusedNow := "", false
 	for _, line := range block[1:] {
 		if m := runSuccess.FindStringSubmatch(line); m != nil {
 			success = m[1]
@@ -186,9 +186,9 @@ func runLine(block []string) string {
 			started = m[1]
 		} else if m := runSuite.FindStringSubmatch(line); m != nil {
 			suites++
-			current = m[1]
+			current, reusedNow = m[1], m[7] != ""
 			exit, _ := strconv.Atoi(m[2])
-			if m[7] != "" {
+			if reusedNow {
 				reused++
 			}
 			if n, _ := strconv.Atoi(m[4]); (exit != 0 || n > 0) && m[6] == "" {
@@ -197,13 +197,13 @@ func runLine(block []string) string {
 		} else if m := runNone.FindStringSubmatch(line); m != nil {
 			suites++
 			none++
-			current = m[1]
-			if m[2] != "" {
+			current, reusedNow = m[1], m[2] != ""
+			if reusedNow {
 				reused++
 			}
 		} else if m := runUnended.FindStringSubmatch(line); m != nil {
 			suites++
-			current = m[1]
+			current, reusedNow = m[1], false
 			unended = append(unended, m[1])
 		} else if m := runOwed.FindStringSubmatch(line); m != nil {
 			suites++
@@ -214,6 +214,9 @@ func runLine(block []string) string {
 				failed = append(failed, current)
 			}
 		} else if unstableLine.MatchString(line) && current != "" {
+			if reusedNow {
+				current += " (reused)"
+			}
 			unstable = append(unstable, current)
 		} else if m := runWaived.FindStringSubmatch(line); m != nil {
 			waived = m[1]

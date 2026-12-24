@@ -420,9 +420,9 @@ func (p Policy) validateParallel() error {
 	return nil
 }
 
-// together returns the suites that run at the same time as suite id, itself
+// groupOf returns the suites that run at the same time as suite id, itself
 // included, in the policy's order.
-func (p Policy) together(id string) []Suite {
+func (p Policy) groupOf(id string) []Suite {
 	group := []string{id}
 	for _, declared := range p.Parallel {
 		if slices.Contains(declared, id) {
