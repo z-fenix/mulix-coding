@@ -8,8 +8,8 @@ Issue bodies are authoritative; the local files are read-only gate snapshots.
 `mulix tracker publish` writes exactly the spec and cards the human confirmed,
 and nothing else: the spec Issue, then each task's, blockers first, then every
 link. Each Issue is titled by its file's H1; a task's body opens with a
-generated `## Parent` naming the spec Issue. After an amendment it also closes
-each retired task's Issue. `--dry-run` shows all of it without writing, also
+generated `## Parent` naming the spec Issue. After an amendment it also reopens the
+closed Issue of a task to be built again and closes each retired task's. `--dry-run` shows all of it without writing, also
 before the confirmation.
 
 - **It stopped part-way:** run it again. It reconciles a creation left

@@ -234,12 +234,12 @@ func TestClosingLinesNameEveryActiveIssue(t *testing.T) {
 	}
 	var out bytes.Buffer
 	printClosingLines(&out, closingLines(s))
-	if want := "Put these lines in the request body so merging it closes the Issues:\nCloses #10\nCloses #11\nCloses #13\n"; out.String() != want {
+	if want := "Put these lines in the request body. Merging it closes the task Issues; the spec's closes with the archive:\nRefs #10\nCloses #11\nCloses #13\n"; out.String() != want {
 		t.Fatalf("closing lines:\n%s\nwant:\n%s", out.String(), want)
 	}
 
 	forge.Project = "team/code"
-	if got := closingLines(s); !slices.Equal(got, []string{"Closes team/project#10", "Closes team/project#11", "Closes team/project#13"}) {
+	if got := closingLines(s); !slices.Equal(got, []string{"Refs team/project#10", "Closes team/project#11", "Closes team/project#13"}) {
 		t.Fatalf("another project needs qualified references: %q", got)
 	}
 	for name, edit := range map[string]func(*flow.State){

@@ -66,7 +66,8 @@ import (
 //
 // 12: the first two re-reviews that block return to build without a human
 // (ADR 0019), as the installed skills say. A contract-11 binary stops at the
-// first of them and refuses to go on.
+// first of them and refuses to go on, and lacks tracker close --task, with which
+// they close a finished task's Issue.
 const CLIContract = 12
 
 // ContractError reports a project set up for a later CLI contract than this

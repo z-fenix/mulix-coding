@@ -78,6 +78,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	qualityCLIFile(t, root, "value.go", "package fixture\nfunc Value() int { return 2 }\n")
 	commit("value returns two")
 	mulix("task", "done", "1")
+	mulix("tracker", "close", "--task", "1")
 	mulix("handoff")
 	commit("existing callers keep two")
 	mulix("task", "done", "2")
@@ -94,7 +95,7 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	// Archive: the target follows from the tracker, and the confirmation
 	// covers the push and the PR.
 	commit("the change's record") // a record-only commit keeps the verification current
-	if prepared := mulix("integration", "prepare"); !strings.Contains(prepared, "Closes #10\nCloses #11\nCloses #12\n") || !strings.Contains(prepared, "refs/heads/main") {
+	if prepared := mulix("integration", "prepare"); !strings.Contains(prepared, "Refs #10\nCloses #11\nCloses #12\n") || !strings.Contains(prepared, "refs/heads/main") {
 		t.Fatalf("prepare should print the target and the Closes lines:\n%s", prepared)
 	}
 	head := deliveryGit(t, root, "rev-parse", "HEAD")
@@ -115,6 +116,9 @@ func TestFinal(t *testing.T) { if Value()+1!=3 { t.Fatal("Composed result must b
 	human("merge the PR")
 	pull("closed", true, `"2026-12-09T03:00:00Z"`)
 	mulix("state", "transition", "archived")
+	if issues := f.remote(); issues[0].Status != "open" || issues[1].Status != "closed" {
+		t.Errorf("the spec's Issue should wait for the archive, the finished task's should not: %+v", issues)
+	}
 	mulix("tracker", "close", "--change", id)
 	for _, issue := range f.remote() {
 		if issue.Status != "closed" {

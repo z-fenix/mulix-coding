@@ -360,6 +360,7 @@ func (c Client) Find(ctx context.Context, target Target, marker string) ([]Issue
 const githubCreateIssue = `mutation($repository:ID!,$title:String!,$body:String!,$labels:[ID!]!){createIssue(input:{repositoryId:$repository,title:$title,body:$body,labelIds:$labels}){issue{id number}}}`
 const githubCloseIssue = `mutation($issue:ID!){closeIssue(input:{issueId:$issue}){issue{id number state}}}`
 const githubCloseNotPlanned = `mutation($issue:ID!){closeIssue(input:{issueId:$issue,stateReason:NOT_PLANNED}){issue{id number state}}}`
+const githubReopenIssue = `mutation($issue:ID!){reopenIssue(input:{issueId:$issue}){issue{id number state}}}`
 
 func githubMutation(ctx context.Context, target Target, query, operation string, variables map[string]any) (CreateReceipt, string, error) {
 	request := struct {
@@ -440,50 +441,62 @@ func (Client) Create(ctx context.Context, target Target, title, body string, lab
 // Close is a provider primitive, not workflow permission to close an Issue.
 // The caller supplies the verified Issue rather than just a reusable number.
 func (c Client) Close(ctx context.Context, target Target, expected Issue) error {
-	return c.close(ctx, target, expected, githubCloseIssue)
+	return c.setState(ctx, target, expected, closing(githubCloseIssue))
 }
 
 // CloseNotPlanned closes an Issue whose work will not be done. GitHub records
 // the reason; GitLab has none, so the caller's comment carries it.
 func (c Client) CloseNotPlanned(ctx context.Context, target Target, expected Issue) error {
-	return c.close(ctx, target, expected, githubCloseNotPlanned)
+	return c.setState(ctx, target, expected, closing(githubCloseNotPlanned))
 }
 
-func (c Client) close(ctx context.Context, target Target, expected Issue, githubQuery string) error {
+// Reopen opens a closed Issue again. Like Close it takes the verified Issue.
+func (c Client) Reopen(ctx context.Context, target Target, expected Issue) error {
+	return c.setState(ctx, target, expected, stateChange{"reopening", githubReopenIssue, "reopenIssue", "REOPEN", "OPEN"})
+}
+
+// stateChange is one provider write that closes or reopens an Issue: its name
+// in messages, GitHub's mutation, GitLab's event, and the state that confirms it.
+type stateChange struct{ name, githubQuery, operation, gitlabEvent, result string }
+
+func closing(githubQuery string) stateChange {
+	return stateChange{"closure", githubQuery, "closeIssue", "CLOSE", "CLOSED"}
+}
+
+func (c Client) setState(ctx context.Context, target Target, expected Issue, change stateChange) error {
 	if !decimalID(expected.ID) {
-		return fmt.Errorf("closure requires the verified Issue ID")
+		return fmt.Errorf("%s requires the verified Issue ID", change.name)
 	}
 	before, err := c.Get(ctx, target, expected.Number)
 	if err != nil {
 		return err
 	}
 	if before.ID != expected.ID || before.NodeID != expected.NodeID {
-		return fmt.Errorf("bound Issue identity changed before closure")
+		return fmt.Errorf("bound Issue identity changed before %s", change.name)
 	}
 	if BodyDigest(before.Body) != BodyDigest(expected.Body) {
-		return fmt.Errorf("bound Issue body changed before closure; review a fresh dry run")
+		return fmt.Errorf("bound Issue body changed before %s; review a fresh dry run", change.name)
 	}
 	if target.Kind == "github" {
-		closed, status, err := githubMutation(ctx, target, githubQuery, "closeIssue", map[string]any{"issue": expected.NodeID})
+		changed, status, err := githubMutation(ctx, target, change.githubQuery, change.operation, map[string]any{"issue": expected.NodeID})
 		if err != nil {
 			return err
 		}
-		if !closed.matches(expected) || status != "CLOSED" {
-			return fmt.Errorf("tracker did not confirm closure of the same Issue")
+		if !changed.matches(expected) || status != change.result {
+			return fmt.Errorf("tracker did not confirm %s of the same Issue", change.name)
 		}
 		return nil
 	}
-	return closeGitLabWorkItem(ctx, target, expected)
+	return setGitLabWorkItemState(ctx, target, expected, change)
 }
 
-const gitlabCloseWorkItem = `mutation($id:WorkItemID!){workItemUpdate(input:{id:$id,stateEvent:CLOSE}){workItem{id iid state} errors}}`
-
-func closeGitLabWorkItem(ctx context.Context, target Target, expected Issue) error {
+func setGitLabWorkItemState(ctx context.Context, target Target, expected Issue, change stateChange) error {
+	query := "mutation($id:WorkItemID!){workItemUpdate(input:{id:$id,stateEvent:" + change.gitlabEvent + "}){workItem{id iid state} errors}}"
 	// GitLab's REST Issue ID is the WorkItem record ID. Its IID is scoped
 	// and reusable, so never use it to address a write (even after a GET).
 	gid := "gid://gitlab/WorkItem/" + expected.ID
-	out, err := runAPIArgs(ctx, target, "graphql", []string{"-f", "query=" + gitlabCloseWorkItem, "-f", "id=" + gid}, nil)
-	const hint = "GitLab WorkItem closure not confirmed; check update permission and server support for workItemUpdate/CLOSE (no IID-based fallback)"
+	out, err := runAPIArgs(ctx, target, "graphql", []string{"-f", "query=" + query, "-f", "id=" + gid}, nil)
+	hint := "GitLab WorkItem " + change.name + " not confirmed; check update permission and server support for workItemUpdate/" + change.gitlabEvent + " (no IID-based fallback)"
 	if err != nil {
 		return fmt.Errorf("%s: %w", hint, err)
 	}
@@ -504,8 +517,8 @@ func closeGitLabWorkItem(ctx context.Context, target Target, expected Issue) err
 		return errors.New(hint)
 	}
 	item := response.Data.Update.Item
-	if item.ID != gid || item.IID != expected.Number || item.State != "CLOSED" {
-		return fmt.Errorf("%s; response did not confirm the same closed WorkItem", hint)
+	if item.ID != gid || item.IID != expected.Number || item.State != change.result {
+		return fmt.Errorf("%s; response did not confirm the same WorkItem as %s", hint, change.result)
 	}
 	return nil
 }

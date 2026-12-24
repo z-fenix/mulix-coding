@@ -25,6 +25,11 @@ axes.
    The ticket keeps its recorded commit, and the fix gets no review of its own.
 4. Settle every finding before `build-complete`: fixed, or dropped with the
    reason in your report. One that needs the spec changed is an amendment.
+5. On a GitHub or GitLab tracker, close the ticket's Issue once its findings are
+   settled: `mulix tracker close --task N`. The spec's Issue stays open until the
+   change is archived. What verify later finds in a closed ticket is fixed under
+   the spec, without reopening it. After an interruption, a finished ticket whose
+   Issue is still open has a review left to settle.
 
 Without subagents, check each ticket yourself as below.
 

@@ -8,7 +8,7 @@ mulix 发布的 Issue 是机器产物：标题形如 `Mulix task-3: 2026-10-14-a
 - **标题。** 规格写 `Spec: <结果的名词短语>`；任务写 `<领域>: <落地后成立的行为>`，用陈述句，不带任务编号或变更标识。**任务标识**取自文件名和绑定标记。分节标题用 Matt 的英文原文，内容用项目语言和术语表的词。
 - **规格分节。** 依次为 `Problem Statement`、`Solution`、`User Stories`、`Acceptance criteria`、`Implementation Decisions`、`Testing Decisions`、`Out of Scope`、`Further Notes`（其下 `### Assumptions` 记代人作出的决定），正文首行写变更标识。不再有 FR：每条验收标准写成 `- **AC-001** (US 2) …`，挂到用户故事上，每条用户故事至少一条。不再有 Baseline & Scope 块和 Clarifications：交付边界和排除项写进 Out of Scope，阻断门禁写进 Further Notes，长期有效的决定写进术语表或 ADR。
 - **任务分节。** 依次为 `## Parent`（规格标题和 Issue 号，由 mulix 生成）、`## What to build`（用户视角的端到端行为，需要时写**测试接缝**、模块级接口和要协调的共享资源）、`## Acceptance criteria`（`- [ ] AC-002 <规格原文>`）、`## Blocked by`（阻塞任务的标题，没有时写 `None (can start immediately)`）。mulix 校验：验收标准编号存在、原文与规格一致、每条至少被一个现行任务覆盖；阻塞标题与某个现行任务的 H1 完全一致且不重名，并据此建原生阻塞关系。任务不写测试用例、文件路径或分层步骤。
-- **Timeline。** 发布时规格和任务都打 `ready-for-agent`（setup 在项目缺这个标签时创建），任务挂成规格的 sub-issue（GitLab 用关联链接）并建 blocked-by。中途不发评论，修订直接改正文。**退役任务**在修订确认后以 not planned 关闭，留一句由哪个任务取代。PR 正文为规格和每个现行任务写 `Closes #N`，合入时由平台关闭；归档核对**合入记录**后补关仍开着的 Issue，各附 `Landed in <sha> (PR #X)`，再在规格 Issue 上发一条总结评论：每个任务由哪里合入，遗留事项在哪里。有判断类发现或豁免时，另建一个 `needs-triage` 的 Issue 汇总，正文用文字写 `## Parent`，不挂 sub-issue。这些写入都由**交付确认**授权，见 [ADR 0018](0018-one-flow-on-matts-skills.md)。Markdown 跟踪器没有这些事件。
+- **Timeline。** 发布时规格和任务都打 `ready-for-agent`（setup 在项目缺这个标签时创建），任务挂成规格的 sub-issue（GitLab 用关联链接）并建 blocked-by。中途不发评论，修订直接改正文。**退役任务**在修订确认后以 not planned 关闭，留一句由哪个任务取代。任务的工作合入变更分支、审过以后就关闭它的 Issue，附一句由哪个提交完成；PR 正文为每个现行任务写 `Closes #N`，为规格写 `Refs #N`。归档核对**合入记录**后补关仍开着的任务 Issue，各附 `Landed in <sha> (PR #X)`，再在规格 Issue 上发一条总结评论并关闭它：每个任务由哪里合入，遗留事项在哪里。见 [ADR 0019](0019-stop-less-review-earlier.md)。有判断类发现或豁免时，另建一个 `needs-triage` 的 Issue 汇总，正文用文字写 `## Parent`，不挂 sub-issue。这些写入都由**交付确认**授权，见 [ADR 0018](0018-one-flow-on-matts-skills.md)。Markdown 跟踪器没有这些事件。
 - **验收用例在 verify 映射。** tasks 不设计用例，build 按**切片**写测试和实现。verify 在报告里写验收映射，可以引用任何套件实际执行的测试，见 [ADR 0015](0015-honest-verification-evidence.md)；`mulix verify` 跑完套件后逐条判定，任一验收标准没有通过的映射测试即失败，退回 build 补测试。Spec 轴审映射到的测试是否真的断言了对应的验收标准。verify 仍不写源码。
 - **单任务的变更不发布 Issue。** 规格就是任务，留在变更的 runtime 记录里；需求本来就来自某个 Issue 的，由 PR 关闭它。规格分节和验收映射照旧，见 [ADR 0018](0018-one-flow-on-matts-skills.md)。
 - **固定在新布局上。** 变更固定为 `runtime-issues-v2` 布局。mulix 拒绝更早布局上的变更：未归档的提示用旧版 mulix 走完或用 `mulix new` 重新登记，已归档的只能用旧版读取。
@@ -21,7 +21,7 @@ mulix 发布的 Issue 是机器产物：标题形如 `Mulix task-3: 2026-10-14-a
 - **正文不写 Blocked by，只靠原生关系（Matt 1.3.2 的做法）。** 阻塞关系要另记在状态里，Markdown 跟踪器另用一套格式；草稿阶段也不知道兄弟任务的 Issue 号，发布令牌又绑定草稿，没法事后补号。
 - **只是不发布用例，本地照旧在 tasks 预先设计。** 实现之前确定测试身份的成本还在，只是换了地方。
 - **在 verify 里补写验收测试。** 要放开 verify 的源码写入，写测试的和审阅的混在一起，见 [ADR 0006](0006-verify-test-then-review.md)。
-- **归档时统一关闭，不留评论（原做法）。** Issue 的关闭者不是合入它的 PR，timeline 看不出工作在哪里落地。
+- **归档时统一关闭，不留评论（原做法）。** timeline 看不出工作在哪里落地。
 - **遗留事项只列在 PR 的 Evidence 里（ADR 0006 原约定）。** 合入之后就沉在 PR 里，没有可跟踪的去处。
 - **新旧布局并存，或提供迁移。** 两套模板、解析和快照规则要并行维护；迁移要把没人确认过的正文当作已确认。
 

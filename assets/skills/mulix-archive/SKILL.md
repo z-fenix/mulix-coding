@@ -48,7 +48,7 @@ merge locally (`mulix integration target local BASE`), open a PR or keep the wor
   `integration prepare`; the review's `deferred` findings, and every `Ruling:`
   line of the change's commits. No more.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
-- **Closes:** `integration prepare`'s `Closes #N` lines, or a single task's Issue.
+- **Closes:** the lines `integration prepare` prints, or a single task's Issue.
 
 ## Merge and close in one go
 
@@ -66,7 +66,7 @@ merge on the platform is closed, from step 2 on, by the project's next session:
    stale or names another target; there is no forced archive.
 5. GitHub/GitLab: `mulix tracker close --change ID` writes a `needs-triage` Issue
    for the `deferred` findings, then a `Landed in <sha> (PR #X)` comment and
-   closure for each open Issue. After a failure run it again.
+   closure for each open Issue, the spec's last. After a failure run it again.
 6. From the main checkout, `mulix cleanup --change ID` removes the change's
    worktree and local branch. If it lists files or commits, ask the human.
 

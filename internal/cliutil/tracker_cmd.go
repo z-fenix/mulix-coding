@@ -39,7 +39,7 @@ func newTrackerPublishCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "publish", Short: "Publish the confirmed spec and tasks as Issues, blockers first",
 		Long: "In tasks, publish exactly what the human confirmed with mulix approve: the spec Issue, then each task's in dependency order, then their links. " +
-			"After an amendment it publishes the new tasks and closes the retired ones as not planned. " +
+			"After an amendment it publishes the new tasks, reopens the Issue of a task to be built again and closes the retired ones as not planned. " +
 			"Run it again after a failure: it reconciles a creation left pending, never repeats one, and writes only what is missing. " +
 			"--dry-run previews without writing.",
 		Args: cobra.NoArgs,
@@ -147,11 +147,19 @@ type publicationPlan struct {
 	Spec        publicationDraft
 	Create      []publicationDraft
 	Links       []publicationLink
+	Reopen      []publicationReopening
 	Retirements []publicationRetirement
 }
 
 func (p publicationPlan) empty() bool {
-	return len(p.Create) == 0 && len(p.Links) == 0 && len(p.Retirements) == 0
+	return len(p.Create) == 0 && len(p.Links) == 0 && len(p.Reopen) == 0 && len(p.Retirements) == 0
+}
+
+// publicationReopening opens the closed Issue of a task that has to be built:
+// an amendment opened the task again after its Issue closed (ADR 0019).
+type publicationReopening struct {
+	Slot  int
+	Issue tracker.Issue
 }
 
 // publicationLink is one native relationship a publication records after
@@ -471,8 +479,12 @@ func planPublication(ctx context.Context, root string, s flow.State) (publicatio
 				name := tracker.SlotName(d.Slot)
 				return p, fmt.Errorf("%s was revised since Issue #%s was published: once the human confirmed it, edit that Issue to the confirmed text, below its Mulix marker and any Parent section, then run mulix tracker preview %s and apply", name, b.Issues[d.Slot].Number, name)
 			}
-			if _, err := b.VerifySnapshot(ctx, c, d.Slot, d.Path, []byte(d.Markdown)); err != nil {
+			issue, err := b.VerifySnapshot(ctx, c, d.Slot, d.Path, []byte(d.Markdown))
+			if err != nil {
 				return p, err
+			}
+			if _, finished := s.TaskCommits[d.Slot]; d.Slot != 0 && issue.Closed && !finished {
+				p.Reopen = append(p.Reopen, publicationReopening{Slot: d.Slot, Issue: issue})
 			}
 			continue
 		}
@@ -541,6 +553,9 @@ func previewPublication(ctx context.Context, out io.Writer, root string, s flow.
 	}
 	for _, l := range p.Links {
 		fmt.Fprintf(out, "Link %s\n", describeLink(l))
+	}
+	for _, r := range p.Reopen {
+		fmt.Fprintf(out, "Reopen %s Issue #%s: the task is to be built again\n", tracker.SlotName(r.Slot), r.Issue.Number)
 	}
 	for _, r := range p.Retirements {
 		fmt.Fprintln(out, describeRetirement(r))
@@ -614,6 +629,13 @@ func executePublication(ctx context.Context, w io.Writer, root string, s flow.St
 			return fmt.Errorf("%s link is pending; run mulix tracker publish again to finish the remaining links: %w", tracker.SlotName(l.Slot), err)
 		}
 		fmt.Fprintf(w, "Linked %s\n", describeLink(l))
+	}
+	for _, r := range p.Reopen {
+		name := tracker.SlotName(r.Slot)
+		if err := c.Reopen(ctx, b.Target, r.Issue); err != nil {
+			return fmt.Errorf("reopening %s is pending; run mulix tracker publish again to finish it: %w", name, err)
+		}
+		fmt.Fprintf(w, "Reopened %s Issue #%s\n", name, r.Issue.Number)
 	}
 	for _, r := range p.Retirements {
 		name := tracker.SlotName(r.Slot)
@@ -862,17 +884,26 @@ func verifyTrackerSnapshots(ctx context.Context, root string, s flow.State, requ
 
 func newTrackerCloseCmd() *cobra.Command {
 	var change string
+	var task int
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use: "close", Short: "Write an archived change's timeline and close the Issues its merge left open",
-		Long: "After archive: a needs-triage Issue for the review's deferred findings, a Landed comment and closure for each task Issue still open, then the spec Issue's summary and closure. " +
+		Use: "close", Short: "Close a finished task's Issue, or what is left open once the change is archived",
+		Long: "With --task N, from build on: comment on the task's Issue which commit finished it, and close it. Run it once the task is on the change's branch and its review is settled, which mulix does not check. " +
+			"The spec's Issue stays open until the whole change is accepted, merged and archived.\n\n" +
+			"With --change ID alone, after archive: a needs-triage Issue for the review's deferred findings, a Landed comment and closure for each task Issue still open, then the spec Issue's summary and closure. " +
 			"Run it again after a failure: it writes only what is missing. --dry-run previews without writing. " +
 			"Closing an Issue does not run tests, authenticate review, or verify integration.",
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return runCloseAll(cmd, change, dryRun) },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("task") {
+				return runCloseTask(cmd, change, task, dryRun)
+			}
+			return runCloseAll(cmd, change, dryRun)
+		},
 	}
+	cmd.Flags().IntVar(&task, "task", 0, "the finished task whose Issue to close, before the change is archived")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the comments and closures without writing")
-	cmd.Flags().StringVar(&change, "change", "", "the archived change's ID (required)")
+	cmd.Flags().StringVar(&change, "change", "", "the archived change's ID (required without --task)")
 	return cmd
 }
 

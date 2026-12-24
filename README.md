@@ -46,7 +46,7 @@ specify → [tasks] → build → verify → archive
 | tasks   | only with several tasks: vertical slices with `Blocked by`, seams and module-level interfaces, then you confirm the delivery, spec and cards together, and the Issues are published | per-task Markdown in `tasks_dir` |
 | build   | a single task in the build session, several with a fresh subagent and worktree each and independent ones in parallel, at most three: `tdd` with the project's own test commands, then a commit that `mulix task done` records, and a review of each task as it lands that holds nothing up; the target branch is merged in and the documents the change affects are updated before it leaves build | code, tests and one recorded commit per task |
 | verify  | acceptance mapping, then one two-axis review (Standards, and Spec judged on the mapping), then one final full-suite `mulix verify` that judges each AC; a human may waive a failure the base commit has too, may let the change owe a suite whose environment is missing, and decides how the change goes on when the third re-review still blocks | `report_path` and the current final run |
-| archive | push and open a PR with a `pr` body and its `Closes` lines (local Markdown: one question, merge, PR or keep); you merge it; prove the merge, pass each owed suite after it, then close what the merge left open | Git or PR/MR integration evidence |
+| archive | push and open a PR with a `pr` body and its `Refs` and `Closes` lines (local Markdown: one question, merge, PR or keep); you merge it; prove the merge, pass each owed suite after it, then close what the merge left open | Git or PR/MR integration evidence |
 
 A change with several tasks leaves specify by `spec-complete`. A change that one
 task delivers leaves by `single-task` straight for build: the spec is Task 1, so
@@ -536,8 +536,9 @@ Commit the deliverable, run `mulix verify` if needed, commit the change's
 record, then run `mulix integration prepare`. Preparation refuses, listing the paths, while
 the record has changes Git has not committed, and pins HEAD as the candidate.
 For a GitHub or GitLab delivery on the tracker's own host, preparation prints
-a `Closes #N` line for the spec Issue and each active task Issue; put them in
-the request body so merging it closes those Issues.
+a `Closes #N` line for each active task Issue and `Refs #N` for the spec Issue; put
+them in the request body. Merging it closes the task Issues still open. The spec's
+stays open until the change is archived.
 Preparation checks the actual tested inputs against the commit, including
 authored tests; Git status and a matching HEAD alone are insufficient. Go
 suites fingerprint ignored Go build inputs and reject such inputs outside
@@ -906,6 +907,16 @@ replaced or drifted bindings block the transition before any force override.
 A binding drifts when the local document or the Issue's title or body
 changes; labels, state and comments are not part of the snapshot.
 `verify-fail` returns to Build locally without checking the remote.
+
+### Close a finished task
+
+A task's Issue closes when its work is on the change's branch and its review is
+settled, long before the merge
+([ADR 0019](docs/adr/0019-stop-less-review-earlier.md)): `mulix tracker close
+--task N` comments which commit finished it and closes it. It checks that commit
+and the Issue's text, not whether the task was reviewed. The spec Issue stays open
+until the whole change is accepted, merged and archived. When an amendment opens a
+closed task again, the next `mulix tracker publish` reopens its Issue.
 
 ### Close a merged change
 
