@@ -59,6 +59,7 @@
     {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestSuiteThatWasInterruptedDidNotFinish/pass-then-die", "os": ["windows"], "reason": "Windows does not report signals"},
     {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestSuiteThatWasInterruptedDidNotFinish/pass-exit-137", "os": ["windows"], "reason": "Windows does not report signals"},
     {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestSuiteThatWasInterruptedDidNotFinish/fail-exit-137", "os": ["windows"], "reason": "Windows does not report signals"},
+    {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestASecondFailureStands/does_not_finish", "os": ["windows"], "reason": "Windows does not report signals"},
     {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestMattPocockSync_RegeneratesPinnedBundle", "os": ["linux", "darwin", "windows"], "reason": "set MULIX_MATTPOCOCK_SOURCE to the pinned mattpocock/skills checkout for regeneration proof"}
   ]
 }

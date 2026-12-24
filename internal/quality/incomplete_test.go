@@ -162,7 +162,7 @@ func TestAnUnfinishedRunKeepsAnEarlierFailure(t *testing.T) {
 	timedPolicy(t, p, [2]string{"unit", "fail-slow-pass"})
 	first, _ := finalRun(t, p, RunOptions{}, provenByUnit)
 	second, _ := finalRun(t, p, RunOptions{Previous: &first}, provenByUnit)
-	third, err := finalRun(t, p, RunOptions{Previous: &second}, provenByUnit)
+	third, err := finalRun(t, p, RunOptions{Previous: &second, Failures: AddSuiteFailures(nil, first)}, provenByUnit)
 	if err != nil || first.Incomplete || !second.Incomplete || strings.Contains(Summary(second), "Unstable") {
 		t.Fatalf("runs = %v %v, %v\n%s", first.Incomplete, second.Incomplete, err, Summary(second))
 	}

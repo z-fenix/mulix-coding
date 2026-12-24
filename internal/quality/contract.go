@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/z-fenix/mulix-coding/internal/fileutil"
@@ -101,7 +102,11 @@ type Policy struct {
 	// Regression is the full backstop a change needs before it archives,
 	// when its final run need not run every test (ADR 0015).
 	Regression *Regression `yaml:"regression,omitempty" json:"regression,omitempty"`
-	Suites     []Suite     `yaml:"suites" json:"suites"`
+	// Parallel groups the suites that the final run may run at the same time,
+	// by ID (ADR 0019); any other runs alone. It is declared only in
+	// quality.yaml.
+	Parallel [][]string `yaml:"parallel,omitempty" json:"parallel,omitempty"`
+	Suites   []Suite    `yaml:"suites" json:"suites"`
 }
 
 // Preflight is the project's own check that the environment a verification
@@ -393,5 +398,36 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 			s.TimeoutSeconds = 300
 		}
 	}
-	return p, nil
+	return p, p.validateParallel()
+}
+
+func (p Policy) validateParallel() error {
+	named := map[string]bool{}
+	for i, group := range p.Parallel {
+		if len(group) < 2 {
+			return fmt.Errorf("parallel group %d needs at least two suites that may run at the same time", i+1)
+		}
+		for _, id := range group {
+			if _, ok := p.suite(id); !ok {
+				return fmt.Errorf("parallel names suite %q, which the quality policy does not define", id)
+			}
+			if named[id] {
+				return fmt.Errorf("parallel names suite %s more than once", id)
+			}
+			named[id] = true
+		}
+	}
+	return nil
+}
+
+// groupOf returns the suites that run at the same time as suite id, itself
+// included, in the policy's order.
+func (p Policy) groupOf(id string) []Suite {
+	group := []string{id}
+	for _, declared := range p.Parallel {
+		if slices.Contains(declared, id) {
+			group = declared
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(p.Suites), func(s Suite) bool { return !slices.Contains(group, s.ID) })
 }

@@ -34,6 +34,11 @@ func TestScopedSuiteProcess(t *testing.T) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
+	// Executions are divided by "---"; the last one repeats.
+	if now, rest, more := strings.Cut(string(out), "---\n"); more {
+		out = []byte(now)
+		_ = os.WriteFile(path, []byte(rest), 0600)
+	}
 	if want := os.Getenv(quality.IncludeTestsEnv); want != "" {
 		out = []byte(strings.ReplaceAll(string(out), "$INCLUDED", want))
 	}

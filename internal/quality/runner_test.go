@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -118,6 +119,27 @@ func TestQualityProcess(t *testing.T) {
 			}
 			_ = f.Close()
 		}
+		// The order in which the suites start and end; one that the test names
+		// in MULIX_QUALITY_MEET ends only once all of those have started.
+		order := func(mark string) {
+			if f, err := os.OpenFile(filepath.Join(dir, "order"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
+				_, _ = f.WriteString(mark + suite + " ")
+				_ = f.Close()
+			}
+		}
+		order("+")
+		if meet := strings.Fields(os.Getenv("MULIX_QUALITY_MEET")); slices.Contains(meet, suite) {
+			met := func() bool {
+				seen, _ := os.ReadFile(filepath.Join(dir, "order"))
+				return !slices.ContainsFunc(meet, func(id string) bool { return !strings.Contains(string(seen), "+"+id+" ") })
+			}
+			for limit := time.Now().Add(15 * time.Second); !met(); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(limit) {
+					fmt.Fprintln(os.Stderr, "the other suites never started")
+					os.Exit(2)
+				}
+			}
+		}
 		file := filepath.Join(dir, suite+"."+tree)
 		data, err := os.ReadFile(file)
 		if err != nil {
@@ -140,6 +162,7 @@ func TestQualityProcess(t *testing.T) {
 			_ = os.WriteFile(litter, []byte("left by the suite\n"), 0600)
 		}
 		fmt.Print(out)
+		order("-")
 		os.Exit(code)
 	case "fail":
 		event("fail")

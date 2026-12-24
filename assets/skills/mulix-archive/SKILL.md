@@ -44,8 +44,8 @@ merge locally (`mulix integration target local BASE`), open a PR or keep the wor
 - **Summary:** the smallest view that shows the change.
 - **Acceptance** (single task): every AC verbatim, its final result and its tests.
 - **Evidence:** from `report_path`, the final run, each suite's scope, each
-  waived failure's full line and each `Not run before the merge` line of
-  `integration prepare`; the review's `deferred` findings, and every `Ruling:`
+  waived failure's full line and each `Not run before the merge` and `Unstable`
+  line of `integration prepare`, as printed; the review's `deferred` findings, and every `Ruling:`
   line of the change's commits. No more.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
 - **Closes:** the lines `integration prepare` prints, or a single task's origin Issue.

@@ -91,9 +91,9 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 	var adopt bool
 	cmd := &cobra.Command{Use: "prepare", Short: "Pin the current verified, committed candidate and print the request's Refs and Closes lines", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
-		var closes, unrun []string
+		var closes, tell []string
 		err := updateIntegration(cmd, *change, func(root string, s *flow.State) error {
-			unrun = unrunBeforeMerge(*s)
+			tell = append(unrunBeforeMerge(*s), unstableBeforeMerge(*s)...)
 			if s.Integration == nil {
 				t, err := trackerTarget(ctx, root, *s)
 				if err != nil {
@@ -155,8 +155,8 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 		})
 		if err == nil {
 			printClosingLines(cmd.OutOrStdout(), closes)
-			if len(unrun) > 0 {
-				fmt.Fprintf(cmd.OutOrStdout(), "Tell whoever merges, in the request body if there is one:\n%s\n", strings.Join(unrun, "\n"))
+			if len(tell) > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "Tell whoever merges, in the request body if there is one:\n%s\n", strings.Join(tell, "\n"))
 			}
 		}
 		return err
@@ -193,6 +193,19 @@ func newIntegrationLinkCmd(change *string) *cobra.Command {
 	}}
 	cmd.Flags().BoolVar(&adopt, "adopt", false, "verify and adopt an already merged PR or MR")
 	return cmd
+}
+
+// unstableBeforeMerge are the lines that tell whoever merges which suites
+// failed on the delivered content before they passed in the final run.
+func unstableBeforeMerge(s flow.State) []string {
+	if s.FinalRun == nil {
+		return nil
+	}
+	var lines []string
+	for _, suite := range quality.UnstableSuites(*s.FinalRun) {
+		lines = append(lines, "- Unstable: "+suite)
+	}
+	return lines
 }
 
 // closingLines are the lines a PR or MR body carries so that merging it

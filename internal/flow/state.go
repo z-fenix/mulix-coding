@@ -94,7 +94,8 @@ type State struct {
 	// OwedSuites are the suites a human let the change merge without, because
 	// their environment was missing, and OwedPayments the passes after the
 	// merge that archive needs of them (ADR 0017). SuiteFailures names the
-	// suites that failed in a final run: those cannot be owed on that content.
+	// suites that failed in a final run: those cannot be owed on that content,
+	// and are unstable once they pass on it (ADR 0019).
 	OwedSuites    []quality.OwedSuite    `yaml:"owed_suites,omitempty"`
 	OwedPayments  []quality.OwedPayment  `yaml:"owed_payments,omitempty"`
 	SuiteFailures []quality.SuiteFailure `yaml:"suite_failures,omitempty"`

@@ -34,7 +34,7 @@ Of several things that go on at once, the first row that applies counts:
 
 ## After v0.10.0 (ADR 0019)
 
-Run it once with `--until` the release day and once with `--since`. Before the release, for the changes of two projects confirmed on 2026-12-22 and 2026-12-23, it gave:
+Run it once with `--until` the release day and once with `--since`. v0.11.0 brought the rest of the ADR, the shorter final run: split at its release day too. Before the release, for the changes of two projects confirmed on 2026-12-22 and 2026-12-23, it gave:
 
 | | passed | median | waiting, median | first review blocked |
 | --- | --- | --- | --- | --- |

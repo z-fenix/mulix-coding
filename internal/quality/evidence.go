@@ -285,15 +285,11 @@ func Summary(r RunRecord) string {
 			}
 			b.WriteString("\n")
 		}
+		if how := s.unstable(); how != "" {
+			fmt.Fprintf(&b, "  - Unstable: %s\n", how)
+		}
 		if s.ReusedFrom != "" {
 			continue
-		}
-		switch {
-		case s.FailedBefore == "" || s.Incomplete != "": // unfinished, it may still fail again
-		case s.WaiversChanged:
-			fmt.Fprintf(&b, "  - Failed before: in run %s on the same inputs, with other waivers; unstable unless a waiver explains it\n", s.FailedBefore)
-		default:
-			fmt.Fprintf(&b, "  - Unstable: failed in run %s on the same inputs\n", s.FailedBefore)
 		}
 		if s.Format == KarateFormat {
 			fmt.Fprintf(&b, "  - Karate features: %q\n  - events SHA-256: %s\n", s.FeatureFiles, s.EventDigest)
@@ -306,6 +302,9 @@ func Summary(r RunRecord) string {
 		}
 		if s.Error != "" && s.Incomplete == "" {
 			fmt.Fprintf(&b, "  - Error: %s\n", oneLine(s.Error))
+		}
+		if s.Rerun != "" {
+			fmt.Fprintf(&b, "  - Rerun: %s\n", oneLine(s.Rerun))
 		}
 	}
 	b.WriteString(waiverSummary(r))

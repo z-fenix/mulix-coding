@@ -20,6 +20,7 @@ func TestCLIContract_CoversWhatTheSkillsRelyOn(t *testing.T) {
 		{"skills/mulix-build/SKILL.md", "mulix task done", 11},
 		{"skills/mulix-build/references/task-review.md", "mulix tracker close --task", 12},
 		{"skills/mulix-verify/SKILL.md", "Blocked on the third re-review", 12},
+		{"skills/mulix-verify/references/runs.md", "runs once more by itself", 13},
 	} {
 		requireSkillText(t, tc.rel, texts[tc.rel], tc.relies)
 		if CLIContract < tc.since {

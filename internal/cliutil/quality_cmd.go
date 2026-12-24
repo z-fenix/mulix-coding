@@ -167,16 +167,15 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 	// Invalidate the old result before starting subprocesses. Interruptions and
 	// failed final writes must never leave an earlier green usable.
 	pending := quality.RunRecord{ID: "pending-" + rand.Text(), Started: time.Now().UTC(), Error: "execution started but has not completed"}
-	var opts quality.RunOptions
+	opts := quality.RunOptions{Fresh: fresh}
 	_, err = state.Update(cmd.Context(), p.Root, r.Change, func(current *flow.State) error {
 		if !inputsMatch(current) {
 			return fmt.Errorf("change phase or inputs changed before execution")
 		}
+		opts.Failures = current.SuiteFailures
 		if previous := current.FinalRun; previous != nil {
 			// The run it replaces is what it may reuse (ADR 0013).
-			if !fresh {
-				opts.Previous = previous
-			}
+			opts.Previous = previous
 			current.SuiteFailures = quality.AddSuiteFailures(current.SuiteFailures, *previous)
 		}
 		current.FinalRun, current.VerifyResult = &pending, flow.VerifyPending
@@ -253,6 +252,11 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 	fmt.Print(quality.Summary(record))
 	if reused := quality.ReusedSuites(record); len(reused) > 0 {
 		fmt.Printf("note: reused %d suite(s) from run %s on the same inputs (%s); mulix verify --fresh runs them again\n", len(reused), opts.Previous.ID, strings.Join(reused, ", "))
+	}
+	if record.Success {
+		for _, suite := range quality.UnstableSuites(record) {
+			fmt.Printf("note: unstable %s\n", suite)
+		}
 	}
 	for _, o := range record.OwedSuites() {
 		fmt.Printf("note: suite %s did not run, so not every suite passed; the change owes it: %s. %s\n", o.Suite, o.Reason, owedPayoff(policy, o.Suite))

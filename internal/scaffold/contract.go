@@ -68,7 +68,12 @@ import (
 // (ADR 0019), as the installed skills say. A contract-11 binary stops at the
 // first of them and refuses to go on, and lacks tracker close --task, with which
 // they close a finished task's Issue.
-const CLIContract = 12
+//
+// 13: a final run may record a suite's first attempt or why its failure
+// stands, and the quality policy may declare suites that run at the same time
+// (ADR 0019). A contract-12 binary rejects both. The installed skills count on
+// the second attempt, which it does not make.
+const CLIContract = 13
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.

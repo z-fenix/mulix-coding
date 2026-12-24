@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -228,25 +229,45 @@ func TestAddSuiteFailuresFollowsTheContent(t *testing.T) {
 	run := func(id, source string, suites ...SuiteResult) RunRecord {
 		return RunRecord{ID: id, Snapshot: Snapshot{Source: source}, Suites: suites}
 	}
-	failing, passing := SuiteResult{ID: "web", ExitCode: 1, Failed: 1}, SuiteResult{ID: "web", Passed: 1}
+	failing, passing := SuiteResult{ID: "web", ExitCode: 1, Failed: 1, Definition: "web 1", Tests: []TestResult{{Name: "web#App", Status: "fail"}, {Name: "web#Fine", Status: "pass"}}}, SuiteResult{ID: "web", Passed: 1, Definition: "web 1"}
 	failures := AddSuiteFailures(nil, run("one", "a", failing, SuiteResult{ID: "unit", Passed: 1}))
-	if want := []SuiteFailure{{Suite: "web", Source: "a", Run: "one"}}; !slices.Equal(failures, want) {
+	if want := []SuiteFailure{{Suite: "web", Source: "a", Run: "one", Definition: "web 1", Failed: []string{"web#App"}}}; !reflect.DeepEqual(failures, want) {
 		t.Fatalf("failures = %+v", failures)
 	}
-	if got := AddSuiteFailures(failures, run("pending", "")); !slices.Equal(got, failures) {
+	if got := AddSuiteFailures(failures, run("pending", "")); !reflect.DeepEqual(got, failures) {
 		t.Fatalf("an unfinished run changed the record: %+v", got)
 	}
-	if got := AddSuiteFailures(failures, run("two", "a", SuiteResult{ID: "web", Owed: &OwedSuite{}})); !slices.Equal(got, failures) {
+	if got := AddSuiteFailures(failures, run("two", "a", SuiteResult{ID: "web", Owed: &OwedSuite{}})); !reflect.DeepEqual(got, failures) {
 		t.Fatalf("leaving the suite out changed the record: %+v", got)
 	}
-	if got := AddSuiteFailures(failures, run("two", "b", passing)); !slices.Equal(got, failures) {
+	if got := AddSuiteFailures(failures, run("two", "b", passing)); !reflect.DeepEqual(got, failures) {
 		t.Fatalf("a pass on other content ended the record: %+v", got)
 	}
-	if got := AddSuiteFailures(failures, run("two", "a", SuiteResult{ID: "web", Incomplete: IncompleteTimeout, Error: "timed out"}, SuiteResult{ID: "api", Incomplete: IncompleteKilled, Error: "killed"})); !slices.Equal(got, failures) {
+	if got := AddSuiteFailures(failures, run("two", "a", SuiteResult{ID: "web", Incomplete: IncompleteTimeout, Error: "timed out"}, SuiteResult{ID: "api", Incomplete: IncompleteKilled, Error: "killed"})); !reflect.DeepEqual(got, failures) {
 		t.Fatalf("a run that did not finish changed the failures: %+v", got)
 	}
-	if got := AddSuiteFailures(failures, run("two", "a", passing)); len(got) != 0 {
-		t.Fatalf("a pass on the same content left the record: %+v", got)
+	passed := []SuiteFailure{{Suite: "web", Source: "a", Run: "one", Definition: "web 1", Failed: []string{"web#App"}, Passed: true}}
+	if got := AddSuiteFailures(failures, run("two", "a", passing)); !reflect.DeepEqual(got, passed) || failures[0].Passed {
+		t.Fatalf("a pass on the same content is not recorded: %+v", got)
+	}
+	if got := AddSuiteFailures(passed, run("three", "a", failing)); !reflect.DeepEqual(got, []SuiteFailure{{Suite: "web", Source: "a", Run: "three", Definition: "web 1", Failed: []string{"web#App"}}}) {
+		t.Fatalf("a later failure does not replace the record: %+v", got)
+	}
+	// A suite that passed its second attempt failed too, in the run that made it.
+	again := passing
+	again.FirstAttempt = &FirstAttempt{Failed: []string{"web#App"}}
+	if got := AddSuiteFailures(nil, run("four", "a", again)); !reflect.DeepEqual(got, []SuiteFailure{{Suite: "web", Source: "a", Run: "four", Definition: "web 1", Failed: []string{"web#App"}, Passed: true}}) {
+		t.Fatalf("failures = %+v", got)
+	}
+	again.ReusedFrom = "four"
+	if got := AddSuiteFailures(passed, run("five", "a", again)); !reflect.DeepEqual(got, passed) {
+		t.Fatalf("a reused result counts as a new failure: %+v", got)
+	}
+	// No test accounts for a suite that broke, so no waiver explains it.
+	broken := failing
+	broken.Error = "invalid test JSON"
+	if got := AddSuiteFailures(nil, run("six", "a", broken)); len(got) != 1 || got[0].Failed != nil {
+		t.Fatalf("failures = %+v", got)
 	}
 }
 
@@ -373,7 +394,7 @@ func TestOwedDecisionNeedsAReasonAndACleanRecord(t *testing.T) {
 	}
 	// A failure on other content does not count against the suite.
 	f.policy.Suites[1].Preflight = f.policy.Suites[0].Preflight
-	if _, err := NewOwedSuite(c, f.policy, []AcceptanceEntry{provenByUnit}, nil, []SuiteFailure{{Suite: "web", Source: "before", Run: "r1"}}, "now", "web", "no browser"); err != nil {
+	if _, err := NewOwedSuite(c, f.policy, []AcceptanceEntry{provenByUnit}, nil, []SuiteFailure{{Suite: "web", Source: "before", Run: "r1"}, {Suite: "web", Source: "now", Run: "r2", Passed: true}}, "now", "web", "no browser"); err != nil {
 		t.Errorf("an old failure blocks the decision: %v", err)
 	}
 }

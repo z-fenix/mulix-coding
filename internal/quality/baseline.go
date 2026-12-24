@@ -139,6 +139,14 @@ func waivedTests(waivers []BaselineWaiver) []string {
 	return slices.Compact(names)
 }
 
+// waivedDigest identifies the tests with a waiver; it is empty without any.
+func waivedDigest(waivers []BaselineWaiver) string {
+	if len(waivers) == 0 {
+		return ""
+	}
+	return Digest([]byte("mulix.waived.v1\x00" + strings.Join(waivedTests(waivers), "\x00")))
+}
+
 // coversWaived reports whether every test waived before still is.
 func coversWaived(now, before []BaselineWaiver) bool {
 	names := waivedTests(now)

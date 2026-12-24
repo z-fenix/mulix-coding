@@ -166,6 +166,7 @@ class VerifyStatsTest(unittest.TestCase):
             "first final run passed 1 of 6 (17%)",
             "final runs failed 10 of 21 (48%); 5 before any suite ran",
             "final runs not finished 5 of 21 (24%)",
+            "runs with unstable suites 10 of 21 (48%): unit 5, api 5",
             "their causes change 5, environment 5",
             "failed by the change 5 of 21 (24%)",
             "review findings 2 deferred, 1 of them waived by a human",
@@ -194,6 +195,12 @@ class VerifyStatsTest(unittest.TestCase):
         # The section holds the latest run in full, not on one line.
         report = CURRENT.replace("- Success: true\n", "- Success: false\n- Did not finish, and no test failed: api killed, 1.0s in\n")
         self.assertEqual([r.unfinished for r in stats.final_runs(report)], [False, False, True, True])
+
+    def test_names_the_unstable_suites_of_each_run(self):
+        self.assertEqual([r.unstable for r in stats.final_runs(CURRENT)], [[], ["unit"], [], ["api"]])
+        repo = Repository(self.root, "shop")
+        repo.merge("change-a", 2, OLD)
+        self.assertLines(self.count(repo.root, "--no-prs"), "runs with unstable suites 0 of 1 (0%)")
 
     def test_names_failures_without_a_cause(self):
         repo = Repository(self.root, "shop")

@@ -2,9 +2,10 @@
 """Count how verification went in repositories that use mulix.
 
 Reads the reports merged into each repository's main branch and prints how
-often final runs failed and why, what the reviews found, how long the suites
-took, which owed suites were paid, and which merged code pull requests carry no
-report. It writes nothing, fetches nothing and prints no change's name.
+often final runs failed and why, which suites are unstable, what the reviews
+found, how long the suites took, which owed suites were paid, and which merged
+code pull requests carry no report. It writes nothing, fetches nothing and
+prints no change's name.
 """
 import argparse
 from collections import Counter
@@ -33,6 +34,8 @@ TIME = re.compile(r"^- (Started|Finished): (\S+)\s*$")
 SUITE = re.compile(r"^- Suite (\S+): (.*)$")
 TOOK = re.compile(r"; took (\d+(?:\.\d+)?)s(?: \(reused from run .*\))?$")
 OWED = re.compile(r", \d+ owed and not run \(([^)]*)\)")
+UNSTABLE = re.compile(r"; unstable: ([^;]*)")
+EARLIER = re.compile(r"^  - Unstable: failed in run \S+ on the same content and passed since")
 CAUSE = re.compile(r"^- `([^`]+)`: (.*)$")
 
 
@@ -73,14 +76,21 @@ class Run:
     unfinished: bool = False
     suites: int = 0
     owed: list = field(default_factory=list)
+    unstable: list = field(default_factory=list)
     finished: datetime = None
     seconds: dict = field(default_factory=dict)
+
+
+def listed(pattern, line):
+    """The suites that a run's line names there, without those that proved unstable in an earlier run."""
+    found = pattern.search(line)
+    return [suite for suite in found[1].split(", ") if not suite.endswith(" (earlier)")] if found else []
 
 
 def final_runs(report):
     """The final runs in a report, oldest first. Reports from before v0.6.0
     keep every run in full, later ones only the latest."""
-    runs, block, stage = [], None, ""
+    runs, block, stage, suite, reused = [], None, "", "", False
 
     def close():
         if block is not None and stage == "verify" and block.started:
@@ -95,8 +105,7 @@ def final_runs(report):
             block = None
         elif m := HISTORY.match(line):
             if m[3] in (None, "verify"):
-                owed = OWED.search(m[6])
-                runs.append(Run(m[1], moment(m[2]), m[4] == "pass", m[4] == "incomplete", int(m[5]), owed[1].split(", ") if owed else []))
+                runs.append(Run(m[1], moment(m[2]), m[4] == "pass", m[4] == "incomplete", int(m[5]), listed(OWED, m[6]), listed(UNSTABLE, m[6])))
         elif block is None:
             continue
         elif m := RESULT.match(line):
@@ -105,7 +114,10 @@ def final_runs(report):
             block.unfinished = True
         elif m := TIME.match(line):
             setattr(block, m[1].lower(), moment(m[2]))
+        elif line.startswith("  - Unstable: "):
+            block.unstable += [] if reused or EARLIER.match(line) else [suite]
         elif m := SUITE.match(line):
+            suite, reused = m[1], "(reused from run " in m[2]
             block.suites += 1
             if m[2].startswith("owed, not run: "):
                 block.owed.append(m[1])
@@ -166,6 +178,8 @@ class Stats:
     failed: int = 0
     failed_unrun: int = 0
     unfinished: int = 0
+    unstable_runs: int = 0
+    unstable: Counter = field(default_factory=Counter)
     causes: Counter = field(default_factory=Counter)
     blocks: int = 0
     blocking: int = 0
@@ -200,6 +214,8 @@ def count_report(stats, report, now, merged, state):
     for r in runs:
         stats.runs += 1
         stats.unfinished += r.unfinished
+        stats.unstable_runs += bool(r.unstable)
+        stats.unstable.update(r.unstable)
         if not r.passed and not r.unfinished:
             stats.failed += 1
             stats.failed_unrun += r.suites == 0
@@ -307,6 +323,8 @@ def lines(stats):
     yield "first final run passed", share(stats.first_passed, stats.verified)
     yield "final runs failed", share(stats.failed, stats.runs) + (f"; {stats.failed_unrun} before any suite ran" if stats.failed_unrun else "")
     yield "final runs not finished", share(stats.unfinished, stats.runs)
+    suites = ", ".join(f"{suite} {count}" for suite, count in stats.unstable.most_common())
+    yield "runs with unstable suites", share(stats.unstable_runs, stats.runs) + (f": {suites}" if suites else "")
     if stats.failed:
         yield "their causes", ", ".join(f"{c} {stats.causes[c]}" for c in (*CAUSES, "not recorded") if stats.causes[c])
         yield "failed by the change", share(stats.causes["change"], stats.runs) + (", or more: some causes are not recorded" if stats.causes["not recorded"] else "")
