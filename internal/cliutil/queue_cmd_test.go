@@ -571,9 +571,9 @@ func TestAHumanLetsAListedItemGo(t *testing.T) {
 	// The list skips a file that is still there.
 	qualityCLIFile(t, p.trees, "skip", "tests/logic/old.t")
 	second := p.ready("second", "", "works pass", nil)
-	p.stops("suite `logic`: its list lacks 1 item(s) of the last batch that passed, whose files did not change since: `tests/logic/old.t`")
+	p.stops("- suite `logic`: its list lacks 1 item(s) of the last batch that passed, whose files did not change since: `tests/logic/old.t`\nAdd a change that repairs it, or let a human let an item go with mulix queue waive --missing SUITE[:ITEM]")
 	for args, want := range map[string]string{
-		"--reason moved":                          "name what may pass: --missing SUITE[:ITEM]",
+		"--reason moved":                          "name what may pass: --test SUITE:TEST or --missing SUITE[:ITEM]",
 		"--missing logic:tests/logic/old.t":       "a waiver needs --reason",
 		"--missing logic:tests/x.t --reason gone": `the list of suite logic did not name "tests/x.t"`,
 		"--missing checks --reason gone":          `has no list of a suite "checks"`,

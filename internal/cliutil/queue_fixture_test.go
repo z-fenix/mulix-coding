@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/quality"
@@ -64,7 +63,9 @@ func fakePull(dir, number string) {
 // TestTreeSuiteProcess acts as a suite whose tests are in the tree it runs in:
 // tests/SUITE/*.t, one test per line. "NAME pass", "NAME fail", "NAME is FILE
 // TEXT" (the file holds just that), "NAME flaky KEY" (fails the first time) and
-// "NAME hangs"; "compile is FILE TEXT" breaks the suite when it does not hold.
+// "NAME without FILE" (fails beside that file, unless it runs by its name);
+// "compile is FILE TEXT" breaks the suite when it does not hold. An empty file
+// "fail-SUITE-MODE" or "kill-SUITE-MODE" there fails or kills those runs.
 // Every start is logged in MULIX_FIXTURE_TREES. A script in its file "during"
 // runs once, in the middle of the first suite that finds it. The file "skip"
 // names one that the lists leave out.
@@ -94,6 +95,9 @@ func treeSuite(dir, suite, mode string) int {
 	if _, err := os.Stat(filepath.Join(dir, "fail-"+suite+"-"+mode)); err == nil {
 		fmt.Fprintln(os.Stderr, suite, mode, "is told to fail")
 		return 4
+	}
+	if _, err := os.Stat(filepath.Join(dir, "kill-"+suite+"-"+mode)); err == nil {
+		return 137
 	}
 	if mode == "prepare" || mode == "ready" {
 		return 0
@@ -150,8 +154,9 @@ func treeSuite(dir, suite, mode string) int {
 				_, err := os.Stat(marker)
 				_ = os.WriteFile(marker, nil, 0600)
 				passed = err == nil
-			case "hangs":
-				time.Sleep(time.Minute)
+			case "without":
+				_, err := os.Stat(fields[2])
+				passed = err != nil || slices.Contains(wanted, id)
 			}
 			status := "pass"
 			if !passed {

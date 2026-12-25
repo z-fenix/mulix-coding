@@ -108,7 +108,7 @@ func TestABatchJudgesEveryMappedTest(t *testing.T) {
 		{Suite: "gate", Test: "gate#Later", Why: "first maps it to AC-001, and it was skipped", Owner: "first"},
 		{Suite: "legacy", Test: "tests/a.py::gone", Why: "second maps it to AC-001, and it did not run", Owner: "second"},
 	} {
-		if !slices.Contains(failures, want) {
+		if !slices.ContainsFunc(failures, func(f BatchFailure) bool { return f.String() == want.String() && f.Owner == want.Owner }) {
 			t.Errorf("no %+v in:\n%s", want, told(failures))
 		}
 	}

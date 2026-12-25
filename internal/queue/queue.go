@@ -78,6 +78,11 @@ type Queue struct {
 	// Missing are the items of the suites' lists that a human let go, until a
 	// batch without them has passed.
 	Missing []MissingWaiver `yaml:"missing,omitempty"`
+	// Base are the tests that failed on the target branch itself, and Waivers
+	// those that a human lets fail in every batch. Both hold until a batch that
+	// reached the target branch passed the test, or defines its suite anew.
+	Base    []quality.BaselineResult `yaml:"base_failures,omitempty"`
+	Waivers []quality.BaselineWaiver `yaml:"waivers,omitempty"`
 }
 
 // MissingWaiver is a human's word that an item is gone for good: SUITE:ITEM,

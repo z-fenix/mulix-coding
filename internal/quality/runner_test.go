@@ -99,6 +99,8 @@ func TestQualityProcess(t *testing.T) {
 		if os.Getenv("MULIX_QUALITY_PRINT_EXIT") == suite {
 			os.Exit(3)
 		}
+	case "files", "files-list":
+		os.Exit(filesProcess(os.Args[len(os.Args)-2], mode))
 	case "touch":
 		if err := os.MkdirAll(filepath.Dir(os.Getenv("MULIX_QUALITY_TOUCH")), 0755); err != nil {
 			os.Exit(2)

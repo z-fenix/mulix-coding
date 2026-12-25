@@ -97,6 +97,8 @@ type BatchResult struct {
 	Allowed  []string `yaml:"allowed_missing,omitempty"`
 
 	lists map[string][]string
+	// statuses are those of every test, by suite.
+	statuses map[string]map[string]string
 }
 
 // BatchFailure is what keeps a batch from passing: a test, or a suite as a
@@ -106,6 +108,8 @@ type BatchFailure struct {
 	// Owner is the change that maps a test which did not fail, but did not
 	// pass either.
 	Owner string
+	// Gone are the items that the suite's list lost.
+	Gone []string
 }
 
 func (f BatchFailure) String() string {
@@ -292,6 +296,7 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 	}
 	result.Finished = time.Now().UTC()
 	statuses := map[string]map[string]string{}
+	result.statuses = statuses
 	for _, s := range policy.Suites {
 		r := ran[s.ID]
 		if r.Incomplete != "" {
@@ -321,7 +326,7 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 		if why := s.broken(); why != "" {
 			fail(BatchFailure{Suite: s.ID, Why: why})
 		} else if gone := missing[s.ID]; len(gone) > 0 {
-			fail(BatchFailure{Suite: s.ID, Why: fmt.Sprintf("its list lacks %d item(s) of the last batch that passed, whose files did not change since: %s", len(gone), quoteTests(gone))})
+			fail(BatchFailure{Suite: s.ID, Why: fmt.Sprintf("its list lacks %d item(s) of the last batch that passed, whose files did not change since: %s", len(gone), quoteTests(gone)), Gone: gone})
 		}
 		for _, test := range s.unwaived(in.Waivers) {
 			fail(BatchFailure{Suite: s.ID, Test: test, Why: "failed"})
@@ -574,6 +579,13 @@ func (r BatchResult) Evidence() RegressionEvidence {
 		}
 	}
 	return e
+}
+
+// Settled reports whether what is known of the test no longer holds after the
+// batch: it passed there, or its suite is defined anew.
+func (r BatchResult) Settled(b BaselineResult) bool {
+	i := slices.IndexFunc(r.Suites, func(s SuiteResult) bool { return s.ID == b.Suite })
+	return i < 0 || r.Suites[i].Definition != b.Definition || r.statuses[b.Suite][b.Test] == "pass"
 }
 
 // Listed are the items that the suite's list named in the batch.

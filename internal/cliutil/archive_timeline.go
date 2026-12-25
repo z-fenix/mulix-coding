@@ -292,6 +292,12 @@ func (p archivePlan) summary(s flow.State, triage string) string {
 			fmt.Fprintf(&out, "- %s\n", paid)
 		}
 	}
+	if r := s.Regression; r != nil && r.Source == quality.RegressionBatch && len(r.Waivers) > 0 {
+		out.WriteString("\nFailures of the target branch that a human waived for the merge queue:\n\n")
+		for _, w := range r.Waivers {
+			fmt.Fprintf(&out, "- %s\n", w)
+		}
+	}
 	switch {
 	case p.Triage == nil:
 		out.WriteString("\nFollow-ups: none; the review deferred no findings.\n")
