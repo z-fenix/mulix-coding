@@ -462,7 +462,7 @@ func (t targetCheckout) run(ctx context.Context, s Suite, stage, scratch string)
 			return result, err
 		}
 	}
-	result.Suite = executeSuite(ctx, t.there(), Contract{}, s, stage, scratch, id, inputs)
+	result.Suite = execution{p: t.there(), stage: stage, scratch: scratch, snapshot: inputs}.alone(ctx, s, id).SuiteResult
 	result.Suite.Definition = result.Definition
 	if err := ctx.Err(); err != nil {
 		return result, err

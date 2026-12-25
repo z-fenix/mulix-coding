@@ -242,7 +242,7 @@ func executeOwed(cmd *cobra.Command, change, checkout string) error {
 	}
 	var failed []string
 	for _, result := range run.Results {
-		fmt.Printf("- %s\n  Output: %s-%s-stdout.log and -stderr.log\n", result, result.Output, result.Suite.ID)
+		fmt.Printf("- %s\n  Output: %s\n", result, result.Files())
 		if p, ok := result.Payment(); ok {
 			payments = quality.AddPayment(payments, p)
 		} else {

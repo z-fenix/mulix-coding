@@ -42,7 +42,7 @@ func karateProcessFixture(args []string) int {
 	}
 	cwd, cwdErr := os.Stat(".")
 	requested, workErr := os.Stat(work)
-	if out == "" || cwdErr != nil || workErr != nil || !os.SameFile(cwd, requested) || len(entries) != 1 || !filepath.IsAbs(entries[0]) || os.Getenv("JAVA_TOOL_OPTIONS") != "" || os.Getenv("KARATE_OPTIONS") != "" {
+	if out == "" || cwdErr != nil || workErr != nil || !os.SameFile(cwd, requested) || len(entries) != 1 || !filepath.IsAbs(entries[0]) || os.Getenv("JAVA_TOOL_OPTIONS") != "" || os.Getenv("KARATE_OPTIONS") != "" || len(os.Getenv(RunIDEnv)) != 32 {
 		return 2
 	}
 	if log := os.Getenv("KARATE_LOG_FILE"); !filepath.IsAbs(log) || os.WriteFile(log, []byte("rolling fixture log\n"), 0600) != nil {

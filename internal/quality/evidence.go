@@ -285,6 +285,9 @@ func Summary(r RunRecord) string {
 			}
 			b.WriteString("\n")
 		}
+		if len(s.Shards) > 0 && s.ReusedFrom == "" {
+			fmt.Fprintf(&b, "  - Shards: %s\n", shardSummary(s))
+		}
 		if how := s.unstable(); how != "" {
 			fmt.Fprintf(&b, "  - Unstable: %s\n", how)
 		}

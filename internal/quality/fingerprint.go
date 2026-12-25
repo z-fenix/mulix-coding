@@ -170,9 +170,10 @@ func isPolicyInput(rel string) bool {
 }
 
 // suiteDigest identifies what a suite runs. Its preflight only says whether it
-// can: declaring one keeps earlier results valid (ADR 0017).
+// can: declaring one keeps earlier results valid (ADR 0017). So does the number
+// of its shards, and which changes run it (ADR 0020).
 func suiteDigest(s Suite) string {
-	s.Preflight = nil
+	s.Preflight, s.Shards, s.EveryChange = nil, 0, false
 	data, err := json.Marshal(s)
 	if err != nil {
 		panic(err) // a Suite holds only strings, numbers and slices of them

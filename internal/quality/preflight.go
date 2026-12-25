@@ -80,7 +80,11 @@ func (pf Preflight) run(ctx context.Context, root string, out io.Writer) error {
 	cmd.Dir = cwd
 	// The preflight checks the environment the suites get, which never
 	// carries an inherited test list.
-	cmd.Env = withoutTestLists(cmd.Environ())
+	run, err := newRunID()
+	if err != nil {
+		return err
+	}
+	cmd.Env = numbered(cmd.Environ(), run)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second
 	err = cmd.Run()

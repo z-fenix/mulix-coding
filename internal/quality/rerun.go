@@ -21,6 +21,9 @@ type FirstAttempt struct {
 	Seconds      float64  `yaml:"seconds" json:"seconds"`
 	StdoutDigest string   `yaml:"stdout_sha256" json:"stdout_sha256"`
 	StderrDigest string   `yaml:"stderr_sha256" json:"stderr_sha256"`
+	// Shards are the numbers of the shards that ran again; none when the
+	// whole suite did (ADR 0020).
+	Shards []int `yaml:"shards,omitempty" json:"shards,omitempty"`
 }
 
 // changeFiles tells which tests are the change's own.
@@ -163,7 +166,11 @@ func (s SuiteResult) failedAgain(before []string, waivers []BaselineWaiver) stri
 func (s SuiteResult) unstable() string {
 	var how []string
 	if s.FirstAttempt != nil {
-		how = append(how, quoteTests(s.FirstAttempt.Failed)+" failed, then passed when the suite ran again in the same run")
+		again := "the suite"
+		if shards := s.FirstAttempt.Shards; len(shards) > 0 {
+			again = "shard " + strings.Join(strings.Fields(strings.Trim(fmt.Sprint(shards), "[]")), ", ") + " of the suite"
+		}
+		how = append(how, quoteTests(s.FirstAttempt.Failed)+" failed, then passed when "+again+" ran again in the same run")
 	}
 	if s.FailedBefore != "" {
 		failed := "failed in run " + s.FailedBefore + " on the same content"

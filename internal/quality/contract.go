@@ -88,6 +88,13 @@ type Suite struct {
 	// human may let the change owe the suite until it merged (ADR 0017).
 	// suiteDigest leaves it out: it changes no result.
 	Preflight *Preflight `yaml:"preflight,omitempty" json:"preflight,omitempty"`
+	// List prints what the suite runs, one name per line, and Shards is how
+	// many parts of it may run at the same time (ADR 0020).
+	List   []string `yaml:"list,omitempty" json:"list,omitempty"`
+	Shards int      `yaml:"shards,omitempty" json:"shards,omitempty"`
+	// EveryChange marks a suite that every change runs whole in its own final
+	// run, although a merge queue runs every suite later (ADR 0020).
+	EveryChange bool `yaml:"every_change,omitempty" json:"every_change,omitempty"`
 	// regression marks the regression command run as a suite.
 	regression bool
 }
@@ -356,6 +363,9 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 			return p, fmt.Errorf("invalid suite %q: use Go/JSON argv or a typed Karate version and SHA-256", s.ID)
 		}
 		seen[s.ID] = true
+		if err := s.validateShards(); err != nil {
+			return p, err
+		}
 		if s.Impact != nil {
 			if s.Format != "json" {
 				return p, fmt.Errorf("suite %s declares impact, but only a json suite can report its scope", s.ID)

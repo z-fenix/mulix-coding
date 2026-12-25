@@ -189,7 +189,7 @@ func (t targetCheckout) runEverySuite(ctx context.Context, scratch string, log i
 			if r, err = t.run(ctx, s, regressionStage, scratch); err != nil {
 				return result, err
 			}
-			fmt.Fprintf(log, "full backstop: %s\n  Output: %s-%s-stdout.log and -stderr.log\n", r, r.Output, s.ID)
+			fmt.Fprintf(log, "full backstop: %s\n  Output: %s\n", r, r.Files())
 		}
 		result.Suites = append(result.Suites, r.Suite)
 		result.Suite.Passed += r.Suite.Passed

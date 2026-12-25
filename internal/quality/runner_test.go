@@ -164,6 +164,13 @@ func TestQualityProcess(t *testing.T) {
 		fmt.Print(out)
 		order("-")
 		os.Exit(code)
+	case "run-id":
+		if f, err := os.OpenFile(os.Getenv("MULIX_QUALITY_ENV_OUT"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
+			fmt.Fprintln(f, os.Getenv(RunIDEnv))
+			_ = f.Close()
+		}
+	case "list", "shard":
+		os.Exit(shardedProcess(os.Args[len(os.Args)-2], mode))
 	case "fail":
 		event("fail")
 		os.Exit(1)
