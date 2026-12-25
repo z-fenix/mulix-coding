@@ -551,6 +551,9 @@ const (
 	// which saw exactly what merged (ADR 0018).
 	RegressionSuites   = "suites"
 	RegressionFinalRun = "final-run"
+	// RegressionBatch is the merge queue's run of every suite on a commit
+	// that holds the change (ADR 0020).
+	RegressionBatch = "batch"
 )
 
 // RegressionEvidence is the full backstop archive accepted for a change,
@@ -572,6 +575,8 @@ type RegressionEvidence struct {
 	// Suites are the suites that passed there without a waiver, which pays
 	// for them if the change owes them.
 	Suites []string `yaml:"suites,omitempty"`
+	// Place is where a batch ran, when not on this machine.
+	Place string `yaml:"place,omitempty"`
 	// At is when the run finished, or when archive saw the workflow's.
 	At time.Time `yaml:"at"`
 }
@@ -614,8 +619,13 @@ func (e RegressionEvidence) String() string {
 	name := "regression command"
 	if e.Source == RegressionSuites {
 		name = "every suite"
+	} else if e.Source == RegressionBatch {
+		name = "the merge queue's batch"
 	}
 	line := fmt.Sprintf("%s on %s: passed %d, failed %d, skipped %d", name, e.Commit, e.Passed, e.Failed, e.Skipped)
+	if e.Place != "" {
+		line += "; at place " + e.Place
+	}
 	if len(e.Waivers) > 0 {
 		line += fmt.Sprintf("; %d failure(s) waived, not every test passed", len(e.Waivers))
 	}

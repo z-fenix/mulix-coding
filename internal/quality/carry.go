@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/z-fenix/mulix-coding/internal/gitread"
 )
@@ -230,19 +233,20 @@ func carried(p Project, c Contract, revision string, committed bool, contract st
 	return then, nil
 }
 
-// withPolicyAt is c with the quality policy as it was at revision.
-func (c Contract) withPolicyAt(ctx context.Context, p Project, revision string) (Contract, error) {
-	out, err := gitread.Output(ctx, p.Root, "ls-tree", "-rz", revision, "--", PolicyPath, PolicyDir)
+// policyFilesAt reads the files of the quality policy as they were at revision,
+// quality.yaml first.
+func policyFilesAt(ctx context.Context, root, revision string) ([]policyFile, error) {
+	out, err := gitread.Output(ctx, root, "ls-tree", "-rz", revision, "--", PolicyPath, PolicyDir)
 	if err != nil {
-		return c, err
+		return nil, err
 	}
 	var files []policyFile
 	for record := range strings.SplitSeq(string(out), "\x00") {
 		header, name, ok := strings.Cut(record, "\t")
 		if fields := strings.Fields(header); ok && len(fields) == 3 {
-			data, err := gitread.Output(ctx, p.Root, "cat-file", "blob", fields[2])
+			data, err := gitread.Output(ctx, root, "cat-file", "blob", fields[2])
 			if err != nil {
-				return c, err
+				return nil, err
 			}
 			files = append(files, policyFile{Path: name, Data: data})
 		}
@@ -254,7 +258,46 @@ func (c Contract) withPolicyAt(ctx context.Context, p Project, revision string) 
 		return strings.Compare(a.Path, b.Path)
 	})
 	if len(files) == 0 || files[0].Path != PolicyPath {
-		return c, fmt.Errorf("it has none")
+		return nil, errNoPolicy
+	}
+	return files, nil
+}
+
+var errNoPolicy = errors.New("it has none")
+
+// PolicyAt is the project's quality policy as it was at revision, as far as
+// this mulix understands it and without checking it against any checkout: what
+// a commit says of the queue and of sensitive paths. A revision without a
+// policy has an empty one.
+func PolicyAt(ctx context.Context, root, revision string) (Policy, error) {
+	var p Policy
+	files, err := policyFilesAt(ctx, root, revision)
+	if errors.Is(err, errNoPolicy) {
+		return p, nil
+	}
+	if err != nil {
+		return p, err
+	}
+	for i, f := range files {
+		part := &p
+		if i > 0 {
+			part = &Policy{}
+		}
+		if err := yaml.Unmarshal(f.Data, part); err != nil {
+			return p, fmt.Errorf("%s on %s: %w", f.Path, revision, err)
+		}
+		if i > 0 {
+			p.Suites = append(p.Suites, part.Suites...)
+		}
+	}
+	return p, nil
+}
+
+// withPolicyAt is c with the quality policy as it was at revision.
+func (c Contract) withPolicyAt(ctx context.Context, p Project, revision string) (Contract, error) {
+	files, err := policyFilesAt(ctx, p.Root, revision)
+	if err != nil {
+		return c, err
 	}
 	policy, err := parsePolicyFiles(p.Root, files)
 	if err != nil {

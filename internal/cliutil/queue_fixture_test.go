@@ -53,6 +53,9 @@ func fakePull(dir, number string) {
 			result = pull.Result
 		}
 	}
+	if pull.State == "squashed" {
+		merged, pull.State, at, result = true, "closed", `"2026-12-20T03:00:00Z"`, pull.Result
+	}
 	fmt.Printf(`{"id":70%s,"number":%s,"state":%q,"merged":%t,"merged_at":%s,"merge_commit_sha":%q,"head":{"sha":%q},"base":{"ref":%q,"repo":{"id":42,"full_name":"team/project"}}}`,
 		number, number, pull.State, merged, at, result, pull.Head, pull.Base)
 	os.Exit(0)
@@ -63,7 +66,8 @@ func fakePull(dir, number string) {
 // TEXT" (the file holds just that), "NAME flaky KEY" (fails the first time) and
 // "NAME hangs"; "compile is FILE TEXT" breaks the suite when it does not hold.
 // Every start is logged in MULIX_FIXTURE_TREES. A script in its file "during"
-// runs once, in the middle of the first suite that finds it.
+// runs once, in the middle of the first suite that finds it. The file "skip"
+// names one that the lists leave out.
 func TestTreeSuiteProcess(t *testing.T) {
 	dir := os.Getenv("MULIX_FIXTURE_TREES")
 	if dir == "" || os.Args[len(os.Args)-1] != "tree-suite" {
@@ -96,8 +100,11 @@ func treeSuite(dir, suite, mode string) int {
 	}
 	files, _ := filepath.Glob(filepath.Join("tests", suite, "*.t"))
 	if mode == "list" {
+		skip, _ := os.ReadFile(filepath.Join(dir, "skip"))
 		for _, file := range files {
-			fmt.Println(filepath.ToSlash(file))
+			if file = filepath.ToSlash(file); file != string(skip) {
+				fmt.Println(file)
+			}
 		}
 		return 0
 	}

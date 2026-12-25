@@ -162,7 +162,7 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 			}
 			s.RememberIntegrationPreparation()
 			s.Integration.Candidate = &c
-			s.Integration.Request = nil
+			s.Integration.Request, s.Integration.Approval = nil, nil
 			s.ArchiveConfirmation = flow.ArchivePending
 			return nil
 		})

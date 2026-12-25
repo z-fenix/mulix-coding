@@ -47,10 +47,26 @@ type Evidence struct {
 	MergedAt  time.Time `yaml:"merged_at,omitempty"`
 }
 
+// Who approved a merge through the merge queue (ADR 0020).
+const (
+	ApprovedByHuman        = "human"
+	ApprovedByConstitution = "constitution"
+)
+
+// Approval lets the prepared candidate merge through the merge queue.
+type Approval struct {
+	By string `yaml:"by"`
+	// Words are the human's own, or the standing approval in the constitution
+	// of the target branch.
+	Words string    `yaml:"words"`
+	At    time.Time `yaml:"at"`
+}
+
 type State struct {
 	Target    Target     `yaml:"target"`
 	Candidate *Candidate `yaml:"candidate,omitempty"`
 	Request   *Request   `yaml:"request,omitempty"`
+	Approval  *Approval  `yaml:"approval,omitempty"`
 	Evidence  *Evidence  `yaml:"evidence,omitempty"`
 }
 
@@ -146,6 +162,11 @@ func (s *State) Validate(archived bool) error {
 	if r := s.Request; r != nil {
 		if s.Candidate == nil || s.Target.Forge == nil || !positiveNumber(r.ID) || !positiveNumber(r.Number) {
 			return fmt.Errorf("invalid integration request binding")
+		}
+	}
+	if a := s.Approval; a != nil {
+		if s.Candidate == nil || (a.By != ApprovedByHuman && a.By != ApprovedByConstitution) || strings.TrimSpace(a.Words) == "" || a.At.IsZero() {
+			return fmt.Errorf("invalid approval of the merge")
 		}
 	}
 	if e := s.Evidence; e != nil {

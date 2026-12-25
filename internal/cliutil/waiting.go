@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/quality"
+	"github.com/z-fenix/mulix-coding/internal/queue"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
@@ -22,6 +24,8 @@ type checkoutChange struct {
 	top, root string
 	// linked tells a worktree from the repository's main checkout.
 	linked bool
+	// queue is the project's merge queue, where whoever asked has read it.
+	queue queue.Queue
 }
 
 // changesEverywhere reads the changes that keep accepts, by ID and raw state,
@@ -59,10 +63,17 @@ func changesEverywhere(ctx context.Context, root string, keep func(id string, da
 // mind in a new session (ADR 0018).
 func waitingChanges(ctx context.Context, root string) []checkoutChange {
 	var out []checkoutChange
+	// A project without a merge queue has none to read, and one that cannot be
+	// read shows when a queue command runs.
+	var q queue.Queue
+	if store, err := queue.Open(ctx, root); err == nil {
+		q, _ = store.Load()
+	}
 	for _, c := range changesEverywhere(ctx, root, func(_ string, data []byte) bool {
 		return bytes.Contains(data, []byte("\nphase: archive"))
 	}) {
-		if c.state.Archived {
+		c.queue = q
+		if c.state.Archived && c.unfinished() == "" {
 			// Its own worktree is all that is left, if it had one.
 			if on, err := gitread.Branch(ctx, c.top); !c.linked || err != nil || on == "" || on != c.state.Branch {
 				continue
@@ -95,8 +106,47 @@ func (c checkoutChange) request() string {
 	return "PR #" + in.Request.Number + " of " + in.Target.Forge.Project
 }
 
+// unfinished says what the merge queue could not finish for the change once it
+// had merged, or returns "".
+func (c checkoutChange) unfinished() string {
+	for _, end := range c.queue.Closing {
+		if end.Change != c.state.Change {
+			continue
+		}
+		if end.Why == "" {
+			return "mulix queue run, which archives it: it merged"
+		}
+		return "mulix queue run, which does what is missing: " + end.Why
+	}
+	return ""
+}
+
+// queued says where the change is with the merge queue, or returns "" in a
+// project without one.
+func (c checkoutChange) queued(policy quality.Policy) string {
+	id := c.state.Change
+	if i := c.queue.Position(id); i > 0 {
+		if b := c.queue.Running; b != nil && slices.Contains(b.Changes, id) {
+			return fmt.Sprintf("nothing: its batch %s is being tested since %s", b.Commit, b.Started.Local().Format("15:04"))
+		}
+		return fmt.Sprintf("mulix queue run: it waits in the merge queue, position %d of %d", i, len(c.queue.Entries))
+	}
+	for _, left := range c.queue.Left {
+		if left.Change == id {
+			return "another mulix queue add once that is settled: it left the merge queue: " + left.Reason
+		}
+	}
+	if policy.Queue {
+		return "the human's approval and mulix queue add"
+	}
+	return ""
+}
+
 func (c checkoutChange) needs(ctx context.Context, online bool) string {
 	s, in := c.state, c.state.Integration
+	if why := c.unfinished(); why != "" {
+		return why
+	}
 	if s.Archived {
 		return "only its cleanup: mulix tracker close if its Issues are open, then mulix cleanup --change " + s.Change
 	}
@@ -111,13 +161,21 @@ func (c checkoutChange) needs(ctx context.Context, online bool) string {
 		owed = append(owed, "owed suite "+o.Suite)
 	}
 	merged, mergedAt, why := c.mergeResult(ctx, online)
+	policy, err := quality.LoadPolicy(c.root)
+	if why == waitsForMerge || why == waitsForMergeHere {
+		if place := c.queued(policy); place != "" {
+			why = place
+		}
+	}
 	if why != "" {
 		return strings.Join(append([]string{why}, owed...), ", then ")
 	}
 	var left []string
-	policy, err := quality.LoadPolicy(c.root)
 	if err != nil {
 		return "a quality policy that loads: " + err.Error()
+	}
+	if queued, err := mergedUnderQueue(ctx, c.root, policy, merged); err == nil && queued {
+		return fmt.Sprintf("mulix queue run, which tests and archives what merged past the queue: it merged as %s", merged)
 	}
 	if _, err := gitread.Commit(ctx, c.root, merged); err != nil {
 		left = append(left, "git fetch, to compare what merged with what was tested")
@@ -127,6 +185,12 @@ func (c checkoutChange) needs(ctx context.Context, online bool) string {
 	left = append(append(left, owed...), "mulix state transition archived")
 	return fmt.Sprintf("closing, since it merged as %s: %s", merged, strings.Join(left, ", "))
 }
+
+// What a change that has not merged waits for, online and offline.
+const (
+	waitsForMerge     = "the human's merge"
+	waitsForMergeHere = "the human's merge, as far as this clone knows"
+)
 
 // mergeResult finds the commit the change merged as, or says what it waits
 // for. Offline a squash or a rebase merge does not show.
@@ -151,7 +215,7 @@ func (c checkoutChange) mergeResult(ctx context.Context, online bool) (merged st
 		case r.State == "closed":
 			return "", mergedAt, "a decision: its PR was closed without merging"
 		}
-		return "", mergedAt, "the human's merge"
+		return "", mergedAt, waitsForMerge
 	}
 	refs, _ := gitread.Refs(ctx, c.root, in.Target.BaseRef, "refs/remotes/*/"+strings.TrimPrefix(in.Target.BaseRef, "refs/heads/"))
 	for _, ref := range refs {
@@ -159,7 +223,7 @@ func (c checkoutChange) mergeResult(ctx context.Context, online bool) (merged st
 			return merged, mergedAt, ""
 		}
 	}
-	return "", mergedAt, "the human's merge, as far as this clone knows"
+	return "", mergedAt, waitsForMergeHere
 }
 
 // backstopLeft reports whether the change still lacks its full backstop.

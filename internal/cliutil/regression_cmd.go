@@ -102,6 +102,11 @@ func executeRegression(cmd *cobra.Command, change, checkout string) error {
 	if err != nil {
 		return fmt.Errorf("the full backstop needs the change's merge result: %w", err)
 	}
+	if queued, err := mergedUnderQueue(ctx, root, policy, proof.ResultOID); err != nil {
+		return err
+	} else if queued {
+		return fmt.Errorf("the project has a merge queue, which runs every test: run mulix queue run. It takes this change along and archives it")
+	}
 	if quality.FinalRunGap(ctx, p, policy, s.FinalRun, proof.ResultOID) == "" {
 		if len(owedByFinalRun(s)) == 0 {
 			fmt.Printf("Full backstop of change %s %s. Run mulix state transition archived.\n", r.Change, quality.FinalRunEvidence(*s.FinalRun, proof.ResultOID))
@@ -223,6 +228,11 @@ func checkRegression(ctx context.Context, root string, s flow.State, merged stri
 		// What merged on the forge reaches this clone with a fetch. Without
 		// it, the comparison below says what is missing.
 		_ = quality.FetchTarget(ctx, p, policy)
+	}
+	if queued, err := mergedUnderQueue(ctx, root, policy, merged); err != nil {
+		return nil, err
+	} else if queued {
+		return checkBatch(ctx, root, s, merged)
 	}
 	gap := quality.FinalRunGap(ctx, p, policy, s.FinalRun, merged)
 	if gap == "" && len(owedByFinalRun(s)) == 0 {

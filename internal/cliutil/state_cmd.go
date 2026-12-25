@@ -211,24 +211,9 @@ func newStateTransitionCmd() *cobra.Command {
 				}
 			}
 			if event == flow.EventArchived && report.Passed() {
-				proof, err := readArchiveEvidence(cmd.Context(), store.Root(), *s)
-				if err != nil {
+				if err := takeArchiveEvidence(cmd.Context(), store.Root(), s, verified); err != nil {
 					return err
 				}
-				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
-					return fmt.Errorf("tracker sync for %s: %w", event, err)
-				}
-				backstop, payments, err := checkAfterMerge(cmd.Context(), store.Root(), *s, proof)
-				if err != nil {
-					return err
-				}
-				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
-					return fmt.Errorf("tracker sync for %s: %w", event, err)
-				}
-				updated := *s.Integration
-				updated.Evidence = proof
-				s.Integration = &updated
-				s.Regression, s.OwedPayments = backstop, payments
 			}
 			printGuardReport(report)
 			if !report.Passed() && !force {

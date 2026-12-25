@@ -1,0 +1,580 @@
+package quality
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/z-fenix/mulix-coding/internal/fileutil"
+	"github.com/z-fenix/mulix-coding/internal/gitread"
+)
+
+// A merge queue (合入队列, ADR 0020) merges the changes that wait into the
+// target branch, in a checkout of its own, and runs every test of every suite
+// on the result, the batch commit (批次提交), before it pushes that very commit.
+// This file runs the suites there and judges them; whoever merges, pushes and
+// archives is not its concern.
+
+// MappedTest is one test a change's acceptance mapping names, and how it came
+// out: "" when it did not run.
+type MappedTest struct {
+	Criterion string `yaml:"criterion"`
+	Suite     string `yaml:"suite"`
+	Test      string `yaml:"test"`
+	Status    string `yaml:"status,omitempty"`
+}
+
+func (t MappedTest) String() string {
+	how := map[string]string{"": "did not run", "skip": "was skipped", "fail": "failed", "pass": "passed"}[t.Status]
+	return fmt.Sprintf("`%s` `%s` (%s) %s", t.Suite, t.Test, t.Criterion, how)
+}
+
+// BatchChange is a change whose tests a batch has to show.
+type BatchChange struct {
+	Change  string `yaml:"change"`
+	Request string `yaml:"request"`
+	// Candidate is the verified commit, and Merge the one that brought it in.
+	Candidate string `yaml:"candidate_oid"`
+	Merge     string `yaml:"merge_oid"`
+	// Before marks a change that had merged without the queue: a test of its
+	// own that does not pass keeps only that change from its archive.
+	Before bool         `yaml:"merged_before,omitempty"`
+	Tests  []MappedTest `yaml:"tests"`
+}
+
+// MappedTests is what a batch has to show for a change's mapping.
+func MappedTests(mapping []AcceptanceEntry) []MappedTest {
+	var out []MappedTest
+	for _, e := range mapping {
+		out = append(out, MappedTest{Criterion: e.Criterion, Suite: e.Suite, Test: e.Test})
+	}
+	return out
+}
+
+// Unproved are the change's tests that did not pass in the batch.
+func (c BatchChange) Unproved() []MappedTest {
+	return slices.DeleteFunc(slices.Clone(c.Tests), func(t MappedTest) bool { return t.Status == "pass" })
+}
+
+// Proves reports whether the batch ran every test of the mapping, for the same
+// criteria, and each passed.
+func (c BatchChange) Proves(mapping []AcceptanceEntry) bool {
+	return len(mapping) > 0 && !slices.ContainsFunc(MappedTests(mapping), func(t MappedTest) bool {
+		t.Status = "pass"
+		return !slices.Contains(c.Tests, t)
+	})
+}
+
+// BatchResult is a run of every suite on a batch commit. Of the tests it keeps
+// the changes' own and those that failed.
+type BatchResult struct {
+	Repository string        `yaml:"repository"`
+	Commit     string        `yaml:"commit"`
+	Definition string        `yaml:"definition_sha256"`
+	Base       string        `yaml:"base"`
+	Place      string        `yaml:"place,omitempty"`
+	Started    time.Time     `yaml:"started_at"`
+	Finished   time.Time     `yaml:"finished_at"`
+	Output     string        `yaml:"output"`
+	Passed     bool          `yaml:"passed"`
+	Changes    []BatchChange `yaml:"changes"`
+	Suites     []SuiteResult `yaml:"suites"`
+	// Waivers are the failures of the target branch it passed on.
+	Waivers []BaselineWaiver `yaml:"waivers,omitempty"`
+	// Unlisted are the items that the lists of the last batch that passed
+	// named and those of this one do not, whose file mulix cannot tell, and
+	// Allowed those whose absence a human let pass.
+	Unlisted []string `yaml:"unlisted,omitempty"`
+	Allowed  []string `yaml:"allowed_missing,omitempty"`
+
+	lists map[string][]string
+}
+
+// BatchFailure is what keeps a batch from passing: a test, or a suite as a
+// whole when Test is "".
+type BatchFailure struct {
+	Suite, Test, Why string
+	// Owner is the change that maps a test which did not fail, but did not
+	// pass either.
+	Owner string
+}
+
+func (f BatchFailure) String() string {
+	if f.Test == "" {
+		return fmt.Sprintf("suite `%s`: %s", f.Suite, oneLine(f.Why))
+	}
+	return strings.TrimSuffix(fmt.Sprintf("`%s` `%s`: %s", f.Suite, f.Test, oneLine(f.Why)), ": ")
+}
+
+// Bench is the queue's checkout, and the place its commands run at.
+type Bench struct {
+	root, scratch string
+	log           io.Writer
+	at            *elsewhere
+	idle          int
+	policy        Policy
+	commit        string
+}
+
+// OpenBench is the bench for the queue's project directory at root. scratch
+// takes the output of its commands.
+func OpenBench(root, scratch string, log io.Writer) (*Bench, error) {
+	if _, err := LoadPolicy(root); err != nil {
+		return nil, err
+	}
+	return &Bench{root: root, scratch: scratch, log: log, idle: idleCores()}, nil
+}
+
+// Enter readies the place called name, or this machine for "". The place is as
+// the policy in the checkout has it: call it with the target branch checked
+// out, before anything of a batch merged.
+func (b *Bench) Enter(ctx context.Context, name string) error {
+	policy, err := LoadPolicy(b.root)
+	if err != nil {
+		return err
+	}
+	b.at, err = openPlace(ctx, b.root, policy, name, "", b.log)
+	return err
+}
+
+// Policy is the one of the commit Ready was called for.
+func (b *Bench) Policy() Policy { return b.policy }
+
+// Ready prepares the checkout, which is at commit by now, for its suites. An
+// error is no change's fault: nothing ran.
+func (b *Bench) Ready(ctx context.Context, commit string) error {
+	policy, err := LoadPolicy(b.root)
+	if err != nil {
+		return err
+	}
+	if !policy.Queue {
+		return fmt.Errorf("%s on %s has no queue: true", PolicyPath, commit)
+	}
+	b.policy, b.commit = policy, commit
+	if b.at != nil {
+		b.at.commit, b.at.wrong = commit, nil
+	}
+	if policy.Prepare != nil {
+		fmt.Fprintf(b.log, "queue: preparing the checkout at %s\n", commit)
+	}
+	if err := policy.prepare(ctx, b.root, b.at, b.log); err != nil {
+		return err
+	}
+	return b.unchanged(ctx, "the prepare command")
+}
+
+// unchanged checks that the checkout is still exactly the commit, but for what
+// Git ignores.
+func (b *Bench) unchanged(ctx context.Context, what string) error {
+	head, err := gitread.Commit(ctx, b.root, "HEAD")
+	if err != nil {
+		return err
+	}
+	if head != b.commit {
+		return fmt.Errorf("%s moved the queue's checkout from %s to %s", what, b.commit, head)
+	}
+	dirty, err := gitread.Uncommitted(ctx, b.root)
+	if err != nil {
+		return err
+	}
+	if len(dirty) > 0 {
+		return fmt.Errorf("%s changed the queue's checkout, so it no longer is what will be pushed: %s; have Git ignore what the commands write", what, listFiles(dirty))
+	}
+	return nil
+}
+
+// preflights checks the environment of the suites named.
+func (b *Bench) preflights(ctx context.Context, suites []string) error {
+	if err := b.policy.preflightAt(ctx, b.root, b.at, b.log); err != nil {
+		return err
+	}
+	missing, err := b.policy.suitePreflightsAt(ctx, b.root, suites, b.at, b.log)
+	if err != nil || len(missing) == 0 {
+		return err
+	}
+	var lines []string
+	for _, m := range missing {
+		lines = append(lines, fmt.Sprintf("suite %s: %v", m.Suite, m.Err))
+	}
+	return fmt.Errorf("the queue needs every suite, and the environment of some is missing: %s; no suite ran", strings.Join(lines, "; "))
+}
+
+// BatchRun is what RunEvery has to run and judge.
+type BatchRun struct {
+	Base    string
+	Changes []BatchChange
+	// Before is the last batch that passed on a commit this one goes on from,
+	// or nil, and Allowed the items a human let go from its lists: SUITE or
+	// SUITE:ITEM.
+	Before  *BatchResult
+	Allowed []string
+	Waivers []BaselineWaiver
+}
+
+// RunEvery runs every suite whole on the bench's commit and says what keeps the
+// batch from passing. An error means that nothing was found out about any
+// change: something else kept the suites from running to their end.
+func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []BatchFailure, error) {
+	id, err := newRunID()
+	if err != nil {
+		return BatchResult{}, nil, err
+	}
+	result := BatchResult{Commit: b.commit, Base: in.Base, Started: time.Now().UTC(), Output: filepath.Join(b.scratch, id), lists: map[string][]string{}}
+	if b.at != nil {
+		result.Place = b.at.name
+	}
+	if result.Repository, err = gitread.Repository(ctx, b.root); err != nil {
+		return result, nil, err
+	}
+	if result.Definition, err = batchDefinition(ctx, b.root); err != nil {
+		return result, nil, err
+	}
+	if err := b.preflights(ctx, nil); err != nil {
+		return result, nil, err
+	}
+	var mapping, before []AcceptanceEntry
+	for _, c := range in.Changes {
+		for _, t := range c.Tests {
+			entry := AcceptanceEntry{Criterion: t.Criterion + " of " + c.Change, Suite: t.Suite, Test: t.Test}
+			if c.Before {
+				before = append(before, entry)
+			} else {
+				mapping = append(mapping, entry)
+			}
+		}
+	}
+	in.Waivers = waiversInForce(b.policy, mapping, in.Waivers)
+	// Every suite runs whole here, whatever a change's own run leaves to the
+	// queue.
+	policy := b.policy
+	policy.Queue = false
+	c := Contract{version: &contractVersion{policy: policy}, acceptance: append(mapping, before...), waivers: in.Waivers}
+	p := Project{Root: b.root}
+	record := RunRecord{ID: id, Waivers: in.Waivers}
+	run := suiteRuns{p: p, c: c, scratch: b.scratch, record: &record, files: b.batchFiles(ctx, in), idle: b.idle, stage: batchStage, at: b.at}
+	ran := map[string]SuiteResult{}
+	for _, suite := range policy.Suites {
+		if _, ok := ran[suite.ID]; ok {
+			continue // it ran with an earlier suite
+		}
+		group := policy.groupOf(suite.ID)
+		var names []string
+		for _, s := range group {
+			names = append(names, s.ID)
+		}
+		fmt.Fprintf(b.log, "queue: running %s on %s\n", strings.Join(names, ", "), b.commit)
+		for i, r := range run.runGroup(ctx, group) {
+			if r.Incomplete != "" && ctx.Err() == nil && b.at.misled() == nil {
+				fmt.Fprintf(b.log, "queue: suite %s did not finish (%s); running it once more\n", r.ID, oneLine(r.Error))
+				r = run.judged(group[i], run.on().alone(ctx, group[i], id+".once-more")).SuiteResult
+			}
+			ran[r.ID] = r
+			fmt.Fprintf(b.log, "queue: %s\n", RegressionResult{Commit: b.commit, Finished: time.Now().UTC(), Definition: r.Definition, Output: result.Output, Suite: r})
+		}
+		if err := ctx.Err(); err != nil {
+			return result, nil, err
+		}
+		if err := b.at.misled(); err != nil {
+			return result, nil, fmt.Errorf("%w; this run counts for nothing", err)
+		}
+		if err := b.unchanged(ctx, "suite "+strings.Join(names, " or suite ")); err != nil {
+			return result, nil, err
+		}
+	}
+	result.Finished = time.Now().UTC()
+	statuses := map[string]map[string]string{}
+	for _, s := range policy.Suites {
+		r := ran[s.ID]
+		if r.Incomplete != "" {
+			return result, nil, fmt.Errorf("suite %s did not finish, not the second time either: %s; no change is to blame for that. Output: %s", r.ID, oneLine(r.Error), RegressionResult{Output: result.Output, Suite: r}.Files())
+		}
+		statuses[s.ID] = map[string]string{}
+		for _, t := range r.Tests {
+			statuses[s.ID][t.Name] = t.Status
+		}
+		if r.items != nil {
+			result.lists[s.ID] = r.items
+		}
+		r.Tests = slices.DeleteFunc(slices.Clone(r.Tests), func(t TestResult) bool { return t.Status != "fail" })
+		result.Suites = append(result.Suites, r)
+	}
+	var failures []BatchFailure
+	fail := func(f BatchFailure) {
+		if !slices.ContainsFunc(failures, func(o BatchFailure) bool { return o.Suite == f.Suite && (o.Test == f.Test || o.Test == "") }) {
+			failures = append(failures, f)
+		}
+	}
+	missing, err := result.checkLists(ctx, b.root, policy, in)
+	if err != nil {
+		return result, nil, err
+	}
+	for _, s := range result.Suites {
+		if why := s.broken(); why != "" {
+			fail(BatchFailure{Suite: s.ID, Why: why})
+		} else if gone := missing[s.ID]; len(gone) > 0 {
+			fail(BatchFailure{Suite: s.ID, Why: fmt.Sprintf("its list lacks %d item(s) of the last batch that passed, whose files did not change since: %s", len(gone), quoteTests(gone))})
+		}
+		for _, test := range s.unwaived(in.Waivers) {
+			fail(BatchFailure{Suite: s.ID, Test: test, Why: "failed"})
+		}
+		for _, w := range in.Waivers {
+			if w.Baseline.Suite == s.ID && slices.Contains(s.unwaived(nil), w.Baseline.Test) {
+				result.Waivers = append(result.Waivers, w)
+			}
+		}
+	}
+	for _, change := range in.Changes {
+		change.Tests = slices.Clone(change.Tests)
+		for i := range change.Tests {
+			t := &change.Tests[i]
+			t.Status = statuses[t.Suite][t.Test]
+			if t.Status != "pass" && !change.Before {
+				fail(BatchFailure{Suite: t.Suite, Test: t.Test, Why: fmt.Sprintf("%s maps it to %s, and it %s", change.Change, t.Criterion, strings.TrimPrefix(t.String(), fmt.Sprintf("`%s` `%s` (%s) ", t.Suite, t.Test, t.Criterion))), Owner: change.Change})
+			}
+		}
+		result.Changes = append(result.Changes, change)
+	}
+	result.Passed = len(failures) == 0
+	return result, failures, nil
+}
+
+// batchFiles tells which tests are those of the batch's changes: a failure of
+// one of them gets no second attempt (ADR 0019).
+func (b *Bench) batchFiles(ctx context.Context, in BatchRun) changeFiles {
+	f := changeFiles{root: b.root, base: in.Base}
+	between := [][2]string{{in.Base, b.commit}}
+	for _, c := range in.Changes {
+		if c.Before {
+			between = append(between, [2]string{c.Merge + "^1", c.Merge})
+		}
+	}
+	for _, ends := range between {
+		names, err := changedBetween(ctx, b.root, ends[0], ends[1])
+		if err != nil {
+			f.err = err
+			return f
+		}
+		f.changed = append(f.changed, names...)
+	}
+	if f.all, _, f.err = sourcePaths(Project{Root: b.root}); f.err == nil {
+		f.all = append(f.all, f.changed...)
+		slices.Sort(f.all)
+		f.all = slices.Compact(f.all)
+	}
+	return f
+}
+
+// changedBetween lists the project's files that differ between two commits,
+// but for mulix's own.
+func changedBetween(ctx context.Context, root, from, to string) ([]string, error) {
+	var ends [2]string
+	for i, name := range []string{from, to} {
+		var err error
+		if ends[i], err = gitread.Commit(ctx, root, name); err != nil {
+			return nil, err
+		}
+	}
+	names, err := gitread.DiffNames(ctx, root, ends[0], ends[1])
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(names, excluded), nil
+}
+
+// checkLists compares the lists with those of the last batch that passed. An
+// item that is gone although its file did not change since is missing, unless a
+// finer or a coarser one covers it: something lost it.
+func (r *BatchResult) checkLists(ctx context.Context, root string, policy Policy, in BatchRun) (map[string][]string, error) {
+	if in.Before == nil {
+		return nil, nil
+	}
+	changed, err := changedBetween(ctx, root, in.Before.Commit, r.Commit)
+	if err != nil {
+		return nil, err
+	}
+	out, err := gitread.Output(ctx, root, "ls-tree", "-rz", "--name-only", in.Before.Commit, "--", ".")
+	if err != nil {
+		return nil, err
+	}
+	files := changeFiles{root: root, all: strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), changed: changed}
+	missing := map[string][]string{}
+	for _, s := range policy.Suites {
+		now, ok := r.lists[s.ID]
+		if !ok {
+			continue // without a list, for whatever reason, there is nothing to compare
+		}
+		for _, item := range uncovered(in.Before.lists[s.ID], now) {
+			holding := files.holdingItem(s, item)
+			name := s.ID + ":" + item
+			switch {
+			case slices.ContainsFunc(holding, func(file string) bool { return slices.Contains(changed, file) }):
+			case slices.Contains(in.Allowed, name) || slices.Contains(in.Allowed, s.ID):
+				r.Allowed = append(r.Allowed, name)
+			case len(holding) == 0:
+				r.Unlisted = append(r.Unlisted, name)
+			default:
+				missing[s.ID] = append(missing[s.ID], item)
+			}
+		}
+	}
+	return missing, nil
+}
+
+// uncovered are the items of before that now neither names nor covers by a
+// finer or a coarser one.
+func uncovered(before, now []string) []string {
+	coarser, finer := itemsOf(now), map[string]bool{}
+	for _, item := range now {
+		for i := 1; i < len(item); i++ {
+			if goesOn(item, i) {
+				finer[item[:i]] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(before), func(item string) bool { return coarser(item) != "" || finer[item] })
+}
+
+// holdingItem lists the files that hold an item of the suite's list: the file
+// it names, alone or before a test's name, or what holding finds for a test.
+func (f changeFiles) holdingItem(s Suite, item string) []string {
+	out := f.holding(s, item)
+	if len(out) == 0 {
+		out = f.holding(s, item+"#")
+	}
+	if s.Format == "go-json" {
+		return out
+	}
+	for _, base := range []string{s.CWD, "."} {
+		if file := path.Join(base, item); slices.Contains(f.all, file) && !slices.Contains(out, file) {
+			out = append(out, file)
+		}
+	}
+	return out
+}
+
+// batchDefinition tells the batches of the project at root from those of
+// another in the same repository.
+func batchDefinition(ctx context.Context, root string) (string, error) {
+	_, prefix, err := gitread.Worktree(ctx, root)
+	return Digest([]byte("mulix.batch.v1\x00" + filepath.ToSlash(prefix))), err
+}
+
+// SaveBatch keeps a batch that passed on this machine, for the archive of every
+// change in it.
+func SaveBatch(r BatchResult) error {
+	dir, err := RegressionDir()
+	if err != nil {
+		return err
+	}
+	file := regressionPath(dir, r.Repository, r.Commit, r.Definition)
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		return err
+	}
+	// The lists are long, and only the next batch reads them.
+	lists, err := json.Marshal(r.lists)
+	if err != nil {
+		return err
+	}
+	if err := fileutil.WriteFile(listsPath(file), lists, 0600); err != nil {
+		return err
+	}
+	data, err := yaml.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return fileutil.WriteFile(file, data, 0600)
+}
+
+func listsPath(file string) string { return strings.TrimSuffix(file, ".yaml") + "-lists.json" }
+
+// Batches lists this machine's batches that passed for the project at root,
+// the newest first.
+func Batches(ctx context.Context, root string) ([]BatchResult, error) {
+	repository, err := gitread.Repository(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	definition, err := batchDefinition(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := RegressionDir()
+	if err != nil {
+		return nil, err
+	}
+	folder := filepath.Dir(regressionPath(dir, repository, "", definition))
+	entries, err := os.ReadDir(folder)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	var out []BatchResult
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !strings.HasSuffix(entry.Name(), "-"+definition[:16]+".yaml") {
+			continue
+		}
+		var r BatchResult
+		// Another mulix may write one that this one cannot read.
+		data, err := os.ReadFile(filepath.Join(folder, entry.Name()))
+		if err != nil || decodeStrict(data, &r) != nil || r.Repository != repository || r.Definition != definition || !gitread.IsOID(r.Commit) || !r.Passed {
+			continue
+		}
+		out = append(out, r)
+	}
+	slices.SortFunc(out, func(a, b BatchResult) int { return b.Finished.Compare(a.Finished) })
+	return out, nil
+}
+
+// LastBatch is the newest batch that passed on commit or before it, with its
+// lists, or nil.
+func LastBatch(ctx context.Context, root, commit string) (*BatchResult, error) {
+	commit, err := gitread.Commit(ctx, root, commit)
+	if err != nil {
+		return nil, err
+	}
+	batches, err := Batches(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := RegressionDir()
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range batches {
+		if in, err := gitread.IsAncestor(ctx, root, r.Commit, commit); err != nil || !in {
+			continue
+		}
+		data, err := os.ReadFile(listsPath(regressionPath(dir, r.Repository, r.Commit, r.Definition)))
+		if err == nil {
+			err = json.Unmarshal(data, &r.lists)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the lists of the last batch that passed, on %s: %w", r.Commit, err)
+		}
+		return &r, nil
+	}
+	return nil, nil
+}
+
+// Evidence is what archive keeps of a batch that passed.
+func (r BatchResult) Evidence() RegressionEvidence {
+	e := RegressionEvidence{Source: RegressionBatch, Commit: r.Commit, Definition: r.Definition, Place: r.Place, At: r.Finished, Waivers: r.Waivers}
+	for _, s := range r.Suites {
+		e.Passed, e.Failed, e.Skipped = e.Passed+s.Passed, e.Failed+s.Failed, e.Skipped+s.Skipped
+		if s.passed() {
+			e.Suites = append(e.Suites, s.ID)
+		}
+	}
+	return e
+}
+
+// Listed are the items that the suite's list named in the batch.
+func (r BatchResult) Listed(suite string) []string { return r.lists[suite] }
