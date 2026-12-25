@@ -12,6 +12,30 @@ import (
 	"time"
 )
 
+// Quick is how long a read may take: a hook or the start of a session cannot
+// wait longer. Tests shorten it.
+var Quick = 15 * time.Second
+
+// ErrTooSlow is in the error of a read that took too long, which says something
+// about the machine and nothing about the repository.
+var ErrTooSlow = errors.New("the machine is too busy, or the disk does not respond")
+
+type patience struct {
+	limit time.Duration
+	end   context.CancelCauseFunc
+}
+
+type patienceKey struct{}
+
+// Patient lets every read under the context take up to limit, for work that is
+// worth the wait on a busy machine. One that takes longer still ends the
+// context, with an error of ErrTooSlow as its cause: many callers take a failed
+// read for an answer about the repository, and no such answer may count.
+func Patient(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx, end := context.WithCancelCause(ctx)
+	return context.WithValue(ctx, patienceKey{}, patience{limit, end}), func() { end(nil) }
+}
+
 func Output(ctx context.Context, root string, args ...string) ([]byte, error) {
 	out, err := output(ctx, root, args...)
 	if err != nil {
@@ -22,9 +46,13 @@ func Output(ctx context.Context, root string, args ...string) ([]byte, error) {
 
 // output also returns what Git printed before it failed.
 func output(ctx context.Context, root string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	p, patient := ctx.Value(patienceKey{}).(patience)
+	if !patient {
+		p.limit = Quick
+	}
+	within, cancel := context.WithTimeout(ctx, p.limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-pager", "-C", root}, args...)...)
+	cmd := exec.CommandContext(within, "git", append([]string{"--no-pager", "-C", root}, args...)...)
 	for _, value := range cmd.Environ() {
 		key, _, _ := strings.Cut(value, "=")
 		if !strings.HasPrefix(strings.ToUpper(key), "GIT_") {
@@ -34,7 +62,12 @@ func output(ctx context.Context, root string, args ...string) ([]byte, error) {
 	// A local proof must not dereference replacement objects or fetch missing objects.
 	cmd.Env = append(cmd.Env, "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
 	out, err := cmd.Output()
-	if err != nil {
+	if err != nil && ctx.Err() == nil && within.Err() != nil {
+		err = fmt.Errorf("read local Git %s: no answer within %s: %w", args[0], p.limit, ErrTooSlow)
+		if patient {
+			p.end(err)
+		}
+	} else if err != nil {
 		err = fmt.Errorf("read local Git %s: %w", args[0], err)
 	}
 	return out, err
@@ -120,22 +153,32 @@ func FirstParentAncestor(ctx context.Context, root, commit, tip string) (bool, e
 
 // MergeBase returns the commit two histories last had in common.
 func MergeBase(ctx context.Context, root, a, b string) (string, error) {
-	if !IsOID(a) || !IsOID(b) {
-		return "", fmt.Errorf("a merge base requires exact commit object IDs")
-	}
-	out, err := Output(ctx, root, "merge-base", a, b)
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return "", fmt.Errorf("the commits have no common history in this clone")
-	}
+	bases, err := MergeBases(ctx, root, a, b)
 	if err != nil {
 		return "", err
 	}
-	oid := strings.TrimSpace(string(out))
-	if !IsOID(oid) {
-		return "", fmt.Errorf("Git did not return an exact commit object ID")
+	return bases[0], nil
+}
+
+// MergeBases are all the best common ancestors of the commits, at least one:
+// branches that merged each other have several.
+func MergeBases(ctx context.Context, root, a, b string) ([]string, error) {
+	if !IsOID(a) || !IsOID(b) {
+		return nil, fmt.Errorf("a merge base requires exact commit object IDs")
 	}
-	return oid, nil
+	out, err := Output(ctx, root, "merge-base", "--all", a, b)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil, fmt.Errorf("the commits have no common history in this clone")
+	}
+	if err != nil {
+		return nil, err
+	}
+	bases := strings.Fields(string(out))
+	if len(bases) == 0 || slices.ContainsFunc(bases, func(oid string) bool { return !IsOID(oid) }) {
+		return nil, fmt.Errorf("Git did not return an exact commit object ID")
+	}
+	return bases, nil
 }
 
 // ChangedFiles lists, relative to root and sorted, every file under root that

@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -131,7 +132,7 @@ func validateReview(data []byte) error {
 // ValidateVerification checks that final, the change's latest final run, still
 // proves the current content. A later failed attempt replaces an earlier pass,
 // so retrying a broken suite leaves no old green behind.
-func ValidateVerification(p Project, c Contract, final *RunRecord) error {
+func ValidateVerification(ctx context.Context, p Project, c Contract, final *RunRecord) error {
 	if final == nil {
 		return fmt.Errorf("no final run; run mulix verify")
 	}
@@ -139,9 +140,10 @@ func ValidateVerification(p Project, c Contract, final *RunRecord) error {
 	if !r.Success || r.Error != "" {
 		return fmt.Errorf("run %s is not successful: %s", r.ID, r.Error)
 	}
-	current, staleErr := ExecutionFingerprint(p, c)
-	if staleErr == nil && !currentSnapshot(p, r.Snapshot, current) {
-		then, err := runCarried(p, c, r)
+	live := c.Policy()
+	current, staleErr := ExecutionFingerprint(ctx, p, c)
+	if staleErr == nil && !currentSnapshot(ctx, p, r.Snapshot, current) {
+		then, err := runCarried(ctx, p, c, r)
 		if err != nil {
 			staleErr = fmt.Errorf("verification is stale or belongs to another change/project; run mulix verify again (%w)", err)
 		}
@@ -154,6 +156,14 @@ func ValidateVerification(p Project, c Contract, final *RunRecord) error {
 		return staleErr
 	}
 	policy := c.Policy()
+	if !live.Queue {
+		// It counted on the queue, which the project had then.
+		for _, s := range r.Suites {
+			if s.Scope == ScopeQueued || s.Scope == ScopeNamed {
+				return fmt.Errorf("the final run left suite %s to the merge queue, and the project has none any more; run mulix verify again", s.ID)
+			}
+		}
+	}
 	if len(r.Suites) != len(policy.Suites) {
 		return fmt.Errorf("verification did not execute every mandatory suite")
 	}
@@ -168,7 +178,7 @@ func ValidateVerification(p Project, c Contract, final *RunRecord) error {
 			}
 			continue
 		}
-		if err := checkScopeRecorded(suite, actual); err != nil {
+		if err := checkScopeRecorded(policy, suite, actual); err != nil {
 			return err
 		}
 		if suite.Format == KarateFormat {
@@ -254,11 +264,19 @@ func Summary(r RunRecord) string {
 		for _, t := range r.Tests {
 			suites[t.Suite] = true
 		}
-		fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), included through %s\n", len(r.Tests), len(suites), IncludeTestsEnv)
+		through := IncludeTestsEnv
+		if slices.ContainsFunc(r.Suites, func(s SuiteResult) bool { return s.Scope == ScopeNamed || s.queued() }) {
+			through = TestsFileEnv
+		}
+		fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), included through %s\n", len(r.Tests), len(suites), through)
 	}
 	for _, s := range r.Suites {
 		if s.Owed != nil {
 			fmt.Fprintf(&b, "- Suite %s: owed, not run: %s\n  - Command: %q (cwd %s)\n  - Preflight: %s\n", s.ID, s.Owed.Reason, s.Command, s.CWD, oneLine(s.Owed.Preflight))
+			continue
+		}
+		if s.queued() {
+			b.WriteString(queuedSummary(s))
 			continue
 		}
 		if s.notApplicable() {
@@ -285,6 +303,9 @@ func Summary(r RunRecord) string {
 			}
 			b.WriteString("\n")
 		}
+		if len(s.Shards) > 0 && s.ReusedFrom == "" {
+			fmt.Fprintf(&b, "  - Shards: %s\n", shardSummary(s))
+		}
 		if how := s.unstable(); how != "" {
 			fmt.Fprintf(&b, "  - Unstable: %s\n", how)
 		}
@@ -306,6 +327,9 @@ func Summary(r RunRecord) string {
 		if s.Rerun != "" {
 			fmt.Fprintf(&b, "  - Rerun: %s\n", oneLine(s.Rerun))
 		}
+	}
+	if untested := r.Untested(); len(untested) > 0 {
+		fmt.Fprintf(&b, "- Not tested yet: %s: the merge queue runs the tests that prove them\n", strings.Join(untested, ", "))
 	}
 	b.WriteString(waiverSummary(r))
 	if r.Incomplete {

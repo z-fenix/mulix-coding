@@ -53,7 +53,8 @@ Invoke the current phase's skill before acting. Every phase follows the
 | verify | `mulix-verify` | two review subagents, one per axis | `verify-pass` / `verify-fail` |
 | archive | `mulix-archive` | `pr` | `archived` after the merge |
 
-Sub-skills are installed unprefixed under `{{SKILLS_DIR}}/`. On Claude Code a
+For several changes at once the human may start `/mulix-lead`, which hands out the
+work and runs the merge queue. Sub-skills are installed unprefixed under `{{SKILLS_DIR}}/`. On Claude Code a
 hook also checks `Write`/`Edit` against the phase; Bash, MCP and other hosts
 are not gated. Neither the guards nor the hook is a security sandbox.
 

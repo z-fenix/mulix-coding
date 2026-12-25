@@ -70,7 +70,7 @@ func TestKarateStagedSourcesCanBeCheckedAgainstPreRunSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := ExecutionFingerprint(p, c)
+	before, err := ExecutionFingerprint(t.Context(), p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestKarateStagedSourcesCanBeCheckedAgainstPreRunSnapshot(t *testing.T) {
 		t.Fatalf("staged source drift did not stop the JVM launch: %+v", got)
 	}
 	put(t, p.Root, karateHelper, "fixture\n")
-	after, err := ExecutionFingerprint(p, c)
+	after, err := ExecutionFingerprint(t.Context(), p, c)
 	if err != nil || before != after {
 		t.Fatalf("fixture did not restore the same inputs: %v", err)
 	}

@@ -139,7 +139,7 @@ func TestKarateInputsRejectGeneratedOutput(t *testing.T) {
 	p := karateFixture(t)
 	c := mustLoadQualityContract(t, p)
 	put(t, p.Root, runtimeTestsRoot(p)+"/target/karate-agent.log", "run output\n")
-	if _, err := Fingerprint(p, c); err == nil {
+	if _, err := Fingerprint(t.Context(), p, c); err == nil {
 		t.Fatal("generated output was taken as a test")
 	}
 }

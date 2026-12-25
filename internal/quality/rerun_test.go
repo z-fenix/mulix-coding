@@ -411,3 +411,21 @@ func TestADeletedGoTestFileCountsAsChanged(t *testing.T) {
 		t.Fatalf("standing = %q", got)
 	}
 }
+
+// How long a test took differs from run to run, and whether a suite runs again
+// or passes does not hang on it (AC-040).
+func TestTimingsDecideNothing(t *testing.T) {
+	timed := func(seconds string, lines ...string) string {
+		return strings.ReplaceAll(results(lines...), "}\n", `,"seconds":`+seconds+"}\n")
+	}
+	f := newBaselineFixture(t)
+	f.print("legacy", "change", timed("1.5", untouched+" fail", "old#Fine pass"), timed("0.25", untouched+" pass", "old#Fine pass"))
+	run, err := f.final()
+	if err != nil || !run.Success {
+		t.Fatalf("the run failed: %v", err)
+	}
+	legacy := suiteByID(t, run, "legacy")
+	if legacy.FirstAttempt == nil || !slices.Equal(legacy.FirstAttempt.Failed, []string{untouched}) || !slices.Equal(legacy.Tests, []TestResult{{Name: "old#Fine", Status: "pass"}, {Name: untouched, Status: "pass"}}) {
+		t.Fatalf("legacy = %+v", legacy)
+	}
+}

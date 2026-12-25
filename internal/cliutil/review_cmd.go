@@ -1,6 +1,7 @@
 package cliutil
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -49,7 +50,7 @@ The third choice is an amendment, which mulix amend records.`, Args: cobra.NoArg
 		var verdict quality.ReviewVerdict
 		var block *quality.ReviewBlock
 		_, err = state.Update(cmd.Context(), root, r.Change, func(s *flow.State) error {
-			subject, err := reviewSubject(root, *s)
+			subject, err := reviewSubject(cmd.Context(), root, *s)
 			if err != nil {
 				return err
 			}
@@ -172,7 +173,7 @@ func requireReviewPhase(s flow.State) error {
 	return nil
 }
 
-func reviewSubject(root string, s flow.State) (quality.ReviewSubject, error) {
+func reviewSubject(ctx context.Context, root string, s flow.State) (quality.ReviewSubject, error) {
 	var subject quality.ReviewSubject
 	if err := requireReviewPhase(s); err != nil {
 		return subject, err
@@ -185,5 +186,5 @@ func reviewSubject(root string, s flow.State) (quality.ReviewSubject, error) {
 	if err != nil {
 		return subject, err
 	}
-	return quality.CurrentReviewSubject(p, contract)
+	return quality.CurrentReviewSubject(ctx, p, contract)
 }

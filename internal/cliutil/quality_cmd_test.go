@@ -427,11 +427,11 @@ func TestFinalRunBindsThePlanAndItsReport(t *testing.T) {
 			if err != nil {
 				t.Fatalf("fixture mutation must leave a valid contract: %v", err)
 			}
-			current, err := quality.Fingerprint(p, c)
+			current, err := quality.Fingerprint(t.Context(), p, c)
 			if err != nil || current.Contract == run.Snapshot.Contract || current.Source != run.Snapshot.Source {
 				t.Fatalf("task mutation did not change only the contract inputs: %+v %v", current, err)
 			}
-			if err := quality.ValidateVerification(p, c, run); err == nil {
+			if err := quality.ValidateVerification(t.Context(), p, c, run); err == nil {
 				t.Fatal("the old final run was accepted")
 			}
 			if out, err := runPresetCLI(t, "state", "transition", "archived"); err == nil || !strings.Contains(out, "verification-evidence-current") {

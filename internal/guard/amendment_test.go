@@ -78,7 +78,7 @@ func TestStructuralAmendmentGuardAcceptsOnlyTheConfirmedScope(t *testing.T) {
 			if tt.wantErr == "" {
 				approve(t, root, &s)
 			}
-			report := Run(root, s, flow.EventTasksComplete)
+			report := Run(t.Context(), root, s, flow.EventTasksComplete)
 			if tt.wantErr == "" {
 				if !report.Passed() {
 					t.Fatalf("confirmed revision could not leave Tasks: %+v", report.Failures())
@@ -140,7 +140,7 @@ func TestAmendmentTaskOrderNeedsTheRecordedApproval(t *testing.T) {
 			if tt.wantErr == "" {
 				approve(t, root, &s)
 			}
-			r := Run(root, s, flow.EventTasksComplete)
+			r := Run(t.Context(), root, s, flow.EventTasksComplete)
 			if tt.wantErr == "" {
 				if !r.Passed() {
 					t.Fatalf("plan rejected an explicitly approved order: %+v", r.Failures())

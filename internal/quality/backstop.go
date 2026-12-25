@@ -28,13 +28,20 @@ func everySuite(change string) string {
 
 // FinalRunGap says what the final run left to test on merged, the change's
 // merge result, or returns "" when it ran every suite whole on that very
-// content. Owed suites are not its to tell: they are paid on their own.
-func FinalRunGap(ctx context.Context, p Project, run *RunRecord, merged string) string {
+// content. Owed suites are not its to tell: they are paid on their own. Under a
+// merge queue there is always a gap: the queue runs every test (ADR 0020).
+func FinalRunGap(ctx context.Context, p Project, policy Policy, run *RunRecord, merged string) string {
+	if policy.Queue {
+		return "the project has a merge queue, and a change's own final run never stands for a run of every test"
+	}
 	if run == nil || !run.Success {
 		return "no final run passed"
 	}
 	for _, s := range run.Suites {
 		if s.Scope != "" && s.Scope != ScopeWhole {
+			if s.Scope == ScopeNamed || s.queued() {
+				return fmt.Sprintf("the change's final run left suite %s to the merge queue, in whole or in part (scope %s)", s.ID, s.Scope)
+			}
 			return fmt.Sprintf("suite %s ran only the tests that the change touches (scope %s)", s.ID, s.Scope)
 		}
 	}
@@ -189,7 +196,7 @@ func (t targetCheckout) runEverySuite(ctx context.Context, scratch string, log i
 			if r, err = t.run(ctx, s, regressionStage, scratch); err != nil {
 				return result, err
 			}
-			fmt.Fprintf(log, "full backstop: %s\n  Output: %s-%s-stdout.log and -stderr.log\n", r, r.Output, s.ID)
+			fmt.Fprintf(log, "full backstop: %s\n  Output: %s\n", r, r.Files())
 		}
 		result.Suites = append(result.Suites, r.Suite)
 		result.Suite.Passed += r.Suite.Passed

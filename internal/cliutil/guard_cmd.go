@@ -38,7 +38,7 @@ tracker sync check and guards itself, and refuses when they fail.`, Args: cobra.
 		if err := confirmWaiverIssues(cmd.Context(), store.Root(), &s, event); err != nil {
 			return err
 		}
-		report := guard.Run(store.Root(), s, event)
+		report := guard.Run(cmd.Context(), store.Root(), s, event)
 		if err := recheckTrackerInputs(store.Root(), s, verified); err != nil {
 			return fmt.Errorf("tracker sync for %s: %w", event, err)
 		}

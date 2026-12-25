@@ -41,9 +41,15 @@ type BaselineResult struct {
 	Failed     int       `yaml:"failed" json:"failed"`
 	Total      int       `yaml:"total" json:"total"`
 	At         time.Time `yaml:"at" json:"at"`
+	// Seen is where it failed when the suite gives no result on Commit at all: a
+	// commit of a batch (ADR 0020). Only the merge queue records that.
+	Seen string `yaml:"seen,omitempty" json:"seen,omitempty"`
 }
 
 func (b BaselineResult) String() string {
+	if b.Seen != "" {
+		return fmt.Sprintf("could not be seen on base %s, where its suite gives no result; it failed on %s", b.Commit, b.Seen)
+	}
 	if b.Total == 0 {
 		return fmt.Sprintf("did not run on base %s", b.Commit)
 	}
@@ -363,7 +369,7 @@ func RunBaseline(ctx context.Context, p Project, policy Policy, final *RunRecord
 	}
 	failing := map[string][]TestRef{}
 	for _, s := range final.Suites {
-		if s.Owed != nil {
+		if s.unrun() {
 			continue
 		}
 		names := s.unwaived(nil)

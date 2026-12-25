@@ -38,17 +38,42 @@ type Request struct {
 }
 
 type Evidence struct {
-	ResultOID string    `yaml:"result_oid"`
+	ResultOID string `yaml:"result_oid"`
+	// ForgeOID is the result the forge names when Git shows another one in the
+	// target branch (ADR 0020).
+	ForgeOID  string    `yaml:"forge_oid,omitempty"`
 	ReceiptID string    `yaml:"receipt_id"`
 	Observed  time.Time `yaml:"observed_at"`
 	MergedAt  time.Time `yaml:"merged_at,omitempty"`
+}
+
+// Who approved a merge through the merge queue (ADR 0020).
+const (
+	ApprovedByHuman        = "human"
+	ApprovedByConstitution = "constitution"
+)
+
+// Approval lets the prepared candidate merge through the merge queue.
+type Approval struct {
+	By string `yaml:"by"`
+	// Words are the human's own, or the standing approval in the constitution
+	// of the target branch.
+	Words string `yaml:"words"`
+	// Reasons are why the change needed an approval of its own; a human's
+	// covers these and no other.
+	Reasons []string  `yaml:"reasons,omitempty"`
+	At      time.Time `yaml:"at"`
 }
 
 type State struct {
 	Target    Target     `yaml:"target"`
 	Candidate *Candidate `yaml:"candidate,omitempty"`
 	Request   *Request   `yaml:"request,omitempty"`
-	Evidence  *Evidence  `yaml:"evidence,omitempty"`
+	// ApprovalReasons are the reasons for an approval of the change's own that
+	// mulix has listed for the human (ADR 0020).
+	ApprovalReasons []string  `yaml:"approval_reasons,omitempty"`
+	Approval        *Approval `yaml:"approval,omitempty"`
+	Evidence        *Evidence `yaml:"evidence,omitempty"`
 }
 
 func NewTarget(ctx context.Context, root, kind, base, host, project string) (Target, error) {
@@ -145,8 +170,14 @@ func (s *State) Validate(archived bool) error {
 			return fmt.Errorf("invalid integration request binding")
 		}
 	}
+	if a := s.Approval; a != nil {
+		if s.Candidate == nil || (a.By != ApprovedByHuman && a.By != ApprovedByConstitution) || strings.TrimSpace(a.Words) == "" || a.At.IsZero() || a.By == ApprovedByConstitution && len(a.Reasons) > 0 {
+			return fmt.Errorf("invalid approval of the merge")
+		}
+	}
 	if e := s.Evidence; e != nil {
 		if !archived || s.Candidate == nil || !gitread.IsOID(e.ResultOID) || !lowerHex(e.ReceiptID, 32) || e.Observed.IsZero() ||
+			(e.ForgeOID != "" && (s.Target.Forge == nil || !gitread.IsOID(e.ForgeOID) || e.ForgeOID == e.ResultOID)) ||
 			(s.Target.Forge != nil && (s.Request == nil || e.MergedAt.IsZero())) || (s.Target.Forge == nil && !e.MergedAt.IsZero()) {
 			return fmt.Errorf("invalid archived integration evidence")
 		}
@@ -199,6 +230,40 @@ func (s State) IntegratedLocalResult(ctx context.Context, root string) (string, 
 		return "", fmt.Errorf("verified candidate has not entered the pinned target branch")
 	}
 	return gitread.EnteredAt(ctx, root, c.OID, tip)
+}
+
+// SetForgeResult records where the candidate entered the target branch, which
+// this clone has at tip. Git tells: one push may bring in several requests, and
+// the forge need not say which of its commits took in this one (ADR 0020). What
+// the forge reported counts only where Git cannot find the candidate, as after a
+// squash or a rebase, and is kept beside Git's answer when it is another.
+func (s State) SetForgeResult(ctx context.Context, root, tip, reported string, e *Evidence) error {
+	if s.Candidate == nil {
+		return fmt.Errorf("prepare the verified integration candidate first")
+	}
+	in, err := gitread.IsAncestor(ctx, root, s.Candidate.OID, tip)
+	if err != nil {
+		return err
+	}
+	if !in {
+		on, err := gitread.IsAncestor(ctx, root, reported, tip)
+		if err != nil {
+			return fmt.Errorf("look for %s, which the forge names as the merge result, on the target branch at %s: %w", reported, tip, err)
+		}
+		if !on {
+			return fmt.Errorf("the target branch, at %s, holds neither the candidate %s nor %s, which the forge names as its merge result", tip, s.Candidate.OID, reported)
+		}
+		e.ResultOID, e.ForgeOID = reported, ""
+		return nil
+	}
+	result, err := gitread.EnteredAt(ctx, root, s.Candidate.OID, tip)
+	if err != nil {
+		return err
+	}
+	if e.ResultOID, e.ForgeOID = result, ""; result != reported {
+		e.ForgeOID = reported
+	}
+	return nil
 }
 
 func (s State) ReadRequest(ctx context.Context, number string) (tracker.IntegrationRequest, error) {

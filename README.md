@@ -77,6 +77,13 @@ come to you. The agent answers any other product question with a **provisional
 ruling** and goes on: the PR lists these first, and merging accepts them
 ([ADR 0019](docs/adr/0019-stop-less-review-earlier.md)).
 
+A project may put a [merge queue](#merge-queue) before its target branch. Then
+nothing merges that a run of every test has not passed on, and you may approve
+merges once for all in the constitution, for every change that touches nothing
+sensitive. When several changes are under way, start `/mulix-lead` in a session of
+its own: it hands out the work, runs the queue, writes no code, and brings you what
+needs you in one message.
+
 ### Layout
 
 Run `mulix state show` for the current change's workflow, layout, tracker and paths.
@@ -252,7 +259,7 @@ skill into the host's skills directory (`.claude/skills/` on Claude Code,
   | `mulix-build` | `implement-spec`, `implement` |
   | `mulix-verify` | `code-review` |
 
-  `mulix-archive` and `mulix-using` are mulix's own.
+  `mulix-archive`, `mulix-lead` and `mulix-using` are mulix's own.
 - **Ten leaf skills that the phases call are copied verbatim** into
   `assets/mattpocock/`: `grilling`, `domain-modeling`, `codebase-design`, `tdd`,
   `diagnosing-bugs`, `prototype`, `research`, `pr`, `writing-for-agents` and
@@ -407,7 +414,7 @@ mulix state set <field> <value>  # record an artifact path or flag (does not cha
 mulix state transition <event>   # run guards, then advance the phase if they pass
 mulix state select <change>      # set the active change for commands that omit --change
 mulix guard <event>              # diagnose guards read-only; not needed before a transition
-mulix status                     # list every change, and what each worktree's merged ones still need
+mulix status                     # list every worktree's changes, what each waits for, and which wait for you
 mulix handoff                    # summarize local evidence and the next action on resume
 mulix approve                    # record your one confirmation of the exact spec and tasks
 ```
@@ -433,6 +440,15 @@ delivery confirmation as `approval:`, with the files that changed since.
 
 `mulix hook` is the `PreToolUse` entry point Claude Code and Codex invoke; you
 won't normally run it by hand.
+
+In a project with a [merge queue](#merge-queue):
+
+```
+mulix queue add                  # let the change merge with the next batch
+mulix queue run [--place NAME]   # test and merge what waits, batch after batch
+mulix queue remove               # take the change out again, also while its batch is tested
+mulix queue waive                # record that a human lets a test or a lost list item pass
+```
 
 ## Resume without repeating verified work
 
@@ -578,7 +594,8 @@ Before the change enters build, configure project-owned `.mulix/quality.yaml` us
 installed `quality-template.md` ([source reference](assets/templates/quality-template.md)).
 Each suite declares an argv command, project-relative cwd, timeout and `go-json`
 or generic JSON-lines adapter. Every configured suite is mandatory at final
-verification; declare nested modules and integration suites explicitly.
+verification, or in the merge queue's run where the project has one; declare nested
+modules and integration suites explicitly.
 
 Suites may also live in `.mulix/quality.d/*.yaml`: each file holds only a
 `suites:` list, read after those of `quality.yaml` in file-name order, and
@@ -690,6 +707,48 @@ once the fix merged and the full backstop passes.
 mulix runs no test during build: a regression surfaces at the final
 `mulix verify`, which returns the change to build.
 
+### Merge queue
+
+With `queue: true` in the target branch's `quality.yaml`
+([ADR 0020](docs/adr/0020-merge-queue.md)), a change's own final run proves only
+the change: it runs whole what `every_change` marks and of the other suites the
+tests that the acceptance mapping names. `mulix queue run` does the rest for all
+changes that wait:
+
+1. It merges them into the newest target branch in a worktree of its own, one merge
+   commit each. One that conflicts leaves.
+2. It runs every test of every suite on the result, on this machine or at a place
+   that `quality.yaml` names. Each change's mapped tests have to pass there, and the
+   lists must not have lost an item.
+3. When all pass and every change still holds, with its PR open and its approval
+   covering the same commit, it pushes exactly that commit, fast-forward only.
+   GitHub marks the PRs merged.
+4. It archives the changes and closes their Issues. The run was their full backstop.
+
+When a test fails, it reruns only what failed, first on the target branch and then
+from change to change, sends the change back with which the failure begins, and
+tests the others again. A test that fails on the target branch itself is nobody's
+fault: the queue stops until a change repairs it or a human waives it with `mulix
+queue waive`. An interrupted run is simply repeated.
+
+`mulix queue add` takes a change whose review and final run hold, whose PR is linked
+and whose merge is approved: by you (`--approved "your words"`), or by the section
+`长期合入授权` or `Standing merge approval` of the constitution on the target branch.
+That one never covers a change that touches a `sensitive` path, the quality policy,
+the constitution or a file that the policy's commands name, that passed on a waived
+failure, or that holds a provisional ruling: `mulix integration prepare` lists these
+reasons, and your approval is good for that commit and those reasons only.
+
+A human waives only what the queue has seen: a test that failed on the target branch
+itself, with an open Issue, for every batch until one passes it, the suite is defined
+anew or the Issue is closed; or an item that a list lost, for the change with which it
+went.
+
+So far the queue works for GitHub, for a branch that may be pushed to directly, and
+without Karate suites. It checks that `base` is a branch of the project the PRs are
+in; a host alias of your SSH configuration it takes on trust. A project without `queue: true` works as before.
+[The quality template](assets/templates/quality-template.md) says how to set it up.
+
 Verification runs its suites once
 ([ADR 0013](docs/adr/0013-verify-named-run-then-review.md),
 [ADR 0017](docs/adr/0017-owed-suites.md)): the report maps each criterion to its
@@ -712,7 +771,11 @@ for whoever merges.
 
 Suites run one after another, since on one machine they compete for memory. A
 project names those that may run at the same time in `parallel` of
-`quality.yaml`.
+`quality.yaml`. A slow suite may also run in shards at the same time
+([ADR 0020](docs/adr/0020-merge-queue.md)): it declares a `list` command, which
+prints what it runs, and `shards`, how many parts may run at once. mulix divides the
+items by the time each took before, uses no more shards than cores are idle, and
+fails the suite when an item has no result.
 
 The report keeps these runs in its `## Quality runs` section: the latest in full,
 with the time each suite took (a reused suite keeps its original time), and each
@@ -837,7 +900,7 @@ stable IDs, which may be nonconsecutive and out of numeric order. Record
 progress with `mulix task done N`, not in the task Markdown.
 
 The phase skills (`assets/skills/mulix-*`) keep to their main path, with edge
-paths in `references/`: `mulix-using` and `mulix-archive` within 80 lines, the
+paths in `references/`: `mulix-using`, `mulix-lead` and `mulix-archive` within 80 lines, the
 [generated ones](#embedded-matt-pocock-skills) within 1500 words.
 
 ## Presets
@@ -934,7 +997,8 @@ closed task again, the next `mulix tracker publish` reopens its Issue.
 ### Close a merged change
 
 `mulix status` lists the changes of every worktree that wait for their merge or
-for what follows it, with their PR, their worktree and what is missing. A new
+for what follows it, with their PR, their worktree and what is missing, after those
+that are still under way. A new
 Claude Code session starts with that list; on Codex `mulix-using` asks for it.
 The agent closes a merged change without asking again.
 
@@ -969,6 +1033,7 @@ go -C examples/todo-cli test -count=1 ./...
 bash scripts/smoke-e2e.sh       # a change with several tasks and a single-task one, in throwaway Git repositories
 bash scripts/smoke-sessions.sh  # multi-process sessions and stale-state gates
 bash scripts/smoke-update.sh    # resource update/conflict/accept; needs Python 3
+bash scripts/smoke-queue.sh     # two changes merged in one batch of the example project; needs Python 3
 bash scripts/sync-mattpocock.sh <mattpocock-skills-dir>   # regenerate the skills taken from Matt Pocock
 ```
 
@@ -983,7 +1048,7 @@ The pinned-tool six-platform native CI workflow ends in **P1 required**.
 `scripts/verify_stats.py` counts how verification went in repositories that use
 mulix; see [docs/verification/verify-stats.md](docs/verification/verify-stats.md).
 `scripts/flow_time.py` shows from this machine's Claude Code logs how long
-changes took from their confirmation to a passed final run, and what they waited
+changes took from their confirmation to their archive, and what they waited
 for: [docs/verification/flow-time.md](docs/verification/flow-time.md).
 `scripts/flow_cost.py` shows from the same logs where the
 output tokens of each change went; see

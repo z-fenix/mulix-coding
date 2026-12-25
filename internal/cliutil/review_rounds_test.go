@@ -152,6 +152,9 @@ func TestReviewStopsForAHumanAtTheThirdReReview(t *testing.T) {
 	r.refused(append([]string{"cannot record the approval"}, decisionChoices...), "review")
 	r.refused([]string{"the report must still hold it"}, "review", "--decide", "fix", "--reason", "go on")
 	r.write(second)
+	if out := qualityCommand(t, "status"); !strings.Contains(out, "; next: Stop: ") || !strings.Contains(out, "\nwaiting for the human: ") {
+		t.Fatalf("status does not ask for the human:\n%s", out)
+	}
 	if v := r.handoff(); v.ReviewBlocked.Round != 4 || !v.ReviewBlocked.AwaitsDecision || !strings.HasPrefix(v.Next, "Stop: ") || !strings.Contains(v.Next, "--decide waive") {
 		t.Fatalf("handoff does not stop: %+v", v)
 	}
@@ -170,6 +173,9 @@ func TestReviewStopsForAHumanAtTheThirdReReview(t *testing.T) {
 		t.Fatalf("decision: %s", out)
 	}
 	r.review(second)
+	if out := qualityCommand(t, "status"); strings.Contains(out, "waiting for the human") {
+		t.Fatalf("status asks for the human again:\n%s", out)
+	}
 	if v := r.handoff(); v.ReviewBlocked.AwaitsDecision || v.ReviewBlocked.Decision.Choice != quality.DecideFix || v.ReviewBlocked.Decision.Reason != "the input is one line away" || !strings.Contains(v.Next, "verify-fail") {
 		t.Fatalf("handoff after the decision: %+v", v)
 	}

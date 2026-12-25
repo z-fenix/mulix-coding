@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
 )
 
 // A suite that was kept from finishing says nothing about the tests it did
@@ -35,6 +39,29 @@ type boundedFile struct {
 	log     bool
 	dropped int64
 	err     error
+	// ended is set once the stream came to its end.
+	ended atomic.Bool
+}
+
+// ReadFrom is what exec copies the command's output with. Only here can it be
+// seen whether that came to its end: when the command fails, exec tells its exit
+// code alone.
+func (w *boundedFile) ReadFrom(r io.Reader) (n int64, err error) {
+	buffer := make([]byte, 32<<10)
+	for {
+		read, err := r.Read(buffer)
+		written, failed := w.Write(buffer[:read])
+		n += int64(written)
+		switch {
+		case failed != nil:
+			return n, failed
+		case err == io.EOF:
+			w.ended.Store(true)
+			return n, nil
+		case err != nil:
+			return n, err
+		}
+	}
 }
 
 func (w *boundedFile) Write(p []byte) (int, error) {
@@ -81,6 +108,55 @@ func interrupted(ctx, suite context.Context, runErr, stdoutErr error, exit, seco
 		return IncompleteKilled, fmt.Sprintf("killed (exit %d is signal %d)", exit, exit-128)
 	}
 	return "", ""
+}
+
+// ownOutputWait is how long the output of a command may go on after the command
+// itself, in a change's own run, and batchOutputWait in a batch, where a machine
+// that is only slow must not look like a suite that broke. Tests shorten it.
+const ownOutputWait = 2 * time.Second
+
+var batchOutputWait = time.Minute
+
+// captured runs a command of the suite. In a batch, output that did not end is
+// an error whatever the exit code: a failure may be in what is missing.
+func (x execution) captured(ctx context.Context, argv []string, cwd string, env []string, output string, seconds int) (captured, error) {
+	if x.stage != batchStage {
+		return runCaptured(ctx, argv, cwd, env, output, seconds, ownOutputWait)
+	}
+	got, err := runCaptured(ctx, argv, cwd, env, output, seconds, batchOutputWait)
+	if errors.Is(err, exec.ErrWaitDelay) || err == nil && got.incomplete == "" && got.cut {
+		err = fmt.Errorf("its output did not end within %s of the command itself; does something that it started still run?", batchOutputWait)
+	}
+	return got, err
+}
+
+// machineErrors are those of a machine that lacks something for the moment.
+var machineErrors = func() []syscall.Errno {
+	if runtime.GOOS == "windows" {
+		// Too many open files, no memory, a file in use, a full disk, no resources
+		// and no page file left.
+		return []syscall.Errno{4, 8, 14, 32, 39, 112, 1450, 1455}
+	}
+	return []syscall.Errno{syscall.ENOSPC, syscall.EDQUOT, syscall.EIO, syscall.EMFILE, syscall.ENFILE, syscall.EAGAIN, syscall.ENOMEM, syscall.ETXTBSY}
+}()
+
+// machines is how a suite did not finish when the machine kept its command from
+// running: in a batch that must not count against a change. Elsewhere the suite
+// fails.
+func (x execution) machines(err error) string {
+	if x.stage == batchStage && slices.ContainsFunc(machineErrors, func(e syscall.Errno) bool { return errors.Is(err, e) }) {
+		return IncompleteKilled
+	}
+	return ""
+}
+
+// failures counts the failed tests that keep an interrupted suite from counting
+// as not finished: in a batch not those that a waiver covers.
+func (x execution) failures(r SuiteResult) int {
+	if x.stage == batchStage {
+		return len(r.unwaived(x.c.waivers))
+	}
+	return r.Failed
 }
 
 // killedTestBinary reports whether go test says that a signal ended a test
@@ -187,6 +263,6 @@ func (r RunRecord) unfinishedSuites() []string {
 // noFailure reports whether no suite the run holds failed.
 func (r RunRecord) noFailure() bool {
 	return !slices.ContainsFunc(r.Suites, func(s SuiteResult) bool {
-		return s.Incomplete == "" && s.Owed == nil && !s.passedWith(r.Waivers)
+		return s.Incomplete == "" && !s.unrun() && !s.passedWith(r.Waivers)
 	})
 }

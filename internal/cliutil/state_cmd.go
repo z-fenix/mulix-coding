@@ -105,7 +105,7 @@ func newStateShowCmd() *cobra.Command {
 			}
 			if err := b.CheckDecided(); err != nil {
 				fmt.Printf("  next:        %v\n", err)
-			} else if b.Waived() || s.Phase != flow.PhaseBuild && readBlockedReview(store.Root(), s).Status == "unfixed" {
+			} else if b.Waived() || s.Phase != flow.PhaseBuild && readBlockedReview(cmd.Context(), store.Root(), s).Status == "unfixed" {
 				fmt.Printf("  next:        %s\n", nextOnDecision(b, s.Phase))
 			}
 		}
@@ -201,7 +201,7 @@ func newStateTransitionCmd() *cobra.Command {
 			if why := strings.TrimSpace(reason); event == flow.EventVerifyFail && s.VerifyResult == flow.VerifyIncomplete && !force && why != "" {
 				s.RecordIncompleteFailure(why, time.Now().UTC())
 			}
-			report := guard.Run(store.Root(), *s, event)
+			report := guard.Run(cmd.Context(), store.Root(), *s, event)
 			if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
 				return fmt.Errorf("tracker sync for %s: %w", event, err)
 			}
@@ -211,24 +211,9 @@ func newStateTransitionCmd() *cobra.Command {
 				}
 			}
 			if event == flow.EventArchived && report.Passed() {
-				proof, err := readArchiveEvidence(cmd.Context(), store.Root(), *s)
-				if err != nil {
+				if err := takeArchiveEvidence(cmd.Context(), store.Root(), s, verified); err != nil {
 					return err
 				}
-				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
-					return fmt.Errorf("tracker sync for %s: %w", event, err)
-				}
-				backstop, payments, err := checkAfterMerge(cmd.Context(), store.Root(), *s, proof)
-				if err != nil {
-					return err
-				}
-				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
-					return fmt.Errorf("tracker sync for %s: %w", event, err)
-				}
-				updated := *s.Integration
-				updated.Evidence = proof
-				s.Integration = &updated
-				s.Regression, s.OwedPayments = backstop, payments
 			}
 			printGuardReport(report)
 			if !report.Passed() && !force {
@@ -266,6 +251,15 @@ func newStateTransitionCmd() *cobra.Command {
 				}
 				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
 					return fmt.Errorf("tracker sync for %s: %w", event, err)
+				}
+			}
+			if s.Phase == flow.PhaseArchive && event != flow.EventArchived {
+				why := "it went back to be changed"
+				if reason := oneLine(reason); reason != "" {
+					why += ": " + reason
+				}
+				if _, err := withdraw(cmd.Context(), store.Root(), s.Change, why); err != nil {
+					return err
 				}
 			}
 			if event == flow.EventArchiveFeedback {

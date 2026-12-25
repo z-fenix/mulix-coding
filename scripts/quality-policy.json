@@ -60,6 +60,11 @@
     {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestSuiteThatWasInterruptedDidNotFinish/pass-exit-137", "os": ["windows"], "reason": "Windows does not report signals"},
     {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestSuiteThatWasInterruptedDidNotFinish/fail-exit-137", "os": ["windows"], "reason": "Windows does not report signals"},
     {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestASecondFailureStands/does_not_finish", "os": ["windows"], "reason": "Windows does not report signals"},
+    {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestABatchStopsWithoutBlame", "os": ["windows"], "reason": "Windows does not report signals"},
+    {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestASearchThatStops", "os": ["windows"], "reason": "Windows does not report signals"},
+    {"test": "github.com/z-fenix/mulix-coding/internal/cliutil#TestASuiteThatNeverFinishes", "os": ["windows"], "reason": "Windows does not report signals"},
+    {"test": "github.com/z-fenix/mulix-coding/internal/quality#TestTheEntryCommandWorksFromEveryDirectory", "os": ["windows"], "reason": "Windows does not start a shell script by its name"},
+    {"test": "github.com/z-fenix/mulix-coding/internal/gitwrite#TestACommandEndsInTime", "os": ["windows"], "reason": "ending a hook's shell with its children needs process groups"},
     {"test": "github.com/z-fenix/mulix-coding/internal/scaffold#TestMattPocockSync_RegeneratesPinnedBundle", "os": ["linux", "darwin", "windows"], "reason": "set MULIX_MATTPOCOCK_SOURCE to the pinned mattpocock/skills checkout for regeneration proof"}
   ]
 }

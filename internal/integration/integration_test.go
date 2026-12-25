@@ -202,3 +202,59 @@ func TestLocalIntegrationRequiresBothPreMergeAndCandidateAncestry(t *testing.T) 
 		})
 	}
 }
+
+// One push may bring in several requests. Which commit took in each is what
+// Git shows on the target branch; another answer of the forge is kept beside it,
+// and stands in only where Git cannot find the candidate (AC-021).
+func TestForgeResultIsWhereGitShowsTheCandidateEntered(t *testing.T) {
+	root, before := deliveryRepo(t)
+	tree := git(t, root, "rev-parse", "HEAD^{tree}")
+	commit := func(message string, parents ...string) string {
+		args := []string{"commit-tree", tree, "-m", message}
+		for _, p := range parents {
+			args = append(args, "-p", p)
+		}
+		return git(t, root, args...)
+	}
+	first, second := commit("first change", before), commit("second change", before)
+	mergeFirst := commit("merge first", before, first)
+	mergeSecond := commit("merge second", mergeFirst, second)
+	tip := commit("later work", mergeSecond)
+	squashed := commit("squashed", before)
+	other := commit("never delivered", before)
+
+	for _, tc := range []struct {
+		name, candidate, tip, reported, want, forge, why string
+	}{
+		{name: "first of one push", candidate: first, tip: mergeSecond, reported: mergeFirst, want: mergeFirst},
+		{name: "second of one push", candidate: second, tip: mergeSecond, reported: mergeSecond, want: mergeSecond},
+		{name: "target moved on", candidate: first, tip: tip, reported: mergeFirst, want: mergeFirst},
+		{name: "forge names the push's last commit", candidate: first, tip: mergeSecond, reported: mergeSecond, want: mergeFirst, forge: mergeSecond},
+		{name: "fast-forward", candidate: first, tip: first, reported: first, want: first},
+		{name: "squash", candidate: second, tip: squashed, reported: squashed, want: squashed},
+		{name: "neither is there", candidate: second, tip: mergeFirst, reported: other, why: "holds neither the candidate"},
+		{name: "a result this clone lacks", candidate: second, tip: mergeFirst, reported: strings.Repeat("f", 40), why: "look for " + strings.Repeat("f", 40)},
+		{name: "not prepared", tip: mergeFirst, reported: mergeFirst, why: "prepare the verified"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := integration.State{}
+			if tc.candidate != "" {
+				s.Candidate = &integration.Candidate{OID: tc.candidate}
+			}
+			var e integration.Evidence
+			err := s.SetForgeResult(t.Context(), root, tc.tip, tc.reported, &e)
+			if tc.why != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.why) {
+					t.Fatalf("SetForgeResult = %v, want %q", err, tc.why)
+				}
+				if e != (integration.Evidence{}) {
+					t.Fatalf("a refused result left %+v", e)
+				}
+				return
+			}
+			if err != nil || e.ResultOID != tc.want || e.ForgeOID != tc.forge {
+				t.Fatalf("result %s, forge %q, %v; want %s and %q", e.ResultOID, e.ForgeOID, err, tc.want, tc.forge)
+			}
+		})
+	}
+}

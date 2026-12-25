@@ -50,6 +50,7 @@ func TestStateValidatesLocalIntegrationEvidence(t *testing.T) {
 		{name: "archived with abbreviated result", archived: true, invalid: true, change: func(s *integration.State) { s.Evidence.ResultOID = "abcdef0" }},
 		{name: "archived without result receipt", archived: true, invalid: true, change: func(s *integration.State) { s.Evidence.ReceiptID = "" }},
 		{name: "archived without observation", archived: true, invalid: true, change: func(s *integration.State) { s.Evidence.Observed = time.Time{} }},
+		{name: "local evidence claims a forge result", archived: true, invalid: true, change: func(s *integration.State) { s.Evidence.ForgeOID = strings.Repeat("e", 40) }},
 		{name: "local evidence claims forge timestamp", archived: true, invalid: true, change: func(s *integration.State) { s.Evidence.MergedAt = evidence.Observed }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -121,6 +122,10 @@ func TestStateLoadsArchivedForgeEvidence(t *testing.T) {
 	if err := got.Validate(true); err != nil {
 		t.Fatalf("archived squash merge with exact forge evidence: %v", err)
 	}
+	got.Evidence.ForgeOID = strings.Repeat("9", 40)
+	if err := got.Validate(true); err != nil {
+		t.Fatalf("a result Git shows instead of the forge's: %v", err)
+	}
 	got.Evidence = nil
 	if err := got.Validate(false); err != nil {
 		t.Fatalf("linked request without merge evidence should remain unarchived: %v", err)
@@ -143,6 +148,8 @@ func TestStateRejectsIncompleteForgeEvidence(t *testing.T) {
 		{"request has non-positive ID", func(s *integration.State) { s.Request.ID = "0" }},
 		{"request has non-decimal number", func(s *integration.State) { s.Request.Number = "7x" }},
 		{"evidence has no request binding", func(s *integration.State) { s.Request = nil }},
+		{"forge result is a branch name", func(s *integration.State) { s.Evidence.ForgeOID = "main" }},
+		{"forge result repeats the result", func(s *integration.State) { s.Evidence.ForgeOID = s.Evidence.ResultOID }},
 		{"evidence has no merge timestamp", func(s *integration.State) { s.Evidence.MergedAt = time.Time{} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

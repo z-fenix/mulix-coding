@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -17,7 +18,7 @@ func qualityResult(name string, err error) Result {
 
 // checkAcceptanceCriteria reads and parses the spec, so a missing or empty
 // spec fails here too.
-func checkAcceptanceCriteria(root string, s flow.State) Result {
+func checkAcceptanceCriteria(_ context.Context, root string, s flow.State) Result {
 	const name = "acceptance-criteria-present"
 	if s.SpecPath == "" {
 		return Result{Name: name, Next: "No spec path recorded in state yet."}
@@ -30,25 +31,25 @@ func checkAcceptanceCriteria(root string, s flow.State) Result {
 	return qualityResult(name, err)
 }
 
-func checkAcceptanceMatrix(root string, s flow.State) Result {
+func checkAcceptanceMatrix(_ context.Context, root string, s flow.State) Result {
 	_, err := quality.LoadContract(s.QualityProject(root))
 	return qualityResult("acceptance-matrix-complete", err)
 }
 
-func checkReviewApproval(root string, s flow.State) Result {
+func checkReviewApproval(ctx context.Context, root string, s flow.State) Result {
 	p := s.QualityProject(root)
 	c, err := quality.LoadContract(p)
 	if err == nil {
-		err = quality.ValidateContentReview(p, c, s.ReviewApproval)
+		err = quality.ValidateContentReview(ctx, p, c, s.ReviewApproval)
 	}
 	return qualityResult("review-approval-current", err)
 }
 
-func checkVerificationEvidence(root string, s flow.State) Result {
+func checkVerificationEvidence(ctx context.Context, root string, s flow.State) Result {
 	p := s.QualityProject(root)
 	c, err := quality.LoadContract(p)
 	if err == nil {
-		err = quality.ValidateVerification(p, c, s.FinalRun)
+		err = quality.ValidateVerification(ctx, p, c, s.FinalRun)
 	}
 	return qualityResult("verification-evidence-current", err)
 }

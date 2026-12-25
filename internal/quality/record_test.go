@@ -50,16 +50,16 @@ func TestRecordOnlyChangeAllowsOnlyTheChangesRecord(t *testing.T) {
 	recorded := Snapshot{Change: "demo", Source: "s", Revision: verified}
 	moved := recorded
 	moved.Revision = record
-	if !currentSnapshot(p, recorded, moved) {
+	if !currentSnapshot(t.Context(), p, recorded, moved) {
 		t.Error("a record-only revision should keep the verification current")
 	}
 	moved.Source = "changed"
-	if currentSnapshot(p, recorded, moved) {
+	if currentSnapshot(t.Context(), p, recorded, moved) {
 		t.Error("changed inputs kept the verification current")
 	}
 	moved = recorded
 	moved.Revision = source
-	if currentSnapshot(p, recorded, moved) {
+	if currentSnapshot(t.Context(), p, recorded, moved) {
 		t.Error("a source revision kept the verification current")
 	}
 }

@@ -73,7 +73,14 @@ import (
 // stands, and the quality policy may declare suites that run at the same time
 // (ADR 0019). A contract-12 binary rejects both. The installed skills count on
 // the second attempt, which it does not make.
-const CLIContract = 13
+//
+// 14: the quality policy may declare a merge queue, shards, places and
+// sensitive paths, and change state may hold a suite that ran named tests only or
+// was left to the queue, and who approved the merge (ADR 0020). A contract-13
+// binary rejects all of them. It would also merge, as the installed skills of its
+// time say, without the full run that the queue makes first, and lacks the queue
+// commands that the installed ones call.
+const CLIContract = 14
 
 // ContractError reports a project set up for a later CLI contract than this
 // binary supports.

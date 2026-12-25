@@ -50,7 +50,7 @@ func TestKarateFingerprintSeparatesTestsFromSource(t *testing.T) {
 	c := mustLoadQualityContract(t, p)
 	snapshot := func() Snapshot {
 		t.Helper()
-		s, err := Fingerprint(p, c)
+		s, err := Fingerprint(t.Context(), p, c)
 		if err != nil {
 			t.Fatal(err)
 		}

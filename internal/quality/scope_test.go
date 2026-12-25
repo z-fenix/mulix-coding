@@ -183,14 +183,14 @@ func TestImpactPathsCoverChangedFiles(t *testing.T) {
 }
 
 func TestParseResultsReadsOneScopeLine(t *testing.T) {
-	tests, scope, err := parseResults([]byte(`{"scope":"selected","reason":" web/\n and api/ "}`+"\n"+wholeUnit), "json")
-	if err != nil || len(tests) != 1 || scope == nil || scope.Scope != ScopeSelected || scope.Reason != "web/ and api/" {
-		t.Fatalf("scope = %+v, tests %+v, %v", scope, tests, err)
+	out, err := parseResults([]byte(`{"scope":"selected","reason":" web/\n and api/ "}`+"\n"+wholeUnit), "json")
+	if err != nil || len(out.tests) != 1 || out.scope == nil || out.scope.Scope != ScopeSelected || out.scope.Reason != "web/ and api/" {
+		t.Fatalf("scope = %+v, tests %+v, %v", out.scope, out.tests, err)
 	}
 	// A result that happens to carry a scope of its own stays a result.
-	tests, scope, err = parseResults([]byte(`{"name":"a","status":"pass","scope":{"of":"its own"},"reason":7}`+"\n"), "json")
-	if err != nil || len(tests) != 1 || scope != nil {
-		t.Fatalf("a result's own scope field was read as the suite's: %+v, %+v, %v", scope, tests, err)
+	out, err = parseResults([]byte(`{"name":"a","status":"pass","scope":{"of":"its own"},"reason":7}`+"\n"), "json")
+	if err != nil || len(out.tests) != 1 || out.scope != nil {
+		t.Fatalf("a result's own scope field was read as the suite's: %+v, %+v, %v", out.scope, out.tests, err)
 	}
 	for name, tc := range map[string]struct{ out, want string }{
 		"twice":            {notWeb + notWeb, "more than once"},
@@ -200,7 +200,7 @@ func TestParseResultsReadsOneScopeLine(t *testing.T) {
 		"none blank":       {`{"scope":"none","reason":" \n"}`, "needs a reason"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, _, err := parseResults([]byte(tc.out), "json"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := parseResults([]byte(tc.out), "json"); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want %q", err, tc.want)
 			}
 		})
@@ -470,10 +470,10 @@ func TestScopedRecordsAreJudgedAgain(t *testing.T) {
 	// A suite with results but no scope passes judge, not the policy check.
 	whole := r.Suites[1]
 	whole.Scope, whole.ScopeReason = "", ""
-	if err := checkScopeRecorded(f.policy.Suites[1], whole); err == nil || !strings.Contains(err.Error(), "web") {
+	if err := checkScopeRecorded(f.policy, f.policy.Suites[1], whole); err == nil || !strings.Contains(err.Error(), "web") {
 		t.Fatalf("an impact suite without a recorded scope was accepted: %v", err)
 	}
-	if err := checkScopeRecorded(f.policy.Suites[0], r.Suites[0]); err != nil {
+	if err := checkScopeRecorded(f.policy, f.policy.Suites[0], r.Suites[0]); err != nil {
 		t.Fatal(err)
 	}
 }

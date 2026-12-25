@@ -74,8 +74,8 @@ nothing. Every qualification runs:
 
 The policy lists required test identities and every allowed platform/reason
 skip. Five Windows-specific identity tests may skip only on Linux/macOS; they
-must execute on Windows. Four cases about signals, which Windows does not report,
-skip only there. A row with `base_only` names a test that only the coverage base
+must execute on Windows. Seven cases about signals, which Windows does not report, and
+two about shell scripts skip only there. A row with `base_only` names a test that only the coverage base
 still has; keep it as long as that base. Unix permission/TMPDIR cases have explicit Windows
 exclusions. Optional upstream regeneration may remain unexecuted without a
 matching `MULIX_MATTPOCOCK_SOURCE`; it is reported as SKIP, not PASS. Missing
@@ -95,6 +95,14 @@ when an inner runner starts another session. Standalone delivery commands use
 the same primitive. This is cooperative framework process ownership, not a
 sandbox for code deliberately escaping it. Windows/macOS behavior still needs
 the corresponding native hosted runs.
+
+## Run the merge queue smoke
+
+`bash scripts/smoke-queue.sh` gives the example project a merge queue and a remote on
+this machine, merges two changes in one batch, and has a third one leave the queue
+because it breaks a test of another change. mulix, Git and the tests are real; a small
+stand-in for `gh` answers for GitHub. It needs Python 3 and a POSIX system, and is not
+part of the native qualification: run it before a release.
 
 ## Run the real Karate smoke
 

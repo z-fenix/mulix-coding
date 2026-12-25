@@ -211,7 +211,7 @@ func TestArchiveSkillClosesInOneGo(t *testing.T) {
 	const rel = "skills/mulix-archive/SKILL.md"
 	text := mulixSkillTexts(t)[rel]
 	requireSkillText(t, rel, text,
-		"Once the human says to merge, do all of this without another question",
+		"once the human says to merge, do all of this without another question",
 		"A PR they merge on the platform is closed, from step 2 on, by the project's next session",
 		"over two repositories, first the one the other depends on",
 		"[full backstop](references/regression.md) in the background",
@@ -229,7 +229,7 @@ func TestArchiveSkillClosesInOneGo(t *testing.T) {
 // Every phase skill keeps its main path short and links only references that
 // ship with it. Those generated from upstream carry its longer text (ADR 0018).
 func TestPhaseSkillsStayShortWithResolvableReferences(t *testing.T) {
-	for _, name := range []string{"mulix-using", "mulix-specify", "mulix-tasks", "mulix-build", "mulix-verify", "mulix-archive"} {
+	for _, name := range []string{"mulix-using", "mulix-specify", "mulix-tasks", "mulix-build", "mulix-verify", "mulix-archive", "mulix-lead"} {
 		body, err := fs.ReadFile(assets.Skills, "skills/"+name+"/SKILL.md")
 		if err != nil {
 			t.Fatal(err)

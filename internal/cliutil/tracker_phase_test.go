@@ -151,8 +151,8 @@ func TestRemoteSyncBlocksForcedAdvance(t *testing.T) {
 			s.Phase = tc.phase
 			confirmForTest(t, f.root, &s) // of the files as they are, drifted or not
 			saveStateForTest(t, f.root, s)
-			if tc.phase != flow.PhaseBuild && !guard.Run(f.root, s, tc.event).Passed() {
-				t.Fatalf("fixture did not satisfy ordinary readiness: %+v", guard.Run(f.root, s, tc.event).Failures())
+			if tc.phase != flow.PhaseBuild && !guard.Run(t.Context(), f.root, s, tc.event).Passed() {
+				t.Fatalf("fixture did not satisfy ordinary readiness: %+v", guard.Run(t.Context(), f.root, s, tc.event).Failures())
 			}
 			f.assertSyncBlocked(string(tc.event))
 		})

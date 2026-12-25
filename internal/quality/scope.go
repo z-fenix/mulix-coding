@@ -21,6 +21,11 @@ const (
 	// ScopeNone means the suite tested nothing because the change does not
 	// touch it. It is never a pass.
 	ScopeNone = "none"
+	// ScopeNamed (只跑点名) and ScopeQueued (留给队列) are what a change's own
+	// final run takes of a suite under a merge queue (ADR 0020): only the tests
+	// its acceptance mapping names, or nothing.
+	ScopeNamed  = "named"
+	ScopeQueued = "queued"
 )
 
 // IncludeTestsEnv is the variable through which the final run hands a suite
@@ -39,25 +44,32 @@ func (i Impact) validate() error {
 	if len(i.Paths) == 0 {
 		return fmt.Errorf("impact needs at least one path pattern")
 	}
-	for _, pattern := range i.Paths {
+	return validatePatterns("impact", i.Paths)
+}
+
+func validatePatterns(field string, patterns []string) error {
+	for _, pattern := range patterns {
 		invalid := strings.TrimSpace(pattern) != pattern || strings.HasPrefix(pattern, "!") || strings.Contains(pattern, `\`)
 		for _, part := range strings.Split(pattern, "/") {
 			_, err := path.Match(part, "")
 			invalid = invalid || err != nil || part == "" || part == "." || part == ".." || part != "**" && strings.Contains(part, "**")
 		}
 		if invalid {
-			return fmt.Errorf("impact path pattern %q must be relative to the project root, like web/** or **/*.css: no leading or trailing slash, no ! or backslash, and ** only as a whole segment", pattern)
+			return fmt.Errorf("%s path pattern %q must be relative to the project root, like web/** or **/*.css: no leading or trailing slash, no ! or backslash, and ** only as a whole segment", field, pattern)
 		}
 	}
 	return nil
 }
 
 // touched lists the files the impact paths cover.
-func (i Impact) touched(files []string) []string {
+func (i Impact) touched(files []string) []string { return matching(i.Paths, files) }
+
+// matching lists the files that any of the patterns covers.
+func matching(patterns, files []string) []string {
 	var out []string
 	for _, file := range files {
 		parts := strings.Split(file, "/")
-		if slices.ContainsFunc(i.Paths, func(pattern string) bool { return covers(strings.Split(pattern, "/"), parts) }) {
+		if slices.ContainsFunc(patterns, func(pattern string) bool { return covers(strings.Split(pattern, "/"), parts) }) {
 			out = append(out, file)
 		}
 	}
@@ -142,9 +154,13 @@ func (r *SuiteResult) takeScope(s Suite, reported *suiteScope, final bool) error
 func (s SuiteResult) notApplicable() bool { return s.Scope == ScopeNone && s.passed() }
 
 // checkScopeRecorded requires a final run's result to carry a scope exactly
-// when the policy's suite selects by impact.
-func checkScopeRecorded(s Suite, r SuiteResult) error {
-	if (s.Impact != nil) != (r.Scope != "") {
+// when the policy's suite selects by impact, or leaves tests to the queue.
+func checkScopeRecorded(policy Policy, s Suite, r SuiteResult) error {
+	ok := (s.Impact != nil) == (r.Scope != "") && r.Scope != ScopeNamed && r.Scope != ScopeQueued
+	if policy.Queue {
+		ok = r.Scope == ScopeQueued || r.Scope == ScopeNamed && !s.EveryChange || r.Scope == "" && s.EveryChange
+	}
+	if !ok {
 		return fmt.Errorf("verification does not record the scope of suite %s as the current policy needs; run mulix verify again", s.ID)
 	}
 	return nil
@@ -193,13 +209,13 @@ func changedFiles(ctx context.Context, p Project, base string) ([]string, error)
 }
 
 // ForFinal returns the contract of the final run: the acceptance mapping it
-// judges, and the mapped tests in suites that select by impact, which those
-// suites must run.
+// judges, and the mapped tests in suites that select by impact, or that run
+// only the named tests under a merge queue: those suites must run them.
 func (c Contract) ForFinal(mapping []AcceptanceEntry) Contract {
 	c.acceptance, c.included = mapping, nil
 	selects := map[string]bool{}
 	for _, s := range c.Policy().Suites {
-		selects[s.ID] = s.Impact != nil
+		selects[s.ID] = s.Impact != nil || c.Policy().Queue && !s.EveryChange
 	}
 	for _, e := range mapping {
 		if t := (TestRef{Suite: e.Suite, Test: e.Test}); selects[e.Suite] && !slices.Contains(c.included, t) {

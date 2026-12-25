@@ -128,11 +128,12 @@ func CheckAcceptanceMap(c Contract, entries []AcceptanceEntry) error {
 }
 
 // acceptanceOutcome judges each criterion by its mapped tests in the final
-// run: a criterion passes when at least one of them passed.
+// run: a criterion passes when at least one of them passed. One that a suite
+// left to the merge queue would prove is the queue's to judge (ADR 0020).
 func acceptanceOutcome(c Contract, r RunRecord, results map[string]map[string]string) error {
 	var failed []string
 	for _, a := range c.Criteria {
-		if len(passingTests(r, results, a.ID)) == 0 {
+		if len(passingTests(r, results, a.ID)) == 0 && !r.leftToQueue(a.ID) {
 			failed = append(failed, a.ID)
 		}
 	}
@@ -178,13 +179,13 @@ func resultStatus(results map[string]map[string]string, suite, test string) stri
 
 // unexecutedTests lists the asked tests that did not run, each with the
 // criteria it was to prove and, when absent, the names closest to it in its
-// suite, or "" when all ran. A suite that broke or is owed is left out: its own
+// suite, or "" when all ran. A suite that broke or did not run is left out: its own
 // line explains its missing results.
 func unexecutedTests(r RunRecord, asked []TestRef) string {
 	broken := map[string]bool{}
 	ran := map[string][]TestResult{}
 	for _, s := range r.Suites {
-		broken[s.ID] = s.Error != "" && s.Error != noTestsError(s.ID) || s.Owed != nil
+		broken[s.ID] = s.Error != "" && s.Error != noTestsError(s.ID) || s.unrun()
 		ran[s.ID] = s.Tests
 	}
 	criteria := map[[2]string][]string{}
@@ -221,12 +222,12 @@ func acceptanceSummary(r RunRecord) string {
 		return ""
 	}
 	results := suiteResults(r)
-	owed, unfinished := map[string]bool{}, map[string]bool{}
+	owed, queued, unfinished := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, o := range r.OwedSuites() {
 		owed[o.Suite] = true
 	}
 	for _, s := range r.Suites {
-		unfinished[s.ID] = s.Incomplete != ""
+		unfinished[s.ID], queued[s.ID] = s.Incomplete != "", s.queued()
 	}
 	list := func(entries []AcceptanceEntry, statuses bool) string {
 		var tests []string
@@ -234,6 +235,8 @@ func acceptanceSummary(r RunRecord) string {
 			test := fmt.Sprintf("`%s` `%s`", e.Suite, e.Test)
 			if statuses && owed[e.Suite] {
 				test += " not run, its suite is owed"
+			} else if statuses && queued[e.Suite] {
+				test += " not run, its suite is left to the merge queue"
 			} else if status := resultStatus(results, e.Suite, e.Test); statuses && status == "absent" && unfinished[e.Suite] {
 				test += " not reached, its suite did not finish"
 			} else if statuses {
@@ -254,13 +257,17 @@ func acceptanceSummary(r RunRecord) string {
 		mapped := slices.DeleteFunc(slices.Clone(r.Acceptance), func(o AcceptanceEntry) bool { return o.Criterion != e.Criterion })
 		if passing := passingTests(r, results, e.Criterion); len(passing) != 0 {
 			line := list(passing, false)
-			if unrun := slices.DeleteFunc(mapped, func(o AcceptanceEntry) bool { return !owed[o.Suite] }); len(unrun) != 0 {
+			if unrun := slices.DeleteFunc(mapped, func(o AcceptanceEntry) bool { return !owed[o.Suite] && !queued[o.Suite] }); len(unrun) != 0 {
 				line += "; " + list(unrun, true)
 			}
 			fmt.Fprintf(&b, "- %s: pass (%s)\n", e.Criterion, line)
 			continue
 		}
-		fmt.Fprintf(&b, "- %s: no passing mapped test (%s)\n", e.Criterion, list(mapped, true))
+		result := "no passing mapped test"
+		if r.leftToQueue(e.Criterion) {
+			result = "not tested yet"
+		}
+		fmt.Fprintf(&b, "- %s: %s (%s)\n", e.Criterion, result, list(mapped, true))
 	}
 	return b.String()
 }

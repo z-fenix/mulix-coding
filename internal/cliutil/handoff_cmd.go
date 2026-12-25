@@ -116,7 +116,7 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 		v.Next = "Archived change: read historical evidence only."
 		return v
 	}
-	v.ReviewBlocked = readBlockedReview(root, s)
+	v.ReviewBlocked = readBlockedReview(ctx, root, s)
 	for _, o := range unpaidSuites(s) {
 		v.Owed = append(v.Owed, describeOwed(root, s, o))
 	}
@@ -153,7 +153,7 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 			v.Next = fmt.Sprintf("Fix the %s from the blocked review in one batch, %s.", blockingCount(b), fix)
 		}
 	case flow.PhaseVerify:
-		appendLocalBlockers(&v, root, s, flow.EventVerifyPass)
+		appendLocalBlockers(ctx, &v, root, s, flow.EventVerifyPass)
 		if err := readAcceptance(&v, root, s); err != nil {
 			v.Blockers = append(v.Blockers, "report: "+err.Error())
 		}
@@ -163,7 +163,7 @@ func readHandoff(ctx context.Context, root string, r sessionctx.Resolved) handof
 		}
 		nextAfterReview(ctx, &v, root, s)
 	case flow.PhaseArchive:
-		appendLocalBlockers(&v, root, s, flow.EventArchived)
+		appendLocalBlockers(ctx, &v, root, s, flow.EventArchived)
 		v.Next = "Check the approved target and actual integration through the normal Archive phase."
 		nextAfterReview(ctx, &v, root, s)
 	default:
@@ -190,7 +190,7 @@ func readAcceptance(v *handoffView, root string, s flow.State) error {
 	return quality.CheckAcceptanceMap(c, mapping)
 }
 
-func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
+func readBlockedReview(ctx context.Context, root string, s flow.State) *handoffBlockedReview {
 	b := s.ReviewBlocked
 	if b == nil {
 		return nil
@@ -208,11 +208,11 @@ func readBlockedReview(root string, s flow.State) *handoffBlockedReview {
 	}
 	c, err := quality.LoadContract(p)
 	if err == nil {
-		_, err = quality.CurrentReviewSubject(p, c)
+		_, err = quality.CurrentReviewSubject(ctx, p, c)
 	}
 	if err != nil {
 		view.Status, view.Note = "unknown", "the current content could not be compared with the reviewed content: "+err.Error()
-	} else if b.CheckContent(p, c) != nil {
+	} else if b.CheckContent(ctx, p, c) != nil {
 		view.Status = "awaiting-re-review"
 	}
 	return view
@@ -229,12 +229,12 @@ func readReReview(ctx context.Context, root string, s flow.State) *handoffReRevi
 	since := ""
 	switch {
 	case s.ReviewApproval != nil:
-		if quality.ValidateContentReview(p, c, s.ReviewApproval) == nil {
+		if quality.ValidateContentReview(ctx, p, c, s.ReviewApproval) == nil {
 			return nil
 		}
 		since = s.ReviewApproval.Revision
 	case s.Reviewed():
-		if s.ReviewBlocked.CheckContent(p, c) == nil {
+		if s.ReviewBlocked.CheckContent(ctx, p, c) == nil {
 			return nil
 		}
 		since = s.ReviewBlocked.Revision
@@ -293,8 +293,8 @@ func nextAfterReview(ctx context.Context, v *handoffView, root string, s flow.St
 	v.Next = fmt.Sprintf("Re-review incrementally %s, on the Spec axis: state what became of each listed finding, review only the changes since, then record the verdict.", since)
 }
 
-func appendLocalBlockers(v *handoffView, root string, s flow.State, event flow.Event) {
-	for _, f := range guard.Run(root, s, event).Failures() {
+func appendLocalBlockers(ctx context.Context, v *handoffView, root string, s flow.State, event flow.Event) {
+	for _, f := range guard.Run(ctx, root, s, event).Failures() {
 		v.Blockers = append(v.Blockers, f.Name+": "+f.Next)
 	}
 }

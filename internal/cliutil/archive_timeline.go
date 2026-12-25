@@ -57,30 +57,35 @@ func runCloseAll(cmd *cobra.Command, change string, dryRun bool) error {
 		access = sessionctx.InspectReadOnly
 	}
 	return withRemoteChange(cmd, change, access, func(root string, s flow.State) error {
-		ctx, out := cmd.Context(), cmd.OutOrStdout()
-		plan, err := prepareArchiveTimeline(ctx, root, s)
-		if err != nil {
-			return err
-		}
-		if len(plan.Steps) == 0 && (plan.Triage == nil || plan.Triage.Number != "") {
-			if !s.SingleTask {
-				fmt.Fprintln(out, "Nothing left to write: every Issue is closed and the spec Issue has its summary.")
-				return nil
-			}
-			fmt.Fprint(out, "Nothing to write: a single-task change has no Issue to close")
-			if plan.Triage == nil {
-				fmt.Fprintln(out, ", and its review deferred no findings.")
-			} else {
-				fmt.Fprintf(out, ", and follow-up Issue #%s already exists.\n", plan.Triage.Number)
-			}
-			return nil
-		}
-		if dryRun {
-			plan.preview(out)
-			return nil
-		}
-		return plan.execute(ctx, out, s)
+		return closeIssues(cmd.Context(), cmd.OutOrStdout(), root, s, dryRun)
 	})
+}
+
+// closeIssues writes the timeline of the archived change s, whose lock the
+// caller holds.
+func closeIssues(ctx context.Context, out io.Writer, root string, s flow.State, dryRun bool) error {
+	plan, err := prepareArchiveTimeline(ctx, root, s)
+	if err != nil {
+		return err
+	}
+	if len(plan.Steps) == 0 && (plan.Triage == nil || plan.Triage.Number != "") {
+		if !s.SingleTask {
+			fmt.Fprintln(out, "Nothing left to write: every Issue is closed and the spec Issue has its summary.")
+			return nil
+		}
+		fmt.Fprint(out, "Nothing to write: a single-task change has no Issue to close")
+		if plan.Triage == nil {
+			fmt.Fprintln(out, ", and its review deferred no findings.")
+		} else {
+			fmt.Fprintf(out, ", and follow-up Issue #%s already exists.\n", plan.Triage.Number)
+		}
+		return nil
+	}
+	if dryRun {
+		plan.preview(out)
+		return nil
+	}
+	return plan.execute(ctx, out, s)
 }
 
 func prepareArchiveTimeline(ctx context.Context, root string, s flow.State) (archivePlan, error) {
@@ -285,6 +290,12 @@ func (p archivePlan) summary(s flow.State, triage string) string {
 		out.WriteString("\nSuites that did not run before the merge and passed after it:\n\n")
 		for _, paid := range s.OwedPayments {
 			fmt.Fprintf(&out, "- %s\n", paid)
+		}
+	}
+	if r := s.Regression; r != nil && r.Source == quality.RegressionBatch && len(r.Waivers) > 0 {
+		out.WriteString("\nFailures of the target branch that a human waived for the merge queue:\n\n")
+		for _, w := range r.Waivers {
+			fmt.Fprintf(&out, "- %s\n", w)
 		}
 	}
 	switch {

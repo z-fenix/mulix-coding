@@ -170,9 +170,10 @@ func isPolicyInput(rel string) bool {
 }
 
 // suiteDigest identifies what a suite runs. Its preflight only says whether it
-// can: declaring one keeps earlier results valid (ADR 0017).
+// can: declaring one keeps earlier results valid (ADR 0017). So does the number
+// of its shards, and which changes run it (ADR 0020).
 func suiteDigest(s Suite) string {
-	s.Preflight = nil
+	s.Preflight, s.Shards, s.EveryChange = nil, 0, false
 	data, err := json.Marshal(s)
 	if err != nil {
 		panic(err) // a Suite holds only strings, numbers and slices of them
@@ -188,11 +189,11 @@ func suiteDigests(p Policy) map[string]string {
 	return out
 }
 
-func Fingerprint(p Project, c Contract) (Snapshot, error) {
-	return fingerprint(p, c, true)
+func Fingerprint(ctx context.Context, p Project, c Contract) (Snapshot, error) {
+	return fingerprint(ctx, p, c, true)
 }
 
-func fingerprint(p Project, c Contract, stampMissing bool) (Snapshot, error) {
+func fingerprint(ctx context.Context, p Project, c Contract, stampMissing bool) (Snapshot, error) {
 	var s Snapshot
 	root, err := filepath.Abs(p.Root)
 	if err != nil {
@@ -221,7 +222,7 @@ func fingerprint(p Project, c Contract, stampMissing bool) (Snapshot, error) {
 	paths = slices.DeleteFunc(paths, isPolicyInput)
 	s.Revision = rev
 	if rev != "" {
-		ignored, err := ignoredGoInputs(context.Background(), p, c)
+		ignored, err := ignoredGoInputs(ctx, p, c)
 		if err != nil {
 			return s, err
 		}

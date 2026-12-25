@@ -1,6 +1,7 @@
 package cliutil
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"slices"
@@ -37,7 +38,7 @@ func newApproveCmd() *cobra.Command {
 				if err := writableState(r, *s); err != nil {
 					return err
 				}
-				return approveDelivery(root, s)
+				return approveDelivery(cmd.Context(), root, s)
 			}, nil)
 			if err != nil {
 				return err
@@ -52,7 +53,7 @@ func newApproveCmd() *cobra.Command {
 
 // approveDelivery records the confirmation of a plan that could start build
 // now: everything else the exit to build checks holds already.
-func approveDelivery(root string, s *flow.State) error {
+func approveDelivery(ctx context.Context, root string, s *flow.State) error {
 	var exit flow.Event
 	switch s.Phase {
 	case flow.PhaseSpecify:
@@ -62,7 +63,7 @@ func approveDelivery(root string, s *flow.State) error {
 	default:
 		return fmt.Errorf("the human confirms a delivery before build, not in %s; a confirmed text changes through mulix amend", s.Phase)
 	}
-	report := guard.Run(root, *s, exit)
+	report := guard.Run(ctx, root, *s, exit)
 	report.Results = slices.DeleteFunc(report.Results, func(r guard.Result) bool { return r.Name == guard.DeliveryApproved })
 	if !report.Passed() {
 		printGuardReport(report)

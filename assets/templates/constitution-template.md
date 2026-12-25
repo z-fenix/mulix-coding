@@ -65,6 +65,30 @@
 
 项目实际宪法已有这些规则时保留其权威，不用本模板覆盖，也不复制架构/编码规则形成第二真相源。
 
+## Working on several changes
+
+<!-- Only for a project that leads several changes at once (`/mulix-lead`) or
+     has a merge queue (`queue: true` in .mulix/quality.yaml). Delete it otherwise. -->
+
+- **At the same time**: [how many changes, 3 unless you say otherwise]
+- **Where the queue runs**: [this machine; or when to use a place that
+  .mulix/quality.yaml names, how much of it, and what to do when it is not reachable]
+
+<!-- A standing merge approval lets the agent put a change into the merge queue
+     without asking you each time. mulix reads the section with exactly this
+     heading, 长期合入授权 or Standing merge approval, from the target branch. An
+     empty section approves nothing, nor does one inside a comment. To give the
+     approval, write a section like this one in your own words:
+
+     ## Standing merge approval
+
+     Changes that passed their review and final run may merge through the merge
+     queue without asking me. ([your name], [date])
+
+     mulix still asks for each change that touches a path under `sensitive`, the
+     quality policy, this file or a script the policy runs, that passed on a
+     waived failure, or that holds a provisional ruling. -->
+
 ## Governance
 <!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 

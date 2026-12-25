@@ -1,0 +1,5 @@
+interface:
+  display_name: "Mulix lead"
+  short_description: "Coordinate a project's changes and its merge queue."
+policy:
+  allow_implicit_invocation: false

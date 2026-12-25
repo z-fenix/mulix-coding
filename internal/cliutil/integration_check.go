@@ -2,6 +2,7 @@ package cliutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -57,6 +58,8 @@ func checkPendingIntegration(ctx context.Context, root string, in *integration.S
 	return nil
 }
 
+var errNotMergedYet = errors.New("the linked request has not verifiably merged into the pinned target")
+
 func readArchiveEvidence(ctx context.Context, root string, s flow.State) (*integration.Evidence, error) {
 	if s.Archived {
 		return nil, fmt.Errorf("change is already archived")
@@ -83,9 +86,12 @@ func readArchiveEvidence(ctx context.Context, root string, s flow.State) (*integ
 			return nil, err
 		}
 		if r.ID != in.Request.ID || r.State != "merged" {
-			return nil, fmt.Errorf("the linked request has not verifiably merged into the pinned target")
+			return nil, errNotMergedYet
 		}
 		proof.ResultOID, proof.MergedAt = r.ResultOID, r.MergedAt
+		if err := readQueueResult(ctx, root, s, &proof); err != nil {
+			return nil, err
+		}
 	}
 	r, err := verifiedCommit(ctx, root, s)
 	if err != nil {

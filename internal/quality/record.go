@@ -34,9 +34,9 @@ func RecordOnlyChange(ctx context.Context, p Project, a, b string) (bool, error)
 // currentSnapshot reports whether a recorded verification still describes
 // the current inputs: the snapshots match except, at most, for a revision
 // that only adds the change's record.
-func currentSnapshot(p Project, recorded, current Snapshot) bool {
+func currentSnapshot(ctx context.Context, p Project, recorded, current Snapshot) bool {
 	moved := recorded
 	moved.Revision = current.Revision
-	same, err := RecordOnlyChange(context.Background(), p, recorded.Revision, current.Revision)
+	same, err := RecordOnlyChange(ctx, p, recorded.Revision, current.Revision)
 	return moved == current && same && err == nil
 }

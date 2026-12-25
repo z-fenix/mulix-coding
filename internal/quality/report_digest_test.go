@@ -17,13 +17,13 @@ func TestReviewAfterTheRunKeepsItCurrent(t *testing.T) {
 	}
 	c := mustLoadQualityContract(t, p)
 	put(t, p.Root, p.ReportPath, ran+"\n"+approvedReview)
-	requireQualityError(t, ValidateVerification(p, c, &record), "verification report changed after execution")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &record), "verification report changed after execution")
 	record.ReportDigest = ReportDigest([]byte(ran))
-	if err := ValidateVerification(p, c, &record); err != nil {
+	if err := ValidateVerification(t.Context(), p, c, &record); err != nil {
 		t.Fatalf("review recorded after the final run staled it: %v", err)
 	}
 	put(t, p.Root, p.ReportPath, ran+"Edited summary line.\n\n"+approvedReview)
-	requireQualityError(t, ValidateVerification(p, c, &record), "verification report changed after execution")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &record), "verification report changed after execution")
 }
 
 func TestReportDigestExcludesOnlyReviewFences(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -20,6 +21,9 @@ import (
 func TestQualityProcess(t *testing.T) {
 	if os.Getenv("MULIX_QUALITY_PROCESS") != "1" {
 		return
+	}
+	if i := slices.Index(os.Args, "--"); i > 0 && i+1 < len(os.Args) && os.Args[i+1] == "enter" {
+		os.Exit(enterProcess(os.Args[i+2:]))
 	}
 	mode := os.Args[len(os.Args)-1]
 	event := func(status string) { fmt.Printf("{\"name\":\"fixture#TestValue\",\"status\":%q}\n", status) }
@@ -47,6 +51,9 @@ func TestQualityProcess(t *testing.T) {
 			event("fail")
 			os.Exit(1)
 		}
+	case "hold":
+		time.Sleep(5 * time.Second)
+		os.Exit(0)
 	case "pass":
 		event("pass")
 	case "counted-pass":
@@ -95,6 +102,15 @@ func TestQualityProcess(t *testing.T) {
 		_, _ = os.Stdout.Write(out)
 		if os.Getenv("MULIX_QUALITY_PRINT_EXIT") == suite {
 			os.Exit(3)
+		}
+	case "files", "files-list", "files-ready":
+		os.Exit(filesProcess(os.Args[len(os.Args)-2], mode))
+	case "touch":
+		if err := os.MkdirAll(filepath.Dir(os.Getenv("MULIX_QUALITY_TOUCH")), 0755); err != nil {
+			os.Exit(2)
+		}
+		if err := os.WriteFile(os.Getenv("MULIX_QUALITY_TOUCH"), nil, 0600); err != nil {
+			os.Exit(2)
 		}
 	case "trees":
 		// Act as the suite whose ID precedes the mode: print what the test
@@ -158,12 +174,25 @@ func TestQualityProcess(t *testing.T) {
 			code, _ = strconv.Atoi(line[5:])
 			out = after
 		}
+		if os.Remove(filepath.Join(dir, suite+".held")) == nil {
+			// Something the suite started goes on with its output.
+			cmd := exec.Command(os.Args[0], "-test.run=^TestQualityProcess$", "--", "hold")
+			cmd.Dir, cmd.Stdout = os.TempDir(), os.Stdout
+			_ = cmd.Start()
+		}
 		if litter := os.Getenv("MULIX_QUALITY_LITTER"); litter != "" {
 			_ = os.WriteFile(litter, []byte("left by the suite\n"), 0600)
 		}
 		fmt.Print(out)
 		order("-")
 		os.Exit(code)
+	case "run-id":
+		if f, err := os.OpenFile(os.Getenv("MULIX_QUALITY_ENV_OUT"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
+			fmt.Fprintln(f, os.Getenv(RunIDEnv))
+			_ = f.Close()
+		}
+	case "list", "shard":
+		os.Exit(shardedProcess(os.Args[len(os.Args)-2], mode))
 	case "fail":
 		event("fail")
 		os.Exit(1)
@@ -358,23 +387,23 @@ func TestVerificationNeedsThisChangesOwnRun(t *testing.T) {
 	}
 	record.ReportDigest = ReportDigest([]byte(approvedReview))
 	c := mustLoadQualityContract(t, p)
-	if err := ValidateVerification(p, c, &record); err != nil {
+	if err := ValidateVerification(t.Context(), p, c, &record); err != nil {
 		t.Fatal(err)
 	}
-	requireQualityError(t, ValidateVerification(p, c, nil), "no final run; run mulix verify")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, nil), "no final run; run mulix verify")
 
 	other := fixture(t)
 	processPolicy(t, other, "pass")
 	put(t, other.Root, other.ReportPath, approvedReview)
-	requireQualityError(t, ValidateVerification(other, mustLoadQualityContract(t, other), &record), "belongs to another change/project")
+	requireQualityError(t, ValidateVerification(t.Context(), other, mustLoadQualityContract(t, other), &record), "belongs to another change/project")
 	foreign := record
 	foreign.Snapshot.Change = "other"
-	requireQualityError(t, ValidateVerification(p, c, &foreign), "belongs to another change/project")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &foreign), "belongs to another change/project")
 	failed := record
 	failed.Success, failed.Error = false, "suite unit failed"
-	requireQualityError(t, ValidateVerification(p, c, &failed), "is not successful")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &failed), "is not successful")
 	processPolicy(t, p, "fail")
-	requireQualityError(t, ValidateVerification(p, mustLoadQualityContract(t, p), &record), "")
+	requireQualityError(t, ValidateVerification(t.Context(), p, mustLoadQualityContract(t, p), &record), "")
 }
 func TestVerificationBindsCurrentSourceAndReport(t *testing.T) {
 	p := fixture(t)
@@ -386,14 +415,14 @@ func TestVerificationBindsCurrentSourceAndReport(t *testing.T) {
 	}
 	record.ReportDigest = ReportDigest([]byte(approvedReview))
 	c := mustLoadQualityContract(t, p)
-	if err := ValidateVerification(p, c, &record); err != nil {
+	if err := ValidateVerification(t.Context(), p, c, &record); err != nil {
 		t.Fatal(err)
 	}
 	put(t, p.Root, "value.go", "package fixture\n// changed after verification\n")
-	requireQualityError(t, ValidateVerification(p, c, &record), "verification is stale")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &record), "verification is stale")
 	put(t, p.Root, "value.go", exactValueImplementation)
 	put(t, p.Root, p.ReportPath, approvedReview+"edited after verification\n")
-	requireQualityError(t, ValidateVerification(p, c, &record), "report changed after execution")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &record), "report changed after execution")
 }
 func TestReviewRequiresNoBlockingFindings(t *testing.T) {
 	for _, text := range []string{"# all good\n", strings.Replace(approvedReview, "blocking: []", "blocking: [data loss]", 1), strings.Replace(approvedReview, "result: approved", "result: pending", 1)} {

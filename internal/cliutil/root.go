@@ -48,6 +48,7 @@ func NewRootCmd() *cobra.Command {
 		newBaselineCmd(),
 		newRegressionCmd(),
 		newOwedCmd(),
+		newQueueCmd(),
 		newCleanupCmd(),
 	)
 	return root

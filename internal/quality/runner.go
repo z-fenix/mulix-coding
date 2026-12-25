@@ -77,6 +77,10 @@ type SuiteResult struct {
 	// Owed marks a suite the final run left out because its environment is
 	// missing and a human let the change owe it (ADR 0017). It has no result.
 	Owed *OwedSuite `yaml:"owed,omitempty" json:"owed,omitempty"`
+	// Shards are the parts the suite ran in when it has a list (ADR 0020).
+	Shards []ShardResult `yaml:"shards,omitempty" json:"shards,omitempty"`
+	// items is what its list named.
+	items []string
 	// Seconds is how long the suite took, to a tenth and at least that (ADR
 	// 0017); a reused result keeps the time of the run it came from. Zero
 	// when it is not known: an owed suite, or a run from before.
@@ -150,10 +154,19 @@ const outputLimit = 16 << 20
 
 var regexpSuiteID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
-// parseResults reads a suite's output: its test results, and the scope line a
-// JSON suite that selects by impact prints among them.
-func parseResults(data []byte, format string) ([]TestResult, *suiteScope, error) {
-	var scope *suiteScope
+// parsedResults is what a suite's output says: its test results, the scope
+// line a JSON suite that selects by impact prints among them, the commit the
+// command says it ran on, and how long tests took, as far as it tells.
+type parsedResults struct {
+	tests   []TestResult
+	scope   *suiteScope
+	commit  string
+	seconds map[string]float64
+}
+
+func parseResults(data []byte, format string) (parsedResults, error) {
+	parsed := parsedResults{seconds: map[string]float64{}}
+	fail := func(err error) (parsedResults, error) { return parsedResults{}, err }
 	scanner := bufio.NewScanner(strings.NewReader(string(data)))
 	scanner.Buffer(make([]byte, 4096), 4<<20)
 	results := map[string]string{}
@@ -165,18 +178,29 @@ func parseResults(data []byte, format string) ([]TestResult, *suiteScope, error)
 		if len(strings.TrimSpace(string(line))) == 0 {
 			continue
 		}
+		if commit, ok := commitLine(line); ok {
+			if parsed.commit != "" && parsed.commit != commit {
+				return fail(fmt.Errorf("the suite reports two commits, %s and %s", parsed.commit, commit))
+			}
+			parsed.commit = commit
+			continue
+		}
 		var name, status string
+		var seconds json.RawMessage
 		if format == "go-json" {
-			var e struct{ Action, Package, Test, Output string }
+			var e struct {
+				Action, Package, Test, Output string
+				Elapsed                       json.RawMessage
+			}
 			if err := json.Unmarshal(line, &e); err != nil {
-				return nil, nil, fmt.Errorf("invalid go test JSON: %w", err)
+				return fail(fmt.Errorf("invalid go test JSON: %w", err))
 			}
 			if e.Action == "" || e.Package == "" {
-				return nil, nil, fmt.Errorf("incomplete go test event")
+				return fail(fmt.Errorf("incomplete go test event"))
 			}
 			if e.Test == "" {
 				if strings.Contains(e.Output, "\t(cached)") {
-					return nil, nil, fmt.Errorf("cached test results are not fresh execution; configure go test -count=1")
+					return fail(fmt.Errorf("cached test results are not fresh execution; configure go test -count=1"))
 				}
 				if e.Action == "fail" {
 					failedPackages[e.Package] = true
@@ -187,17 +211,17 @@ func parseResults(data []byte, format string) ([]TestResult, *suiteScope, error)
 			switch e.Action {
 			case "run":
 				if started[name] {
-					return nil, nil, fmt.Errorf("duplicate test start %s (disable repeated runs)", name)
+					return fail(fmt.Errorf("duplicate test start %s (disable repeated runs)", name))
 				}
 				started[name] = true
 				continue
 			case "pass", "fail", "skip":
-				status = e.Action
+				status, seconds = e.Action, e.Elapsed
 				if status == "fail" {
 					failedTestPackages[e.Package] = true
 				}
 				if !started[name] {
-					return nil, nil, fmt.Errorf("test %s finished without a run event", name)
+					return fail(fmt.Errorf("test %s finished without a run event", name))
 				}
 			default:
 				continue
@@ -205,37 +229,43 @@ func parseResults(data []byte, format string) ([]TestResult, *suiteScope, error)
 		} else {
 			var e struct {
 				TestResult
-				Scope json.RawMessage `json:"scope"`
+				Scope   json.RawMessage `json:"scope"`
+				Seconds json.RawMessage `json:"seconds"`
 			}
 			if err := json.Unmarshal(line, &e); err != nil {
-				return nil, nil, fmt.Errorf("invalid test JSON: %w", err)
+				return fail(fmt.Errorf("invalid test JSON: %w", err))
 			}
 			if e.Name == "" && e.Status == "" && e.Scope != nil {
-				if scope != nil {
-					return nil, nil, fmt.Errorf("the suite reports its scope more than once")
+				if parsed.scope != nil {
+					return fail(fmt.Errorf("the suite reports its scope more than once"))
 				}
 				var err error
-				if scope, err = parseScope(line); err != nil {
-					return nil, nil, err
+				if parsed.scope, err = parseScope(line); err != nil {
+					return fail(err)
 				}
 				continue
 			}
-			name = e.Name
-			status = e.Status
+			name, status, seconds = e.Name, e.Status, e.Seconds
 		}
 		if name == "" || (status != "pass" && status != "fail" && status != "skip") {
-			return nil, nil, fmt.Errorf("invalid test result identity/status")
+			return fail(fmt.Errorf("invalid test result identity/status"))
 		}
 		if _, ok := results[name]; ok {
-			return nil, nil, fmt.Errorf("duplicate test result %s (disable cached/repeated runs)", name)
+			return fail(fmt.Errorf("duplicate test result %s (disable cached/repeated runs)", name))
 		}
 		if len(results) >= 20000 {
-			return nil, nil, fmt.Errorf("too many test results in one suite")
+			return fail(fmt.Errorf("too many test results in one suite"))
 		}
 		results[name] = status
+		// Projects may have written anything here before mulix read it: what is
+		// no time is not a failure.
+		var took float64
+		if string(seconds) != "null" && json.Unmarshal(seconds, &took) == nil && took >= 0 {
+			parsed.seconds[name] = took
+		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, nil, err
+		return fail(err)
 	}
 	var out []TestResult
 	for name, status := range results {
@@ -243,16 +273,17 @@ func parseResults(data []byte, format string) ([]TestResult, *suiteScope, error)
 	}
 	for pkg := range failedPackages {
 		if !failedTestPackages[pkg] {
-			return nil, nil, fmt.Errorf("package/build failure without an executed failing test: %s", pkg)
+			return fail(fmt.Errorf("package/build failure without an executed failing test: %s", pkg))
 		}
 	}
 	for name := range started {
 		if _, ok := results[name]; !ok {
-			return nil, nil, fmt.Errorf("test %s did not finish", name)
+			return fail(fmt.Errorf("test %s did not finish", name))
 		}
 	}
 	slices.SortFunc(out, func(a, b TestResult) int { return strings.Compare(a.Name, b.Name) })
-	return out, scope, nil
+	parsed.tests = out
+	return parsed, nil
 }
 
 // stoppedEarly reports whether a Go package failed without reaching the FAIL
@@ -279,13 +310,83 @@ func stoppedEarly(data []byte) bool {
 	return false
 }
 
-func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, scratch, runID string, snapshot Snapshot) (r SuiteResult) {
+// execution is what the suites of one run share: the content and the contract
+// they run for, where their output goes and how much may run at the same time.
+type execution struct {
+	p        Project
+	c        Contract
+	stage    string
+	scratch  string
+	snapshot Snapshot
+	slots    *slots
+	at       *elsewhere
+	// idle are this machine's idle cores before the run's first suite: the
+	// load it reads later is, for the most part, the run's own.
+	idle int
+}
+
+// limit is how many commands may run at the same time.
+func (x execution) limit() int {
+	if x.at != nil {
+		return x.at.shards
+	}
+	if x.idle == 0 {
+		return idleCores()
+	}
+	return x.idle
+}
+
+// suitePart is one start of a suite's command. run is its RunIDEnv, shard its
+// number or 0, and tests what it is to run, or nil for all it has.
+type suitePart struct {
+	run   string
+	shard int
+	tests []string
+}
+
+func (p suitePart) of(s Suite) string {
+	if p.shard == 0 {
+		return "suite " + s.ID
+	}
+	return fmt.Sprintf("suite %s, shard %d,", s.ID, p.shard)
+}
+
+// executeSuite starts the suite's command once, for all it has or, in a
+// baseline run, for the tests the contract names.
+func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, scratch, id string, snapshot Snapshot) SuiteResult {
+	run, err := newRunID()
+	if err != nil {
+		return SuiteResult{ID: s.ID, ExitCode: -1, Error: err.Error()}
+	}
+	part := suitePart{run: run}
+	if len(s.List) > 0 && stage == baselineStage {
+		for _, t := range c.named {
+			if t.Suite == s.ID {
+				part.tests = append(part.tests, t.Test)
+			}
+		}
+	}
+	r, _ := execution{p: p, c: c, stage: stage, scratch: scratch, snapshot: snapshot}.part(ctx, s, id, part)
+	return r
+}
+
+// part starts the suite's command once. id names its output.
+func (x execution) part(ctx context.Context, s Suite, id string, part suitePart) (r SuiteResult, results parsedResults) {
 	started := time.Now()
 	defer func() { r.Seconds = tookSeconds(time.Since(started)) }()
 	r = SuiteResult{ID: s.ID, Command: append([]string(nil), s.Command...), CWD: s.CWD, Format: s.Format, ExitCode: -1}
-	fail := func(err error) SuiteResult { r.Error = err.Error(); return r }
-	if err := os.MkdirAll(scratch, 0700); err != nil {
+	fail := func(err error) (SuiteResult, parsedResults) {
+		if r.Error = err.Error(); r.Incomplete == "" {
+			r.Incomplete = x.machines(err)
+		}
+		return r, results
+	}
+	if err := os.MkdirAll(x.scratch, 0700); err != nil {
 		return fail(err)
+	}
+	output := filepath.Join(x.scratch, id+"-"+s.ID)
+	if part.shard > 0 {
+		output += fmt.Sprintf(".shard%d", part.shard)
 	}
 	var inv karateInvocation
 	var cwd string
@@ -293,94 +394,58 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, sc
 	var err error
 	argv := s.Command
 	if s.Format == KarateFormat {
-		inv, err = prepareKarate(p, s, scratch, runID)
+		inv, err = prepareKarate(x.p, s, x.scratch, id)
 		if err != nil {
 			return fail(err)
 		}
-		if inv.Identity != snapshot.Karate || inv.KarateSources != snapshot.KarateSources {
+		if inv.Identity != x.snapshot.Karate || inv.KarateSources != x.snapshot.KarateSources {
 			return fail(fmt.Errorf("staged Karate engine or source inputs differ from the pre-run snapshot"))
 		}
-		argv, cwd = inv.Argv, inv.Dir
+		argv, cwd, env = inv.Argv, inv.Dir, append(inv.Env, RunIDEnv+"="+part.run)
 		r.FeatureFiles, r.KarateIdentity, r.KarateSources = inv.Features, inv.Identity, inv.KarateSources
 	} else {
-		cwd, err = SafeDir(p.Root, s.CWD)
+		cwd, err = SafeDir(x.p.Root, s.CWD)
 		if err != nil {
 			return fail(err)
 		}
 		// Start from the environment exec gives a command run in cwd, which
 		// on POSIX points PWD there; setting Env would otherwise drop that.
-		if env, err = suiteEnv((&exec.Cmd{Dir: cwd}).Environ(), c, s, stage); err != nil {
+		if env, err = suiteEnv((&exec.Cmd{Dir: cwd}).Environ(), x.c, s, x.stage); err != nil {
 			return fail(err)
 		}
-	}
-	stdout, err := os.OpenFile(filepath.Join(scratch, runID+"-"+s.ID+"-stdout.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return fail(err)
-	}
-	defer stdout.Close()
-	stderr, err := os.OpenFile(filepath.Join(scratch, runID+"-"+s.ID+"-stderr.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return fail(err)
-	}
-	defer stderr.Close()
-	seconds := s.TimeoutSeconds
-	if seconds == 0 {
-		seconds = 300
-	}
-	runCtx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
-	cmd.Dir = cwd
-	if s.Format == KarateFormat {
-		cmd.Env = inv.Env
-	} else {
-		cmd.Env = env
-	}
-	cmd.WaitDelay = 2 * time.Second
-	stdoutCapture := &boundedFile{file: stdout, left: outputLimit}
-	stderrCapture := &boundedFile{file: stderr, left: outputLimit, log: true}
-	cmd.Stdout = stdoutCapture
-	cmd.Stderr = stderrCapture
-	runErr := cmd.Run()
-	if cmd.ProcessState != nil {
-		r.ExitCode = cmd.ProcessState.ExitCode()
-	}
-	// Wait may prefer an ExitError over an I/O-copy error. A stream that
-	// could not be kept is fatal even when a failing test also exited nonzero.
-	if err := stdoutCapture.err; err != nil && !errors.Is(err, errOutputLimit) {
-		return fail(fmt.Errorf("stdout capture: %w", err))
-	}
-	if stderrCapture.err != nil {
-		return fail(fmt.Errorf("stderr capture: %w", stderrCapture.err))
-	}
-	r.StderrDropped = stderrCapture.dropped
-	incomplete, why := interrupted(ctx, runCtx, runErr, stdoutCapture.err, r.ExitCode, seconds)
-	if runErr != nil && incomplete == "" {
-		if _, ok := runErr.(*exec.ExitError); !ok {
-			return fail(runErr)
+		env = append(env, RunIDEnv+"="+part.run)
+		if part.shard > 0 {
+			env = append(env, fmt.Sprintf("%s=%d", ShardEnv, part.shard))
+		}
+		if part.tests != nil {
+			file, err := filepath.Abs(output + "-tests.txt")
+			if err == nil {
+				err = writeTests(file, part.tests)
+			}
+			if err != nil {
+				return fail(err)
+			}
+			env = append(env, TestsFileEnv+"="+file)
 		}
 	}
-	if err := stdout.Close(); err != nil {
-		return fail(err)
+	got, err := x.captured(ctx, x.at.argv(argv), cwd, x.at.env(env), output, s.timeout())
+	r.ExitCode, r.StderrDropped = got.exit, got.stderrDropped
+	if lost := x.at.prove(ctx, part.of(s), got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
+		return fail(lost)
 	}
-	if err := stderr.Close(); err != nil {
-		return fail(err)
-	}
-	out, err := os.ReadFile(stdout.Name())
 	if err != nil {
 		return fail(err)
 	}
-	errOut, err := os.ReadFile(stderr.Name())
-	if err != nil {
-		return fail(err)
+	out, incomplete, why := got.stdout, got.incomplete, got.why
+	if lost := x.at.lost(got.exit); incomplete == "" && lost != "" {
+		incomplete, why = IncompleteKilled, lost
 	}
 	r.StdoutDigest = Digest(out)
-	r.StderrDigest = Digest(errOut)
-	var scope *suiteScope
+	r.StderrDigest = Digest(got.stderr)
 	if s.Format == KarateFormat {
 		// Keep raw output in private scratch; HTTP traces can contain input data.
 		var reported []TestResult
-		r.Tests, reported, r.EventDigest, err = readKarateEvents(p, inv)
+		r.Tests, reported, r.EventDigest, err = readKarateEvents(x.p, inv)
 		if incomplete == "" && errors.Is(err, errOutputLimit) {
 			incomplete, why = IncompleteOutput, "its "+errOutputLimit.Error()
 		}
@@ -389,12 +454,9 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, sc
 		}
 	} else {
 		// Other suites keep a bounded excerpt alongside stream digests.
-		excerpt := append(append([]byte(nil), out...), errOut...)
-		if len(excerpt) > 4096 {
-			excerpt = excerpt[len(excerpt)-4096:]
-		}
-		r.Output = string(excerpt)
-		r.Tests, scope, err = parseResults(out, s.Format)
+		r.Output = excerpt(append(append([]byte(nil), out...), got.stderr...))
+		results, err = parseResults(out, s.Format)
+		r.Tests = results.tests
 		r.StoppedEarly = s.Format == "go-json" && stoppedEarly(out)
 		if incomplete == "" && err != nil && s.Format == "go-json" && killedTestBinary(out) {
 			incomplete, why = IncompleteKilled, "killed (go test names the signal)"
@@ -404,8 +466,9 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, sc
 		}
 	}
 	if incomplete != "" {
-		if r.count(); r.Failed > 0 {
-			return fail(fmt.Errorf("%s, after it reported %d failed test(s)", why, r.Failed))
+		r.count()
+		if failed := x.failures(r); failed > 0 {
+			return fail(fmt.Errorf("%s, after it reported %d failed test(s)", why, failed))
 		}
 		r.Incomplete = incomplete
 		return fail(errors.New(why))
@@ -417,16 +480,105 @@ func executeSuite(ctx context.Context, p Project, c Contract, s Suite, stage, sc
 	if s.regression {
 		// The full backstop runs whole; a baseline run of its failures may
 		// say it selected them.
-		if scope != nil && stage == regressionStage && scope.Scope != ScopeWhole {
-			return fail(fmt.Errorf("the regression command reported scope %s; it must run every test", scope.Scope))
+		if results.scope != nil && x.stage == regressionStage && results.scope.Scope != ScopeWhole {
+			return fail(fmt.Errorf("the regression command reported scope %s; it must run every test", results.scope.Scope))
 		}
-	} else if err := r.takeScope(s, scope, stage == finalStage); err != nil {
+	} else if err := r.takeScope(s, results.scope, x.stage == finalStage); err != nil {
 		return fail(err)
 	}
-	if r.Scope != ScopeNone && r.Passed+r.Failed == 0 {
+	// Whether a suite in shards ran a test shows only once all have ended.
+	if part.shard == 0 && r.Scope != ScopeNone && r.Passed+r.Failed == 0 {
 		return fail(errors.New(noTestsError(s.ID)))
 	}
-	return r
+	return r, results
+}
+
+func (s Suite) timeout() int {
+	if s.TimeoutSeconds == 0 {
+		return 300
+	}
+	return s.TimeoutSeconds
+}
+
+// maxExcerpt is how many bytes of an output a record keeps.
+const maxExcerpt = 4096
+
+// excerpt is the end of an output, as much as a record keeps.
+func excerpt(output []byte) string {
+	return string(output[max(0, len(output)-maxExcerpt):])
+}
+
+// captured is how a command ended and what it printed. incomplete says that
+// something kept it from ending on its own, and why.
+type captured struct {
+	exit            int
+	stdout, stderr  []byte
+	stderrDropped   int64
+	incomplete, why string
+	// cut says that the results had not come to their end when mulix stopped
+	// reading them.
+	cut bool
+}
+
+// runCaptured runs a command for at most seconds, plus wait until its output
+// ends, and keeps that in files that start with output, in a directory made if
+// need be. The error is mulix's own trouble with the command, not an exit code.
+func runCaptured(ctx context.Context, argv []string, cwd string, env []string, output string, seconds int, wait time.Duration) (captured, error) {
+	got := captured{exit: -1}
+	if err := os.MkdirAll(filepath.Dir(output), 0700); err != nil {
+		return got, err
+	}
+	stdout, err := os.OpenFile(output+"-stdout.log", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return got, err
+	}
+	defer stdout.Close()
+	stderr, err := os.OpenFile(output+"-stderr.log", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return got, err
+	}
+	defer stderr.Close()
+	runCtx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
+	cmd.Dir, cmd.Env = cwd, env
+	cmd.WaitDelay = wait
+	stdoutCapture := &boundedFile{file: stdout, left: outputLimit}
+	stderrCapture := &boundedFile{file: stderr, left: outputLimit, log: true}
+	cmd.Stdout = stdoutCapture
+	cmd.Stderr = stderrCapture
+	runErr := cmd.Run()
+	if cmd.ProcessState != nil {
+		got.exit = cmd.ProcessState.ExitCode()
+	}
+	// Wait may prefer an ExitError over an I/O-copy error. A stream that
+	// could not be kept is fatal even when a failing test also exited nonzero.
+	if err := stdoutCapture.err; err != nil && !errors.Is(err, errOutputLimit) {
+		return got, fmt.Errorf("stdout capture: %w", err)
+	}
+	if stderrCapture.err != nil {
+		return got, fmt.Errorf("stderr capture: %w", stderrCapture.err)
+	}
+	got.stderrDropped, got.cut = stderrCapture.dropped, !stdoutCapture.ended.Load()
+	got.incomplete, got.why = interrupted(ctx, runCtx, runErr, stdoutCapture.err, got.exit, seconds)
+	if _, ok := runErr.(*exec.ExitError); ok || got.incomplete != "" {
+		runErr = nil
+	} else if runErr != nil && !errors.Is(runErr, exec.ErrWaitDelay) {
+		return got, runErr
+	}
+	if err := stdout.Close(); err != nil {
+		return got, err
+	}
+	if err := stderr.Close(); err != nil {
+		return got, err
+	}
+	if got.stdout, err = os.ReadFile(stdout.Name()); err != nil {
+		return got, err
+	}
+	if got.stderr, err = os.ReadFile(stderr.Name()); err != nil {
+		return got, err
+	}
+	return got, runErr
 }
 
 // TestsEnv is the variable through which a baseline run hands each suite the
@@ -439,15 +591,22 @@ const TestsEnv = "MULIX_TESTS"
 // finalStage is final verification, among the stages a suite runs for.
 const finalStage = "verify"
 
-// withoutTestLists drops the variables mulix hands suites from an inherited
-// environment.
-func withoutTestLists(environ []string) []string {
+// withoutVariables drops the variables mulix hands the project's commands from
+// an inherited environment.
+func withoutVariables(environ []string) []string {
+	own := []string{TestsEnv, IncludeTestsEnv, WaivedTestsEnv, TestsFileEnv, ShardEnv, RunIDEnv, CommitEnv}
 	return slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.ContainsFunc([]string{TestsEnv, IncludeTestsEnv, WaivedTestsEnv}, func(own string) bool {
+		return slices.ContainsFunc(own, func(own string) bool {
 			return name == own || runtime.GOOS == "windows" && strings.EqualFold(name, own)
 		})
 	})
+}
+
+// numbered is the environment of a command that is no suite: the caller's
+// without mulix's own variables, plus the number of this run.
+func numbered(environ []string, run string) []string {
+	return append(withoutVariables(environ), RunIDEnv+"="+run)
 }
 
 // testsVariable sets a variable to test identities, one per line.
@@ -461,26 +620,26 @@ func testsVariable(variable string, tests []string) (string, error) {
 }
 
 // suiteEnv is the environment a non-Karate suite runs with: the caller's
-// without any inherited test list, plus, in a baseline run, the tests it
+// without mulix's own variables, plus, in a baseline run, the tests it
 // repeats in this suite, and in the final run the waived tests of every suite
 // and those a suite that selects by impact must include.
 func suiteEnv(environ []string, c Contract, s Suite, stage string) ([]string, error) {
-	env := withoutTestLists(environ)
+	env := withoutVariables(environ)
 	variable, tests := TestsEnv, c.named
+	if (stage == finalStage || stage == batchStage) && len(c.waivers) > 0 {
+		waived, err := testsVariable(WaivedTestsEnv, waivedTests(c.waivers))
+		if err != nil {
+			return nil, err
+		}
+		env = append(env, waived)
+	}
 	switch stage {
 	case finalStage:
-		if len(c.waivers) > 0 {
-			waived, err := testsVariable(WaivedTestsEnv, waivedTests(c.waivers))
-			if err != nil {
-				return nil, err
-			}
-			env = append(env, waived)
-		}
 		if s.Impact == nil {
 			return env, nil
 		}
 		variable, tests = IncludeTestsEnv, c.included
-	case regressionStage, owedStage:
+	case regressionStage, owedStage, batchStage:
 		return env, nil
 	}
 	var names []string
@@ -570,6 +729,12 @@ func judge(c Contract, r RunRecord) error {
 			}
 			continue
 		}
+		if suite.queued() {
+			if err := checkQueuedResult(suite); err != nil {
+				return err
+			}
+			continue
+		}
 		if suite.Incomplete != "" {
 			unfinished = true // a failure elsewhere says more
 			continue
@@ -604,7 +769,7 @@ func judge(c Contract, r RunRecord) error {
 			if !concrete(suite.ScopeReason) || len(suite.Tests) != 0 {
 				return fmt.Errorf("suite %s is not applicable only with a reason and without test results", suite.ID)
 			}
-		case "", ScopeWhole, ScopeSelected:
+		case "", ScopeWhole, ScopeSelected, ScopeNamed:
 			if passed+failed == 0 {
 				return fmt.Errorf("suite %s has no executed tests", suite.ID)
 			}
@@ -651,6 +816,15 @@ type suiteRuns struct {
 	previous *RunRecord
 	failures []SuiteFailure
 	files    changeFiles
+	idle     int
+	// stage is what the suites run for, and at where.
+	stage string
+	at    *elsewhere
+}
+
+// on is what the suites of the run share.
+func (r suiteRuns) on() execution {
+	return execution{p: r.p, c: r.c, stage: r.stage, scratch: r.scratch, snapshot: r.record.Snapshot, idle: r.idle, at: r.at}
 }
 
 // before is the suite's result in the previous run, when it is one of the same
@@ -660,7 +834,7 @@ func (r suiteRuns) before(s Suite) (SuiteResult, bool) {
 		return SuiteResult{}, false
 	}
 	i := slices.IndexFunc(r.previous.Suites, func(b SuiteResult) bool { return b.ID == s.ID })
-	if i < 0 || r.previous.Suites[i].Definition != suiteDigest(s) || r.previous.Suites[i].Owed != nil {
+	if i < 0 || r.previous.Suites[i].Definition != suiteDigest(s) || r.previous.Suites[i].unrun() {
 		return SuiteResult{}, false
 	}
 	return r.previous.Suites[i], true
@@ -677,10 +851,21 @@ func (r suiteRuns) touched(s Suite) []string {
 // withoutRunning is the result of a suite that the previous run passed, or
 // that the change owes; any other suite has to run.
 func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
+	scope, _, why := r.c.ownScope(s)
+	absent := r.c.absent(s.ID) != ""
+	if absent {
+		// A pass on this content counts, wherever the environment went since.
+		scope, _, _ = r.c.wantedScope(s)
+	} else if scope == ScopeQueued {
+		return leftToQueue(s, why), true
+	}
 	before, known := r.before(s)
 	// A selection is reused only if it still covers the change and the
 	// tests named since: the mapping and the base can move on their own.
 	covered := s.Impact == nil || before.ranAll(r.c.includedTests(s.ID)) && (before.Scope != ScopeNone || len(r.touched(s)) == 0)
+	if r.c.Policy().Queue {
+		covered = before.Scope == scope && before.ranAll(r.c.includedTests(s.ID))
+	}
 	// Only what the previous run executed is reused, except that a run
 	// which merely did not finish hands on what it had reused itself.
 	if known && before.passedWith(r.record.Waivers) && (before.ReusedFrom == "" || r.previous.Incomplete) && covered {
@@ -688,6 +873,9 @@ func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
 			before.ReusedFrom, before.ReusedStarted = r.previous.ID, r.previous.Started
 		}
 		return before, true
+	}
+	if absent {
+		return leftToQueue(s, why), true
 	}
 	if owed := r.c.owes(s.ID); owed != nil {
 		return owedResult(s, *owed), true
@@ -700,26 +888,40 @@ func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
 // they ran together may be why they failed.
 func (r suiteRuns) runGroup(ctx context.Context, group []Suite) []SuiteResult {
 	results := make([]SuiteResult, len(group))
-	ran := make([]bool, len(group))
+	runs := make([]*wholeRun, len(group))
+	x := r.on()
+	x.slots = newSlots(x.limit())
+	ready := make([]bool, len(group))
+	for i, s := range group {
+		// At a place the number of commands is a promise: there suites wait too.
+		if results[i], ready[i] = r.withoutRunning(s); !ready[i] && x.at == nil {
+			x.slots.take()
+		}
+	}
 	var running sync.WaitGroup
 	for i, s := range group {
-		result, ready := r.withoutRunning(s)
-		if results[i], ran[i] = result, !ready; !ready {
-			running.Go(func() { results[i] = r.attempt(ctx, s, r.record.ID) })
+		if !ready[i] {
+			running.Go(func() {
+				if x.at != nil {
+					// When stopped, the suite says so itself.
+					_ = x.slots.wait(ctx)
+				}
+				run := r.judged(s, x.own(ctx, s, r.record.ID))
+				runs[i] = &run
+			})
 		}
 	}
 	running.Wait()
 	for i, s := range group {
-		if ran[i] {
-			results[i] = r.settle(ctx, s, results[i])
+		if runs[i] != nil {
+			results[i] = r.settle(ctx, x, s, *runs[i])
 		}
 	}
 	return results
 }
 
-// attempt runs the suite; id names its output.
-func (r suiteRuns) attempt(ctx context.Context, s Suite, id string) SuiteResult {
-	result := executeSuite(ctx, r.p, r.c, s, finalStage, r.scratch, id, r.record.Snapshot)
+// judged completes what the suite's run came to.
+func (r suiteRuns) judged(s Suite, result wholeRun) wholeRun {
 	result.Definition = suiteDigest(s)
 	if touched := r.touched(s); result.Error == "" && result.Scope == ScopeNone && len(touched) != 0 {
 		result.Error = fmt.Sprintf("suite %s reports that it is not applicable, but the change touches its impact paths: %s", s.ID, listFiles(touched))
@@ -730,8 +932,9 @@ func (r suiteRuns) attempt(ctx context.Context, s Suite, id string) SuiteResult 
 // settle is what the suite's result in the run is, given its first attempt: a
 // failure gets a second one unless it may be the change's own, and keeps the
 // first result unless the second makes up for it (ADR 0019).
-func (r suiteRuns) settle(ctx context.Context, s Suite, result SuiteResult) SuiteResult {
+func (r suiteRuns) settle(ctx context.Context, x execution, s Suite, first wholeRun) SuiteResult {
 	waivers := r.record.Waivers
+	result := first.SuiteResult
 	if result.Incomplete == "" && !result.passedWith(waivers) {
 		if why := r.files.standing(r.c, s, result); why != "" {
 			result.Rerun = "none: " + why
@@ -739,10 +942,14 @@ func (r suiteRuns) settle(ctx context.Context, s Suite, result SuiteResult) Suit
 			result.Rerun = "none: the run was stopped: " + err.Error()
 		} else {
 			failed := result.unwaived(waivers)
-			second := r.attempt(ctx, s, r.record.ID+".rerun")
+			second := r.judged(s, x.again(ctx, s, first, r.record.ID+".rerun", waivers))
 			if result.Rerun = second.failedAgain(failed, waivers); result.Rerun == "" {
-				second.FirstAttempt = &FirstAttempt{Failed: failed, Seconds: result.Seconds, StdoutDigest: result.StdoutDigest, StderrDigest: result.StderrDigest}
-				result = second
+				attempt := &FirstAttempt{Failed: failed, Seconds: result.Seconds, StdoutDigest: result.StdoutDigest, StderrDigest: result.StderrDigest}
+				for _, i := range first.failedShards(waivers) {
+					attempt.Shards = append(attempt.Shards, i+1)
+				}
+				result = second.SuiteResult
+				result.FirstAttempt = attempt
 			}
 		}
 	}
@@ -750,6 +957,9 @@ func (r suiteRuns) settle(ctx context.Context, s Suite, result SuiteResult) Suit
 	// been on other content.
 	if s.Format != KarateFormat && result.passedWith(waivers) {
 		if i := slices.IndexFunc(r.failures, func(f SuiteFailure) bool {
+			if result.Scope == ScopeNamed && !result.ranAny(f.Failed) {
+				return false // other tests were named then, or none that exist
+			}
 			return f.Suite == s.ID && f.Source == r.record.Snapshot.Source && (f.Definition == result.Definition || f.Definition == "") && !f.waived(waivers)
 		}); i >= 0 {
 			failed := r.failures[i]
@@ -778,8 +988,9 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	if record.ID, err = newRunID(); err != nil {
 		return record, err
 	}
-	record.Snapshot, err = ExecutionFingerprint(p, c)
+	record.Snapshot, err = ExecutionFingerprint(ctx, p, c)
 	if err != nil {
+		record.Incomplete = ctx.Err() != nil
 		return record, err
 	}
 	policy := c.Policy()
@@ -790,7 +1001,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	// any suite runs; the snapshot comparison below covers the rest of the run.
 	// Without it no failed suite gets a second attempt; only a suite that
 	// selects by impact cannot run.
-	run := suiteRuns{p: p, c: c, scratch: scratch, record: &record, failures: opts.Failures, files: readChangeFiles(ctx, p, policy)}
+	run := suiteRuns{p: p, c: c, scratch: scratch, record: &record, failures: opts.Failures, files: readChangeFiles(ctx, p, policy), idle: idleCores(), stage: finalStage}
 	if policy.selects() {
 		if err = run.files.err; err != nil {
 			return record, err
@@ -804,7 +1015,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 		// runs everything again, and so does one whose suites were told to
 		// leave out a test that is no longer waived.
 		if !opts.Fresh && (!prev.Success || prev.checkWaivers(record.Waivers) != nil) && coversWaived(record.Waivers, prev.Waivers) &&
-			!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(p, prev.Snapshot, record.Snapshot) {
+			!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(ctx, p, prev.Snapshot, record.Snapshot) {
 			run.previous = prev
 		}
 	}
@@ -822,8 +1033,9 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 			return record, err
 		}
 	}
-	after, err := ExecutionFingerprint(p, c)
+	after, err := ExecutionFingerprint(ctx, p, c)
 	if err != nil {
+		record.Incomplete = ctx.Err() != nil && record.noFailure()
 		return record, err
 	}
 	if after != record.Snapshot {

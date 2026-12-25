@@ -1,0 +1,154 @@
+schema: mulix.state.v2
+change: 2026-12-25-deliver-value
+branch: feat/2026-12-25-deliver-value
+phase: archive
+workflow: v3
+artifact_layout: runtime-issues-v2
+tasks_dir: .mulix/.runtime/2026-12-25-deliver-value/issues
+tracker:
+  target:
+    kind: github
+    host: tracker.example.test
+    project: team/project
+    project_id: "42"
+  remote_key: 95980582fd7495272b4d5af477b13613
+spec_path: .mulix/.runtime/2026-12-25-deliver-value/spec.md
+report_path: .mulix/.runtime/2026-12-25-deliver-value/report.md
+approval:
+  at: 2026-12-25T07:28:01.732689Z
+  inputs:
+    spec:
+      path: .mulix/.runtime/2026-12-25-deliver-value/spec.md
+      sha256: 158878792516332c409c27b625062049d246e76a3231c57a18c71508ea311b27
+    criteria:
+      - id: AC-001
+        requirement: US 1
+        expected: Value returns exactly two.
+    plan_path: .mulix/.runtime/2026-12-25-deliver-value/issues
+single_task: true
+verify_result: pass
+verify_failures: 0
+review_approval:
+  subject:
+    project: 6ee37bd29b36b6d5457469b03c320180055a0c5106933d67b2823381a77a60b6
+    change: 2026-12-25-deliver-value
+    contract: e54221defd58537467d446d47e0c5b0fa5c0ab3c55c89338b887dfc3a7f729da
+    source: 9400e9dead3e2530d8805e4626ec02b08998e5e094e1a9b41052a56f623913be
+    tests: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  verdict: 45bcad05e2f6a95eba5d9b22dc789d57d489d01e607c4255fea47bcc16cd5688
+  revision: d94c68785669c4443930934d76fb8cb1c7c718ec
+  committed: true
+  at: 2026-12-25T07:28:02.310196Z
+task_commits:
+  1: 22d8131687ec9d469f98910f608a6f9ba23e72f2
+final_run:
+  id: 01aa4cf89c354c9bf9c26770ccc031f0
+  snapshot:
+    project: 6ee37bd29b36b6d5457469b03c320180055a0c5106933d67b2823381a77a60b6
+    change: 2026-12-25-deliver-value
+    contract: e54221defd58537467d446d47e0c5b0fa5c0ab3c55c89338b887dfc3a7f729da
+    source: 9400e9dead3e2530d8805e4626ec02b08998e5e094e1a9b41052a56f623913be
+    tests: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    revision: d94c68785669c4443930934d76fb8cb1c7c718ec
+  started: 2026-12-25T07:28:03.157061Z
+  finished: 2026-12-25T07:28:04.180053Z
+  executor: go1.27.4 darwin/arm64
+  environment_sha256: 8c8476db8d23002dcfab7574bfe5d46ced99f4da66654b6282a8480e20fe317e
+  suites:
+    - id: unit
+      command:
+        - "go"
+        - "test"
+        - "-json"
+        - "-count=1"
+        - "."
+      cwd: .
+      format: go-json
+      exit_code: 0
+      passed: 1
+      failed: 0
+      skipped: 0
+      tests:
+        - name: fixture#TestValue
+          status: pass
+      stdout_sha256: 845984c92538ed6a29e52e6af516259f86fcc4fd7ba8f0b53e30b3df14655f99
+      stderr_sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+      definition_sha256: 3f7a59d53ac86fc595a368e1c7d16b99b3b4579e91e065e30c15b84c7ada0c4e
+      seconds: 0.6
+      output: "{\"Time\":\"2026-12-25T15:28:03.69448+08:00\",\"Action\":\"start\",\"Package\":\"fixture\"}\n{\"Time\":\"2026-12-25T15:28:03.976103+08:00\",\"Action\":\"run\",\"Package\":\"fixture\",\"Test\":\"TestValue\"}\n{\"Time\":\"2026-12-25T15:28:03.976199+08:00\",\"Action\":\"output\",\"Package\":\"fixture\",\"Test\":\"TestValue\",\"Output\":\"=== RUN   TestValue\\n\",\"OutputType\":\"frame\"}\n{\"Time\":\"2026-12-25T15:28:03.976267+08:00\",\"Action\":\"output\",\"Package\":\"fixture\",\"Test\":\"TestValue\",\"Output\":\"--- PASS: TestValue (0.00s)\\n\",\"OutputType\":\"frame\"}\n{\"Time\":\"2026-12-25T15:28:03.976275+08:00\",\"Action\":\"pass\",\"Package\":\"fixture\",\"Test\":\"TestValue\",\"Elapsed\":0}\n{\"Time\":\"2026-12-25T15:28:03.976285+08:00\",\"Action\":\"output\",\"Package\":\"fixture\",\"Output\":\"PASS\\n\",\"OutputType\":\"frame\"}\n{\"Time\":\"2026-12-25T15:28:03.976553+08:00\",\"Action\":\"output\",\"Package\":\"fixture\",\"Output\":\"ok  \\tfixture\\t0.281s\\n\"}\n{\"Time\":\"2026-12-25T15:28:03.976568+08:00\",\"Action\":\"pass\",\"Package\":\"fixture\",\"Elapsed\":0.282}\n"
+    - id: legacy
+      command:
+        - "/opt/fixture/suite"
+        - "-test.run=^TestScopedSuiteProcess$"
+        - "--"
+        - "web-suite"
+      cwd: .
+      format: json
+      exit_code: -1
+      passed: 0
+      failed: 0
+      skipped: 0
+      tests: []
+      stdout_sha256: ""
+      stderr_sha256: ""
+      definition_sha256: c12f0905d0252d5f7ea70b55c5c9186034837bf5aab15c2e2f0289a4852c7cb8
+      owed:
+        suite: legacy
+        definition_sha256: b13d4f2d97157975e12acc97a8474ce9fef7f46825a305e83bbe98b4ec798f1a
+        reason: this machine has no stack
+        preflight: '["/opt/fixture/suite" "-test.run=^TestEnvironmentProcess$" "--" "environment"] exited 3'
+        at: 2026-12-25T07:28:03.085037Z
+  success: true
+  report_sha256: 8a58786562602e9ef19e85011599f98c9e74f4aa12b5b20d511205d47023e42a
+  artifact_inputs:
+    - path: .mulix/.runtime/2026-12-25-deliver-value/spec.md
+      sha256: 158878792516332c409c27b625062049d246e76a3231c57a18c71508ea311b27
+    - path: .mulix/quality.yaml
+      sha256: 402adccf5d72eb37af7bec71218f7e76d4a77a2afad254928aeff0e680761454
+  acceptance:
+    - criterion: AC-001
+      suite: unit
+      test: fixture#TestValue
+    - criterion: AC-001
+      suite: legacy
+      test: old#Calendar
+  committed: true
+owed_suites:
+  - suite: legacy
+    definition_sha256: b13d4f2d97157975e12acc97a8474ce9fef7f46825a305e83bbe98b4ec798f1a
+    reason: this machine has no stack
+    preflight: '["/opt/fixture/suite" "-test.run=^TestEnvironmentProcess$" "--" "environment"] exited 3'
+    at: 2026-12-25T07:28:03.085037Z
+owed_payments:
+  - suite: legacy
+    commit: aff092febe9b1465dc7f70c4b2c21e6e523f8862
+    definition_sha256: c12f0905d0252d5f7ea70b55c5c9186034837bf5aab15c2e2f0289a4852c7cb8
+    passed: 1
+    at: 2026-12-25T07:28:18.403545Z
+archive_confirmation: pending
+archived: true
+integration:
+  target:
+    kind: github
+    base_ref: refs/heads/main
+    forge:
+      kind: github
+      host: tracker.example.test
+      project: team/project
+      project_id: "42"
+  candidate:
+    oid: 2f91f080628cb3d2e47a57675b7339ca4c52b79e
+    receipt_id: 01aa4cf89c354c9bf9c26770ccc031f0
+    checkout: 6ee37bd29b36b6d5457469b03c320180055a0c5106933d67b2823381a77a60b6
+    contract: e54221defd58537467d446d47e0c5b0fa5c0ab3c55c89338b887dfc3a7f729da
+    tests: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  request:
+    id: "700"
+    number: "5"
+  evidence:
+    result_oid: aff092febe9b1465dc7f70c4b2c21e6e523f8862
+    receipt_id: 01aa4cf89c354c9bf9c26770ccc031f0
+    observed_at: 2026-12-25T07:28:22.106746Z
+    merged_at: 2026-12-20T03:00:00Z
+created_at: 2026-12-25T07:28:01.690049Z
+updated_at: 2026-12-25T07:28:22.308622Z

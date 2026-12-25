@@ -7,6 +7,7 @@
 package guard
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,7 +54,7 @@ func (r Report) Failures() []Result {
 }
 
 // checkFunc runs one guard check against project root + state.
-type checkFunc func(root string, s flow.State) Result
+type checkFunc func(ctx context.Context, root string, s flow.State) Result
 
 // checksByName supplies the implementations; flow.Table alone decides
 // which checks a transition needs and in what order.
@@ -74,7 +75,7 @@ var checksByName = map[string]checkFunc{
 
 // Run executes the legal transition's declared checks. Illegal events and
 // unregistered references fail closed rather than silently omitting checks.
-func Run(root string, s flow.State, event flow.Event) Report {
+func Run(ctx context.Context, root string, s flow.State, event flow.Event) Report {
 	report := Report{Event: event}
 	transition, ok := flow.Find(s.Phase, event)
 	if !ok {
@@ -93,7 +94,7 @@ func Run(root string, s flow.State, event flow.Event) Report {
 			})
 			continue
 		}
-		report.Results = append(report.Results, check(root, s))
+		report.Results = append(report.Results, check(ctx, root, s))
 	}
 	return report
 }
@@ -102,7 +103,7 @@ func Run(root string, s flow.State, event flow.Event) Report {
 
 // checkTasksHaveSections requires the change's own task directory to hold a
 // valid plan: numbered cards, each with its sections and known blockers.
-func checkTasksHaveSections(root string, s flow.State) Result {
+func checkTasksHaveSections(_ context.Context, root string, s flow.State) Result {
 	const name = "tasks-have-task-sections"
 	probe, err := fileutil.ControlPath(root, s.TasksDir+"/.probe", false)
 	if err == nil {
@@ -122,7 +123,7 @@ const RetryIncomplete = "The final run did not finish, and no test failed: find 
 // checkVerifyResultFail accepts a failed final run, one that did not finish
 // with evidence that the change is to blame, or, for a two-axis review (ADR
 // 0006), a recorded blocked review of the current delivery content.
-func checkVerifyResultFail(root string, s flow.State) Result {
+func checkVerifyResultFail(ctx context.Context, root string, s flow.State) Result {
 	if s.VerifyResult == flow.VerifyFail || s.VerifyResult == flow.VerifyIncomplete && s.IncompleteReason() != "" {
 		return Result{Name: "verification-failed", Pass: true}
 	}
@@ -134,7 +135,7 @@ func checkVerifyResultFail(root string, s flow.State) Result {
 		p := s.QualityProject(root)
 		c, err := quality.LoadContract(p)
 		if err == nil {
-			err = quality.ValidateBlockedReview(p, c, s.ReviewBlocked)
+			err = quality.ValidateBlockedReview(ctx, p, c, s.ReviewBlocked)
 		}
 		if err == nil && s.ReviewBlocked.Waived() {
 			err = fmt.Errorf("the human waived the blocking findings (%q): move them to deferred and record the approval with mulix review, or record the human's new choice with mulix review --decide fix", s.ReviewBlocked.Decision.Reason)
@@ -150,7 +151,7 @@ func checkVerifyResultFail(root string, s flow.State) Result {
 // checkReviewDecided keeps a change whose third re-review still blocks out of
 // build until a human decided how it goes on (ADR 0019). Forcing recovery cannot
 // stand in for that decision, which one command records.
-func checkReviewDecided(_ string, s flow.State) Result {
+func checkReviewDecided(_ context.Context, _ string, s flow.State) Result {
 	r := qualityResult("blocked-review-decided", s.ReviewBlocked.CheckDecided())
 	r.BlocksRecovery = !r.Pass
 	return r
@@ -160,7 +161,7 @@ func checkReviewDecided(_ string, s flow.State) Result {
 // forge records one: a linked PR or MR that the forge reports merged is that
 // choice (ADR 0018), and the transition's archive evidence requires the merge.
 // A local merge still needs the explicit confirmation.
-func checkArchiveConfirmed(_ string, s flow.State) Result {
+func checkArchiveConfirmed(_ context.Context, _ string, s flow.State) Result {
 	if s.ArchiveConfirmation == flow.ArchiveConfirmed {
 		return Result{Name: "archive-confirmed", Pass: true}
 	}
@@ -179,7 +180,7 @@ func checkArchiveConfirmed(_ string, s flow.State) Result {
 // the quality policy must hold already. Whether one task really delivers it is
 // the agent's and the review's to judge. A refused change is planned in tasks,
 // so recovery cannot force this exit.
-func checkSpecIsTheTask(root string, s flow.State) Result {
+func checkSpecIsTheTask(_ context.Context, root string, s flow.State) Result {
 	err := s.CheckSingleTask()
 	if err == nil {
 		s.SingleTask = true

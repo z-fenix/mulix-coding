@@ -75,3 +75,25 @@ the target branch and run again; nothing was recorded.
 did not pass. The report names each reused suite. A selected suite also reruns
 when the mapping names a test its earlier result lacks. Add `--fresh` only when a
 reused result itself is in doubt.
+
+## With a merge queue
+
+With `queue: true` in the quality policy, a final run proves only this change. It
+never counts as the full backstop: the queue runs every test before the merge.
+
+- A suite marked `every_change` runs whole.
+- **`named tests only`**: any other suite runs the tests that the mapping names,
+  each of which must pass, and nothing else.
+- **`left to the merge queue`**: the mapping names none of the suite's tests, or
+  its environment is missing here. Nobody has to owe it; whatever does run must
+  pass. The report lists a criterion of which no test ran as `Not tested yet`: the
+  queue tests it before the merge, so go on. Only a suite that already ran and
+  failed on this very content is not left to it: that failure is known.
+
+Never run a whole suite by hand to make up for it. A change that comes back from
+the queue is repaired as [the queue's page](../../mulix-archive/references/queue.md)
+says.
+
+**A suite in shards** fails when an item of its list has no result, or a result
+belongs to no item. The report names the items: correct the list or the suite,
+not the mapping.

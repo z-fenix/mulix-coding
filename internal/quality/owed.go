@@ -80,17 +80,21 @@ func (e *MissingSuitesError) Error() string {
 // RunSuitePreflights runs the preflight of every suite that declares one, or
 // of those named, and returns the suites whose environment is missing.
 func RunSuitePreflights(ctx context.Context, p Project, policy Policy, only []string, out io.Writer) ([]MissingSuite, error) {
+	return policy.suitePreflightsAt(ctx, p.Root, only, nil, out)
+}
+
+func (p Policy) suitePreflightsAt(ctx context.Context, root string, only []string, at *elsewhere, out io.Writer) ([]MissingSuite, error) {
 	var missing []MissingSuite
 	// Suites often need the same environment: ask once.
 	seen := map[string]error{}
-	for _, s := range policy.Suites {
+	for _, s := range p.Suites {
 		if s.Preflight == nil || only != nil && !slices.Contains(only, s.ID) {
 			continue
 		}
 		key := preflightDigest(s.Preflight)
 		err, known := seen[key]
 		if !known {
-			err = s.Preflight.run(ctx, p.Root, out)
+			err = s.Preflight.runAt(ctx, root, at, out, out)
 			seen[key] = err
 		}
 		if ctx.Err() != nil {
@@ -104,10 +108,15 @@ func RunSuitePreflights(ctx context.Context, p Project, policy Policy, only []st
 }
 
 // WithOwed attaches the suites the final run leaves out: every missing one, if
-// a human let the change owe it.
+// a human let the change owe it, or in any case under a merge queue, which
+// runs them before the change merges (ADR 0020).
 func (c Contract) WithOwed(policy Policy, missing []MissingSuite, owed []OwedSuite) (Contract, error) {
 	inForce := OwedInForce(policy, owed)
-	c.owed = nil
+	c.owed, c.missing = nil, nil
+	if policy.Queue {
+		c.missing = missing
+		return c, nil
+	}
 	var refused []MissingSuite
 	for _, m := range missing {
 		i := slices.IndexFunc(inForce, func(o OwedSuite) bool { return o.Suite == m.Suite })
@@ -192,7 +201,7 @@ type SuiteFailure struct {
 func AddSuiteFailures(failures []SuiteFailure, final RunRecord) []SuiteFailure {
 	out := slices.Clone(failures)
 	for _, s := range final.Suites {
-		if s.Owed != nil || s.Incomplete != "" || final.Snapshot.Source == "" {
+		if s.unrun() || s.Incomplete != "" || final.Snapshot.Source == "" {
 			continue
 		}
 		passed := s.passedWith(final.Waivers)
@@ -227,6 +236,9 @@ func (f SuiteFailure) waived(waivers []BaselineWaiver) bool {
 // suite's preflight, which the caller runs and records. source is the digest
 // of the delivered content now.
 func NewOwedSuite(c Contract, policy Policy, mapping []AcceptanceEntry, owed []OwedSuite, failures []SuiteFailure, source, suite, reason string) (OwedSuite, error) {
+	if policy.Queue {
+		return OwedSuite{}, fmt.Errorf("the project has a merge queue, so no suite is owed: mulix verify leaves one whose environment is missing to the queue, which runs it before the change merges")
+	}
 	s, ok := policy.suite(suite)
 	if !ok {
 		return OwedSuite{}, fmt.Errorf("the quality policy has no suite %q", suite)
@@ -256,10 +268,14 @@ func AddOwed(owed []OwedSuite, o OwedSuite) []OwedSuite {
 }
 
 // RemainingOwed drops the decisions final ended: those whose suite ran in it,
-// whatever came out, and those whose suite is defined anew.
+// whatever came out, and those whose suite is defined anew. Under a merge queue
+// that run owes nothing.
 func RemainingOwed(policy Policy, owed []OwedSuite, final RunRecord) []OwedSuite {
+	if policy.Queue && len(final.OwedSuites()) == 0 {
+		return nil
+	}
 	return slices.DeleteFunc(OwedInForce(policy, owed), func(o OwedSuite) bool {
-		return slices.ContainsFunc(final.Suites, func(s SuiteResult) bool { return s.ID == o.Suite && s.Owed == nil })
+		return slices.ContainsFunc(final.Suites, func(s SuiteResult) bool { return s.ID == o.Suite && !s.unrun() })
 	})
 }
 
@@ -407,6 +423,8 @@ type targetCheckout struct {
 	repository, commit     string
 	// dir is the project's directory in the worktree.
 	dir string
+	// idle are the idle cores before the first suite ran there.
+	idle int
 }
 
 func openTarget(ctx context.Context, p Project, policy Policy, checkout, merged string) (targetCheckout, error) {
@@ -418,6 +436,7 @@ func openTarget(ctx context.Context, p Project, policy Policy, checkout, merged 
 	if t.repository, err = gitread.Repository(ctx, p.Root); err != nil {
 		return t, err
 	}
+	t.idle = idleCores()
 	t.dir, t.commit, err = t.check(ctx)
 	return t, err
 }
@@ -462,7 +481,7 @@ func (t targetCheckout) run(ctx context.Context, s Suite, stage, scratch string)
 			return result, err
 		}
 	}
-	result.Suite = executeSuite(ctx, t.there(), Contract{}, s, stage, scratch, id, inputs)
+	result.Suite = execution{p: t.there(), stage: stage, scratch: scratch, snapshot: inputs, idle: t.idle}.alone(ctx, s, id).SuiteResult
 	result.Suite.Definition = result.Definition
 	if err := ctx.Err(); err != nil {
 		return result, err

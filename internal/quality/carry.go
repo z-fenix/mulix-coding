@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/z-fenix/mulix-coding/internal/gitread"
 )
@@ -198,8 +201,7 @@ func OnlyTookIn(ctx context.Context, p Project, base, from, to string) (bool, er
 // the error says why not. A merge may bring in another quality policy: the
 // evidence answers to the one it was judged by, and the full backstop after
 // the merge covers what the target branch added.
-func carried(p Project, c Contract, revision string, committed bool, contract string) (Contract, error) {
-	ctx := context.Background()
+func carried(ctx context.Context, p Project, c Contract, revision string, committed bool, contract string) (Contract, error) {
 	if revision == "" {
 		return c, fmt.Errorf("it records no Git revision")
 	}
@@ -230,19 +232,20 @@ func carried(p Project, c Contract, revision string, committed bool, contract st
 	return then, nil
 }
 
-// withPolicyAt is c with the quality policy as it was at revision.
-func (c Contract) withPolicyAt(ctx context.Context, p Project, revision string) (Contract, error) {
-	out, err := gitread.Output(ctx, p.Root, "ls-tree", "-rz", revision, "--", PolicyPath, PolicyDir)
+// policyFilesAt reads the files of the quality policy as they were at revision,
+// quality.yaml first.
+func policyFilesAt(ctx context.Context, root, revision string) ([]policyFile, error) {
+	out, err := gitread.Output(ctx, root, "ls-tree", "-rz", revision, "--", PolicyPath, PolicyDir)
 	if err != nil {
-		return c, err
+		return nil, err
 	}
 	var files []policyFile
 	for record := range strings.SplitSeq(string(out), "\x00") {
 		header, name, ok := strings.Cut(record, "\t")
 		if fields := strings.Fields(header); ok && len(fields) == 3 {
-			data, err := gitread.Output(ctx, p.Root, "cat-file", "blob", fields[2])
+			data, err := gitread.Output(ctx, root, "cat-file", "blob", fields[2])
 			if err != nil {
-				return c, err
+				return nil, err
 			}
 			files = append(files, policyFile{Path: name, Data: data})
 		}
@@ -254,7 +257,64 @@ func (c Contract) withPolicyAt(ctx context.Context, p Project, revision string) 
 		return strings.Compare(a.Path, b.Path)
 	})
 	if len(files) == 0 || files[0].Path != PolicyPath {
-		return c, fmt.Errorf("it has none")
+		return nil, errNoPolicy
+	}
+	return files, nil
+}
+
+var errNoPolicy = errors.New("it has none")
+
+// PolicyAt is the project's quality policy as it was at revision, as far as
+// this mulix understands it and without checking it against any checkout: what
+// a commit says of the queue and of sensitive paths. A revision without a
+// policy has an empty one.
+func PolicyAt(ctx context.Context, root, revision string) (Policy, error) {
+	var p Policy
+	files, err := policyFilesAt(ctx, root, revision)
+	if errors.Is(err, errNoPolicy) {
+		return p, nil
+	}
+	if err != nil {
+		return p, err
+	}
+	for i, f := range files {
+		part := &p
+		if i > 0 {
+			part = &Policy{}
+		}
+		if err := yaml.Unmarshal(f.Data, part); err != nil {
+			return p, fmt.Errorf("%s on %s: %w", f.Path, revision, err)
+		}
+		if i > 0 {
+			p.Suites = append(p.Suites, part.Suites...)
+		}
+	}
+	return p, nil
+}
+
+// DefinesAnew reports whether the merge commit gave the suite another
+// definition than its first parent has.
+func DefinesAnew(ctx context.Context, root, merge, suite string) (bool, error) {
+	var digests [2]string
+	for i, revision := range []string{merge + "^1", merge} {
+		files, err := policyFilesAt(ctx, root, revision)
+		if err != nil {
+			return false, err
+		}
+		policy, err := parsePolicyFiles(root, files)
+		if err != nil {
+			return false, err
+		}
+		digests[i] = suiteDigests(policy)[suite]
+	}
+	return digests[0] != digests[1], nil
+}
+
+// withPolicyAt is c with the quality policy as it was at revision.
+func (c Contract) withPolicyAt(ctx context.Context, p Project, revision string) (Contract, error) {
+	files, err := policyFilesAt(ctx, p.Root, revision)
+	if err != nil {
+		return c, err
 	}
 	policy, err := parsePolicyFiles(p.Root, files)
 	if err != nil {
@@ -289,15 +349,15 @@ func testInputs(p Project, c Contract) (tests, karateSources string, err error) 
 
 // checkReviewed checks that a review of subject, recorded at revision, is a
 // review of the current content.
-func checkReviewed(p Project, c Contract, subject ReviewSubject, revision string, committed bool) error {
-	now, err := CurrentReviewSubject(p, c)
+func checkReviewed(ctx context.Context, p Project, c Contract, subject ReviewSubject, revision string, committed bool) error {
+	now, err := CurrentReviewSubject(ctx, p, c)
 	if err != nil || now == subject {
 		return err
 	}
 	if subject.Project != now.Project || subject.Change != now.Change {
 		return fmt.Errorf("it belongs to another checkout or change")
 	}
-	then, err := carried(p, c, revision, committed, subject.Contract)
+	then, err := carried(ctx, p, c, revision, committed, subject.Contract)
 	if err != nil {
 		return err
 	}
@@ -309,15 +369,15 @@ func checkReviewed(p Project, c Contract, subject ReviewSubject, revision string
 
 // runCarried returns the contract a final run on other content was judged by,
 // when that run still holds.
-func runCarried(p Project, c Contract, r RunRecord) (Contract, error) {
-	now, err := Fingerprint(p, c)
+func runCarried(ctx context.Context, p Project, c Contract, r RunRecord) (Contract, error) {
+	now, err := Fingerprint(ctx, p, c)
 	if err != nil {
 		return c, err
 	}
 	if r.Snapshot.Project != now.Project || r.Snapshot.Change != now.Change {
 		return c, fmt.Errorf("it belongs to another checkout or change")
 	}
-	then, err := carried(p, c, r.Snapshot.Revision, r.Committed, r.Snapshot.Contract)
+	then, err := carried(ctx, p, c, r.Snapshot.Revision, r.Committed, r.Snapshot.Contract)
 	if err != nil {
 		return c, err
 	}
