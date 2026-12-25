@@ -1,0 +1,157 @@
+schema: mulix.state.v2
+change: 2026-12-25-deliver-value
+branch: feat/2026-12-25-deliver-value
+phase: archive
+workflow: v3
+artifact_layout: runtime-issues-v2
+tasks_dir: .mulix/.runtime/2026-12-25-deliver-value/issues
+tracker:
+  target:
+    kind: github
+    host: tracker.example.test
+    project: team/project
+    project_id: "42"
+  remote_key: e8c637b7bc00326c46da99a59a2d5dbe
+spec_path: .mulix/.runtime/2026-12-25-deliver-value/spec.md
+report_path: .mulix/.runtime/2026-12-25-deliver-value/report.md
+approval:
+  at: 2026-12-25T07:27:47.873203Z
+  inputs:
+    spec:
+      path: .mulix/.runtime/2026-12-25-deliver-value/spec.md
+      sha256: 158878792516332c409c27b625062049d246e76a3231c57a18c71508ea311b27
+    criteria:
+      - id: AC-001
+        requirement: US 1
+        expected: Value returns exactly two.
+    plan_path: .mulix/.runtime/2026-12-25-deliver-value/issues
+single_task: true
+verify_result: pass
+verify_failures: 0
+review_approval:
+  subject:
+    project: ec64140ef5f44753427c0b073a80f7b42108a7f750759af98b90ead6caafebc4
+    change: 2026-12-25-deliver-value
+    contract: 963b78e8bfe1167b5840bdc6c9f1266319f01731f0ef70f6c4a4468949641d27
+    source: 9400e9dead3e2530d8805e4626ec02b08998e5e094e1a9b41052a56f623913be
+    tests: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  verdict: 45bcad05e2f6a95eba5d9b22dc789d57d489d01e607c4255fea47bcc16cd5688
+  revision: eca40d0aabff00858400351e99d8d4f721a1b58e
+  committed: true
+  at: 2026-12-25T07:27:48.652156Z
+task_commits:
+  1: 1369205eedf2b7ddccea473f8f77cc18c243b9f1
+final_run:
+  id: 04dc9c2bfed7a808034d6a41ca1f3485
+  snapshot:
+    project: ec64140ef5f44753427c0b073a80f7b42108a7f750759af98b90ead6caafebc4
+    change: 2026-12-25-deliver-value
+    contract: 963b78e8bfe1167b5840bdc6c9f1266319f01731f0ef70f6c4a4468949641d27
+    source: 9400e9dead3e2530d8805e4626ec02b08998e5e094e1a9b41052a56f623913be
+    tests: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    revision: eca40d0aabff00858400351e99d8d4f721a1b58e
+  started: 2026-12-25T07:27:55.512677Z
+  finished: 2026-12-25T07:27:56.654519Z
+  executor: go1.27.4 darwin/arm64
+  environment_sha256: 4a5caecb363b81e7176dec42c2ece143d0664c909f578cbe4f9734ed3d0fd064
+  suites:
+    - id: unit
+      command:
+        - "go"
+        - "test"
+        - "-json"
+        - "-count=1"
+        - "."
+      cwd: .
+      format: go-json
+      exit_code: 0
+      passed: 1
+      failed: 0
+      skipped: 0
+      tests:
+        - name: fixture#TestValue
+          status: pass
+      stdout_sha256: ff423f23c044b410f15a6904b9c37ac3295e9733251495153f3e651962ae156d
+      stderr_sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+      definition_sha256: 3f7a59d53ac86fc595a368e1c7d16b99b3b4579e91e065e30c15b84c7ada0c4e
+      seconds: 0.4
+      output: "{\"Time\":\"2026-12-25T15:27:56.227125+08:00\",\"Action\":\"start\",\"Package\":\"fixture\"}\n{\"Time\":\"2026-12-25T15:27:56.27984+08:00\",\"Action\":\"run\",\"Package\":\"fixture\",\"Test\":\"TestValue\"}\n{\"Time\":\"2026-12-25T15:27:56.279913+08:00\",\"Action\":\"output\",\"Package\":\"fixture\",\"Test\":\"TestValue\",\"Output\":\"=== RUN   TestValue\\n\",\"OutputType\":\"frame\"}\n{\"Time\":\"2026-12-25T15:27:56.279961+08:00\",\"Action\":\"output\",\"Package\":\"fixture\",\"Test\":\"TestValue\",\"Output\":\"--- PASS: TestValue (0.00s)\\n\",\"OutputType\":\"frame\"}\n{\"Time\":\"2026-12-25T15:27:56.279967+08:00\",\"Action\":\"pass\",\"Package\":\"fixture\",\"Test\":\"TestValue\",\"Elapsed\":0}\n{\"Time\":\"2026-12-25T15:27:56.279974+08:00\",\"Action\":\"output\",\"Package\":\"fixture\",\"Output\":\"PASS\\n\",\"OutputType\":\"frame\"}\n{\"Time\":\"2026-12-25T15:27:56.282363+08:00\",\"Action\":\"output\",\"Package\":\"fixture\",\"Output\":\"ok  \\tfixture\\t0.054s\\n\"}\n{\"Time\":\"2026-12-25T15:27:56.282384+08:00\",\"Action\":\"pass\",\"Package\":\"fixture\",\"Elapsed\":0.055}\n"
+    - id: legacy
+      command:
+        - "/opt/fixture/suite"
+        - "-test.run=^TestScopedSuiteProcess$"
+        - "--"
+        - "web-suite"
+      cwd: .
+      format: json
+      exit_code: 1
+      passed: 1
+      failed: 1
+      skipped: 0
+      tests:
+        - name: old#Calendar
+          status: fail
+        - name: old#Fine
+          status: pass
+      stdout_sha256: 54c8779d6db76af48c6870cf03f807c8681f18d8f0f3b511103bae9b2c45688b
+      stderr_sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+      definition_sha256: c12f0905d0252d5f7ea70b55c5c9186034837bf5aab15c2e2f0289a4852c7cb8
+      seconds: 0.1
+      output: "{\"name\":\"old#Calendar\",\"status\":\"fail\"}\n{\"name\":\"old#Fine\",\"status\":\"pass\"}\n"
+  success: true
+  report_sha256: d95dd7c231f9b0bfdaf8a2016174ef715cf33798c5cae7a48c282583e2c0cf14
+  artifact_inputs:
+    - path: .mulix/.runtime/2026-12-25-deliver-value/spec.md
+      sha256: 158878792516332c409c27b625062049d246e76a3231c57a18c71508ea311b27
+    - path: .mulix/quality.yaml
+      sha256: d259665016c08d825b874b5fd672f00b813e166b9251c927525f0983f73e0c1c
+  waivers:
+    - baseline:
+        suite: legacy
+        test: old#Calendar
+        definition_sha256: c12f0905d0252d5f7ea70b55c5c9186034837bf5aab15c2e2f0289a4852c7cb8
+        commit: 20f7ff04e7660363bf308b11853ed048bb0a52c0
+        failed: 2
+        total: 3
+        at: 2026-12-25T07:27:52.319199Z
+      issue: "77"
+      reason: fails on main since the calendar change
+      at: 2026-12-25T07:27:55.154845Z
+  acceptance:
+    - criterion: AC-001
+      suite: unit
+      test: fixture#TestValue
+  committed: true
+baseline_results:
+  - suite: legacy
+    test: old#Calendar
+    definition_sha256: c12f0905d0252d5f7ea70b55c5c9186034837bf5aab15c2e2f0289a4852c7cb8
+    commit: 20f7ff04e7660363bf308b11853ed048bb0a52c0
+    failed: 2
+    total: 3
+    at: 2026-12-25T07:27:52.319199Z
+baseline_waivers:
+  - baseline:
+      suite: legacy
+      test: old#Calendar
+      definition_sha256: c12f0905d0252d5f7ea70b55c5c9186034837bf5aab15c2e2f0289a4852c7cb8
+      commit: 20f7ff04e7660363bf308b11853ed048bb0a52c0
+      failed: 2
+      total: 3
+      at: 2026-12-25T07:27:52.319199Z
+    issue: "77"
+    reason: fails on main since the calendar change
+    at: 2026-12-25T07:27:55.154845Z
+    issue_open_at: 2026-12-25T07:27:56.860727Z
+suite_failures:
+  - suite: legacy
+    source: 9400e9dead3e2530d8805e4626ec02b08998e5e094e1a9b41052a56f623913be
+    run: 6e8acf210308868c8b761e33469739fc
+    definition_sha256: c12f0905d0252d5f7ea70b55c5c9186034837bf5aab15c2e2f0289a4852c7cb8
+    failed:
+      - old#Calendar
+    passed: true
+archive_confirmation: pending
+archived: false
+created_at: 2026-12-25T07:27:47.730325Z
+updated_at: 2026-12-25T07:27:57.080411Z

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Show how long mulix changes took from their confirmation to a passed final run.
+"""Show how long mulix changes took from their confirmation to their archive.
 
 Reads the Claude Code session logs of this machine for the repositories you
-name and prints, for each change that passed, how its hours split into waiting,
-final runs, reviews and work, then the medians and how often the first review
-blocked. It writes nothing and sends nothing, and of a session it prints
+name and prints, for each change that was archived, how its hours split into
+final runs, work, reviews, the merge queue and waiting, then the medians and
+how often the first review blocked. It writes nothing and sends nothing, and of a session it prints
 figures and change IDs only.
 """
 import argparse
@@ -26,11 +26,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flow_cost  # noqa: E402
 
 # Where several happen at once, the first of these counts.
-KINDS = ("final run", "work", "review", "waiting")
-RUN, WORK, REVIEW, WAITING = KINDS
+KINDS = ("final run", "work", "review", "queue", "waiting")
+RUN, WORK, REVIEW, QUEUE, WAITING = KINDS
 
 VERIFY = re.compile(r"\bmulix\s+verify\b")
-LAUNCHED = re.compile(r"(?:running in background with |moved to the background \()ID: ([\w-]+)")
+# The queue's run belongs to every change that waits in it.
+QUEUE_RUN = re.compile(r"\bmulix\s+queue\s+run\b")
 ENDED = re.compile(r"<task-id>([^<]+)</task-id>")
 # Tools that only wait: for the human, or for what runs in the background.
 WAITS = ("AskUserQuestion", "Monitor", "ScheduleWakeup", "TaskOutput")
@@ -39,16 +40,17 @@ SLEEPS = re.compile(r"\bsleep\s+[\d$]")
 
 @dataclass
 class Course:
-    """One change: when it was confirmed and passed, and what happened between."""
+    """One change: when it was confirmed and archived, and what happened between."""
     several: bool = False           # it had a breakdown into tasks
     confirmed: float | None = None  # it entered build
-    passed: float | None = None     # its final run first passed
+    archived: float | None = None   # it merged, and was closed
     blocked: bool | None = None     # whether its first review did
+    queued: float | None = None     # how long it was in the merge queue, if ever
     spent: Counter = field(default_factory=Counter)
 
     @property
     def length(self):
-        return self.passed - self.confirmed
+        return self.archived - self.confirmed
 
 
 def kind_of(name, given):
@@ -56,7 +58,7 @@ def kind_of(name, given):
     command = str(given.get("command") or "")
     if VERIFY.search(command):
         return RUN
-    if name in WAITS or SLEEPS.search(command):
+    if name in WAITS or SLEEPS.search(command) or QUEUE_RUN.search(command):
         return None
     if name in flow_cost.AGENTS and flow_cost.reviews(str(given.get("description") or ""), str(given.get("prompt") or "")):
         return REVIEW
@@ -100,7 +102,7 @@ def spans(path, reviewer):
                     start, kind = calls.pop(block.get("tool_use_id"), (None, None))
                     if kind is None:
                         continue
-                    launched = LAUNCHED.search(flow_cost.texts(block.get("content")))
+                    launched = flow_cost.LAUNCHED.search(flow_cost.texts(block.get("content")))
                     if launched:
                         running[launched[1]] = start, kind
                     else:
@@ -109,6 +111,18 @@ def spans(path, reviewer):
             # A summary written after a compaction carries an earlier time.
             last = max(time, last or time)
     return busy
+
+
+def in_queue(events, end):
+    """The spans that a change spent in the merge queue, up to its archive."""
+    found, joined = [], None
+    for time, joins in sorted(events):
+        if joins:
+            joined = time if joined is None else joined
+        elif joined is not None:
+            found.append((joined, time, QUEUE))
+            joined = None
+    return found if joined is None or joined >= end else [*found, (joined, end, QUEUE)]
 
 
 def split(busy, start, end):
@@ -149,30 +163,36 @@ def courses(files):
             course.blocked = min(change.verdicts)[1]
         if course.confirmed is not None:
             at = bisect_right(change.times, course.confirmed)
-            course.passed = next((t for t, came, to in change.moves[at:] if (came, to) == ("verify", "archive")), None)
-        if course.passed is not None:
-            course.spent = split(mine[name], course.confirmed, course.passed)
+            # Nothing but its archive ends a change: it may have merged before it was verified.
+            course.archived = next((t for t, came, to in change.moves[at:] if (came, to) == ("archive", "archive")), None)
+        if course.archived is not None:
+            queue = in_queue(change.queued, course.archived)
+            course.queued = sum(over - begun for begun, over, _ in queue) if queue else None
+            course.spent = split(mine[name] + queue, course.confirmed, course.archived)
     return result
 
 
 def table(chosen):
     """The lines to print, for the confirmed changes given by ID."""
-    passed = {name: c for name, c in chosen.items() if c.passed is not None}
-    if passed:
-        width = max(len(name) for name in passed)
+    done = {name: c for name, c in chosen.items() if c.archived is not None}
+    if done:
+        width = max(len(name) for name in done)
         yield f"{'change':<{width}}  tasks    hours  " + "  ".join(f"{k:>9}" for k in KINDS) + "  first review"
-        for name, c in passed.items():
+        for name, c in done.items():
             shares = "  ".join(f"{c.spent[k] / (c.length or 1):>9.0%}" for k in KINDS)
             first = {None: "not seen", True: "blocked", False: "approved"}[c.blocked]
             yield f"{name:<{width}}  {'several' if c.several else 'single':<7}  {c.length / 3600:>5.1f}  {shares}  {first}"
     for label, several in (("several tasks", True), ("single task", False)):
-        hours = [c.length / 3600 for c in passed.values() if c.several == several]
-        waited = [c.spent[WAITING] / 3600 for c in passed.values() if c.several == several]
+        hours = [c.length / 3600 for c in done.values() if c.several == several]
+        waited = [c.spent[WAITING] / 3600 for c in done.values() if c.several == several]
+        queued = [c.queued / 60 for c in done.values() if c.several == several and c.queued is not None]
         yield f"{label}: {len(hours)} change(s)" + (
             f", median {median(hours):.1f} h; waiting, median {median(waited):.1f} h" if hours else "")
+        if queued:
+            yield f"  in the merge queue: {len(queued)}, median {median(queued):.0f} min"
         first = [c.blocked for c in chosen.values() if c.several == several and c.blocked is not None]
         yield f"  first review blocked: {sum(first)} of {len(first)}" + (f" ({sum(first) / len(first):.0%})" if first else "")
-    yield f"not passed yet: {len(chosen) - len(passed)} change(s)"
+    yield f"not archived yet: {len(chosen) - len(done)} change(s)"
 
 
 def main(argv=None):

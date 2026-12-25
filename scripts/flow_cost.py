@@ -27,12 +27,19 @@ MOVED = re.compile(rf'transitioned "({ID})": (\w+) -> (\w+)')
 CREATED = re.compile(rf'created change "({ID})"')
 REVIEWED = re.compile(rf"recorded (blocked|content-bound) review for ({ID}) by ")
 SHOWN = re.compile(rf"^change: +({ID})\s*$", re.M)
+# What the merge queue says of a change; its own run adds the time, since the
+# log only shows when somebody read its output.
+AT = r"(?: \((20\d\d-\d\d-\d\dT[\d:]+Z)\))"
+QUEUED = re.compile(rf"\bChange ({ID}) waits in the merge queue of ")
+UNQUEUED = re.compile(rf"\bChange ({ID}) left the merge queue: .*?{AT}?$", re.M)
+ARCHIVED = re.compile(rf"\bChange ({ID}) is archived{AT}?\.")
+LAUNCHED = re.compile(r"(?:running in background with |moved to the background \()ID: ([\w-]+)")
 DATED = re.compile(r"\b20\d\d-\d\d-\d\d-[a-z0-9][a-z0-9-]*")
 
 # The commands of every mulix so far, the retired ones too.
 COMMAND = re.compile(
     r"(?:^|[\s;&|(/\"'])mulix\s+(?:amend|approve|baseline|cleanup|context|guard|handoff|integration|new|owed|preset"
-    r"|regression|review|state|status|task|test|tracker|verify)\b")
+    r"|queue|regression|review|state|status|task|test|tracker|verify)\b")
 REPORT = re.compile(r"\b(?:report|progress)\.md\b")
 SKILL = re.compile(r"\bskills/mulix-|^mulix-")
 COMMIT = re.compile(r"\bgit\b[^\n;&|]*\bcommit\b")
@@ -63,6 +70,7 @@ class Log:
     changes: list = field(default_factory=list)  # (time, change), as mulix named them
     moves: list = field(default_factory=list)    # (time, change, from, to)
     verdicts: list = field(default_factory=list)  # (time, change, it blocked)
+    queued: list = field(default_factory=list)   # (time, change, it joined the merge queue)
     asked: list = field(default_factory=list)     # changes that an agent's first prompt may name
     edits: list = field(default_factory=list)
     prompts: list = field(default_factory=list)  # (time, says it is a re-review)
@@ -106,7 +114,7 @@ def read(path):
     path = Path(path)
     agent = "subagents" in path.parts
     log = Log(path.parts[path.parts.index("subagents") - 1] if agent else path.stem, agent)
-    description, first, mulix = "", None, set()
+    description, first, mulix, running = "", None, set(), set()
     if agent:
         try:
             description = str(json.loads(path.with_suffix(".meta.json").read_text("utf-8")).get("description") or "")
@@ -129,8 +137,8 @@ def read(path):
                         continue
                     name, given = block.get("name"), block["input"]
                     command = str(given.get("command") or "")
-                    if COMMAND.search(command):
-                        mulix.add(block.get("id"))
+                    if COMMAND.search(command) or running and any(task in str(v) for v in given.values() for task in running):
+                        mulix.add(block.get("id"))  # it runs mulix, or reads what a mulix in the background printed
                     if is_flow(name, given):
                         entry.flow = True
                     elif name in EDITS and not SCRATCH.search(str(given.get("file_path") or "")) or COMMIT.search(command):
@@ -144,6 +152,10 @@ def read(path):
                     # Only what mulix itself printed: other output may quote it.
                     if block.get("type") == "tool_result" and block.get("tool_use_id") in mulix:
                         out = texts(block.get("content"))
+                        running.update(LAUNCHED.findall(out))
+                        log.queued += [(time, m[1], True) for m in QUEUED.finditer(out)]
+                        log.queued += [(seconds(m[2]) if m[2] else time, m[1], False) for m in UNQUEUED.finditer(out)]
+                        log.moves += [(seconds(m[2]) if m[2] else time, m[1], "archive", "archive") for m in ARCHIVED.finditer(out)]
                         log.moves += [(time, *m.groups()) for m in MOVED.finditer(out)]
                         log.verdicts += [(time, m[2], m[1] == "blocked") for m in REVIEWED.finditer(out)]
                         log.changes += [(time, m[1]) for p in (CREATED, SHOWN, MOVED) for m in p.finditer(out)]
@@ -162,7 +174,8 @@ class Change:
     """The course of one change over every session that worked on it."""
 
     def __init__(self):
-        self.moves, self.verdicts, self.edits, self.starts, self.tokens = set(), set(), [], [], Counter()
+        self.moves, self.verdicts, self.queued = set(), set(), set()
+        self.edits, self.starts, self.tokens = [], [], Counter()
         self.rounds, self.first = 0, float("-inf")
 
     def order(self):
@@ -243,6 +256,8 @@ def collect(logs):
             changes[name].moves.add((time, came, to))
         for time, name, blocked in log.verdicts:
             changes[name].verdicts.add((time, blocked))
+        for time, name, joined in log.queued:
+            changes[name].queued.add((time, joined))
     for change in changes.values():
         change.order()
     of = attribution(logs, changes)

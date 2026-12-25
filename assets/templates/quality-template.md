@@ -1,11 +1,27 @@
 # Project quality policy
 
-Create `.mulix/quality.yaml` with the project's real commands before approving
-its first change. This is project-owned configuration: init/update installs
-this reference, never overwrites the policy. Review policy changes like code.
-Every configured suite is mandatory for final `mulix verify`, including suites
-no acceptance criterion names. Declare unit, integration and final-artifact checks
-that the project needs; an undeclared suite cannot be discovered automatically.
+`.mulix/quality.yaml` tells mulix **what the project's tests are and how to run
+them**: which suites there are, the command of each, what it needs, and which may
+run at the same time. mulix knows no test framework. It runs these commands, reads
+the result of every test they print, and lets a change merge and archive only on
+those results: a suite that is missing here is never run and never missed. What
+people and agents should do belongs in the constitution, not here.
+
+Create it with the project's real commands before approving its first change. It is
+project-owned configuration: init/update installs this reference, never overwrites
+the policy. Review policy changes like code. Every configured suite is mandatory
+for final `mulix verify`, including suites no acceptance criterion names. Declare
+the unit, integration and final-artifact checks that the project needs.
+
+Where to look below:
+
+| To | Read |
+| --- | --- |
+| declare the first suites | the next examples and "Formats" |
+| make a slow run shorter | "Suites by what they need", "Suites that run in shards", "Suites that run at the same time" |
+| test before every merge, a batch at a time | "A merge queue" |
+| run the queue on another machine | "Places" |
+| let a machine lack an environment | "Suites whose environment may be missing" |
 
 Suites may also live in `.mulix/quality.d/*.yaml`, each file holding only a
 `suites:` list; they follow those of `quality.yaml` in file-name order, and
@@ -56,8 +72,12 @@ Formats:
   failures must exit nonzero. Send diagnostic prose to stderr. Adapt the real
   framework's result stream, not an unconditional echo or a summary string.
 
-A suite runs whole in `mulix verify` unless it declares `impact`. While building,
-run the project's own test commands; mulix records no result of theirs.
+Either may add how long the test took: `"seconds": 1.5` in a `json` line; `go-json`
+has it already. mulix divides shards by it, and judges nothing by it.
+
+A suite runs whole in `mulix verify` unless it declares `impact` or the project has
+a merge queue. While building, run the project's own test commands; mulix records
+no result of theirs.
 
 ### Suites that fail once
 
@@ -80,6 +100,89 @@ does one that mulix cannot place, so:
 mulix looks at the file of the test alone, not at the helpers or base classes it
 uses. Karate suites do not run again.
 
+### Suites by what they need
+
+Sort the tests by the environment they need before you make anything run at the same
+time. One suite for each layer is a good start:
+
+| Suite | Holds | Typical need |
+| --- | --- | --- |
+| `checks` | lint, types, generated files, contracts | none; a minute at most |
+| `logic` | tests of pure code | none |
+| `database` | tests that read or write a database | a database of their own |
+| `stack` | tests against the whole running system | services, a browser, containers |
+
+- Most tests of most projects need no environment. As long as they share a suite
+  with those that do, they wait for it, and run as slowly.
+- Let the tests' own markers, folders or fixtures decide the layer, not a list that
+  somebody keeps by hand: a test in no layer never runs. Have `checks` fail when a
+  test belongs to none or to two.
+- Give a layer that some machines cannot run its own `preflight`.
+
+### Suites that run in shards
+
+A slow suite can run in parts at the same time. It names what it runs, and how many
+parts it stands:
+
+```yaml
+schema: mulix.quality.v1
+suites:
+  - id: logic
+    command: [python3, scripts/quality.py, logic]
+    list: [python3, scripts/quality.py, list, logic]
+    shards: 4
+    cwd: .
+    format: json
+    timeout_seconds: 1800
+```
+
+- `list` prints one item per line on stdout, each once: a test, a file or a class,
+  as fine as you like. Many small items divide best; files are usually fine enough.
+- `command` runs what the file named by `MULIX_TESTS_FILE` lists, one name per line,
+  and everything when the variable is not set. Be ready for **both kinds of name**:
+  items of the list, and single tests as the suite reports them, when mulix looks
+  for a failure or runs only a change's own tests. Pass on a file or read it in the
+  runner; ten thousand names do not fit on a command line. A command that knows
+  nothing of the variable, such as a plain `go test`, needs a small script around it.
+- Every item needs a result, or the suite does not pass: one whose name is the item,
+  or goes on from it with `::`, `#`, `/` or `.`, as `tests/test_save.py::test_empty`
+  does from `tests/test_save.py`. A result of no item, and one that two shards
+  report, fails the suite too. Report skipped tests as `skip`.
+- mulix divides the items so that the shards take about the same time, by what each
+  took before, and never uses more shards than cores are idle on this machine.
+- `mulix verify`, the full backstop and the merge queue divide the suite alike. A
+  suite with `impact` and a Karate suite have no list.
+
+**Keep the shards apart.** Several parts of one suite, and runs of other changes,
+are at work at the same time. Every run of a suite gets a new `MULIX_RUN_ID`, and
+each of its shards a number, `MULIX_SHARD` (1, 2, …; not set without shards). Name
+by the two whatever only one may use: the database, port, bucket, container, browser
+profile, build and temporary directory. Remove it at the end, and at the start what
+an interrupted run left behind.
+
+```python
+run = os.environ["MULIX_RUN_ID"] + "_" + os.environ.get("MULIX_SHARD", "0")
+database = "test_" + run            # not "test"
+port = 0                            # let the system choose a free one, and read it back
+scratch = tempfile.mkdtemp(prefix="app-" + run + "-")
+```
+
+**Give the tests a throwaway database in memory.** Tests that write to a database
+spend most of their time waiting for the disk. The data is gone after the run
+anyway, so start a database for each run that keeps it in memory and does not wait
+for anything to be saved:
+
+```sh
+docker run -d --rm --name "pg_$MULIX_RUN_ID" -e POSTGRES_PASSWORD=test -P \
+  --tmpfs /var/lib/postgresql/data postgres:17 \
+  -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+```
+
+Apply the migrations once to a template database, then copy it for each shard or
+test class (`CREATE DATABASE x TEMPLATE base`). Use the same server version and
+extensions as in production, not another product that only resembles it. Never use
+these settings where data matters.
+
 ### Suites that run at the same time
 
 Suites run one after another, in the policy's order. Those that don't get in each
@@ -96,6 +199,8 @@ parallel: [[lint, unit]]
 
 - A group starts when the first of its suites is due, and the next suite waits
   for all of them. Each suite belongs to one group at most.
+- The shards of all suites in a group share one limit, the idle cores, so a group
+  of divided suites does not take the machine twice.
 - Group suites only when the machine has the memory for all of them at once,
   next to another project's final run, and when they share no port, database,
   build directory or file. Leave a suite that reads another's output, such as a
@@ -180,6 +285,87 @@ suites:
   preflight: their scenarios belong to the change itself.
 
 Adding or changing a preflight voids the decision to owe that suite.
+
+### A merge queue
+
+With `queue: true` a change proves only itself, and the merge queue proves the
+target branch: it merges the changes that are ready into the newest target branch,
+runs **every test of every suite** on the result once, and pushes exactly what it
+tested. The branch is never untested, and ten changes cost one full run.
+
+```yaml
+schema: mulix.quality.v1
+base: origin/main
+queue: true
+prepare:
+  command: [python3, scripts/quality.py, prepare]
+  timeout_seconds: 1800                # 1..7200, default 1800
+sensitive: ['migrations/**', 'deploy/**', src/contract.py]
+suites:
+  - {id: checks, command: [python3, scripts/quality.py, checks], cwd: ., format: json, timeout_seconds: 600, every_change: true}
+  - {id: logic, command: [python3, scripts/quality.py, logic], list: [python3, scripts/quality.py, list, logic], shards: 4, cwd: ., format: json, timeout_seconds: 1800}
+  - {id: database, command: [python3, scripts/quality.py, database], list: [python3, scripts/quality.py, list, database], shards: 4, cwd: ., format: json, timeout_seconds: 1800}
+parallel: [[logic, database]]
+```
+
+- **`every_change: true`** marks a suite that `mulix verify` runs whole for each
+  change: the quick checks. Of every other suite it runs only the tests that the
+  acceptance mapping names, handed over in `MULIX_TESTS_FILE`, so such a suite has
+  to read that variable, with a list or without. What it leaves out is recorded as
+  left to the merge queue, also when a suite's own preflight fails.
+- **`prepare`** makes the queue's own checkout ready: install dependencies, generate
+  code. mulix creates that checkout, holding nothing but the commit, and runs the
+  command after every move to another one, so make it quick when nothing changed. It
+  must leave tracked files alone and put what it makes into ignored places.
+- **`sensitive`** lists what a human approves one by one, even where the
+  constitution has a standing merge approval: migrations, permissions, money,
+  deployment, public contracts. The patterns are those of `impact.paths`, and the
+  target branch's list counts. The policy, the constitution and every file of the
+  project that a command here names are always sensitive: name the runner script in
+  `command`, so that a change to it is noticed.
+- **Not with a queue:** `impact` and `regression`, since nothing guesses which tests
+  a change affects and the queue's run is the full backstop; Karate suites; a target
+  that is not a branch on GitHub, or one that nobody may push to directly.
+- The queue takes an item that was in the last full run and is not in the list now
+  for a lost test, unless the file it is in changed. Keep the names stable.
+- Changes under way when `queue: true` lands need not start over: they merge the
+  target branch in and go on by the new policy.
+
+`mulix queue add` puts a change in, `mulix queue run` tests and merges, and `mulix
+status` shows who waits. Who approves a merge is in the constitution.
+
+### Places
+
+The queue runs on this machine. When that is too slow or lacks something, name
+where else it may run, and how to get there:
+
+```yaml
+places:
+  server:
+    command: [scripts/on_server.sh]
+    preflight:
+      command: [scripts/on_server.sh, ready]
+    shards: 6
+```
+
+- `mulix queue run --place server` starts every command of the suites, their lists
+  and `prepare` behind that `command`: `scripts/on_server.sh python3
+  scripts/quality.py logic`. Only its first word is looked up from the project's
+  root; the command runs in the suite's `cwd`. The final run of a change always
+  stays on this machine.
+- **The command brings along what is needed**: the code of `MULIX_COMMIT`, the
+  content of the file in `MULIX_TESTS_FILE`, whose path is this machine's, and the
+  `MULIX_*` variables. It passes the output and the exit code back.
+- **Each command proves what it tested**: it prints a line `{"commit":"<sha>"}` with
+  the commit that is really checked out there. Read it from Git there, don't repeat
+  `MULIX_COMMIT`. Without the line, or with another commit, the run counts for
+  nothing.
+- `preflight` runs here and says whether the place can be used. When it fails, no
+  suite runs. mulix never goes to another place by itself.
+- `shards` is how many commands may run there at the same time.
+- When to use a place, how much of it, and what to do when it is not reachable are
+  rules for people and agents: write them in the constitution. Addresses, keys and
+  passwords belong in neither file.
 
 ### Failures the base branch has too
 
