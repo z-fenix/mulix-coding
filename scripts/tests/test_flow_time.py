@@ -184,8 +184,10 @@ class FlowTimeTest(unittest.TestCase):
         s = self.session().ask(0).move(0, "tasks", "build").move(10, "build", "verify").move(20, "verify", "archive")
         s.mulix(20, "queue add", f"Change {NAME} waits in the merge queue of origin/main, position 1: candidate abc, PR #5.")
         s.mulix(25, "queue add", f"Change {NAME} waits in the merge queue of origin/main, position 1: candidate abc, PR #5.")
-        lead = self.session("lead").ask(0)
-        lead.mulix(30, "queue run", "Command running in background with ID: q1. Output is being written to: /logs/q1.output")
+        lead = self.session("lead").ask(30)
+        lead.mulix(30, "state show", f"change:        {NAME}")
+        lead.mulix(30, "queue run", "queue: running unit on abc", end=50)  # its own time is nobody's work
+        lead.mulix(50, "queue run", "Command running in background with ID: q1. Output is being written to: /logs/q1.output")
         s.ask(60).say(70)                                     # with what follows 20 of work while it waits there
         s.move(120, "archive", "build").say(125)
         s.move(130, "build", "verify").move(130, "verify", "archive")

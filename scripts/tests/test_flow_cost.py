@@ -171,10 +171,23 @@ class FlowCostTest(unittest.TestCase):
         for text, pattern in (
                 ('transitioned %q: %s -> %s', flow_cost.MOVED), ('created change %q', flow_cost.CREATED),
                 ('recorded blocked review for %s by %q', flow_cost.REVIEWED),
-                ('recorded content-bound review for %s by %q', flow_cost.REVIEWED), ('change: %s\\n', flow_cost.SHOWN)):
+                ('recorded content-bound review for %s by %q', flow_cost.REVIEWED), ('change: %s\\n', flow_cost.SHOWN),
+                ('Change %s waits in the merge queue of %s, position', flow_cost.QUEUED),
+                ('Change %s left the merge queue: %s', flow_cost.UNQUEUED),
+                ('Change %s is archived%s.', flow_cost.ARCHIVED)):
             self.assertIn(text, printed)
-            shown = text.replace("%q", '"topic"').replace("%s", "topic").replace("\\n", "\n")
+            shown = text.replace("archived%s", "archived").replace("%q", '"topic"').replace("%s", "topic").replace("\\n", "\n")
             self.assertRegex(shown, pattern)
+
+    def test_only_the_queue_is_read_in_the_background(self):
+        """Without a merge queue the figures are those of every version before."""
+        s = self.session().move("2026-12-21-a", "tasks", "build").say(10)
+        s.mulix(1, "verify", "Command running in background with ID: v1. Output is being written to: /logs/v1.output")
+        s.move("2026-12-21-b", "tasks", "build").say(20)
+        s.say(1, "Read", 'transitioned "2026-12-21-a": verify -> build', file_path="/logs/v1.output").say(300)
+        changes = self.changes()
+        self.assertEqual(changes["2026-12-21-a"].tokens["implementation"], 10)
+        self.assertEqual(changes["2026-12-21-b"].tokens["implementation"], 321)
 
     def test_forked_session_counts_once(self):
         s = self.session().move("2026-12-21-topic", "tasks", "build").say(10)

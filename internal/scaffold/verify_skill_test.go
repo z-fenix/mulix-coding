@@ -124,7 +124,7 @@ func TestOwedSuitesNeedAHumanAndArePaidBeforeArchive(t *testing.T) {
 	}
 
 	const archive = "skills/mulix-archive/SKILL.md"
-	requireSkillText(t, archive, texts[archive], "each `Not run before the merge` and `Unstable` line of `integration prepare`, as printed", "references/owed.md#pay-it-after-the-merge", "there is no forced archive")
+	requireSkillText(t, archive, texts[archive], "every line that `integration prepare` prints for whoever merges, `Not run before the merge` and `Unstable` among them", "references/owed.md#pay-it-after-the-merge", "there is no forced archive")
 }
 
 // Only a spec gap, a standards breach with an effect, or an unresolved

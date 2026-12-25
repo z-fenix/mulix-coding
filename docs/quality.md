@@ -96,6 +96,14 @@ the same primitive. This is cooperative framework process ownership, not a
 sandbox for code deliberately escaping it. Windows/macOS behavior still needs
 the corresponding native hosted runs.
 
+## Run the merge queue smoke
+
+`bash scripts/smoke-queue.sh` gives the example project a merge queue and a remote on
+this machine, merges two changes in one batch, and has a third one leave the queue
+because it breaks a test of another change. mulix, Git and the tests are real; a small
+stand-in for `gh` answers for GitHub. It needs Python 3 and a POSIX system, and is not
+part of the native qualification: run it before a release.
+
 ## Run the real Karate smoke
 
 The native matrix exercises the adapter using a portable process fixture.

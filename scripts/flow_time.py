@@ -31,7 +31,6 @@ RUN, WORK, REVIEW, QUEUE, WAITING = KINDS
 
 VERIFY = re.compile(r"\bmulix\s+verify\b")
 # The queue's run belongs to every change that waits in it.
-QUEUE_RUN = re.compile(r"\bmulix\s+queue\s+run\b")
 ENDED = re.compile(r"<task-id>([^<]+)</task-id>")
 # Tools that only wait: for the human, or for what runs in the background.
 WAITS = ("AskUserQuestion", "Monitor", "ScheduleWakeup", "TaskOutput")
@@ -58,7 +57,7 @@ def kind_of(name, given):
     command = str(given.get("command") or "")
     if VERIFY.search(command):
         return RUN
-    if name in WAITS or SLEEPS.search(command) or QUEUE_RUN.search(command):
+    if name in WAITS or SLEEPS.search(command) or flow_cost.QUEUE_RUN.search(command):
         return None
     if name in flow_cost.AGENTS and flow_cost.reviews(str(given.get("description") or ""), str(given.get("prompt") or "")):
         return REVIEW

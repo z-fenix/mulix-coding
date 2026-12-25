@@ -33,6 +33,7 @@ AT = r"(?: \((20\d\d-\d\d-\d\dT[\d:]+Z)\))"
 QUEUED = re.compile(rf"\bChange ({ID}) waits in the merge queue of ")
 UNQUEUED = re.compile(rf"\bChange ({ID}) left the merge queue: .*?{AT}?$", re.M)
 ARCHIVED = re.compile(rf"\bChange ({ID}) is archived{AT}?\.")
+QUEUE_RUN = re.compile(r"\bmulix\s+queue\s+run\b")
 LAUNCHED = re.compile(r"(?:running in background with |moved to the background \()ID: ([\w-]+)")
 DATED = re.compile(r"\b20\d\d-\d\d-\d\d-[a-z0-9][a-z0-9-]*")
 
@@ -114,7 +115,7 @@ def read(path):
     path = Path(path)
     agent = "subagents" in path.parts
     log = Log(path.parts[path.parts.index("subagents") - 1] if agent else path.stem, agent)
-    description, first, mulix, running = "", None, set(), set()
+    description, first, mulix, queue, running = "", None, set(), set(), set()
     if agent:
         try:
             description = str(json.loads(path.with_suffix(".meta.json").read_text("utf-8")).get("description") or "")
@@ -137,8 +138,10 @@ def read(path):
                         continue
                     name, given = block.get("name"), block["input"]
                     command = str(given.get("command") or "")
-                    if COMMAND.search(command) or running and any(task in str(v) for v in given.values() for task in running):
-                        mulix.add(block.get("id"))  # it runs mulix, or reads what a mulix in the background printed
+                    if COMMAND.search(command):
+                        mulix.add(block.get("id"))
+                    if QUEUE_RUN.search(command) or running and any(task in str(v) for v in given.values() for task in running):
+                        queue.add(block.get("id"))  # it runs the merge queue, or reads what one in the background printed
                     if is_flow(name, given):
                         entry.flow = True
                     elif name in EDITS and not SCRATCH.search(str(given.get("file_path") or "")) or COMMIT.search(command):
@@ -150,12 +153,16 @@ def read(path):
             elif record.get("type") == "user":
                 for block in blocks:
                     # Only what mulix itself printed: other output may quote it.
-                    if block.get("type") == "tool_result" and block.get("tool_use_id") in mulix:
-                        out = texts(block.get("content"))
+                    if block.get("type") != "tool_result":
+                        continue
+                    out = texts(block.get("content")) if block.get("tool_use_id") in mulix | queue else ""
+                    if block.get("tool_use_id") in queue:
                         running.update(LAUNCHED.findall(out))
+                    if out:
                         log.queued += [(time, m[1], True) for m in QUEUED.finditer(out)]
                         log.queued += [(seconds(m[2]) if m[2] else time, m[1], False) for m in UNQUEUED.finditer(out)]
                         log.moves += [(seconds(m[2]) if m[2] else time, m[1], "archive", "archive") for m in ARCHIVED.finditer(out)]
+                    if block.get("tool_use_id") in mulix:
                         log.moves += [(time, *m.groups()) for m in MOVED.finditer(out)]
                         log.verdicts += [(time, m[2], m[1] == "blocked") for m in REVIEWED.finditer(out)]
                         log.changes += [(time, m[1]) for p in (CREATED, SHOWN, MOVED) for m in p.finditer(out)]

@@ -1,6 +1,7 @@
 package cliutil
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,8 +20,9 @@ func TestUnstableSuiteReachesWhoeverMerges(t *testing.T) {
 	m.f, commit = reviewedForgeChange(t, policy, m.checkout)
 	root := m.f.root
 	record := filepath.Join(root, ".mulix", "install-state.json")
-	earlier := strings.Replace(trackerRead(t, record), `"cli_contract": 13`, `"cli_contract": 12`, 1)
-	if scaffold.CLIContract != 13 || !strings.Contains(earlier, `"cli_contract": 12`) {
+	now, before := fmt.Sprintf(`"cli_contract": %d`, scaffold.CLIContract), fmt.Sprintf(`"cli_contract": %d`, scaffold.CLIContract-1)
+	earlier := strings.Replace(trackerRead(t, record), now, before, 1)
+	if !strings.Contains(earlier, before) {
 		t.Fatalf("contract %d, install state:\n%s", scaffold.CLIContract, earlier)
 	}
 	qualityCLIFile(t, root, ".mulix/install-state.json", earlier)

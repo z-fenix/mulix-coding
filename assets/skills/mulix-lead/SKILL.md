@@ -37,8 +37,8 @@ Go through these whenever something finished, and at the start.
    Without a queue the human merges each PR, as `mulix-archive` says.
 5. **Run the queue** in the background with `mulix queue run`, one run at a time:
    it takes along what joins meanwhile, tests each batch once, merges it and
-   archives its changes; then `mulix cleanup --change ID` for each, from the main
-   checkout. It runs on this machine unless the constitution says
+   archives its changes. When it ends, read its output, then `mulix cleanup
+   --change ID` for each, from the main checkout. It runs on this machine unless the constitution says
    when to use another place: then `--place NAME`. If that place is not ready, do
    what the constitution says for that case, or else ask.
 6. **Send back what left.** Pass the reason and the output that `mulix status`

@@ -9,9 +9,10 @@ people and agents should do belongs in the constitution, not here.
 
 Create it with the project's real commands before approving its first change. It is
 project-owned configuration: init/update installs this reference, never overwrites
-the policy. Review policy changes like code. Every configured suite is mandatory
-for final `mulix verify`, including suites no acceptance criterion names. Declare
-the unit, integration and final-artifact checks that the project needs.
+the policy. Review policy changes like code. Every configured suite is mandatory:
+the final `mulix verify` runs each, also one that no acceptance criterion names, or
+the merge queue does where the project has one. Declare the unit, integration and
+final-artifact checks that the project needs.
 
 Where to look below:
 
@@ -81,9 +82,9 @@ no result of theirs.
 
 ### Suites that fail once
 
-A suite that fails runs once more, whole, before the next suite starts. When
-every test that failed passes then, the suite passes and is reported as
-unstable. The failure stands at once when a failing test may be the change's
+A suite that fails runs once more before the next suite starts, whole, or the shards
+that failed when it runs in shards. When every test that failed passes then, the
+suite passes and is reported as unstable. The failure stands at once when a failing test may be the change's
 own: it proves an acceptance criterion, or is in a file the change touched. So
 does one that mulix cannot place, so:
 
@@ -138,6 +139,8 @@ suites:
 
 - `list` prints one item per line on stdout, each once: a test, a file or a class,
   as fine as you like. Many small items divide best; files are usually fine enough.
+  Leave out what holds no test, such as a Go package without test files: an item
+  without a result fails the suite.
 - `command` runs what the file named by `MULIX_TESTS_FILE` lists, one name per line,
   and everything when the variable is not set. Be ready for **both kinds of name**:
   items of the list, and single tests as the suite reports them, when mulix looks
@@ -157,11 +160,12 @@ suites:
 are at work at the same time. Every run of a suite gets a new `MULIX_RUN_ID`, and
 each of its shards a number, `MULIX_SHARD` (1, 2, …; not set without shards). Name
 by the two whatever only one may use: the database, port, bucket, container, browser
-profile, build and temporary directory. Remove it at the end, and at the start what
-an interrupted run left behind.
+profile, build and temporary directory. Remove your own at the end. An interrupted
+run leaves its own behind: remove at the start only what is older than the suite's
+timeout, since anything younger may belong to a run that is at work.
 
 ```python
-run = os.environ["MULIX_RUN_ID"] + "_" + os.environ.get("MULIX_SHARD", "0")
+run = os.environ.get("MULIX_RUN_ID", uuid.uuid4().hex) + "_" + os.environ.get("MULIX_SHARD", "0")
 database = "test_" + run            # not "test"
 port = 0                            # let the system choose a free one, and read it back
 scratch = tempfile.mkdtemp(prefix="app-" + run + "-")
@@ -169,17 +173,20 @@ scratch = tempfile.mkdtemp(prefix="app-" + run + "-")
 
 **Give the tests a throwaway database in memory.** Tests that write to a database
 spend most of their time waiting for the disk. The data is gone after the run
-anyway, so start a database for each run that keeps it in memory and does not wait
-for anything to be saved:
+anyway, so start a database server for each shard that keeps it in memory and does
+not wait for anything to be saved:
 
 ```sh
-docker run -d --rm --name "pg_$MULIX_RUN_ID" -e POSTGRES_PASSWORD=test -P \
+docker run -d --rm --name "pg_${MULIX_RUN_ID}_${MULIX_SHARD:-0}" \
+  -e POSTGRES_PASSWORD=test -p 127.0.0.1::5432 \
   --tmpfs /var/lib/postgresql/data postgres:17 \
   -c fsync=off -c synchronous_commit=off -c full_page_writes=off
 ```
 
-Apply the migrations once to a template database, then copy it for each shard or
-test class (`CREATE DATABASE x TEMPLATE base`). Use the same server version and
+From PostgreSQL 18 on, mount `/var/lib/postgresql` instead. Ask Docker for the port it
+chose (`docker port`), wait until the server answers there (`pg_isready`), and stop the
+container at the end, also when a test fails. Apply the migrations once to a template
+database, then copy it for each test class (`CREATE DATABASE x TEMPLATE base`). Use the same server version and
 extensions as in production, not another product that only resembles it. Never use
 these settings where data matters.
 
@@ -207,7 +214,8 @@ parallel: [[lint, unit]]
   coverage gate, out of its group and after it.
 - Compare the run's total time before and after: suites that compete are slower
   together, and time out. Those that fail run again one by one after the group.
-- Only `mulix verify` runs suites together; the full backstop does not.
+- `mulix verify` and the merge queue run suites together; `mulix regression run` and
+  `mulix baseline run` do not.
 
 ### Suites that select tests by impact
 
@@ -273,6 +281,8 @@ suites:
 - `mulix verify` tries every suite's preflight before it runs any suite. Exit 0
   only when the suite's tests can run: a check that passes too easily turns a
   missing environment into test failures, and those cannot be owed.
+- With a merge queue, nobody owes a suite: one whose preflight fails is left to the
+  queue. The rest of this list is for a project without one.
 - When one fails, nothing runs and nothing is recorded. A human may then let the
   change owe the suite: `mulix owed accept --suite stack --reason "..."`. The
   final run passes without it and reports it as not run.
@@ -321,8 +331,9 @@ parallel: [[logic, database]]
   constitution has a standing merge approval: migrations, permissions, money,
   deployment, public contracts. The patterns are those of `impact.paths`, and the
   target branch's list counts. The policy, the constitution and every file of the
-  project that a command here names are always sensitive: name the runner script in
-  `command`, so that a change to it is noticed.
+  project that a command here names are always sensitive. mulix sees only what the
+  command itself names: for `[make, test]` or `[npm, test]`, list `Makefile` or
+  `package.json` here, and the scripts that these call.
 - **Not with a queue:** `impact` and `regression`, since nothing guesses which tests
   a change affects and the queue's run is the full backstop; Karate suites; a target
   that is not a branch on GitHub, or one that nobody may push to directly.
@@ -355,13 +366,16 @@ places:
   stays on this machine.
 - **The command brings along what is needed**: the code of `MULIX_COMMIT`, the
   content of the file in `MULIX_TESTS_FILE`, whose path is this machine's, and the
-  `MULIX_*` variables. It passes the output and the exit code back.
+  `MULIX_*` variables. It passes the output and the exit code back. The commit is new
+  and on no remote yet, so the place cannot fetch it from GitHub: send it from here,
+  for example with `git push` to a repository on the server.
 - **Each command proves what it tested**: it prints a line `{"commit":"<sha>"}` with
   the commit that is really checked out there. Read it from Git there, don't repeat
   `MULIX_COMMIT`. Without the line, or with another commit, the run counts for
   nothing.
-- `preflight` runs here and says whether the place can be used. When it fails, no
-  suite runs. mulix never goes to another place by itself.
+- The place's `preflight` runs here and says whether the place can be used; those of
+  the project and of the suites run there, behind the command, like the suites. When
+  one fails, no suite runs. mulix never goes to another place by itself.
 - `shards` is how many commands may run there at the same time.
 - When to use a place, how much of it, and what to do when it is not reachable are
   rules for people and agents: write them in the constitution. Addresses, keys and
@@ -393,6 +407,7 @@ out. Suites keep running and reporting a waived test; don't skip it.
 
 ### Full backstop
 
+This part is for a project without a merge queue, whose run is the full backstop.
 Once a change merged, every test must pass on the target branch before archive,
 unless the final run ran every suite whole on exactly what merged. By default
 `mulix regression run --checkout DIR` runs every suite above there, as the target

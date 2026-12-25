@@ -594,7 +594,8 @@ Before the change enters build, configure project-owned `.mulix/quality.yaml` us
 installed `quality-template.md` ([source reference](assets/templates/quality-template.md)).
 Each suite declares an argv command, project-relative cwd, timeout and `go-json`
 or generic JSON-lines adapter. Every configured suite is mandatory at final
-verification; declare nested modules and integration suites explicitly.
+verification, or in the merge queue's run where the project has one; declare nested
+modules and integration suites explicitly.
 
 Suites may also live in `.mulix/quality.d/*.yaml`: each file holds only a
 `suites:` list, read after those of `quality.yaml` in file-name order, and
@@ -739,8 +740,9 @@ failure, or that holds a provisional ruling: `mulix integration prepare` lists t
 reasons, and your approval is good for that commit and those reasons only.
 
 A human waives only what the queue has seen: a test that failed on the target branch
-itself, with an open Issue, for every batch until one passes it; or an item that a
-list lost, for the change with which it went.
+itself, with an open Issue, for every batch until one passes it, the suite is defined
+anew or the Issue is closed; or an item that a list lost, for the change with which it
+went.
 
 So far the queue works for GitHub, for a branch that may be pushed to directly, and
 without Karate suites. It checks that `base` is a branch of the project the PRs are
@@ -1031,6 +1033,7 @@ go -C examples/todo-cli test -count=1 ./...
 bash scripts/smoke-e2e.sh       # a change with several tasks and a single-task one, in throwaway Git repositories
 bash scripts/smoke-sessions.sh  # multi-process sessions and stale-state gates
 bash scripts/smoke-update.sh    # resource update/conflict/accept; needs Python 3
+bash scripts/smoke-queue.sh     # two changes merged in one batch of the example project; needs Python 3
 bash scripts/sync-mattpocock.sh <mattpocock-skills-dir>   # regenerate the skills taken from Matt Pocock
 ```
 
