@@ -139,6 +139,7 @@ func ValidateVerification(p Project, c Contract, final *RunRecord) error {
 	if !r.Success || r.Error != "" {
 		return fmt.Errorf("run %s is not successful: %s", r.ID, r.Error)
 	}
+	live := c.Policy()
 	current, staleErr := ExecutionFingerprint(p, c)
 	if staleErr == nil && !currentSnapshot(p, r.Snapshot, current) {
 		then, err := runCarried(p, c, r)
@@ -154,6 +155,14 @@ func ValidateVerification(p Project, c Contract, final *RunRecord) error {
 		return staleErr
 	}
 	policy := c.Policy()
+	if !live.Queue {
+		// It counted on the queue, which the project had then.
+		for _, s := range r.Suites {
+			if s.Scope == ScopeQueued || s.Scope == ScopeNamed {
+				return fmt.Errorf("the final run left suite %s to the merge queue, and the project has none any more; run mulix verify again", s.ID)
+			}
+		}
+	}
 	if len(r.Suites) != len(policy.Suites) {
 		return fmt.Errorf("verification did not execute every mandatory suite")
 	}

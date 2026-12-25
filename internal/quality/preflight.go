@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -36,7 +37,7 @@ func (p Policy) preflightAt(ctx context.Context, root string, at *elsewhere, out
 	if p.Preflight == nil {
 		return nil
 	}
-	err := p.Preflight.runAt(ctx, root, at, out)
+	err := p.Preflight.runAt(ctx, root, at, out, out)
 	if err != nil && ctx.Err() == nil {
 		return &PreflightError{Err: err}
 	}
@@ -79,11 +80,11 @@ func preflightDigest(pf *Preflight) string {
 
 // run executes the command in root with its output streamed to out.
 func (pf Preflight) run(ctx context.Context, root string, out io.Writer) error {
-	return pf.runAt(ctx, root, nil, out)
+	return pf.runAt(ctx, root, nil, out, out)
 }
 
 // runAt is run behind the command that enters a place.
-func (pf Preflight) runAt(ctx context.Context, root string, at *elsewhere, out io.Writer) error {
+func (pf Preflight) runAt(ctx context.Context, root string, at *elsewhere, stdout, stderr io.Writer) error {
 	cwd, err := SafeDir(root, pf.CWD)
 	if err != nil {
 		return err
@@ -104,7 +105,7 @@ func (pf Preflight) runAt(ctx context.Context, root string, at *elsewhere, out i
 		return err
 	}
 	cmd.Env = at.env(numbered(cmd.Environ(), run))
-	cmd.Stdout, cmd.Stderr = out, out
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = 2 * time.Second
 	err = cmd.Run()
 	if runCtx.Err() != nil && ctx.Err() == nil {
@@ -126,22 +127,36 @@ func (p Policy) prepare(ctx context.Context, root string, at *elsewhere, log io.
 	if p.Prepare == nil {
 		return nil
 	}
+	// The proof is read from stdout alone, and both streams go to the log.
 	var said firstBytes
-	err := p.Prepare.runAt(ctx, root, at, io.MultiWriter(log, &said))
+	both := &oneAtATime{to: log}
+	err := p.Prepare.runAt(ctx, root, at, io.MultiWriter(both, &said), both)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	how := "exited 0"
 	if err != nil {
-		how = "failed: " + err.Error()
+		how = err.Error()
 	}
-	if lost := at.prove("the prepare command", said.data, how); lost != nil {
+	if lost := at.prove(ctx, "the prepare command", said.data, how); lost != nil {
 		return lost
 	}
 	if err != nil {
 		return fmt.Errorf("the prepare command failed: %w", err)
 	}
 	return nil
+}
+
+// oneAtATime lets two streams share a writer.
+type oneAtATime struct {
+	mu sync.Mutex
+	to io.Writer
+}
+
+func (w *oneAtATime) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.to.Write(p)
 }
 
 // firstBytes keeps the start of a stream and lets the rest go by.

@@ -106,10 +106,7 @@ func newOwedSuite(root string, s flow.State, suite, reason string) (quality.Owed
 	if err != nil {
 		return quality.OwedSuite{}, nil, err
 	}
-	failures := s.SuiteFailures
-	if s.FinalRun != nil {
-		failures = quality.AddSuiteFailures(failures, *s.FinalRun)
-	}
+	failures := suiteFailures(s)
 	owed, err := quality.NewOwedSuite(c, policy, mapping, s.OwedSuites, failures, now.Source, suite, reason)
 	return owed, failures, err
 }
@@ -432,4 +429,12 @@ func unrunBeforeMerge(s flow.State) []string {
 		lines = append(lines, fmt.Sprintf("- Not run before the merge: suite `%s`: %s", o.Suite, o.Reason))
 	}
 	return lines
+}
+
+// suiteFailures are the suites that failed in the change's final runs so far.
+func suiteFailures(s flow.State) []quality.SuiteFailure {
+	if s.FinalRun == nil {
+		return s.SuiteFailures
+	}
+	return quality.AddSuiteFailures(s.SuiteFailures, *s.FinalRun)
 }

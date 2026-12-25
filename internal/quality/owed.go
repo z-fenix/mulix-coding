@@ -94,7 +94,7 @@ func (p Policy) suitePreflightsAt(ctx context.Context, root string, only []strin
 		key := preflightDigest(s.Preflight)
 		err, known := seen[key]
 		if !known {
-			err = s.Preflight.runAt(ctx, root, at, out)
+			err = s.Preflight.runAt(ctx, root, at, out, out)
 			seen[key] = err
 		}
 		if ctx.Err() != nil {
@@ -268,8 +268,12 @@ func AddOwed(owed []OwedSuite, o OwedSuite) []OwedSuite {
 }
 
 // RemainingOwed drops the decisions final ended: those whose suite ran in it,
-// whatever came out, and those whose suite is defined anew.
+// whatever came out, and those whose suite is defined anew. Under a merge queue
+// that run owes nothing.
 func RemainingOwed(policy Policy, owed []OwedSuite, final RunRecord) []OwedSuite {
+	if policy.Queue && len(final.OwedSuites()) == 0 {
+		return nil
+	}
 	return slices.DeleteFunc(OwedInForce(policy, owed), func(o OwedSuite) bool {
 		return slices.ContainsFunc(final.Suites, func(s SuiteResult) bool { return s.ID == o.Suite && !s.unrun() })
 	})

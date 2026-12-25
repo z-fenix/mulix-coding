@@ -381,6 +381,10 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 	if strings.HasPrefix(p.Base, "-") || strings.ContainsAny(p.Base, " \t\r\n") {
 		return p, fmt.Errorf("quality policy base %q must name the target branch, e.g. origin/main", p.Base)
 	}
+	// Before what asks for the settings a queue takes the place of.
+	if err := p.validateQueue(); err != nil {
+		return p, err
+	}
 	if p.Regression != nil {
 		if err := p.Regression.validate(root, p.Base); err != nil {
 			return p, err
@@ -438,9 +442,6 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 		if s.TimeoutSeconds == 0 {
 			s.TimeoutSeconds = 300
 		}
-	}
-	if err := p.validateQueue(); err != nil {
-		return p, err
 	}
 	return p, p.validateParallel()
 }

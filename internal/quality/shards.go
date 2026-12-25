@@ -116,8 +116,9 @@ type slots struct {
 
 func newSlots(limit int) *slots { return &slots{limit: limit, freed: make(chan struct{})} }
 
-// take counts a command that need not wait: every suite of a group runs, in
-// one shard at least, and holds its place before the first one starts.
+// take counts a command that need not wait: on this machine every suite of a
+// group runs, in one shard at least, and holds its place before the first one
+// starts.
 func (s *slots) take() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -345,6 +346,7 @@ func (w *wholeRun) merge(s Suite) {
 			r.Error = noTestsError(s.ID)
 		}
 	}
+	r.items = w.items
 	w.SuiteResult = r
 }
 
@@ -396,12 +398,18 @@ func itemsOf(items []string) func(test string) string {
 			return test
 		}
 		for i := len(test) - 1; i > 0; i-- {
-			if (strings.ContainsRune("#/.", rune(test[i])) || strings.HasPrefix(test[i:], "::")) && known[test[:i]] {
+			if goesOn(test, i) && known[test[:i]] {
 				return test[:i]
 			}
 		}
 		return ""
 	}
+}
+
+// goesOn reports whether name, from i on, names something within what it names
+// up to there.
+func goesOn(name string, i int) bool {
+	return strings.ContainsRune("#/.", rune(name[i])) || strings.HasPrefix(name[i:], "::")
 }
 
 // splitItems divides the items into at most n parts that take about the same
@@ -464,7 +472,7 @@ func (x execution) list(ctx context.Context, s Suite, id, run string) (items []s
 	}
 	env := x.at.env(numbered((&exec.Cmd{Dir: cwd}).Environ(), run))
 	got, err := runCaptured(ctx, x.at.argv(s.List), cwd, env, filepath.Join(x.scratch, id+"-"+s.ID+".list"), s.timeout())
-	if lost := x.at.prove("the list command of suite "+s.ID, got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
+	if lost := x.at.prove(ctx, "the list command of suite "+s.ID, got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
 		return nil, "", lost
 	}
 	if err != nil {
@@ -472,6 +480,9 @@ func (x execution) list(ctx context.Context, s Suite, id, run string) (items []s
 	}
 	if got.incomplete != "" {
 		return nil, got.incomplete, fmt.Errorf("its list command: %s", got.why)
+	}
+	if lost := x.at.lost(got.exit); lost != "" {
+		return nil, IncompleteKilled, fmt.Errorf("its list command: %s", lost)
 	}
 	if got.exit != 0 {
 		return nil, "", fmt.Errorf("its list command exited %d: %s", got.exit, oneLine(excerpt(got.stderr)))

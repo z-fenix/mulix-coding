@@ -174,6 +174,15 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 	if contract, err = contract.WithOwed(policy, missing, p.Owed); err != nil {
 		return missingSuitesAdvice(err, initial)
 	}
+	if policy.Queue && len(missing) > 0 {
+		now, err := quality.ExecutionFingerprint(p, contract)
+		if err != nil {
+			return err
+		}
+		if err := contract.CheckLeftToQueue(suiteFailures(initial), now.Source); err != nil {
+			return err
+		}
+	}
 	inputsMatch := func(s *flow.State) bool {
 		return s.Phase == initial.Phase && !s.Archived && len(s.Amendments) == len(initial.Amendments)
 	}

@@ -79,6 +79,8 @@ type SuiteResult struct {
 	Owed *OwedSuite `yaml:"owed,omitempty" json:"owed,omitempty"`
 	// Shards are the parts the suite ran in when it has a list (ADR 0020).
 	Shards []ShardResult `yaml:"shards,omitempty" json:"shards,omitempty"`
+	// items is what its list named.
+	items []string
 	// Seconds is how long the suite took, to a tenth and at least that (ADR
 	// 0017); a reused result keeps the time of the run it came from. Zero
 	// when it is not known: an owed suite, or a run from before.
@@ -423,13 +425,16 @@ func (x execution) part(ctx context.Context, s Suite, id string, part suitePart)
 	}
 	got, err := runCaptured(ctx, x.at.argv(argv), cwd, x.at.env(env), output, s.timeout())
 	r.ExitCode, r.StderrDropped = got.exit, got.stderrDropped
-	if lost := x.at.prove(part.of(s), got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
+	if lost := x.at.prove(ctx, part.of(s), got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
 		return fail(lost)
 	}
 	if err != nil {
 		return fail(err)
 	}
 	out, incomplete, why := got.stdout, got.incomplete, got.why
+	if lost := x.at.lost(got.exit); incomplete == "" && lost != "" {
+		incomplete, why = IncompleteKilled, lost
+	}
 	r.StdoutDigest = Digest(out)
 	r.StderrDigest = Digest(got.stderr)
 	if s.Format == KarateFormat {
@@ -610,15 +615,15 @@ func testsVariable(variable string, tests []string) (string, error) {
 func suiteEnv(environ []string, c Contract, s Suite, stage string) ([]string, error) {
 	env := withoutVariables(environ)
 	variable, tests := TestsEnv, c.named
+	if (stage == finalStage || stage == batchStage) && len(c.waivers) > 0 {
+		waived, err := testsVariable(WaivedTestsEnv, waivedTests(c.waivers))
+		if err != nil {
+			return nil, err
+		}
+		env = append(env, waived)
+	}
 	switch stage {
 	case finalStage:
-		if len(c.waivers) > 0 {
-			waived, err := testsVariable(WaivedTestsEnv, waivedTests(c.waivers))
-			if err != nil {
-				return nil, err
-			}
-			env = append(env, waived)
-		}
 		if s.Impact == nil {
 			return env, nil
 		}
@@ -801,6 +806,14 @@ type suiteRuns struct {
 	failures []SuiteFailure
 	files    changeFiles
 	idle     int
+	// stage is what the suites run for, and at where.
+	stage string
+	at    *elsewhere
+}
+
+// on is what the suites of the run share.
+func (r suiteRuns) on() execution {
+	return execution{p: r.p, c: r.c, stage: r.stage, scratch: r.scratch, snapshot: r.record.Snapshot, idle: r.idle, at: r.at}
 }
 
 // before is the suite's result in the previous run, when it is one of the same
@@ -828,7 +841,11 @@ func (r suiteRuns) touched(s Suite) []string {
 // that the change owes; any other suite has to run.
 func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
 	scope, _, why := r.c.ownScope(s)
-	if scope == ScopeQueued {
+	absent := r.c.absent(s.ID) != ""
+	if absent {
+		// A pass on this content counts, wherever the environment went since.
+		scope, _, _ = r.c.wantedScope(s)
+	} else if scope == ScopeQueued {
 		return leftToQueue(s, why), true
 	}
 	before, known := r.before(s)
@@ -846,6 +863,9 @@ func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
 		}
 		return before, true
 	}
+	if absent {
+		return leftToQueue(s, why), true
+	}
 	if owed := r.c.owes(s.ID); owed != nil {
 		return owedResult(s, *owed), true
 	}
@@ -858,11 +878,12 @@ func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
 func (r suiteRuns) runGroup(ctx context.Context, group []Suite) []SuiteResult {
 	results := make([]SuiteResult, len(group))
 	runs := make([]*wholeRun, len(group))
-	x := execution{p: r.p, c: r.c, stage: finalStage, scratch: r.scratch, snapshot: r.record.Snapshot, idle: r.idle}
+	x := r.on()
 	x.slots = newSlots(x.limit())
 	ready := make([]bool, len(group))
 	for i, s := range group {
-		if results[i], ready[i] = r.withoutRunning(s); !ready[i] {
+		// At a place the number of commands is a promise: there suites wait too.
+		if results[i], ready[i] = r.withoutRunning(s); !ready[i] && x.at == nil {
 			x.slots.take()
 		}
 	}
@@ -870,6 +891,10 @@ func (r suiteRuns) runGroup(ctx context.Context, group []Suite) []SuiteResult {
 	for i, s := range group {
 		if !ready[i] {
 			running.Go(func() {
+				if x.at != nil {
+					// When stopped, the suite says so itself.
+					_ = x.slots.wait(ctx)
+				}
 				run := r.judged(s, x.own(ctx, s, r.record.ID))
 				runs[i] = &run
 			})
@@ -921,8 +946,8 @@ func (r suiteRuns) settle(ctx context.Context, x execution, s Suite, first whole
 	// been on other content.
 	if s.Format != KarateFormat && result.passedWith(waivers) {
 		if i := slices.IndexFunc(r.failures, func(f SuiteFailure) bool {
-			if result.Scope == ScopeNamed && !result.ran(f.Failed) {
-				return false // other tests were named then
+			if result.Scope == ScopeNamed && !result.ranAny(f.Failed) {
+				return false // other tests were named then, or none that exist
 			}
 			return f.Suite == s.ID && f.Source == r.record.Snapshot.Source && (f.Definition == result.Definition || f.Definition == "") && !f.waived(waivers)
 		}); i >= 0 {
@@ -964,7 +989,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	// any suite runs; the snapshot comparison below covers the rest of the run.
 	// Without it no failed suite gets a second attempt; only a suite that
 	// selects by impact cannot run.
-	run := suiteRuns{p: p, c: c, scratch: scratch, record: &record, failures: opts.Failures, files: readChangeFiles(ctx, p, policy), idle: idleCores()}
+	run := suiteRuns{p: p, c: c, scratch: scratch, record: &record, failures: opts.Failures, files: readChangeFiles(ctx, p, policy), idle: idleCores(), stage: finalStage}
 	if policy.selects() {
 		if err = run.files.err; err != nil {
 			return record, err

@@ -45,31 +45,58 @@ func checkQueueTarget(ctx context.Context, root string, policy quality.Policy, t
 	case t.BaseRef != "refs/heads/"+base.branch:
 		return fmt.Errorf("the project has a merge queue, which pushes to %s only, but this change targets %s; %s, or change base in %s", policy.Base, strings.TrimPrefix(t.BaseRef, "refs/heads/"), record, quality.PolicyPath)
 	}
-	url, err := gitread.Output(ctx, root, "remote", "get-url", "--push", base.remote)
+	urls, err := pushURLs(ctx, root, base.remote)
 	if err != nil {
 		return err
 	}
-	if project := remoteProject(string(url)); project != "" && !strings.EqualFold(project, t.Forge.Project) {
-		return fmt.Errorf("remote %s, which the merge queue pushes to, is %s, but the change's PR is in %s; name the remote of that project in base of %s", base.remote, project, t.Forge.Project, quality.PolicyPath)
+	for _, url := range urls {
+		host, project := remoteProject(url)
+		is := strings.TrimPrefix(host+"/"+project, "/")
+		switch {
+		case project == "":
+			is = "a path on this machine"
+		case !strings.EqualFold(project, t.Forge.Project):
+		// ssh.github.com is github.com on another port, and a host without a
+		// name of its own is an alias of the user's SSH configuration.
+		case host == "" || strings.EqualFold(host, t.Forge.Host) || strings.EqualFold(host, "ssh."+t.Forge.Host):
+			continue
+		}
+		return fmt.Errorf("remote %s, which the merge queue pushes to, is %s, but the change's PR is in %s/%s; name the remote of that project in base of %s", base.remote, is, t.Forge.Host, t.Forge.Project, quality.PolicyPath)
 	}
 	return nil
 }
 
-// remoteProject is the project a remote's URL names on its host, "" for a path
-// on this machine.
-func remoteProject(url string) string {
-	url = strings.TrimSpace(url)
-	_, rest, ok := strings.Cut(url, "://")
-	if ok {
-		if strings.HasPrefix(url, "file:") {
-			return ""
+// pushURLs are all the URLs a push to the remote goes to, as the repository
+// names them: before Git rewrites them for the way there.
+func pushURLs(ctx context.Context, root, remote string) ([]string, error) {
+	for _, key := range []string{"pushurl", "url"} {
+		out, err := gitread.Output(ctx, root, "config", "--get-all", "remote."+remote+"."+key)
+		if urls := strings.TrimSpace(string(out)); err == nil && urls != "" {
+			return strings.Split(urls, "\n"), nil
 		}
-		_, rest, ok = strings.Cut(rest, "/")
-	} else if host, path, scp := strings.Cut(url, ":"); scp && len(host) > 1 && !strings.ContainsAny(host, `/\`) {
+	}
+	return nil, fmt.Errorf("remote %s, which the merge queue pushes to, has no URL", remote)
+}
+
+// remoteProject is the project a remote's URL names, and its host, "" when that
+// is a name of the user's SSH configuration. A path on this machine has none.
+func remoteProject(url string) (host, project string) {
+	url = strings.TrimSpace(url)
+	scheme, rest, ok := strings.Cut(url, "://")
+	if ok {
+		if strings.EqualFold(scheme, "file") {
+			return "", ""
+		}
+		host, rest, ok = strings.Cut(rest, "/")
+		host = host[strings.LastIndex(host, "@")+1:]
+		if !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") {
+			host, _, _ = strings.Cut(host, ":") // the port is SSH's, not the forge's
+		}
+	} else if name, path, scp := strings.Cut(url, ":"); scp && len(name) > 1 && !strings.ContainsAny(name, `/\`) {
 		rest, ok = path, true
 	}
 	if !ok {
-		return ""
+		return "", ""
 	}
-	return strings.TrimSuffix(strings.Trim(rest, "/"), ".git")
+	return host, strings.TrimSuffix(strings.Trim(rest, "/"), ".git")
 }

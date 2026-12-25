@@ -99,6 +99,13 @@ func TestQualityProcess(t *testing.T) {
 		if os.Getenv("MULIX_QUALITY_PRINT_EXIT") == suite {
 			os.Exit(3)
 		}
+	case "touch":
+		if err := os.MkdirAll(filepath.Dir(os.Getenv("MULIX_QUALITY_TOUCH")), 0755); err != nil {
+			os.Exit(2)
+		}
+		if err := os.WriteFile(os.Getenv("MULIX_QUALITY_TOUCH"), nil, 0600); err != nil {
+			os.Exit(2)
+		}
 	case "trees":
 		// Act as the suite whose ID precedes the mode: print what the test
 		// prepared for it in the base checkout or in the change, and log the

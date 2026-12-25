@@ -2,11 +2,13 @@ package quality
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -19,9 +21,31 @@ func enterProcess(argv []string) int {
 		fmt.Fprintf(f, "%s commit=%s run=%d\n", strings.Join(argv[max(0, len(argv)-2):], " "), os.Getenv(CommitEnv), len(os.Getenv(RunIDEnv)))
 		_ = f.Close()
 	}
-	switch says := os.Getenv("MULIX_QUALITY_SAYS"); says {
+	// Two commands may run at a place at once: each holds a mark of its own.
+	mark := filepath.Join(os.Getenv("MULIX_QUALITY_PRINT"), fmt.Sprintf("running-%d", os.Getpid()))
+	_ = os.WriteFile(mark, nil, 0600)
+	defer func() { _ = os.Remove(mark) }()
+	if beside, _ := filepath.Glob(filepath.Join(filepath.Dir(mark), "running-*")); len(beside) > 1 {
+		_ = os.WriteFile(filepath.Join(filepath.Dir(mark), "together"), nil, 0600)
+	}
+	says := os.Getenv("MULIX_QUALITY_SAYS")
+	if commit, ok := strings.CutPrefix(says, "shard 2 "); ok {
+		if says = ""; os.Getenv(ShardEnv) == "2" {
+			says = commit
+		}
+	}
+	switch says {
 	case "":
 		fmt.Printf("{\"commit\":%q}\n", os.Getenv(CommitEnv))
+	case "stderr first":
+		fmt.Fprint(os.Stderr, "syncing 50%")
+		fmt.Printf("{\"commit\":%q}\n", os.Getenv(CommitEnv))
+	case "lost", "missing":
+		fmt.Printf("{\"commit\":%q}\n", os.Getenv(CommitEnv))
+		if says == "missing" {
+			return 127
+		}
+		return 255
 	case "nothing":
 	case "unreachable":
 		fmt.Fprintln(os.Stderr, "no route to the server")
@@ -118,7 +142,7 @@ func TestAPlaceHasToProveItsCommit(t *testing.T) {
 	other := strings.Repeat("f", 40)
 	for says, want := range map[string]string{
 		"nothing":     `did not say which commit it ran on at place server: it has to print {"commit":"…"} with the one it used, here ` + batchCommit,
-		"unreachable": "it exited 255: no route to the server",
+		"unreachable": "How it ended: exited 255: no route to the server",
 		other:         "ran on " + other + " at place server, not on " + batchCommit,
 	} {
 		t.Run(says, func(t *testing.T) {
@@ -153,8 +177,128 @@ func TestAPlaceHasToProveItsCommit(t *testing.T) {
 		})
 	}
 	at := &elsewhere{name: "server", commit: batchCommit}
-	if err := at.prove("shard 1", []byte("{\"commit\":\""+batchCommit+"\"}\n{\"commit\":\""+other+"\"}\n"), "exited 0"); err == nil || !strings.Contains(err.Error(), "ran on "+batchCommit+" and "+other) {
+	if err := at.prove(t.Context(), "shard 1", []byte("{\"commit\":\""+batchCommit+"\"}\n{\"commit\":\""+other+"\"}\n"), "exited 0"); err == nil || !strings.Contains(err.Error(), "ran on "+batchCommit+" and "+other) {
 		t.Fatalf("two commits: %v", err)
+	}
+	for range 64 {
+		_ = at.prove(t.Context(), "a shard", nil, "exited 0")
+	}
+	if err := at.misled(); err == nil || !strings.HasSuffix(err.Error(), "; and 62 more command(s) likewise") {
+		t.Fatalf("misled = %v", err)
+	}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	at = &elsewhere{name: "server", commit: batchCommit}
+	if err := at.prove(stopped, "shard 1", nil, "was stopped"); !errors.Is(err, context.Canceled) || at.misled() != nil {
+		t.Fatalf("a run that was stopped: %v, %v", err, at.misled())
+	}
+}
+
+// Each shard proves its commit for itself (AC-008).
+func TestEveryShardProvesItsCommit(t *testing.T) {
+	setCores(t, 8, 0)
+	f := newBaselineFixture(t)
+	f.sharded(2, "legacy")
+	f.script("legacy", "a.py b.py", "a.py: a.py::one pass", "b.py: b.py::one pass")
+	f.policy.Places = map[string]Place{"server": place(t, 4)}
+	other := strings.Repeat("f", 40)
+	t.Setenv("MULIX_QUALITY_SAYS", "shard 2 "+other)
+	at, err := openPlace(t.Context(), f.p.Root, f.policy, "server", batchCommit, t.Output())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := execution{p: f.p, stage: batchStage, scratch: t.TempDir(), at: at}
+	legacy := x.alone(t.Context(), f.policy.Suites[1], "legacy")
+	if err := at.misled(); err == nil || !strings.Contains(err.Error(), "suite legacy, shard 2, ran on "+other) || legacy.passed() || len(legacy.Tests) != 1 {
+		t.Fatalf("misled = %v, legacy = %+v", err, legacy.SuiteResult)
+	}
+}
+
+// A connection that breaks, or a command that is not there, is the place's
+// trouble: the suite did not finish, whatever it had said about its commit.
+func TestALostPlaceIsNoFailure(t *testing.T) {
+	setCores(t, 8, 0)
+	for says, want := range map[string]string{
+		"lost":    "ended with exit 255, as ssh does when it loses its connection",
+		"missing": "a command could not be started at place server (exit 127)",
+	} {
+		t.Setenv("MULIX_QUALITY_SAYS", says)
+		f := newBaselineFixture(t)
+		f.sharded(2, "legacy")
+		f.script("legacy", "a.py b.py", "a.py: a.py::one pass", "b.py: b.py::one pass")
+		x := execution{p: f.p, stage: batchStage, scratch: t.TempDir(), at: &elsewhere{name: "server", command: place(t, 1).Command, commit: batchCommit, shards: 2}}
+		for i, id := range []string{"legacy", "gate"} {
+			got := x.alone(t.Context(), f.policy.Suites[i+1], id)
+			if got.Incomplete != IncompleteKilled || !strings.Contains(got.Error, want) || x.at.misled() != nil {
+				t.Errorf("%s: suite %s = %+v, misled = %v", says, id, got.SuiteResult, x.at.misled())
+			}
+		}
+		x.at = nil
+		f.print("gate", "change", results("gate#Coverage pass"))
+		if got := x.alone(t.Context(), f.policy.Suites[2], "gate"); got.Incomplete != "" {
+			t.Errorf("here: %+v", got.SuiteResult)
+		}
+	}
+}
+
+// Suites that may run beside each other share the place's number (AC-007).
+func TestAPlaceRunsNoMoreThanItsNumber(t *testing.T) {
+	setCores(t, 8, 0)
+	f := newBaselineFixture(t)
+	for i := range f.policy.Suites {
+		f.print(f.policy.Suites[i].ID, "change", results("one pass"))
+	}
+	c := Contract{version: &contractVersion{policy: f.policy}}
+	record := RunRecord{ID: "run"}
+	run := suiteRuns{p: f.p, c: c, scratch: t.TempDir(), record: &record, idle: 8, stage: batchStage,
+		at: &elsewhere{name: "server", command: place(t, 1).Command, commit: batchCommit, shards: 1}}
+	for _, r := range run.runGroup(t.Context(), f.policy.Suites) {
+		if r.Error != "" {
+			t.Errorf("suite %s: %s", r.ID, r.Error)
+		}
+	}
+	if len(f.entered()) != len(f.policy.Suites) {
+		t.Fatal("not every suite ran at the place")
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "together")); err == nil {
+		t.Fatal("two commands ran at the place at once")
+	}
+}
+
+// What the entry command writes on stderr does not spoil prepare's proof, and
+// its program is found from the project's root wherever a command runs. The
+// preflights run behind it too (AC-008, AC-009).
+func TestTheEntryCommandWorksFromEveryDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	root := t.TempDir()
+	put(t, root, "scripts/enter.sh", "#!/bin/sh\nprintf 'syncing 50%%' >&2\necho \"{\\\"commit\\\":\\\"$MULIX_COMMIT\\\"}\"\necho \"$@\" >> \"$ENTERED\"\nexec \"$@\"\n")
+	put(t, root, "web/keep", "")
+	if err := os.Chmod(filepath.Join(root, "scripts/enter.sh"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	entered := filepath.Join(t.TempDir(), "entered")
+	t.Setenv("ENTERED", entered)
+	policy := Policy{Places: map[string]Place{"server": {Command: []string{"scripts/enter.sh"}, Shards: 1}},
+		Prepare: &Preflight{Command: []string{"echo", "prepare"}, CWD: "web"}, Preflight: &Preflight{Command: []string{"echo", "environment"}, CWD: "."},
+		Suites: []Suite{{ID: "web", Preflight: &Preflight{Command: []string{"echo", "database"}, CWD: "web"}}}}
+	at, err := openPlace(t.Context(), root, policy, "server", batchCommit, t.Output())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	if err := policy.prepare(t.Context(), root, at, &log); err != nil {
+		t.Fatal(err)
+	}
+	if err := policy.preflightAt(t.Context(), root, at, &log); err != nil {
+		t.Fatal(err)
+	}
+	if missing, err := policy.suitePreflightsAt(t.Context(), root, nil, at, &log); err != nil || len(missing) != 0 {
+		t.Fatalf("missing %v, %v", missing, err)
+	}
+	if got, _ := os.ReadFile(entered); string(got) != "echo prepare\necho environment\necho database\n" || !strings.Contains(log.String(), "syncing 50%") {
+		t.Fatalf("entered with %q:\n%s", got, &log)
 	}
 }
 

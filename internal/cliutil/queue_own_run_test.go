@@ -1,7 +1,6 @@
 package cliutil
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -81,16 +80,35 @@ func TestAQueueProjectDeliversOnlyThroughTheQueue(t *testing.T) {
 	qualityCLIFile(t, c.root, quality.PolicyPath, strings.Replace(text, "base: origin/main", "base: origin/gone", 1))
 	c.refuses(`its base "origin/gone" names no branch this clone knows`, "integration", "prepare")
 	qualityCLIFile(t, c.root, quality.PolicyPath, text)
+	for url, is := range map[string]string{
+		"https://gitlab.example.test/team/project.git":  "gitlab.example.test/team/project",
+		"ssh://git@other.example.test/team/project.git": "other.example.test/team/project",
+		"/srv/some/other/clone":                         "a path on this machine",
+	} {
+		p.git(p.root, "remote", "set-url", "--push", "origin", url)
+		c.refuses("remote origin, which the merge queue pushes to, is "+is+", but the change's PR is in tracker.example.test/team/project", "integration", "prepare")
+	}
+	for _, url := range []string{"git@work-alias:team/project.git", "ssh://git@ssh.tracker.example.test:443/Team/Project.git", "https://tracker.example.test/team/project"} {
+		p.git(p.root, "remote", "set-url", "--push", "origin", url)
+		c.run(append([]string{"integration", "target", "github", "main"}, forge...)...)
+	}
 	p.git(p.root, "remote", "set-url", "--push", "origin", "git@tracker.example.test:someone/fork.git")
-	c.refuses("remote origin, which the merge queue pushes to, is someone/fork, but the change's PR is in team/project", "integration", "prepare")
+	c.refuses("remote origin, which the merge queue pushes to, is someone/fork, but the change's PR is in tracker.example.test/team/project", "integration", "prepare")
 }
 
 func TestRemoteProject(t *testing.T) {
-	var got []string
-	for _, url := range []string{"git@github.com:team/project.git\n", "https://github.com/Team/Project", "ssh://git@github.com:22/team/project.git/", "/srv/git/project.git", "file:///srv/project.git", "../origin.git", `C:\git\project`} {
-		got = append(got, remoteProject(url))
-	}
-	if want := []string{"team/project", "Team/Project", "team/project", "", "", "", ""}; !slices.Equal(got, want) {
-		t.Fatalf("projects = %q", got)
+	for url, want := range map[string]string{
+		"git@github.com:team/project.git\n":          " team/project",
+		"https://github.com/Team/Project":            "github.com Team/Project",
+		"https://me:secret@git.example.com:8443/a/b": "git.example.com:8443 a/b",
+		"ssh://git@github.com:22/team/project.git/":  "github.com team/project",
+		"/srv/git/project.git":                       " ",
+		"file:///srv/project.git":                    " ",
+		"../origin.git":                              " ",
+		`C:\git\project`:                             " ",
+	} {
+		if host, project := remoteProject(url); host+" "+project != want {
+			t.Errorf("%s: host %q, project %q, want %q", url, host, project, want)
+		}
 	}
 }

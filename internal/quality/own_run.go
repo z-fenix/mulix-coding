@@ -41,9 +41,23 @@ func (c Contract) ownScope(s Suite) (scope string, names []string, reason string
 	if !c.Policy().Queue {
 		return "", nil, ""
 	}
-	if i := slices.IndexFunc(c.missing, func(m MissingSuite) bool { return m.Suite == s.ID }); i >= 0 {
-		return ScopeQueued, nil, "its environment is missing here: " + oneLine(c.missing[i].Err.Error())
+	if why := c.absent(s.ID); why != "" {
+		return ScopeQueued, nil, why
 	}
+	return c.wantedScope(s)
+}
+
+// absent says why the suite cannot run here, or returns "".
+func (c Contract) absent(suite string) string {
+	i := slices.IndexFunc(c.missing, func(m MissingSuite) bool { return m.Suite == suite })
+	if i < 0 {
+		return ""
+	}
+	return "its environment is missing here: " + oneLine(c.missing[i].Err.Error())
+}
+
+// wantedScope is ownScope where every environment is there.
+func (c Contract) wantedScope(s Suite) (scope string, names []string, reason string) {
 	if s.EveryChange {
 		return "", nil, ""
 	}
@@ -54,6 +68,24 @@ func (c Contract) ownScope(s Suite) (scope string, names []string, reason string
 		return ScopeQueued, nil, "the acceptance mapping names none of its tests"
 	}
 	return ScopeNamed, names, fmt.Sprintf("%d test(s) that the acceptance mapping names", len(names))
+}
+
+// CheckLeftToQueue refuses to leave a suite whose environment is missing to the
+// queue when it has run and failed on the same content, source: that failure
+// is known, and this run would hide it.
+func (c Contract) CheckLeftToQueue(failures []SuiteFailure, source string) error {
+	for _, m := range c.missing {
+		i := slices.IndexFunc(failures, func(f SuiteFailure) bool { return f.Suite == m.Suite && f.Source == source && !f.Passed })
+		if i < 0 {
+			continue
+		}
+		which := ""
+		if failed := failures[i].Failed; len(failed) > 0 {
+			which = " (" + quoteTests(failed) + ")"
+		}
+		return fmt.Errorf("suite %s ran and failed on this very content in final run %s%s, and its environment is missing now: %w; the merge queue cannot make up for a failure that is known. Fix it, or get the environment ready and run mulix verify again. Nothing ran and nothing was recorded", m.Suite, failures[i].Run, which, m.Err)
+	}
+	return nil
 }
 
 // OwnSuites are the suites the change's final run takes something of, whose
@@ -106,11 +138,9 @@ func checkQueuedResult(s SuiteResult) error {
 	return nil
 }
 
-// ran reports whether every one of the tests has a result other than skipped.
-func (s SuiteResult) ran(tests []string) bool {
-	return !slices.ContainsFunc(tests, func(test string) bool {
-		return !slices.ContainsFunc(s.Tests, func(t TestResult) bool { return t.Name == test && t.Status != "skip" })
-	})
+// ranAny reports whether one of the tests has a result other than skipped.
+func (s SuiteResult) ranAny(tests []string) bool {
+	return slices.ContainsFunc(s.Tests, func(t TestResult) bool { return t.Status != "skip" && slices.Contains(tests, t.Name) })
 }
 
 // Untested are the criteria that no test proved yet, because the suites that

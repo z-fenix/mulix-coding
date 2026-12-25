@@ -250,14 +250,138 @@ func TestPolicyWithAQueue(t *testing.T) {
 		unit: "it needs base: the branch on the forge that the queue pushes to",
 		"base: origin/main\nregression: {command: [all]}\n" + unit:                                                                                    "remove regression: the queue runs every suite whole",
 		"base: origin/main\nregression: {workflow: ci.yml}\nsuites:\n  - {id: unit, command: [test], cwd: ., format: json, impact: {paths: [src]}}\n": "remove regression",
+		"base: origin/main\nsuites:\n  - {id: web, command: [test], cwd: ., format: json, impact: {paths: [src]}}\n":                                  "remove impact from suite web",
 		"base: origin/main\nsuites:\n  - {id: api, format: karate-jsonl, karate: {version: 2.1.5.RC1, sha256: " + strings.Repeat("a", 64) + "}}\n":    "suite api runs Karate scenarios",
 	} {
 		if _, err := load(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s\ngot %v, want %q", text, err, want)
 		}
 	}
-	impact := Policy{Queue: true, Base: "origin/main", Suites: []Suite{{ID: "web", Impact: &Impact{Paths: []string{"web"}}}}}
-	if err := impact.validateQueue(); err == nil || !strings.Contains(err.Error(), "remove impact from suite web") {
-		t.Fatalf("impact: %v", err)
+}
+
+// What a suite is known to have failed on the same content is not hidden when
+// its environment goes away, and what it passed still counts (AC-011).
+func TestAResultOutlivesTheEnvironment(t *testing.T) {
+	f := queueFixture(t)
+	gone := []MissingSuite{{Suite: "legacy", Err: errors.New("no Docker")}}
+	without := func() (Contract, error) {
+		t.Helper()
+		c, err := f.contract().WithOwed(f.policy, gone, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := ExecutionFingerprint(f.p, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, c.CheckLeftToQueue(f.failures, now.Source)
+	}
+	f.print("unit", "change", results("fixture#TestValue fail"), results("fixture#TestValue pass"))
+	if _, err := f.final(); err == nil {
+		t.Fatal("unit failed and the run passed")
+	}
+	c, err := without()
+	if err != nil {
+		t.Fatalf("legacy passed: %v", err)
+	}
+	run, err := Run(t.Context(), f.p, c.ForFinal(f.mapped), t.TempDir(), RunOptions{Previous: f.last})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy := suiteByID(t, run, "legacy"); legacy.Scope != ScopeNamed || legacy.ReusedFrom != f.last.ID || len(run.Untested()) != 0 {
+		t.Fatalf("legacy = %+v", legacy)
+	}
+
+	f.script("legacy", "a.py", "a.py: a.py::mine fail")
+	f.last = nil
+	if _, err := f.final(); err == nil {
+		t.Fatal("legacy failed and the run passed")
+	}
+	if _, err := without(); err == nil || !strings.HasPrefix(err.Error(), "suite legacy ran and failed on this very content in final run "+f.last.ID+" (`a.py::mine`), and its environment is missing now: no Docker;") {
+		t.Fatalf("a known failure: %v", err)
+	}
+	put(t, f.p.Root, "value.go", "package fixture // fixed\n")
+	if _, err := without(); err != nil {
+		t.Fatalf("other content: %v", err)
+	}
+}
+
+// Another test of a suite that runs named tests is no change of the tests that
+// ran before: only one that failed and passes now makes the suite unstable.
+func TestNamedTestsThatAreUnstable(t *testing.T) {
+	f := queueFixture(t)
+	mine := f.mapped[len(f.mapped)-1]
+	name := func(tests ...string) {
+		f.mapped = f.mapped[:1]
+		for _, test := range tests {
+			mine.Test = test
+			f.mapped = append(f.mapped, mine)
+		}
+	}
+	try := func(items string, passes bool) SuiteResult {
+		t.Helper()
+		f.script("legacy", "a.py", strings.Split(items, "|")...)
+		run, err := f.final()
+		if (err == nil) != passes {
+			t.Fatalf("run = %v", err)
+		}
+		return suiteByID(t, run, "legacy")
+	}
+	name("a.py::typo")
+	try("a.py: a.py::mine pass", false)
+	name("a.py::mine")
+	if got := try("a.py: a.py::mine pass", true); got.FailedBefore != "" {
+		t.Fatalf("a corrected name makes the suite unstable: %+v", got)
+	}
+	f = queueFixture(t)
+	name("a.py::mine", "a.py::other")
+	try("a.py: a.py::mine fail|a.py: a.py::other fail", false)
+	name("a.py::mine")
+	if got := try("a.py: a.py::mine pass", true); got.FailedBefore == "" {
+		t.Fatalf("a test that failed and passes on the same content: %+v", got)
+	}
+}
+
+// A second attempt names the same tests; and a run that did not finish did not
+// fail because of what it leaves to the queue.
+func TestAnOwnRunsSecondAttempt(t *testing.T) {
+	f := queueFixture(t)
+	f.mapped = append(f.mapped, AcceptanceEntry{Criterion: "AC-002", Suite: "gate", Test: "gate#Coverage"})
+	put(t, f.p.Root, "gate/gate.go", "package gate\n")
+	fixtureGit(t, f.p, "add", "-A")
+	fixtureGit(t, f.p, "commit", "-qm", "the gate")
+	fixtureGit(t, f.p, "branch", "-f", "main")
+	put(t, f.p.Root, "touched.go", "package fixture\n")
+	f.print("gate", "change", results("gate#Coverage pass", "gate/gate.go::Old fail"), results("gate#Coverage pass", "gate/gate.go::Old pass"))
+	run, err := f.final()
+	if err != nil {
+		t.Fatalf("%v: %s", err, suiteByID(t, run, "gate").Rerun)
+	}
+	if gate := suiteByID(t, run, "gate"); gate.FirstAttempt == nil || gate.Scope != ScopeNamed {
+		t.Fatalf("gate = %+v", gate)
+	}
+
+	left := RunRecord{Suites: []SuiteResult{{ID: "unit", Incomplete: IncompleteKilled}, leftToQueue(Suite{ID: "gate"}, "no tests")}}
+	if !left.noFailure() {
+		t.Fatal("a suite left to the queue counts as a failure")
+	}
+}
+
+// A final run that counted on a queue is worth nothing once the project has
+// none; and a debt from before the queue is no longer one after it.
+func TestTheQueueIsTurnedOffOrOn(t *testing.T) {
+	f := queueFixture(t)
+	run, err := f.final()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owed := []OwedSuite{{Suite: "legacy", Definition: owedDefinition(f.policy.Suites[1]), Reason: "no Docker here"}}
+	if got := RemainingOwed(f.policy, owed, run); len(got) != 0 {
+		t.Fatalf("still owed: %+v", got)
+	}
+	f.policy.Queue = false
+	f.repolicy()
+	if err := ValidateVerification(f.p, f.contract(), &run); err == nil {
+		t.Fatal("the run still holds without a queue")
 	}
 }

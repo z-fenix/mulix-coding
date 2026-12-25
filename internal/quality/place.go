@@ -16,12 +16,15 @@ import (
 // A merge queue runs every test of a batch, by default on this machine. A
 // project may name places (运行位置, ADR 0020) where it can run instead. mulix
 // puts the command that enters the place before each of the project's own; it
-// moves no files, but has every command say which commit it ran on.
+// moves no files, but has prepare, every list and every suite say which commit
+// they ran on.
 
 // Place is one such place.
 type Place struct {
 	// Command runs the rest of its arguments there, in the same directory of
-	// the project and with the variables mulix sets.
+	// the project and with the variables mulix sets. Its program may be named
+	// from the project's root; its other words are passed on as they are, to a
+	// command that starts in the directory of the suite.
 	Command []string `yaml:"command" json:"command"`
 	// Preflight checks, from this machine, that the place can be used.
 	Preflight *Preflight `yaml:"preflight,omitempty" json:"preflight,omitempty"`
@@ -114,10 +117,14 @@ func (e *elsewhere) env(environ []string) []string {
 }
 
 // prove checks that a command run there used the commit it was given: by the
-// line it prints. Without that nothing it reports counts. how says how it ended.
-func (e *elsewhere) prove(what string, stdout []byte, how string) error {
+// line it prints. Without that nothing it reports counts. how says how it
+// ended. A run that was stopped says nothing about the place.
+func (e *elsewhere) prove(ctx context.Context, what string, stdout []byte, how string) error {
 	if e == nil {
 		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	var used []string
 	for line := range bytes.Lines(stdout) {
@@ -130,7 +137,7 @@ func (e *elsewhere) prove(what string, stdout []byte, how string) error {
 	}
 	why := fmt.Sprintf("%s ran on %s at place %s, not on %s", what, strings.Join(used, " and "), e.name, e.commit)
 	if len(used) == 0 {
-		why = fmt.Sprintf(`%s did not say which commit it ran on at place %s: it has to print {"commit":"…"} with the one it used, here %s; it %s`, what, e.name, e.commit, how)
+		why = fmt.Sprintf(`%s did not say which commit it ran on at place %s: it has to print {"commit":"…"} with the one it used, here %s. How it ended: %s`, what, e.name, e.commit, how)
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -150,7 +157,28 @@ func (e *elsewhere) misled() error {
 		return nil
 	}
 	slices.Sort(e.wrong)
-	return errors.New(strings.Join(e.wrong, "; "))
+	told := e.wrong[:min(3, len(e.wrong))]
+	more := ""
+	if n := len(e.wrong) - len(told); n > 0 {
+		more = fmt.Sprintf("; and %d more command(s) likewise", n)
+	}
+	return errors.New(strings.Join(told, "; ") + more)
+}
+
+// lost says why a command's end at the place is the place's trouble and no
+// result, in words, or returns "": ssh ends with 255 when it loses its
+// connection, and a shell with 126 or 127 when it cannot start a command.
+func (e *elsewhere) lost(exit int) string {
+	if e == nil {
+		return ""
+	}
+	switch exit {
+	case 126, 127:
+		return fmt.Sprintf("a command could not be started at place %s (exit %d)", e.name, exit)
+	case 255:
+		return fmt.Sprintf("the command that enters place %s ended with exit 255, as ssh does when it loses its connection", e.name)
+	}
+	return ""
 }
 
 // how a command ended, for a message.
@@ -162,7 +190,7 @@ func (c captured) how(err error) string {
 		how = c.why
 	}
 	if said := oneLine(excerpt(c.stderr)); said != "" {
-		how += ": " + said
+		how += ": " + strings.ToValidUTF8(said[max(0, len(said)-300):], "")
 	}
 	return how
 }

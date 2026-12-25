@@ -162,6 +162,8 @@ type queueProject struct {
 	trackerFixture
 	remote, trees string
 	requests      int
+	// published gives the next change a spec Issue and two task Issues.
+	published bool
 }
 
 func treeCommand(t *testing.T, suite, mode string) string {
@@ -209,7 +211,9 @@ func newQueueProject(t *testing.T, policy string) *queueProject {
 	git("add", "-A")
 	git("commit", "-qm", "base")
 	git("init", "-q", "--bare", "-b", "main", p.remote)
-	git("remote", "add", "origin", p.remote)
+	// The remote is the forge's project; the machine's Git finds it here.
+	git("config", "--global", "url."+p.remote+".insteadOf", "https://tracker.example.test/team/project.git")
+	git("remote", "add", "origin", "https://tracker.example.test/team/project.git")
 	git("push", "-q", "origin", "main")
 	git("fetch", "-q", "origin")
 	return p
@@ -296,8 +300,8 @@ func (p *queueProject) change(name, from string, files map[string]string, tests 
 	if from == "" {
 		from = "origin/main"
 	}
-	c := &queuedChange{p: p, root: filepath.Join(p.t.TempDir(), name), branch: name}
-	p.git(p.root, "worktree", "add", "-q", "-b", name, c.root, from)
+	c := &queuedChange{p: p, root: filepath.Join(p.t.TempDir(), name)}
+	p.git(p.root, "worktree", "add", "-q", "--detach", c.root, from)
 	c.in(func() {
 		t := p.t
 		qualityCommand(t, "new", "Deliver "+name, "--global")
@@ -307,14 +311,33 @@ func (p *queueProject) change(name, from string, files map[string]string, tests 
 		}
 		c.id = id
 		s := c.state()
+		c.branch = s.Branch
 		qualityCLIFile(t, c.root, s.SpecPath, fakeTrackerSpec)
-		qualityCommand(t, "approve")
-		qualityCommand(t, "state", "transition", "single-task")
+		if p.published {
+			t.Setenv("MULIX_TRACKER_WORKFLOW_ROOT", c.root)
+			t.Setenv("MULIX_TRACKER_WORKFLOW_CHANGE", c.id)
+			f := trackerFixture{t: t, root: c.root, fake: p.fake, s: s}
+			qualityCommand(t, "state", "transition", "spec-complete")
+			for i, task := range []string{"Deliver " + name, "Deliver more"} {
+				card := strings.ReplaceAll(issueTaskText(i+1, task, "code", "TestValue"), "`unit`", "`logic`")
+				qualityCLIFile(t, c.root, fmt.Sprintf("%s/%02d-deliver.md", s.TasksDir, i+1), card)
+			}
+			f.publish()
+			qualityCommand(t, "state", "transition", "tasks-complete")
+		} else {
+			qualityCommand(t, "approve")
+			qualityCommand(t, "state", "transition", "single-task")
+		}
 		for path, text := range files {
 			qualityCLIFile(t, c.root, path, text)
 		}
 		c.commit("deliver " + name)
 		qualityCommand(t, "task", "done", "1")
+		if p.published {
+			qualityCLIFile(t, c.root, "second.txt", "the second task\n")
+			c.commit("deliver more")
+			qualityCommand(t, "task", "done", "2")
+		}
 		c.commit("the finished task's record")
 		qualityCommand(t, "state", "transition", "build-complete")
 		c.report(tests...)
