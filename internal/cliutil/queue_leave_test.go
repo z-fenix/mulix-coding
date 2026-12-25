@@ -200,20 +200,19 @@ func TestAChangeThatGoesBackLeaves(t *testing.T) {
 func TestAPushThatNobodySawArrive(t *testing.T) {
 	p := newQueueProject(t, queuePolicy(t, ""))
 	c := p.ready("first", "", "works pass", nil)
-	away := p.remote + ".away"
+	// The push arrives, and nobody can fetch right after it.
 	hook := filepath.Join(p.remote, "hooks", "post-receive")
-	qualityCLIFile(t, p.remote, "hooks/post-receive", "#!/bin/sh\nmv '"+p.remote+"' '"+away+"'\n")
+	qualityCLIFile(t, p.remote, "hooks/post-receive", "#!/bin/sh\nunset GIT_DIR\ngit -C '"+p.root+"' config remote.origin.url nowhere\n")
 	if err := os.Chmod(hook, 0755); err != nil {
 		t.Fatal(err)
 	}
+	url := p.git(p.root, "config", "remote.origin.url")
 	p.stops("the target branch could not be fetched")
 	if q := p.queue(); q.Running == nil || !q.Running.Pushing || p.waits() != c.id {
 		t.Fatalf("the queue holds %+v", q)
 	}
 	c.refuses("whether it arrived cannot be seen", "queue", "remove")
-	if err := os.Rename(away, p.remote); err != nil {
-		t.Fatal(err)
-	}
+	p.git(p.root, "config", "remote.origin.url", url)
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
 	}
