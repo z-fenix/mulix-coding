@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // A suite that was kept from finishing says nothing about the tests it did
@@ -81,6 +83,22 @@ func interrupted(ctx, suite context.Context, runErr, stdoutErr error, exit, seco
 		return IncompleteKilled, fmt.Sprintf("killed (exit %d is signal %d)", exit, exit-128)
 	}
 	return "", ""
+}
+
+// machines is how a command did not finish when mulix itself had trouble with
+// it: a full disk, or output that did not end in time with the command. In a
+// batch that must not count against a change, unless the command cannot be
+// started as it is; elsewhere the suite fails.
+func (x execution) machines(err error) string {
+	for _, project := range []error{exec.ErrNotFound, fs.ErrNotExist, fs.ErrPermission, syscall.ENOEXEC} {
+		if errors.Is(err, project) {
+			return ""
+		}
+	}
+	if x.stage != batchStage {
+		return ""
+	}
+	return IncompleteKilled
 }
 
 // killedTestBinary reports whether go test says that a signal ended a test

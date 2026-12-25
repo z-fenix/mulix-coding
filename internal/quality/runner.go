@@ -429,6 +429,7 @@ func (x execution) part(ctx context.Context, s Suite, id string, part suitePart)
 		return fail(lost)
 	}
 	if err != nil {
+		r.Incomplete = x.machines(err)
 		return fail(err)
 	}
 	out, incomplete, why := got.stdout, got.incomplete, got.why

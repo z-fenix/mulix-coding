@@ -476,7 +476,7 @@ func (x execution) list(ctx context.Context, s Suite, id, run string) (items []s
 		return nil, "", lost
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("its list command: %w", err)
+		return nil, x.machines(err), fmt.Errorf("its list command: %w", err)
 	}
 	if got.incomplete != "" {
 		return nil, got.incomplete, fmt.Errorf("its list command: %s", got.why)

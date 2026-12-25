@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -50,6 +51,9 @@ func TestQualityProcess(t *testing.T) {
 			event("fail")
 			os.Exit(1)
 		}
+	case "hold":
+		time.Sleep(5 * time.Second)
+		os.Exit(0)
 	case "pass":
 		event("pass")
 	case "counted-pass":
@@ -169,6 +173,12 @@ func TestQualityProcess(t *testing.T) {
 		if line, after, ok := strings.Cut(out, "\n"); ok && strings.HasPrefix(line, "exit ") {
 			code, _ = strconv.Atoi(line[5:])
 			out = after
+		}
+		if os.Remove(filepath.Join(dir, suite+".held")) == nil {
+			// Something the suite started goes on with its output.
+			cmd := exec.Command(os.Args[0], "-test.run=^TestQualityProcess$", "--", "hold")
+			cmd.Dir, cmd.Stdout = os.TempDir(), os.Stdout
+			_ = cmd.Start()
 		}
 		if litter := os.Getenv("MULIX_QUALITY_LITTER"); litter != "" {
 			_ = os.WriteFile(litter, []byte("left by the suite\n"), 0600)

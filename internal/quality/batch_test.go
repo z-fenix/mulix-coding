@@ -3,6 +3,7 @@ package quality
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -429,6 +430,35 @@ func TestABatchGoesByThePolicy(t *testing.T) {
 	}
 	if ran := append(f.received("unit", "change"), f.received("gate", "change")...); len(ran) != 0 {
 		t.Fatalf("suites ran all the same: %q", ran)
+	}
+}
+
+// Trouble that this machine has with a command is no failure of a suite
+// (AC-029), other than in a change's own run; a command that is not there is.
+func TestABatchBlamesNobodyForTheMachine(t *testing.T) {
+	f := newBatchFixture(t, nil)
+	held := func() { put(t, f.dir, "gate.held", "") }
+	held()
+	if result, failures, err := f.run(BatchRun{}); err != nil || !result.Passed || len(f.received("gate", "change")) != 2 {
+		t.Fatalf("its output ends the second time: %v\n%s", err, told(failures))
+	}
+	held()
+	own := execution{p: f.p, stage: finalStage, scratch: t.TempDir()}.alone(t.Context(), f.policy.Suites[2], "gate")
+	if own.Incomplete != "" || own.passed() || own.Error != exec.ErrWaitDelay.Error() {
+		t.Fatalf("a change's own run: %+v", own.SuiteResult)
+	}
+
+	suites := slices.Clone(f.policy.Suites)
+	for i := range suites {
+		if suites[i].ID == "legacy" {
+			suites[i].List = []string{"no-such-command"}
+		} else if suites[i].ID == "gate" {
+			suites[i].Command = []string{"no-such-command"}
+		}
+	}
+	f.setPolicy(func(p *Policy) { p.Suites, p.Queue, p.Base = suites, true, "origin/main" })
+	if _, failures, err := f.run(BatchRun{}); err != nil || len(failures) != 2 || !strings.HasPrefix(told(failures), "suite `legacy`: its list command: ") {
+		t.Fatalf("no command: %v\n%s", err, told(failures))
 	}
 }
 
