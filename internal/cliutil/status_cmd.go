@@ -3,6 +3,7 @@ package cliutil
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/spf13/cobra"
@@ -11,7 +12,7 @@ import (
 )
 
 func newStatusCmd() *cobra.Command {
-	return &cobra.Command{Use: "status", Short: "List changes, and those of every worktree that wait for their merge or for what follows it", RunE: func(cmd *cobra.Command, args []string) error {
+	return &cobra.Command{Use: "status", Short: "List every worktree's changes, what each waits for and which of them wait for the human", RunE: func(cmd *cobra.Command, args []string) error {
 		store, r, contextErr := resolveCommandContext(cmd, "", sessionctx.Inspect)
 		if store == nil {
 			return contextErr
@@ -60,18 +61,31 @@ func newStatusCmd() *cobra.Command {
 				fmt.Printf("    owed: %s\n", describeOwed(store.Root(), s, o))
 			}
 		}
-		if waiting := waitingChanges(cmd.Context(), store.Root()); len(waiting) > 0 {
-			fmt.Println("waiting to merge or to be closed, in every worktree:")
-			// Each asks the forge.
-			lines := make([]string, len(waiting))
+		ctx := cmd.Context()
+		var human []string
+		list := func(title string, changes []checkoutChange, describe func(checkoutChange) (string, bool)) {
+			if len(changes) == 0 {
+				return
+			}
+			fmt.Println(title)
+			lines, waits := make([]string, len(changes)), make([]bool, len(changes))
+			// Each may ask the forge or read a whole checkout.
 			var asked sync.WaitGroup
-			for i, c := range waiting {
-				asked.Go(func() { lines[i] = c.describe(cmd.Context(), true) })
+			for i, c := range changes {
+				asked.Go(func() { lines[i], waits[i] = describe(c) })
 			}
 			asked.Wait()
-			for _, line := range lines {
+			for i, line := range lines {
 				fmt.Printf("  %s\n", line)
+				if waits[i] {
+					human = append(human, changes[i].state.Change)
+				}
 			}
+		}
+		list("under way, in every worktree:", changesUnderWay(ctx, store.Root()), func(c checkoutChange) (string, bool) { return c.progress(ctx) })
+		list("waiting to merge or to be closed, in every worktree:", waitingChanges(ctx, store.Root()), func(c checkoutChange) (string, bool) { return c.describe(ctx, true) })
+		if len(human) > 0 {
+			fmt.Printf("waiting for the human: %s\n", strings.Join(human, ", "))
 		}
 		return resultErr
 	}}

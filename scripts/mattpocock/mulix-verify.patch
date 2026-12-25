@@ -132,8 +132,9 @@ Reporting them separately stops one axis from masking the other.
   - Red: [record the cause](references/runs.md). Then correct a wrong mapped name and run again, or `mulix state transition verify-fail`; once fixed, re-review that increment first. If only tests the change did not break are red, [take the baseline record, then ask](references/waivers.md): only a human may waive one.
   - `did not finish`: [no test failed](references/runs.md), so run it again.
   - `preflight failed: suite …`: only a human may [owe it](references/owed.md).
+  - With `queue: true` it runs the change's own tests; [the queue runs all](references/runs.md#with-a-merge-queue).
 - **Blocked:** `mulix state transition verify-fail`; build fixes every listed finding in one batch, then this phase re-reviews.
 - **Blocked on the third re-review:** mulix stops here. Only a human may choose [how it goes on](references/review-verdict.md#waivers-and-repeated-blocks).
 
-A sync failure is not a test result. After `verify-pass`, an edit or new revision needs `mulix verify` again (red: `verify-fail`); feedback follows `mulix-archive`.
+A sync failure is not a test result. After `verify-pass`, an edit or new revision needs `mulix verify` again (red: `verify-fail`); feedback, or a return from the queue, follows `mulix-archive`.
 @@ end

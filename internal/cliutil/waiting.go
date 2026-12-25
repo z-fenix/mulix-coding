@@ -12,8 +12,10 @@ import (
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/gitread"
+	"github.com/z-fenix/mulix-coding/internal/guard"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/queue"
+	"github.com/z-fenix/mulix-coding/internal/sessionctx"
 	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
@@ -58,13 +60,12 @@ func changesEverywhere(ctx context.Context, root string, keep func(id string, da
 	return out
 }
 
-// waitingChanges are the changes that wait for the human's merge or for what
-// follows it, in every checkout of the repository: nothing else brings them to
-// mind in a new session (ADR 0018).
-func waitingChanges(ctx context.Context, root string) []checkoutChange {
-	var out []checkoutChange
-	// A project without a merge queue has none to read, and one that cannot be
-	// read shows when a queue command runs.
+// inArchive tells by a change's raw state that it is in its archive phase.
+func inArchive(data []byte) bool { return bytes.Contains(data, []byte("\nphase: archive")) }
+
+// readQueue is the project's merge queue. A project without one has none to
+// read, and one that cannot be read shows when a queue command runs.
+func readQueue(ctx context.Context, root string) queue.Queue {
 	var q queue.Queue
 	if store, err := queue.Open(ctx, root); err == nil {
 		q, _ = store.Load()
@@ -72,9 +73,48 @@ func waitingChanges(ctx context.Context, root string) []checkoutChange {
 			q.Running = nil // its run died
 		}
 	}
-	for _, c := range changesEverywhere(ctx, root, func(_ string, data []byte) bool {
-		return bytes.Contains(data, []byte("\nphase: archive"))
-	}) {
+	return q
+}
+
+// changesUnderWay are the changes in every checkout that have not come to their
+// archive phase.
+func changesUnderWay(ctx context.Context, root string) []checkoutChange {
+	out := changesEverywhere(ctx, root, func(_ string, data []byte) bool { return !inArchive(data) })
+	q := readQueue(ctx, root)
+	for i := range out {
+		out[i].queue = q
+	}
+	return slices.DeleteFunc(out, func(c checkoutChange) bool { return c.state.Archived })
+}
+
+// progress is a change under way on one line: its phase, checkout and next
+// step. human reports whether that step is the human's.
+func (c checkoutChange) progress(ctx context.Context) (line string, human bool) {
+	s := c.state
+	v := readHandoff(ctx, c.root, sessionctx.Resolved{Change: s.Change, Phase: s.Phase, State: &s})
+	next := v.Next
+	switch {
+	case flow.IsBefore(s.Phase, flow.PhaseBuild):
+		if human = guard.CheckApproval(c.root, s) != nil; human {
+			next = "the human's answers and confirmation of the spec and its tasks"
+		}
+	case v.ReviewBlocked != nil && v.ReviewBlocked.AwaitsDecision:
+		human = true
+	}
+	line = fmt.Sprintf("%s: %s; worktree %s; next: %s", s.Change, s.Phase, c.top, oneLine(next))
+	if left := c.left(); left != "" {
+		line += "; it left the merge queue: " + left
+	}
+	return line, human
+}
+
+// waitingChanges are the changes that wait for the human's merge or for what
+// follows it, in every checkout of the repository: nothing else brings them to
+// mind in a new session (ADR 0018).
+func waitingChanges(ctx context.Context, root string) []checkoutChange {
+	var out []checkoutChange
+	q := readQueue(ctx, root)
+	for _, c := range changesEverywhere(ctx, root, func(_ string, data []byte) bool { return inArchive(data) }) {
 		c.queue = q
 		if c.state.Archived && c.unfinished() == "" {
 			// Its own worktree is all that is left, if it had one.
@@ -88,9 +128,11 @@ func waitingChanges(ctx context.Context, root string) []checkoutChange {
 }
 
 // describe is the change on one line: its ID, PR, checkout and what it still
-// needs. Only online does it ask the forge.
-func (c checkoutChange) describe(ctx context.Context, online bool) string {
-	return fmt.Sprintf("%s: %s; worktree %s; needs %s", c.state.Change, c.request(), c.top, c.needs(ctx, online))
+// needs. human reports whether it needs the human for that. Only online does it
+// ask the forge.
+func (c checkoutChange) describe(ctx context.Context, online bool) (line string, human bool) {
+	needs, human := c.needs(ctx, online)
+	return fmt.Sprintf("%s: %s; worktree %s; needs %s", c.state.Change, c.request(), c.top, needs), human
 }
 
 // request names the change's PR.
@@ -124,40 +166,60 @@ func (c checkoutChange) unfinished() string {
 	return ""
 }
 
-// queued says where the change is with the merge queue, or returns "" in a
-// project without one.
-func (c checkoutChange) queued(policy quality.Policy) string {
-	id := c.state.Change
-	if i := c.queue.Position(id); i > 0 {
-		if b := c.queue.Running; b != nil && slices.Contains(b.Changes, id) {
-			return fmt.Sprintf("nothing: its batch %s is being tested since %s", b.Commit, b.Started.Local().Format("15:04"))
-		}
-		return fmt.Sprintf("mulix queue run: it waits in the merge queue, position %d of %d", i, len(c.queue.Entries))
-	}
+// left is why the change left the merge queue, or "".
+func (c checkoutChange) left() string {
 	for _, left := range c.queue.Left {
-		if left.Change == id {
-			return "another mulix queue add once that is settled: it left the merge queue: " + left.Reason
+		if left.Change == c.state.Change {
+			return left.Reason
 		}
-	}
-	if policy.Queue {
-		return "the human's approval and mulix queue add"
 	}
 	return ""
 }
 
-func (c checkoutChange) needs(ctx context.Context, online bool) string {
+// queued says where the change is with the merge queue and whether the human
+// has to act, or returns "" in a project without one.
+func (c checkoutChange) queued(ctx context.Context, policy quality.Policy) (string, bool) {
+	id := c.state.Change
+	if i := c.queue.Position(id); i > 0 {
+		if b := c.queue.Running; b != nil && slices.Contains(b.Changes, id) {
+			return fmt.Sprintf("nothing: its batch %s is being tested since %s", b.Commit, b.Started.Local().Format("15:04")), false
+		}
+		return fmt.Sprintf("mulix queue run: it waits in the merge queue, position %d of %d", i, len(c.queue.Entries)), false
+	}
+	left := c.left()
+	if left == "" && !policy.Queue {
+		return "", false
+	}
+	human := true
+	var t queueTarget
+	var err error
+	if t.queueBranch, err = findQueueBranch(ctx, c.root, policy); err == nil && t.read(ctx, c.root, policy.Base) == nil {
+		if a, err := t.findApproval(ctx, c.root, c.state, ""); err == nil {
+			human = a.given == nil
+		}
+	}
+	switch {
+	case left != "":
+		return "another mulix queue add once that is settled: it left the merge queue: " + left, human
+	case human:
+		return "the human's approval and mulix queue add", true
+	}
+	return "mulix queue add: its merge is approved", false
+}
+
+func (c checkoutChange) needs(ctx context.Context, online bool) (what string, human bool) {
 	s, in := c.state, c.state.Integration
 	if why := c.unfinished(); why != "" {
-		return why
+		return why, false
 	}
 	if s.Archived {
-		return "only its cleanup: mulix tracker close if its Issues are open, then mulix cleanup --change " + s.Change
+		return "only its cleanup: mulix tracker close if its Issues are open, then mulix cleanup --change " + s.Change, false
 	}
 	if in == nil || in.Candidate == nil {
-		return "mulix integration prepare, then its PR and the human's merge"
+		return "mulix integration prepare, then its PR and the human's merge", false
 	}
 	if in.Target.Forge != nil && in.Request == nil {
-		return "its PR, recorded with mulix integration link, and the human's merge"
+		return "its PR, recorded with mulix integration link, and the human's merge", false
 	}
 	var owed []string
 	for _, o := range unpaidSuites(s) {
@@ -165,20 +227,21 @@ func (c checkoutChange) needs(ctx context.Context, online bool) string {
 	}
 	merged, mergedAt, why := c.mergeResult(ctx, online)
 	policy, err := quality.LoadPolicy(c.root)
+	human = !strings.HasPrefix(why, unreadRequest)
 	if why == waitsForMerge || why == waitsForMergeHere {
-		if place := c.queued(policy); place != "" {
-			why = place
+		if place, who := c.queued(ctx, policy); place != "" {
+			why, human = place, who
 		}
 	}
 	if why != "" {
-		return strings.Join(append([]string{why}, owed...), ", then ")
+		return strings.Join(append([]string{why}, owed...), ", then "), human
 	}
 	var left []string
 	if err != nil {
-		return "a quality policy that loads: " + err.Error()
+		return "a quality policy that loads: " + err.Error(), false
 	}
 	if queued, err := mergedUnderQueue(ctx, c.root, policy, merged); err == nil && queued {
-		return fmt.Sprintf("mulix queue run, which tests and archives what merged past the queue: it merged as %s", merged)
+		return fmt.Sprintf("mulix queue run, which tests and archives what merged past the queue: it merged as %s", merged), false
 	}
 	if _, err := gitread.Commit(ctx, c.root, merged); err != nil {
 		left = append(left, "git fetch, to compare what merged with what was tested")
@@ -186,13 +249,14 @@ func (c checkoutChange) needs(ctx context.Context, online bool) string {
 		left = append(left, "the full backstop (mulix regression run)")
 	}
 	left = append(append(left, owed...), "mulix state transition archived")
-	return fmt.Sprintf("closing, since it merged as %s: %s", merged, strings.Join(left, ", "))
+	return fmt.Sprintf("closing, since it merged as %s: %s", merged, strings.Join(left, ", ")), false
 }
 
 // What a change that has not merged waits for, online and offline.
 const (
 	waitsForMerge     = "the human's merge"
 	waitsForMergeHere = "the human's merge, as far as this clone knows"
+	unreadRequest     = "a look at its PR, which mulix could not read: "
 )
 
 // mergeResult finds the commit the change merged as, or says what it waits
@@ -212,7 +276,7 @@ func (c checkoutChange) mergeResult(ctx context.Context, online bool) (merged st
 		r, err := in.ReadRequest(ctx, in.Request.Number)
 		switch {
 		case err != nil:
-			return "", mergedAt, "a look at its PR, which mulix could not read: " + strings.Join(strings.Fields(err.Error()), " ")
+			return "", mergedAt, unreadRequest + oneLine(err.Error())
 		case r.State == "merged":
 			return r.ResultOID, r.MergedAt, ""
 		case r.State == "closed":

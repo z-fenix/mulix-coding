@@ -104,7 +104,8 @@ func runSessionStart(ctx context.Context, processCWD, envFile string, payload []
 func waitingReminder(ctx context.Context, root string) string {
 	var lines []string
 	for _, c := range waitingChanges(ctx, root) {
-		lines = append(lines, c.describe(ctx, false))
+		line, _ := c.describe(ctx, false)
+		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
 		return ""
