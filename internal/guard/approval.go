@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -43,7 +44,7 @@ func ChangedSinceApproval(root string, s flow.State) ([]string, error) {
 
 // checkDeliveryApproved cannot be forced: recovery never stands in for the
 // human's confirmation.
-func checkDeliveryApproved(root string, s flow.State) Result {
+func checkDeliveryApproved(_ context.Context, root string, s flow.State) Result {
 	r := qualityResult(DeliveryApproved, CheckApproval(root, s))
 	r.BlocksRecovery = !r.Pass
 	return r

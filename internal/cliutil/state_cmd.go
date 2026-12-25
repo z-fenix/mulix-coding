@@ -105,7 +105,7 @@ func newStateShowCmd() *cobra.Command {
 			}
 			if err := b.CheckDecided(); err != nil {
 				fmt.Printf("  next:        %v\n", err)
-			} else if b.Waived() || s.Phase != flow.PhaseBuild && readBlockedReview(store.Root(), s).Status == "unfixed" {
+			} else if b.Waived() || s.Phase != flow.PhaseBuild && readBlockedReview(cmd.Context(), store.Root(), s).Status == "unfixed" {
 				fmt.Printf("  next:        %s\n", nextOnDecision(b, s.Phase))
 			}
 		}
@@ -201,7 +201,7 @@ func newStateTransitionCmd() *cobra.Command {
 			if why := strings.TrimSpace(reason); event == flow.EventVerifyFail && s.VerifyResult == flow.VerifyIncomplete && !force && why != "" {
 				s.RecordIncompleteFailure(why, time.Now().UTC())
 			}
-			report := guard.Run(store.Root(), *s, event)
+			report := guard.Run(cmd.Context(), store.Root(), *s, event)
 			if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
 				return fmt.Errorf("tracker sync for %s: %w", event, err)
 			}

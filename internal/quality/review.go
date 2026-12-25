@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -35,8 +36,8 @@ func (v ReviewVerdict) Digest() string {
 	return Digest(data)
 }
 
-func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
-	s, err := fingerprint(p, c, false)
+func CurrentReviewSubject(ctx context.Context, p Project, c Contract) (ReviewSubject, error) {
+	s, err := fingerprint(ctx, p, c, false)
 	if err != nil {
 		return ReviewSubject{}, err
 	}
@@ -45,11 +46,11 @@ func CurrentReviewSubject(p Project, c Contract) (ReviewSubject, error) {
 
 // ProvenBy notes the commit that holds the approved content once a final run
 // on that content shows it: a review may come before its content's commit.
-func (a *ReviewApproval) ProvenBy(p Project, c Contract, r RunRecord) *ReviewApproval {
+func (a *ReviewApproval) ProvenBy(ctx context.Context, p Project, c Contract, r RunRecord) *ReviewApproval {
 	if a == nil || !r.Committed || a.Committed {
 		return a
 	}
-	if now, err := CurrentReviewSubject(p, c); err != nil || now != a.Subject {
+	if now, err := CurrentReviewSubject(ctx, p, c); err != nil || now != a.Subject {
 		return a
 	}
 	proven := *a
@@ -108,11 +109,11 @@ func CurrentReviewVerdict(p Project) (ReviewVerdict, error) {
 // ValidateBlockedReview checks that a recorded blocked review still applies:
 // the delivery content is the one reviewed and the report still holds that
 // verdict.
-func ValidateBlockedReview(p Project, c Contract, block *ReviewBlock) error {
+func ValidateBlockedReview(ctx context.Context, p Project, c Contract, block *ReviewBlock) error {
 	if block == nil || block.At.IsZero() {
 		return fmt.Errorf("no blocked review recorded; record the actual verdict with mulix review")
 	}
-	if err := block.CheckContent(p, c); err != nil {
+	if err := block.CheckContent(ctx, p, c); err != nil {
 		return err
 	}
 	_, err := BlockedVerdict(p, block)
@@ -120,18 +121,18 @@ func ValidateBlockedReview(p Project, c Contract, block *ReviewBlock) error {
 }
 
 // CheckContent checks that the content b reviewed is still the current one.
-func (b *ReviewBlock) CheckContent(p Project, c Contract) error {
-	if err := checkReviewed(p, c, b.Subject, b.Revision, b.Committed); err != nil {
+func (b *ReviewBlock) CheckContent(ctx context.Context, p Project, c Contract) error {
+	if err := checkReviewed(ctx, p, c, b.Subject, b.Revision, b.Committed); err != nil {
 		return fmt.Errorf("the blocked review no longer applies: reviewed content or acceptance inputs changed (%w)", err)
 	}
 	return nil
 }
 
-func ValidateContentReview(p Project, c Contract, approval *ReviewApproval) error {
+func ValidateContentReview(ctx context.Context, p Project, c Contract, approval *ReviewApproval) error {
 	if approval == nil || approval.At.IsZero() {
 		return fmt.Errorf("no content-bound approval; obtain an actual review and record it with mulix review")
 	}
-	if err := checkReviewed(p, c, approval.Subject, approval.Revision, approval.Committed); err != nil {
+	if err := checkReviewed(ctx, p, c, approval.Subject, approval.Revision, approval.Committed); err != nil {
 		return fmt.Errorf("reviewed content or acceptance inputs changed; obtain a new review (%w)", err)
 	}
 	v, err := CurrentReviewVerdict(p)

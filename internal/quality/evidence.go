@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -131,7 +132,7 @@ func validateReview(data []byte) error {
 // ValidateVerification checks that final, the change's latest final run, still
 // proves the current content. A later failed attempt replaces an earlier pass,
 // so retrying a broken suite leaves no old green behind.
-func ValidateVerification(p Project, c Contract, final *RunRecord) error {
+func ValidateVerification(ctx context.Context, p Project, c Contract, final *RunRecord) error {
 	if final == nil {
 		return fmt.Errorf("no final run; run mulix verify")
 	}
@@ -140,9 +141,9 @@ func ValidateVerification(p Project, c Contract, final *RunRecord) error {
 		return fmt.Errorf("run %s is not successful: %s", r.ID, r.Error)
 	}
 	live := c.Policy()
-	current, staleErr := ExecutionFingerprint(p, c)
-	if staleErr == nil && !currentSnapshot(p, r.Snapshot, current) {
-		then, err := runCarried(p, c, r)
+	current, staleErr := ExecutionFingerprint(ctx, p, c)
+	if staleErr == nil && !currentSnapshot(ctx, p, r.Snapshot, current) {
+		then, err := runCarried(ctx, p, c, r)
 		if err != nil {
 			staleErr = fmt.Errorf("verification is stale or belongs to another change/project; run mulix verify again (%w)", err)
 		}

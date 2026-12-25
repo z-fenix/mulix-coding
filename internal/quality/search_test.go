@@ -479,6 +479,18 @@ func TestTheSearchFollowsAnItem(t *testing.T) {
 	if gone := blame.Returned[0].Failures[0].Gone; !slices.Equal(gone, []string{"tests/logic/base.t", "tests/logic/lost.t"}) {
 		t.Fatalf("gone: %q", gone)
 	}
+
+	// A suite that is broken for a while hides nobody's loss.
+	f.git("reset", "-q", "--hard", f.base)
+	with := policy + "  - {id: extra" + strings.Replace(command, "logic", "extra", 1) + "}\n"
+	f.changes = nil
+	f.change("adds", map[string]string{PolicyPath: with, "tests/extra/x.t": "broken\n"})
+	f.change("drops", map[string]string{"tests/logic/skip": "tests/logic/lost.t\n"})
+	f.change("repairs", map[string]string{"tests/extra/x.t": "x pass\n"})
+	blame, err = f.search(BatchRun{Before: &first})
+	if err != nil || blame.text() != "drops logic " {
+		t.Fatalf("%v, blamed:\n%s", err, blame.text())
+	}
 }
 
 // The queue's checkout is prepared after every move, also while mulix looks for

@@ -11,7 +11,7 @@ import (
 
 func verifyFailResult(t *testing.T, root string, s flow.State) Result {
 	t.Helper()
-	report := Run(root, s, flow.EventVerifyFail)
+	report := Run(t.Context(), root, s, flow.EventVerifyFail)
 	if len(report.Results) != 2 || report.Results[0].Name != "verification-failed" || report.Results[1].Name != "blocked-review-decided" {
 		t.Fatalf("verify-fail checks = %+v", report.Results)
 	}
@@ -37,7 +37,7 @@ func TestVerifyFailAcceptsCurrentBlockedReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	subject, err := quality.CurrentReviewSubject(p, c)
+	subject, err := quality.CurrentReviewSubject(t.Context(), p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestReturnToBuildAwaitsTheDecisionPastTheRoundLimit(t *testing.T) {
 	at := time.Unix(1_800_000_000, 0).UTC()
 	decided := func(event flow.Event) Result {
 		t.Helper()
-		for _, r := range Run(root, s, event).Results {
+		for _, r := range Run(t.Context(), root, s, event).Results {
 			if r.Name == "blocked-review-decided" {
 				return r
 			}

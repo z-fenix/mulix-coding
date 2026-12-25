@@ -15,8 +15,8 @@ const blockedTwoAxisReview = "```mulix-review\nreviewer: independent reviewer\nr
 func TestBlockedReviewAppliesOnlyToItsSubjectAndVerdict(t *testing.T) {
 	p := fixture(t)
 	c := mustLoadQualityContract(t, p)
-	requireQualityError(t, ValidateBlockedReview(p, c, nil), "no blocked review recorded")
-	requireQualityError(t, ValidateBlockedReview(p, c, &ReviewBlock{}), "no blocked review recorded")
+	requireQualityError(t, ValidateBlockedReview(t.Context(), p, c, nil), "no blocked review recorded")
+	requireQualityError(t, ValidateBlockedReview(t.Context(), p, c, &ReviewBlock{}), "no blocked review recorded")
 
 	if _, err := CurrentReviewVerdict(p); err == nil || !strings.Contains(err.Error(), "read review verdict") {
 		t.Fatalf("verdict read without a report: %v", err)
@@ -27,29 +27,29 @@ func TestBlockedReviewAppliesOnlyToItsSubjectAndVerdict(t *testing.T) {
 	if err != nil || v.Result != ReviewBlocked || v.Reviewer != "independent reviewer" || len(v.Blocking) != 1 {
 		t.Fatalf("blocked verdict = %+v, %v", v, err)
 	}
-	subject, err := CurrentReviewSubject(p, c)
+	subject, err := CurrentReviewSubject(t.Context(), p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	block := &ReviewBlock{Subject: subject, Verdict: v.Digest(), At: time.Unix(1_800_000_000, 0).UTC()}
-	if err := ValidateBlockedReview(p, c, block); err != nil {
+	if err := ValidateBlockedReview(t.Context(), p, c, block); err != nil {
 		t.Fatalf("current blocked review refused: %v", err)
 	}
 
 	t.Run("report holds another verdict", func(t *testing.T) {
 		put(t, p.Root, p.ReportPath, strings.Replace(blockedTwoAxisReview, "is lost", "is dropped", 1))
-		requireQualityError(t, ValidateBlockedReview(p, c, block), "the report holds a different verdict")
+		requireQualityError(t, ValidateBlockedReview(t.Context(), p, c, block), "the report holds a different verdict")
 		put(t, p.Root, p.ReportPath, strings.Replace(blockedTwoAxisReview, "spec: blocked", "spec: pending", 1))
-		requireQualityError(t, ValidateBlockedReview(p, c, block), "each approved or blocked")
+		requireQualityError(t, ValidateBlockedReview(t.Context(), p, c, block), "each approved or blocked")
 		if err := os.Remove(filepath.Join(p.Root, p.ReportPath)); err != nil {
 			t.Fatal(err)
 		}
-		requireQualityError(t, ValidateBlockedReview(p, c, block), "read review verdict")
+		requireQualityError(t, ValidateBlockedReview(t.Context(), p, c, block), "read review verdict")
 		put(t, p.Root, p.ReportPath, blockedTwoAxisReview)
 	})
 	t.Run("delivery content changed", func(t *testing.T) {
 		editQualityInput(t, p, "value.go", func(text string) string { return text + "\n// changed after the blocked review\n" })
-		requireQualityError(t, ValidateBlockedReview(p, mustLoadQualityContract(t, p), block), "the blocked review no longer applies")
+		requireQualityError(t, ValidateBlockedReview(t.Context(), p, mustLoadQualityContract(t, p), block), "the blocked review no longer applies")
 	})
 }
 

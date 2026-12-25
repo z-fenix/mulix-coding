@@ -33,12 +33,12 @@ func CheckCommittedInputs(ctx context.Context, p Project, c Contract, r RunRecor
 	if err := checkCommitted(ctx, p, c, head); err != nil {
 		return err
 	}
-	live, err := ExecutionFingerprint(p, c)
+	live, err := ExecutionFingerprint(ctx, p, c)
 	if err != nil {
 		return err
 	}
-	if !currentSnapshot(p, r.Snapshot, live) {
-		if _, err := runCarried(p, c, r); err != nil {
+	if !currentSnapshot(ctx, p, r.Snapshot, live) {
+		if _, err := runCarried(ctx, p, c, r); err != nil {
 			return fmt.Errorf("verification inputs changed; verify the exact committed candidate again (%w)", err)
 		}
 	}

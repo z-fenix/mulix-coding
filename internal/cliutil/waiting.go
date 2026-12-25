@@ -35,22 +35,26 @@ type checkoutChange struct {
 // in every checkout of root's repository: a change lives in the state of the
 // one it was made in. A state this mulix cannot read is left out.
 func changesEverywhere(ctx context.Context, root string, keep func(id string, data []byte) bool) []checkoutChange {
-	found, _ := readEverywhere(ctx, root, keep)
+	found, _, _ := readEverywhere(ctx, root, keep)
 	return found
 }
 
 // unreadEverywhere names the changes of the other checkouts whose state this
 // mulix cannot read; mulix status reports those of its own one by one.
 func unreadEverywhere(ctx context.Context, root string) []string {
-	_, unread := readEverywhere(ctx, root, func(string, []byte) bool { return true })
+	_, unread, _ := readEverywhere(ctx, root, func(string, []byte) bool { return true })
 	return unread
 }
 
-func readEverywhere(ctx context.Context, root string, keep func(id string, data []byte) bool) (found []checkoutChange, unread []string) {
+// readEverywhere returns an error when Git does not list the checkouts; then it
+// read root alone.
+func readEverywhere(ctx context.Context, root string, keep func(id string, data []byte) bool) (found []checkoutChange, unread []string, err error) {
 	here := root
 	checkouts := []checkoutChange{{top: root, root: root}}
-	if _, prefix, err := gitread.Worktree(ctx, root); err == nil {
-		if tops, err := gitread.Worktrees(ctx, root); err == nil && len(tops) > 0 {
+	_, prefix, err := gitread.Worktree(ctx, root)
+	if err == nil {
+		var tops []string
+		if tops, err = gitread.Worktrees(ctx, root); err == nil && len(tops) > 0 {
 			checkouts = nil
 			for i, top := range tops {
 				checkouts = append(checkouts, checkoutChange{top: top, root: filepath.Join(top, prefix), linked: i > 0})
@@ -75,7 +79,7 @@ func readEverywhere(ctx context.Context, root string, keep func(id string, data 
 			}
 		}
 	}
-	return found, unread
+	return found, unread, err
 }
 
 // inArchive tells by a change's raw state that it is in its archive phase.
@@ -116,7 +120,7 @@ func (c checkoutChange) progress(ctx context.Context) (line string, human bool) 
 		next = "its spec and tasks"
 		if guard.CheckApproval(c.root, s) == nil {
 			next = "the way into build: they are confirmed"
-		} else if human = written(c.root, s); human {
+		} else if human = written(ctx, c.root, s); human {
 			next = "the human's confirmation of the spec and its tasks"
 		}
 	case v.ReviewBlocked != nil && v.ReviewBlocked.AwaitsDecision:
@@ -131,12 +135,12 @@ func (c checkoutChange) progress(ctx context.Context) (line string, human bool) 
 
 // written reports whether the change before build lacks nothing but the human's
 // confirmation: what is not written yet is still its session's work.
-func written(root string, s flow.State) bool {
+func written(ctx context.Context, root string, s flow.State) bool {
 	event := flow.EventTasksComplete
 	if s.Phase == flow.PhaseSpecify {
 		event = flow.EventSingleTask
 	}
-	return !slices.ContainsFunc(guard.Run(root, s, event).Failures(), func(r guard.Result) bool { return r.Name != guard.DeliveryApproved })
+	return !slices.ContainsFunc(guard.Run(ctx, root, s, event).Failures(), func(r guard.Result) bool { return r.Name != guard.DeliveryApproved })
 }
 
 // waitingChanges are the changes that wait for the human's merge or for what

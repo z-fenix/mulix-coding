@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
@@ -61,7 +62,7 @@ func CheckAmendment(root string, s flow.State) error {
 	return nil
 }
 
-func checkAmendmentReadiness(root string, s flow.State) Result {
+func checkAmendmentReadiness(_ context.Context, root string, s flow.State) Result {
 	r := qualityResult("amendment-current", CheckAmendment(root, s))
 	r.BlocksRecovery = !r.Pass
 	return r

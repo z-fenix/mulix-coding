@@ -33,7 +33,7 @@ func TestCheckCommittedInputsIncludesScopedKarateHelpers(t *testing.T) {
 	}
 	check := func() error {
 		t.Helper()
-		snapshot, err := ExecutionFingerprint(p, c)
+		snapshot, err := ExecutionFingerprint(t.Context(), p, c)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +91,7 @@ func TestCheckCommittedInputsSeparatesTestedBytesFromGitHead(t *testing.T) {
 				t.Fatal(err)
 			}
 			tc.mutate(t, p)
-			snapshot, err := Fingerprint(p, c)
+			snapshot, err := Fingerprint(t.Context(), p, c)
 			if err != nil {
 				t.Fatal(err)
 			}

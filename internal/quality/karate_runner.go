@@ -2,6 +2,7 @@ package quality
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -158,8 +159,8 @@ func inspectKarate(s Suite) (karateTool, error) {
 // ExecutionFingerprint additionally binds the actual Java/JAR and explicit
 // environment inputs for Karate. It opens files only, never starts Java, so
 // transitions and checks of a recorded run cannot run another suite.
-func ExecutionFingerprint(p Project, c Contract) (Snapshot, error) {
-	snap, err := Fingerprint(p, c)
+func ExecutionFingerprint(ctx context.Context, p Project, c Contract) (Snapshot, error) {
+	snap, err := Fingerprint(ctx, p, c)
 	if err != nil {
 		return snap, err
 	}

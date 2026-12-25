@@ -377,23 +377,23 @@ func TestVerificationNeedsThisChangesOwnRun(t *testing.T) {
 	}
 	record.ReportDigest = ReportDigest([]byte(approvedReview))
 	c := mustLoadQualityContract(t, p)
-	if err := ValidateVerification(p, c, &record); err != nil {
+	if err := ValidateVerification(t.Context(), p, c, &record); err != nil {
 		t.Fatal(err)
 	}
-	requireQualityError(t, ValidateVerification(p, c, nil), "no final run; run mulix verify")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, nil), "no final run; run mulix verify")
 
 	other := fixture(t)
 	processPolicy(t, other, "pass")
 	put(t, other.Root, other.ReportPath, approvedReview)
-	requireQualityError(t, ValidateVerification(other, mustLoadQualityContract(t, other), &record), "belongs to another change/project")
+	requireQualityError(t, ValidateVerification(t.Context(), other, mustLoadQualityContract(t, other), &record), "belongs to another change/project")
 	foreign := record
 	foreign.Snapshot.Change = "other"
-	requireQualityError(t, ValidateVerification(p, c, &foreign), "belongs to another change/project")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &foreign), "belongs to another change/project")
 	failed := record
 	failed.Success, failed.Error = false, "suite unit failed"
-	requireQualityError(t, ValidateVerification(p, c, &failed), "is not successful")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &failed), "is not successful")
 	processPolicy(t, p, "fail")
-	requireQualityError(t, ValidateVerification(p, mustLoadQualityContract(t, p), &record), "")
+	requireQualityError(t, ValidateVerification(t.Context(), p, mustLoadQualityContract(t, p), &record), "")
 }
 func TestVerificationBindsCurrentSourceAndReport(t *testing.T) {
 	p := fixture(t)
@@ -405,14 +405,14 @@ func TestVerificationBindsCurrentSourceAndReport(t *testing.T) {
 	}
 	record.ReportDigest = ReportDigest([]byte(approvedReview))
 	c := mustLoadQualityContract(t, p)
-	if err := ValidateVerification(p, c, &record); err != nil {
+	if err := ValidateVerification(t.Context(), p, c, &record); err != nil {
 		t.Fatal(err)
 	}
 	put(t, p.Root, "value.go", "package fixture\n// changed after verification\n")
-	requireQualityError(t, ValidateVerification(p, c, &record), "verification is stale")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &record), "verification is stale")
 	put(t, p.Root, "value.go", exactValueImplementation)
 	put(t, p.Root, p.ReportPath, approvedReview+"edited after verification\n")
-	requireQualityError(t, ValidateVerification(p, c, &record), "report changed after execution")
+	requireQualityError(t, ValidateVerification(t.Context(), p, c, &record), "report changed after execution")
 }
 func TestReviewRequiresNoBlockingFindings(t *testing.T) {
 	for _, text := range []string{"# all good\n", strings.Replace(approvedReview, "blocking: []", "blocking: [data loss]", 1), strings.Replace(approvedReview, "result: approved", "result: pending", 1)} {

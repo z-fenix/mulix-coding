@@ -135,11 +135,15 @@ type BatchFailure struct {
 	// Owner is the change that maps a test which did not fail, but did not
 	// pass either.
 	Owner string
-	// Gone are the items of the suite's list that the project lost.
+	// Gone are the items of the suite's list that the project lost, itself
+	// perhaps with them.
 	Gone []string
 }
 
 func (f BatchFailure) String() string {
+	if len(f.Gone) > 0 {
+		return fmt.Sprintf("suite `%s`: the lists lost %d item(s) that it had in the last batch that passed, whose files did not change since: %s", f.Suite, len(f.Gone), quoteTests(f.Gone))
+	}
 	if f.Test == "" {
 		return fmt.Sprintf("suite `%s`: %s", f.Suite, oneLine(f.Why))
 	}
@@ -268,11 +272,6 @@ func (c BatchChange) entries() []AcceptanceEntry {
 	return out
 }
 
-// lost is the failure of a suite whose items are gone, itself perhaps with them.
-func lost(suite string, items ...string) BatchFailure {
-	return BatchFailure{Suite: suite, Why: fmt.Sprintf("the lists lost %d item(s) that it had in the last batch that passed, whose files did not change since: %s", len(items), quoteTests(items)), Gone: items}
-}
-
 // RunEvery runs every suite whole on the bench's commit and says what keeps the
 // batch from passing. An error means that nothing was found out about any
 // change: something else kept the suites from running to their end.
@@ -371,7 +370,7 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 		if why := s.broken(); why != "" {
 			fail(BatchFailure{Suite: s.ID, Why: why})
 		} else if gone := missing[s.ID]; len(gone) > 0 {
-			fail(lost(s.ID, gone...))
+			fail(BatchFailure{Suite: s.ID, Gone: gone})
 		}
 		for _, test := range s.unwaived(in.Waivers) {
 			fail(BatchFailure{Suite: s.ID, Test: test, Why: "failed"})
@@ -384,7 +383,7 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 	}
 	for _, id := range slices.Sorted(maps.Keys(missing)) {
 		if _, ok := ran[id]; !ok { // the suite went, and with it its items
-			fail(lost(id, missing[id]...))
+			fail(BatchFailure{Suite: id, Gone: missing[id]})
 		}
 	}
 	for _, change := range in.Changes {

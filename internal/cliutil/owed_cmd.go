@@ -51,7 +51,7 @@ merge the change archives only once the suite passed: mulix owed run.`,
 			}
 			root := store.Root()
 			// The preflight may take minutes, so refuse on everything else first.
-			if _, _, err := newOwedSuite(root, *r.State, suite, reason); err != nil {
+			if _, _, err := newOwedSuite(cmd.Context(), root, *r.State, suite, reason); err != nil {
 				return err
 			}
 			policy, err := quality.LoadPolicy(root)
@@ -69,7 +69,7 @@ merge the change archives only once the suite passed: mulix owed run.`,
 			_, err = state.Update(cmd.Context(), root, r.Change, func(s *flow.State) error {
 				var failures []quality.SuiteFailure
 				var err error
-				if owed, failures, err = newOwedSuite(root, *s, suite, reason); err != nil {
+				if owed, failures, err = newOwedSuite(cmd.Context(), root, *s, suite, reason); err != nil {
 					return err
 				}
 				owed.Preflight = missing[0].Err.Error()
@@ -91,7 +91,7 @@ merge the change archives only once the suite passed: mulix owed run.`,
 
 // newOwedSuite checks a decision against the change as it is now, and returns
 // it with the suite failures it was weighed against.
-func newOwedSuite(root string, s flow.State, suite, reason string) (quality.OwedSuite, []quality.SuiteFailure, error) {
+func newOwedSuite(ctx context.Context, root string, s flow.State, suite, reason string) (quality.OwedSuite, []quality.SuiteFailure, error) {
 	if s.Phase != flow.PhaseVerify || s.Archived {
 		return quality.OwedSuite{}, nil, fmt.Errorf("a suite is owed for the final run, in an active verify phase; this change is in %s", s.Phase)
 	}
@@ -102,7 +102,7 @@ func newOwedSuite(root string, s flow.State, suite, reason string) (quality.Owed
 	if err != nil {
 		return quality.OwedSuite{}, nil, fmt.Errorf("whether the change can owe a suite depends on its acceptance mapping: %w", err)
 	}
-	now, err := quality.ExecutionFingerprint(s.QualityProject(root), c)
+	now, err := quality.ExecutionFingerprint(ctx, s.QualityProject(root), c)
 	if err != nil {
 		return quality.OwedSuite{}, nil, err
 	}

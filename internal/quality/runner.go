@@ -977,7 +977,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	if record.ID, err = newRunID(); err != nil {
 		return record, err
 	}
-	record.Snapshot, err = ExecutionFingerprint(p, c)
+	record.Snapshot, err = ExecutionFingerprint(ctx, p, c)
 	if err != nil {
 		return record, err
 	}
@@ -1003,7 +1003,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 		// runs everything again, and so does one whose suites were told to
 		// leave out a test that is no longer waived.
 		if !opts.Fresh && (!prev.Success || prev.checkWaivers(record.Waivers) != nil) && coversWaived(record.Waivers, prev.Waivers) &&
-			!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(p, prev.Snapshot, record.Snapshot) {
+			!strings.HasPrefix(prev.ID, "pending-") && prev.Executor == record.Executor && currentSnapshot(ctx, p, prev.Snapshot, record.Snapshot) {
 			run.previous = prev
 		}
 	}
@@ -1021,8 +1021,9 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 			return record, err
 		}
 	}
-	after, err := ExecutionFingerprint(p, c)
+	after, err := ExecutionFingerprint(ctx, p, c)
 	if err != nil {
+		record.Incomplete = ctx.Err() != nil
 		return record, err
 	}
 	if after != record.Snapshot {

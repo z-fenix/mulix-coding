@@ -201,8 +201,7 @@ func OnlyTookIn(ctx context.Context, p Project, base, from, to string) (bool, er
 // the error says why not. A merge may bring in another quality policy: the
 // evidence answers to the one it was judged by, and the full backstop after
 // the merge covers what the target branch added.
-func carried(p Project, c Contract, revision string, committed bool, contract string) (Contract, error) {
-	ctx := context.Background()
+func carried(ctx context.Context, p Project, c Contract, revision string, committed bool, contract string) (Contract, error) {
 	if revision == "" {
 		return c, fmt.Errorf("it records no Git revision")
 	}
@@ -350,15 +349,15 @@ func testInputs(p Project, c Contract) (tests, karateSources string, err error) 
 
 // checkReviewed checks that a review of subject, recorded at revision, is a
 // review of the current content.
-func checkReviewed(p Project, c Contract, subject ReviewSubject, revision string, committed bool) error {
-	now, err := CurrentReviewSubject(p, c)
+func checkReviewed(ctx context.Context, p Project, c Contract, subject ReviewSubject, revision string, committed bool) error {
+	now, err := CurrentReviewSubject(ctx, p, c)
 	if err != nil || now == subject {
 		return err
 	}
 	if subject.Project != now.Project || subject.Change != now.Change {
 		return fmt.Errorf("it belongs to another checkout or change")
 	}
-	then, err := carried(p, c, revision, committed, subject.Contract)
+	then, err := carried(ctx, p, c, revision, committed, subject.Contract)
 	if err != nil {
 		return err
 	}
@@ -370,15 +369,15 @@ func checkReviewed(p Project, c Contract, subject ReviewSubject, revision string
 
 // runCarried returns the contract a final run on other content was judged by,
 // when that run still holds.
-func runCarried(p Project, c Contract, r RunRecord) (Contract, error) {
-	now, err := Fingerprint(p, c)
+func runCarried(ctx context.Context, p Project, c Contract, r RunRecord) (Contract, error) {
+	now, err := Fingerprint(ctx, p, c)
 	if err != nil {
 		return c, err
 	}
 	if r.Snapshot.Project != now.Project || r.Snapshot.Change != now.Change {
 		return c, fmt.Errorf("it belongs to another checkout or change")
 	}
-	then, err := carried(p, c, r.Snapshot.Revision, r.Committed, r.Snapshot.Contract)
+	then, err := carried(ctx, p, c, r.Snapshot.Revision, r.Committed, r.Snapshot.Contract)
 	if err != nil {
 		return c, err
 	}

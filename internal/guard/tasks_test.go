@@ -34,7 +34,7 @@ func TestBuildCompleteNeedsACommitForEveryTask(t *testing.T) {
 	s.TaskCommits = map[int]string{1: strings.Repeat("a", 40)}
 	failure := func() string {
 		t.Helper()
-		if f := failureNamed(Run(root, s, flow.EventBuildComplete), "tasks-committed"); f != nil {
+		if f := failureNamed(Run(t.Context(), root, s, flow.EventBuildComplete), "tasks-committed"); f != nil {
 			return f.Next
 		}
 		return ""
@@ -57,7 +57,7 @@ func TestBuildCompleteNeedsACommitForEveryTask(t *testing.T) {
 		t.Fatalf("a commit of another branch gave %q", next)
 	}
 	gitIn(t, root, "merge", "-q", "--ff-only", "side")
-	if report := Run(root, s, flow.EventBuildComplete); !report.Passed() {
+	if report := Run(t.Context(), root, s, flow.EventBuildComplete); !report.Passed() {
 		t.Fatalf("a finished plan could not leave build: %+v", report.Failures())
 	}
 
@@ -78,14 +78,14 @@ func TestASingleTaskNeedsItsCommitToo(t *testing.T) {
 	s.SingleTask = true
 	gitIn(t, root, "init", "-q", "-b", "main")
 	built := commitAll(t, root, "the change")
-	if r := checkTasksCommitted(root, s); r.Pass || !strings.Contains(r.Next, "mulix task done 1") {
+	if r := checkTasksCommitted(t.Context(), root, s); r.Pass || !strings.Contains(r.Next, "mulix task done 1") {
 		t.Fatalf("a single task without a commit left build: %+v", r)
 	}
 	if tasks, err := HandoffTasks(t.Context(), root, s); err != nil || len(tasks) != 1 || tasks[0].Path != s.SpecPath || tasks[0].Status != TaskReady {
 		t.Fatalf("handoff should name the spec as Task 1: %+v, %v", tasks, err)
 	}
 	s.RecordTaskCommit(1, built)
-	if r := checkTasksCommitted(root, s); !r.Pass {
+	if r := checkTasksCommitted(t.Context(), root, s); !r.Pass {
 		t.Fatalf("a finished single task could not leave build: %+v", r)
 	}
 }

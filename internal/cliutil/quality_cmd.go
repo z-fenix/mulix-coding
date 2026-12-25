@@ -175,7 +175,7 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 		return missingSuitesAdvice(err, initial)
 	}
 	if policy.Queue && len(missing) > 0 {
-		now, err := quality.ExecutionFingerprint(p, contract)
+		now, err := quality.ExecutionFingerprint(cmd.Context(), p, contract)
 		if err != nil {
 			return err
 		}
@@ -229,7 +229,8 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 	}
 	// Persist a failed/cancelled attempt using a bounded independent context.
 	// The test command itself never runs under the change lock.
-	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 5*time.Second)
+	uncancelled := context.WithoutCancel(cmd.Context())
+	persistCtx, cancel := context.WithTimeout(uncancelled, 5*time.Second)
 	defer cancel()
 	_, saveErr := state.Update(persistCtx, p.Root, r.Change, func(current *flow.State) error {
 		if !inputsMatch(current) {
@@ -243,7 +244,7 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 			record.Incomplete = cmd.Context().Err() != nil
 		}
 		if record.Success {
-			if now, err := quality.ExecutionFingerprint(p, contract); err != nil || now != record.Snapshot {
+			if now, err := quality.ExecutionFingerprint(uncancelled, p, contract); err != nil || now != record.Snapshot {
 				fail(errors.New("inputs changed before evidence persistence"))
 			}
 		}
@@ -260,7 +261,7 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 		record.ReportDigest = digest
 		current.FinalRun = &record
 		if record.Success {
-			current.ReviewApproval = current.ReviewApproval.ProvenBy(p, contract, record)
+			current.ReviewApproval = current.ReviewApproval.ProvenBy(uncancelled, p, contract, record)
 		}
 		current.OwedSuites = quality.RemainingOwed(policy, current.OwedSuites, record)
 		current.VerifyResult = flow.VerifyFail

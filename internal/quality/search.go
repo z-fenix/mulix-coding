@@ -130,7 +130,7 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 			suspected(f)
 		}
 		for _, item := range f.Gone { // each may have gone with another change
-			suspected(lost(f.Suite, item))
+			suspected(BatchFailure{Suite: f.Suite, Gone: []string{item}})
 		}
 	}
 	for _, f := range in.Waived {
@@ -330,7 +330,7 @@ func (b *Blame) returns(change string, f BatchFailure) {
 func joined(failures []BatchFailure, f BatchFailure) []BatchFailure {
 	if len(f.Gone) > 0 {
 		if i := slices.IndexFunc(failures, func(o BatchFailure) bool { return o.Suite == f.Suite && len(o.Gone) > 0 }); i >= 0 {
-			failures[i] = lost(f.Suite, append(failures[i].Gone, f.Gone...)...)
+			failures[i].Gone = append(failures[i].Gone, f.Gone...)
 			return failures
 		}
 	}
@@ -429,7 +429,13 @@ func (s *searching) probeLists(ctx context.Context, suspects []*suspect, seen ma
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(items)) {
-		gone, unsure, err := s.in.Batch.Before.gone(id, items[id], s.policy, func(suite Suite) (listing, error) { return s.has(ctx, suite) })
+		gone, unsure, err := s.in.Batch.Before.gone(id, items[id], s.policy, func(suite Suite) (listing, error) {
+			now, err := s.has(ctx, suite)
+			// Another suite that breaks here hides nothing: the batch commit has the
+			// item in none, and here its own suite has it no more.
+			now.works = now.works || suite.ID != id
+			return now, err
+		})
 		if err != nil {
 			return err
 		}

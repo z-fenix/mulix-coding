@@ -270,7 +270,7 @@ func TestAResultOutlivesTheEnvironment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		now, err := ExecutionFingerprint(f.p, c)
+		now, err := ExecutionFingerprint(t.Context(), f.p, c)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -381,7 +381,7 @@ func TestTheQueueIsTurnedOffOrOn(t *testing.T) {
 	}
 	f.policy.Queue = false
 	f.repolicy()
-	if err := ValidateVerification(f.p, f.contract(), &run); err == nil {
+	if err := ValidateVerification(t.Context(), f.p, f.contract(), &run); err == nil {
 		t.Fatal("the run still holds without a queue")
 	}
 }

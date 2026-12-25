@@ -15,22 +15,22 @@ import (
 func TestRun_SpecCompleteNeedsTheSpec(t *testing.T) {
 	root := t.TempDir()
 	s := flow.New("x", "")
-	report := Run(root, s, flow.EventSpecComplete)
+	report := Run(t.Context(), root, s, flow.EventSpecComplete)
 	if f := failureNamed(report, "acceptance-criteria-present"); f == nil || !strings.Contains(f.Next, "Write the spec at "+s.SpecPath) {
 		t.Fatalf("a missing specification must fail its acceptance check: %+v", report)
 	}
 	missing := s
 	missing.SpecPath = ""
-	if f := failureNamed(Run(root, missing, flow.EventSpecComplete), "acceptance-criteria-present"); f == nil || !strings.Contains(f.Next, "No spec path") {
+	if f := failureNamed(Run(t.Context(), root, missing, flow.EventSpecComplete), "acceptance-criteria-present"); f == nil || !strings.Contains(f.Next, "No spec path") {
 		t.Fatal("an unrecorded spec path must fail the acceptance check")
 	}
 	writeFile(t, root, s.SpecPath, "# Placeholder spec\n")
-	if Run(root, s, flow.EventSpecComplete).Passed() {
+	if Run(t.Context(), root, s, flow.EventSpecComplete).Passed() {
 		t.Fatal("spec without testable acceptance accepted")
 	}
 
 	writeFile(t, root, s.SpecPath, fixtureSpec)
-	if report := Run(root, s, flow.EventSpecComplete); !report.Passed() {
+	if report := Run(t.Context(), root, s, flow.EventSpecComplete); !report.Passed() {
 		t.Fatalf("expected guard to pass, failures: %+v", report.Failures())
 	}
 }
@@ -44,7 +44,7 @@ func TestRun_UsesDeclaredGuardRefs(t *testing.T) {
 			flow.Table[i].GuardRefs = []string{"not-registered"}
 		}
 	}
-	report := Run(t.TempDir(), flow.New("001-x", ""), flow.EventSpecComplete)
+	report := Run(t.Context(), t.TempDir(), flow.New("001-x", ""), flow.EventSpecComplete)
 	if report.Passed() || len(report.Results) != 1 || report.Results[0].Name != "not-registered" {
 		t.Fatalf("unregistered declared guard must fail: %+v", report)
 	}
@@ -52,7 +52,7 @@ func TestRun_UsesDeclaredGuardRefs(t *testing.T) {
 
 func TestRun_RejectsIllegalPhaseEvent(t *testing.T) {
 	for _, event := range []flow.Event{flow.EventBuildComplete, "unknown-event"} {
-		report := Run(t.TempDir(), flow.New("001-x", ""), event)
+		report := Run(t.Context(), t.TempDir(), flow.New("001-x", ""), event)
 		if report.Passed() || len(report.Results) != 1 || report.Results[0].Name != "legal-transition" {
 			t.Fatalf("illegal event %q must fail before readiness checks: %+v", event, report)
 		}
@@ -64,7 +64,7 @@ func TestRun_AllTransitionsUseDeclaredOrder(t *testing.T) {
 		t.Run(string(transition.From)+"/"+string(transition.Event), func(t *testing.T) {
 			s := flow.New("001-x", "")
 			s.Phase = transition.From
-			report := Run(t.TempDir(), s, transition.Event)
+			report := Run(t.Context(), t.TempDir(), s, transition.Event)
 			if len(report.Results) != len(transition.GuardRefs) {
 				t.Fatalf("got %d results for %v", len(report.Results), transition.GuardRefs)
 			}
@@ -91,7 +91,7 @@ func TestRun_LegalTransitionWithNoGuardsPasses(t *testing.T) {
 			flow.Table[i].GuardRefs = nil
 		}
 	}
-	report := Run(t.TempDir(), flow.New("001-x", ""), flow.EventSpecComplete)
+	report := Run(t.Context(), t.TempDir(), flow.New("001-x", ""), flow.EventSpecComplete)
 	if !report.Passed() || len(report.Results) != 0 {
 		t.Fatalf("explicit empty guard list should pass: %+v", report)
 	}
@@ -197,7 +197,7 @@ func TestRun_TasksCompleteReadsTheTaskCards(t *testing.T) {
 	root, s := buildFixture(t, "none", "Task 1")
 	s.Phase = flow.PhaseTasks
 	approve(t, root, &s)
-	if report := Run(root, s, flow.EventTasksComplete); !report.Passed() {
+	if report := Run(t.Context(), root, s, flow.EventTasksComplete); !report.Passed() {
 		t.Fatalf("expected pass, failures: %+v", report.Failures())
 	}
 	for _, tc := range []struct {
@@ -216,7 +216,7 @@ func TestRun_TasksCompleteReadsTheTaskCards(t *testing.T) {
 		}},
 	} {
 		tc.edit()
-		if failureNamed(Run(root, s, flow.EventTasksComplete), "tasks-have-task-sections") == nil {
+		if failureNamed(Run(t.Context(), root, s, flow.EventTasksComplete), "tasks-have-task-sections") == nil {
 			t.Errorf("%s: the plan passed", tc.name)
 		}
 		writeFile(t, root, taskPath(s, 2), taskCard(2, "Task 1"))
@@ -228,16 +228,16 @@ func TestRun_TasksCompleteReadsTheTaskCards(t *testing.T) {
 func TestSingleTaskNeedsAConfirmedSpecThatIsTheWholePlan(t *testing.T) {
 	root, s := buildFixture(t)
 	s.Phase = flow.PhaseSpecify
-	if f := failureNamed(Run(root, s, flow.EventSingleTask), DeliveryApproved); f == nil {
+	if f := failureNamed(Run(t.Context(), root, s, flow.EventSingleTask), DeliveryApproved); f == nil {
 		t.Fatal("an unconfirmed spec left specify")
 	}
 	approve(t, root, &s)
-	if report := Run(root, s, flow.EventSingleTask); !report.Passed() {
+	if report := Run(t.Context(), root, s, flow.EventSingleTask); !report.Passed() {
 		t.Fatalf("a confirmed spec could not become the one task: %+v", report.Failures())
 	}
 	refused := func(when, want string) {
 		t.Helper()
-		if f := failureNamed(Run(root, s, flow.EventSingleTask), "spec-is-the-task"); f == nil || !f.BlocksRecovery || !strings.Contains(f.Next, want) {
+		if f := failureNamed(Run(t.Context(), root, s, flow.EventSingleTask), "spec-is-the-task"); f == nil || !f.BlocksRecovery || !strings.Contains(f.Next, want) {
 			t.Errorf("%s: %+v, want a refusal recovery cannot force, naming %q", when, f, want)
 		}
 	}
@@ -291,7 +291,7 @@ func TestDeliveryConfirmationHoldsOnlyForTheConfirmedTexts(t *testing.T) {
 			s.Phase = tc.phase
 			refused := func(want ...string) {
 				t.Helper()
-				f := failureNamed(Run(root, s, tc.event), DeliveryApproved)
+				f := failureNamed(Run(t.Context(), root, s, tc.event), DeliveryApproved)
 				if f == nil || !f.BlocksRecovery {
 					t.Fatalf("the confirmation was not required, or recovery can skip it: %+v", f)
 				}
@@ -306,7 +306,7 @@ func TestDeliveryConfirmationHoldsOnlyForTheConfirmedTexts(t *testing.T) {
 			}
 			refused("the human has not confirmed this delivery", "mulix approve")
 			approve(t, root, &s)
-			if f := failureNamed(Run(root, s, tc.event), DeliveryApproved); f != nil {
+			if f := failureNamed(Run(t.Context(), root, s, tc.event), DeliveryApproved); f != nil {
 				t.Fatalf("the confirmed texts were refused: %+v", f)
 			}
 			tc.edit(root, s)
@@ -325,11 +325,11 @@ func TestVerifyPassAndArchiveNeedTheFinalRun(t *testing.T) {
 	root, s := buildFixture(t, "none")
 	s.Phase, s.VerifyResult = flow.PhaseVerify, flow.VerifyPass
 	writeFile(t, root, s.ReportPath, "All tests passed (not actually executed).\n")
-	if failureNamed(Run(root, s, flow.EventVerifyPass), "verification-evidence-current") == nil {
+	if failureNamed(Run(t.Context(), root, s, flow.EventVerifyPass), "verification-evidence-current") == nil {
 		t.Fatal("manual pass accepted without runner evidence")
 	}
 	s.Phase, s.ArchiveConfirmation = flow.PhaseArchive, flow.ArchiveConfirmed
-	if failureNamed(Run(root, s, flow.EventArchived), "verification-evidence-current") == nil {
+	if failureNamed(Run(t.Context(), root, s, flow.EventArchived), "verification-evidence-current") == nil {
 		t.Fatal("unverified change normally archived")
 	}
 }
@@ -340,7 +340,7 @@ func TestRun_ArchiveRequiresExplicitConfirmation(t *testing.T) {
 	s.Phase = flow.PhaseArchive
 	s.ArchiveConfirmation = flow.ArchivePending
 
-	report := Run(root, s, flow.EventArchived)
+	report := Run(t.Context(), root, s, flow.EventArchived)
 	if report.Passed() {
 		t.Fatal("expected guard to fail without explicit archive confirmation")
 	}
@@ -363,7 +363,7 @@ func TestArchiveConfirmedTakesTheForgeRequestAsTheChoice(t *testing.T) {
 	} {
 		s := flow.New("x", "")
 		s.Phase, s.ArchiveConfirmation, s.Integration = flow.PhaseArchive, tc.confirmation, tc.in
-		if got := checkArchiveConfirmed("", s); got.Pass != tc.pass || (!got.Pass && !strings.Contains(got.Next, "archive_confirmation confirmed")) {
+		if got := checkArchiveConfirmed(t.Context(), "", s); got.Pass != tc.pass || (!got.Pass && !strings.Contains(got.Next, "archive_confirmation confirmed")) {
 			t.Errorf("%s: %+v, want pass=%t", tc.name, got, tc.pass)
 		}
 	}

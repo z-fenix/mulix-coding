@@ -239,7 +239,7 @@ func TestReviewApprovalOutlivesACleanMerge(t *testing.T) {
 		t.Helper()
 		put(t, p.Root, p.ReportPath, approvedReview)
 		c := mustLoadQualityContract(t, p)
-		subject, err := CurrentReviewSubject(p, c)
+		subject, err := CurrentReviewSubject(t.Context(), p, c)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -253,7 +253,7 @@ func TestReviewApprovalOutlivesACleanMerge(t *testing.T) {
 	}
 	check := func(t *testing.T, p Project, a *ReviewApproval) error {
 		t.Helper()
-		return ValidateContentReview(p, mustLoadQualityContract(t, p), a)
+		return ValidateContentReview(t.Context(), p, mustLoadQualityContract(t, p), a)
 	}
 	t.Run("clean", func(t *testing.T) {
 		p := carryProject(t)
@@ -295,11 +295,11 @@ func TestReviewApprovalOutlivesACleanMerge(t *testing.T) {
 		carryCommit(t, p, "the reviewed edit")
 		c := mustLoadQualityContract(t, p)
 		run := RunRecord{Snapshot: Snapshot{Revision: carryRevision(t, p, "HEAD")}}
-		if same := a.ProvenBy(p, c, run); same != a {
+		if same := a.ProvenBy(t.Context(), p, c, run); same != a {
 			t.Fatalf("a run on uncommitted content proved the approval: %+v", same)
 		}
 		run.Committed = true
-		proven := a.ProvenBy(p, c, run)
+		proven := a.ProvenBy(t.Context(), p, c, run)
 		if !proven.Committed || proven.Revision != run.Snapshot.Revision || a.Committed {
 			t.Fatalf("the approval's commit was not noted: %+v", proven)
 		}
@@ -308,7 +308,7 @@ func TestReviewApprovalOutlivesACleanMerge(t *testing.T) {
 		if err := check(t, p, proven); err != nil {
 			t.Fatalf("a clean merge ended the approval: %v", err)
 		}
-		if still := a.ProvenBy(p, c, run); still != a {
+		if still := a.ProvenBy(t.Context(), p, c, run); still != a {
 			t.Fatalf("a run on other content proved the approval: %+v", still)
 		}
 	})

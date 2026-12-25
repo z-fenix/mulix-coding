@@ -57,12 +57,13 @@ jobs:
   native:
     name: Native ${{ matrix.target }}
     needs: bundles
-    # Room for two bounded root suites (41 minutes on Windows and Intel macOS, 21
-    # elsewhere) plus the other checks; since v0.12.0 internal/cliutil takes about twice
+    # Room for the bounded root suites plus the other checks: two (the full one and
+    # the base's) of 41 minutes on Windows and Intel macOS, three (the race one too)
+    # of 21 on Linux; since v0.12.0 internal/cliutil takes about twice
     # as long as before, and internal/scaffold alone 12-13 minutes on windows_arm64.
     # Hosted macOS runners vary widely (16-25 minutes for the same commit), and
     # macos-15-intel has run past 10 minutes on one root suite.
-    timeout-minutes: ${{ (startsWith(matrix.target, 'windows_') || matrix.target == 'darwin_amd64') && 100 || 60 }}
+    timeout-minutes: ${{ (startsWith(matrix.target, 'windows_') || matrix.target == 'darwin_amd64') && 100 || 75 }}
     strategy:
       fail-fast: false
       matrix:

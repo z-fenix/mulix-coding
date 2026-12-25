@@ -392,10 +392,10 @@ func verifiedCommit(ctx context.Context, root string, s flow.State) (quality.Run
 	if err != nil {
 		return quality.RunRecord{}, err
 	}
-	if err := quality.ValidateVerification(p, c, s.FinalRun); err != nil {
+	if err := quality.ValidateVerification(ctx, p, c, s.FinalRun); err != nil {
 		return quality.RunRecord{}, err
 	}
-	if err := quality.ValidateContentReview(p, c, s.ReviewApproval); err != nil {
+	if err := quality.ValidateContentReview(ctx, p, c, s.ReviewApproval); err != nil {
 		return quality.RunRecord{}, err
 	}
 	r := *s.FinalRun

@@ -153,7 +153,7 @@ func archiveMerged(ctx context.Context, root, change string) error {
 		if err != nil {
 			return fmt.Errorf("tracker sync: %w", err)
 		}
-		if report := guard.Run(store.Root(), *s, flow.EventArchived); !report.Passed() {
+		if report := guard.Run(ctx, store.Root(), *s, flow.EventArchived); !report.Passed() {
 			var lines []string
 			for _, f := range report.Failures() {
 				lines = append(lines, f.Name+": "+f.Next)

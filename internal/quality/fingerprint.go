@@ -189,11 +189,11 @@ func suiteDigests(p Policy) map[string]string {
 	return out
 }
 
-func Fingerprint(p Project, c Contract) (Snapshot, error) {
-	return fingerprint(p, c, true)
+func Fingerprint(ctx context.Context, p Project, c Contract) (Snapshot, error) {
+	return fingerprint(ctx, p, c, true)
 }
 
-func fingerprint(p Project, c Contract, stampMissing bool) (Snapshot, error) {
+func fingerprint(ctx context.Context, p Project, c Contract, stampMissing bool) (Snapshot, error) {
 	var s Snapshot
 	root, err := filepath.Abs(p.Root)
 	if err != nil {
@@ -222,7 +222,7 @@ func fingerprint(p Project, c Contract, stampMissing bool) (Snapshot, error) {
 	paths = slices.DeleteFunc(paths, isPolicyInput)
 	s.Revision = rev
 	if rev != "" {
-		ignored, err := ignoredGoInputs(context.Background(), p, c)
+		ignored, err := ignoredGoInputs(ctx, p, c)
 		if err != nil {
 			return s, err
 		}

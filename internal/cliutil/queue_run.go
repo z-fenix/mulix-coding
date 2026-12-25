@@ -342,8 +342,13 @@ func (r *queueRun) closeArchived(ctx context.Context) error {
 		return err
 	}
 	for _, c := range q.Closing {
-		found := changesEverywhere(ctx, r.root, func(id string, _ []byte) bool { return id == c.Change })
+		found, unread, err := readEverywhere(ctx, r.root, func(id string, _ []byte) bool { return id == c.Change })
+		if err != nil {
+			return err // it may be in a checkout that was not looked at
+		}
 		switch {
+		case len(found) == 0 && len(unread) > 0:
+			err = r.stuck(ctx, c.Change, unread[0])
 		case len(found) == 0:
 			err = r.update(ctx, func(q *queue.Queue) error { q.Closed(c.Change); return nil })
 		case found[0].state.Archived && !r.tried[c.Change]:

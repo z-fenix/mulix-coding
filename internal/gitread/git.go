@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// quick is how long a read may take: a hook or the start of a session cannot
-// wait longer.
-const quick = 15 * time.Second
+// Quick is how long a read may take: a hook or the start of a session cannot
+// wait longer. Tests shorten it.
+var Quick = 15 * time.Second
 
 // ErrTooSlow is in the error of a read that took too long, which says something
 // about the machine and nothing about the repository.
@@ -48,7 +48,7 @@ func Output(ctx context.Context, root string, args ...string) ([]byte, error) {
 func output(ctx context.Context, root string, args ...string) ([]byte, error) {
 	p, patient := ctx.Value(patienceKey{}).(patience)
 	if !patient {
-		p.limit = quick
+		p.limit = Quick
 	}
 	within, cancel := context.WithTimeout(ctx, p.limit)
 	defer cancel()

@@ -293,6 +293,10 @@ func TestABusyMachineReturnsNobody(t *testing.T) {
 	if err := r.closeArchived(ctx); err == nil || len(p.queue().Closing) != 1 {
 		t.Fatalf("a change whose Issues are to be closed was forgotten: %v", err)
 	}
+	r.root = t.TempDir() // Git lists no checkouts there
+	if err := r.closeArchived(t.Context()); err == nil || len(p.queue().Closing) != 1 {
+		t.Fatalf("a change in a checkout that Git did not list was forgotten: %v", err)
+	}
 	merged(func(q *queue.Queue) { q.Closed("2026-01-01-another") })
 
 	shorten(t, &queueReads, time.Nanosecond)
@@ -303,6 +307,34 @@ func TestABusyMachineReturnsNobody(t *testing.T) {
 	shorten(t, &queueReads, 10*time.Minute)
 	p.run()
 	first.archived(true)
+}
+
+// Every read of a run may take its time, also those that check the evidence of a
+// change and archive it (AC-025, AC-029).
+func TestEveryReadOfTheQueueIsPatient(t *testing.T) {
+	p := newQueueProject(t, queuePolicy(t, ""))
+	first := p.ready("first", "", "works pass", nil)
+	// This one took the target branch in since its final run, so Git has to tell
+	// that its evidence still holds.
+	files, mapped := logicTest("second", "works pass")
+	second := p.change("second", "", files, mapped)
+	p.push(map[string]string{"other.txt": "other\n"})
+	p.git(p.root, "fetch", "-q", "origin")
+	second.run("verify")
+	second.run("state", "transition", "verify-pass")
+	second.commit("the change's record")
+	p.git(second.root, "merge", "-q", "--no-edit", "origin/main")
+	second.run("integration", "prepare")
+	p.git(second.root, "push", "-q", "origin", second.branch)
+	second.number = "20"
+	second.request("")
+	second.run("integration", "link", "20")
+	second.add()
+	shorten(t, &gitread.Quick, time.Nanosecond)
+	p.run()
+	shorten(t, &gitread.Quick, 15*time.Second)
+	first.archived(true)
+	second.archived(true)
 }
 
 // A forge that does not answer right after a full run is asked again, before

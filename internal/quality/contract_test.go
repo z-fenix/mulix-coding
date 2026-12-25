@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,7 +92,7 @@ func TestFingerprintBindsEveryInput(t *testing.T) {
 	p := fixture(t)
 	take := func() Snapshot {
 		t.Helper()
-		s, err := Fingerprint(p, mustLoadQualityContract(t, p))
+		s, err := Fingerprint(t.Context(), p, mustLoadQualityContract(t, p))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,14 +124,14 @@ func TestFingerprintBindsEveryInput(t *testing.T) {
 func TestFingerprintExcludesOnlyWorkflowOutputAndBindsProject(t *testing.T) {
 	p := fixture(t)
 	c, _ := LoadContract(p)
-	before, err := Fingerprint(p, c)
+	before, err := Fingerprint(t.Context(), p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{p.ReportPath, ".mulix/.runtime/001-x/state.yaml", ".mulix/.locks/change.lock", ".mulix/sessions/x.json", ".mulix/.installed/template.md"} {
 		put(t, p.Root, rel, "runtime output")
 	}
-	after, err := Fingerprint(p, c)
+	after, err := Fingerprint(t.Context(), p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +140,7 @@ func TestFingerprintExcludesOnlyWorkflowOutputAndBindsProject(t *testing.T) {
 	}
 	other := fixture(t)
 	otherContract, _ := LoadContract(other)
-	different, err := Fingerprint(other, otherContract)
+	different, err := Fingerprint(t.Context(), other, otherContract)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,12 +161,12 @@ func TestFingerprintGitIncludesDirtyUntrackedAndDeletedFiles(t *testing.T) {
 		}
 	}
 	c, _ := LoadContract(p)
-	before, err := Fingerprint(p, c)
+	before, err := Fingerprint(t.Context(), p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	put(t, p.Root, "new.go", "package fixture\n")
-	untracked, err := Fingerprint(p, c)
+	untracked, err := Fingerprint(t.Context(), p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +179,7 @@ func TestFingerprintGitIncludesDirtyUntrackedAndDeletedFiles(t *testing.T) {
 	if err := os.Remove(filepath.Join(p.Root, "value.go")); err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := Fingerprint(p, c)
+	deleted, err := Fingerprint(t.Context(), p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,14 +190,14 @@ func TestFingerprintGitIncludesDirtyUntrackedAndDeletedFiles(t *testing.T) {
 func TestFingerprintStampsLinksAndMissingFiles(t *testing.T) {
 	p := fixture(t)
 	c := mustLoadQualityContract(t, p)
-	before, err := Fingerprint(p, c)
+	before, err := Fingerprint(t.Context(), p, c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(p.Root, "value_test.go")); err != nil {
 		t.Fatal(err)
 	}
-	missing, err := Fingerprint(p, c)
+	missing, err := Fingerprint(t.Context(), p, c)
 	if err != nil || missing.Source == before.Source {
 		t.Fatalf("a removed test file kept the source: %v", err)
 	}
@@ -207,7 +208,7 @@ func TestFingerprintStampsLinksAndMissingFiles(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(p.Root, "value_test.go")); err != nil {
 		t.Skip("symlink unavailable")
 	}
-	linked, err := Fingerprint(p, c)
+	linked, err := Fingerprint(t.Context(), p, c)
 	if err == nil && (linked.Source == before.Source || linked.Source == missing.Source) {
 		t.Fatal("a linked test file reads as the original or as no file")
 	}
@@ -254,14 +255,14 @@ func TestRunsUseThePolicyReadWithTheContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := Fingerprint(p, accepted)
+	before, err := Fingerprint(t.Context(), p, accepted)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const alternate = policyFixture + "  - id: extra\n    format: karate-jsonl\n    karate:\n      version: 2.1.5.RC1\n      sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
 	for _, tc := range []struct {
 		name string
-		read func(Project, Contract) (Snapshot, error)
+		read func(context.Context, Project, Contract) (Snapshot, error)
 	}{
 		{"Karate sources", Fingerprint},
 		{"Karate runtime", ExecutionFingerprint},
@@ -282,7 +283,7 @@ func TestRunsUseThePolicyReadWithTheContract(t *testing.T) {
 			}
 			t.Setenv("MULIX_POLICY_PROBE", replacement)
 			t.Setenv("PATH", probe+string(os.PathListSeparator)+os.Getenv("PATH"))
-			got, err := tc.read(p, accepted)
+			got, err := tc.read(t.Context(), p, accepted)
 			if written, readErr := ReadProjectFile(p.Root, PolicyPath); readErr != nil || string(written) != alternate {
 				t.Fatalf("fixture did not replace policy at the Git boundary: %v", readErr)
 			}
