@@ -243,17 +243,29 @@ func (s *Store) Load() (Queue, error) {
 	return q, nil
 }
 
+// look is how Live names itself in the lock, and lookTime what it takes at most
+// when others look too.
+const (
+	look     = "a look at whether the queue runs"
+	lookTime = 10 * time.Second
+)
+
 // Live reports whether a run of the queue is under way on this machine: what
 // Running says of a run that died is history.
 func (s *Store) Live(ctx context.Context) bool {
-	ctx, cancel := context.WithCancel(ctx)
+	within, cancel := context.WithTimeout(ctx, lookTime)
 	defer cancel()
 	busy := false
-	lock, err := lockfile.AcquireMachine(ctx, s.RunKey(), "a look at whether the queue runs", func(string) { busy = true; cancel() })
+	lock, err := lockfile.AcquireMachine(within, s.RunKey(), look, func(holder string) {
+		if holder != "" && holder != look { // another look is over at once
+			busy = true
+			cancel()
+		}
+	})
 	if err == nil {
 		_ = lock.Release()
 	}
-	return busy
+	return busy || errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
 }
 
 // Update changes the queue while no other mulix does.

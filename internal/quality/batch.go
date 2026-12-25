@@ -161,7 +161,7 @@ func OpenBench(root, scratch string, log io.Writer) (*Bench, error) {
 	if _, err := LoadPolicy(root); err != nil {
 		return nil, err
 	}
-	return &Bench{root: root, scratch: scratch, log: log, idle: idleCores()}, nil
+	return &Bench{root: root, scratch: scratch, log: log}, nil
 }
 
 // Enter readies the place called name, or this machine for "". The place is as
@@ -176,9 +176,6 @@ func (b *Bench) Enter(ctx context.Context, name string) error {
 	return err
 }
 
-// Policy is the one of the commit Ready was called for.
-func (b *Bench) Policy() Policy { return b.policy }
-
 // Ready prepares the checkout, which is at commit by now, for its suites. An
 // error is no change's fault: nothing ran.
 func (b *Bench) Ready(ctx context.Context, commit string) error {
@@ -189,7 +186,7 @@ func (b *Bench) Ready(ctx context.Context, commit string) error {
 	if !policy.Queue {
 		return fmt.Errorf("%s on %s has no queue: true", PolicyPath, commit)
 	}
-	b.policy, b.commit = policy, commit
+	b.policy, b.commit, b.idle = policy, commit, idleCores()
 	if b.at != nil {
 		b.at.commit, b.at.wrong = commit, nil
 	}
@@ -636,12 +633,13 @@ func LastBatch(ctx context.Context, root, commit string) (*BatchResult, error) {
 		if in, err := gitread.IsAncestor(ctx, root, r.Commit, commit); err != nil || !in {
 			continue
 		}
-		data, err := os.ReadFile(listsPath(regressionPath(dir, r.Repository, r.Commit, r.Definition)))
+		path := regressionPath(dir, r.Repository, r.Commit, r.Definition)
+		data, err := os.ReadFile(listsPath(path))
 		if err == nil {
 			err = json.Unmarshal(data, &r.lists)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("the lists of the last batch that passed, on %s: %w", r.Commit, err)
+			return nil, fmt.Errorf("the lists of the last batch that passed, on %s, cannot be read: %w; remove %s, and the next batch is compared with the one before it", r.Commit, err, path)
 		}
 		return &r, nil
 	}
@@ -666,6 +664,3 @@ func (r BatchResult) Settled(b BaselineResult) bool {
 	i := slices.IndexFunc(r.Suites, func(s SuiteResult) bool { return s.ID == b.Suite })
 	return i < 0 || r.Suites[i].Definition != b.Definition || r.statuses[b.Suite][b.Test] == "pass"
 }
-
-// Listed are the items that the suite's list named in the batch.
-func (r BatchResult) Listed(suite string) []string { return r.lists[suite] }

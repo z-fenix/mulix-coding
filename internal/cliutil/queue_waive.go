@@ -168,7 +168,7 @@ func queueIssue(ctx context.Context, root, issue string) (string, error) {
 			}
 		}
 	}
-	closed, err := queueIssueClosed(ctx, root, number)
+	closed, err := queueIssueClosed(ctx, root, s, number)
 	if err == nil && closed {
 		err = fmt.Errorf("Issue #%s is closed; name the open Issue that tracks the failure", number)
 	}
@@ -177,11 +177,7 @@ func queueIssue(ctx context.Context, root, issue string) (string, error) {
 
 // queueIssueClosed asks the project's tracker. A local one keeps no state: the
 // file is enough.
-func queueIssueClosed(ctx context.Context, root, issue string) (bool, error) {
-	s, err := projectTracker(root)
-	if err != nil {
-		return false, err
-	}
+func queueIssueClosed(ctx context.Context, root string, s flow.State, issue string) (bool, error) {
 	if localIssues(s) {
 		return false, checkLocalIssue(root, issue)
 	}

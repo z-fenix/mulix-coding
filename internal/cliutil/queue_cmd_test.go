@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -121,6 +122,10 @@ func shorten(t *testing.T, wait *time.Duration, to time.Duration) {
 	t.Cleanup(func() { *wait = old })
 }
 
+type writer func([]byte) (int, error)
+
+func (w writer) Write(line []byte) (int, error) { return w(line) }
+
 // One queue of a project runs at a time on a machine: another run waits for it
 // (AC-016).
 func TestOneQueueRunsAtATime(t *testing.T) {
@@ -139,11 +144,13 @@ func TestOneQueueRunsAtATime(t *testing.T) {
 	cmd := NewRootCmd()
 	cmd.SetArgs([]string{"queue", "run"})
 	cmd.SetOut(io.Discard)
-	cmd.SetErr(&said)
-	time.AfterFunc(time.Second, func() {
-		started <- strings.Join(p.starts(), "\n")
-		_ = lock.Release()
-	})
+	cmd.SetErr(writer(func(line []byte) (int, error) {
+		if said.Len() == 0 { // it waits
+			started <- strings.Join(p.starts(), "\n")
+			_ = lock.Release()
+		}
+		return said.Write(line)
+	}))
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -634,23 +641,48 @@ func TestAHumanLetsAnItemGoWithItsChange(t *testing.T) {
 func TestAnInterruptedRun(t *testing.T) {
 	p := newQueueProject(t, queuePolicy(t, ""))
 	first := p.ready("first", "", "works pass", nil)
-	mulix := p.mulixScript()
-	// The first run dies in the middle of the suites.
-	p.during("kill -9 $(cat '" + filepath.Join(p.trees, "pid") + "')")
-	if out, err := shell(p.root, "echo $$ > '"+filepath.Join(p.trees, "pid")+"'; exec env "+mulix+" queue run"); err == nil {
-		t.Fatalf("the run was not killed:\n%s", out)
+	// Whatever the run started waits until it is dead.
+	at, dead := filepath.Join(p.trees, "at"), filepath.Join(p.trees, "dead")
+	hold := "touch '" + at + "'\nn=0\nwhile [ ! -e '" + dead + "' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\n"
+	killed := func() {
+		t.Helper()
+		_ = os.Remove(at)
+		_ = os.Remove(dead)
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(exe, "queue", "run")
+		cmd.Dir, cmd.Env = p.root, append(os.Environ(), "MULIX_RUN_ARGS=1")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for range 1200 {
+			if _, err := os.Stat(at); err == nil {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		_ = cmd.Process.Kill()
+		if err := cmd.Wait(); err == nil {
+			t.Fatal("the run was not killed")
+		}
+		if err := os.WriteFile(dead, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// The first run dies in the middle of the suites.
+	p.during(hold)
+	killed()
 	if q := p.queue(); q.Running == nil || p.waits() != first.id {
 		t.Fatalf("the queue holds %+v", q)
 	}
 	// The second one dies as soon as the forge has its push.
-	qualityCLIFile(t, p.remote, "hooks/post-receive", "#!/bin/sh\nkill -9 $(cat '"+filepath.Join(p.trees, "pid")+"')\n")
+	qualityCLIFile(t, p.remote, "hooks/post-receive", "#!/bin/sh\n"+hold)
 	if err := os.Chmod(filepath.Join(p.remote, "hooks", "post-receive"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := shell(p.root, "echo $$ > '"+filepath.Join(p.trees, "pid")+"'; exec env "+mulix+" queue run"); err == nil {
-		t.Fatalf("the run was not killed:\n%s", out)
-	}
+	killed()
 	first.archived(false)
 	merged := p.remoteTip()
 	if q := p.queue(); q.Running == nil || !q.Running.Pushing || q.Running.Commit != merged {
@@ -763,10 +795,7 @@ func TestTheQueueStopsWithoutBlame(t *testing.T) {
 func TestTheQueueRunsAtAPlace(t *testing.T) {
 	enter := t.TempDir()
 	qualityCLIFile(t, enter, "enter.sh", "#!/bin/sh\necho \"$MULIX_COMMIT\" >> '"+enter+"/entered'\nexec \"$@\"\n")
-	if err := os.Chmod(filepath.Join(enter, "enter.sh"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	p := newQueueProject(t, queuePolicy(t, "prepare: {command: "+treeCommand(t, "queue", "prepare")+"}\npreflight: {command: "+treeCommand(t, "queue", "ready")+"}\nplaces:\n  server: {command: ["+filepath.Join(enter, "enter.sh")+"], shards: 2}\n"))
+	p := newQueueProject(t, queuePolicy(t, "prepare: {command: "+treeCommand(t, "queue", "prepare")+"}\npreflight: {command: "+treeCommand(t, "queue", "ready")+"}\nplaces:\n  server: {command: "+fmt.Sprintf("[sh, %q]", filepath.Join(enter, "enter.sh"))+", shards: 2}\n"))
 	first := p.ready("first", "", "works pass", nil)
 	out := p.run("--place", "server")
 	first.archived(true)

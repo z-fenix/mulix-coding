@@ -279,15 +279,15 @@ func TestAShardThatDoesNotFinish(t *testing.T) {
 		incomplete string
 		want       string
 	}{
-		"alone":            {"pass", IncompleteTimeout, "shard 2 of 2: timed out after 2s"},
-		"beside a failure": {"fail", "", "shard 2 of 2: timed out after 2s; 1 test(s) failed"},
+		"alone":            {"pass", IncompleteTimeout, "shard 2 of 2: timed out after 5s"},
+		"beside a failure": {"fail", "", "shard 2 of 2: timed out after 5s; 1 test(s) failed"},
 		// Another shard ran it too: the failure is what counts.
-		"beside a doubtful failure": {"pass\nb.py: a.py::one fail", "", "shard 2 of 2: timed out after 2s, after it reported 1 failed test(s)"},
+		"beside a doubtful failure": {"pass\nb.py: a.py::one fail", "", "shard 2 of 2: timed out after 5s, after it reported 1 failed test(s)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newBaselineFixture(t)
 			f.sharded(2, "legacy")
-			f.policy.Suites[1].TimeoutSeconds = 2
+			f.policy.Suites[1].TimeoutSeconds = 5
 			policy := f.policy
 			f.setPolicy(func(p *Policy) { *p = policy })
 			f.script("legacy", "a.py b.py", "a.py: a.py::one "+tc.other, "b.py: sleep")

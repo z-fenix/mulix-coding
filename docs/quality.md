@@ -74,8 +74,8 @@ nothing. Every qualification runs:
 
 The policy lists required test identities and every allowed platform/reason
 skip. Five Windows-specific identity tests may skip only on Linux/macOS; they
-must execute on Windows. Four cases about signals, which Windows does not report,
-skip only there. A row with `base_only` names a test that only the coverage base
+must execute on Windows. Seven cases about signals, which Windows does not report, and
+two about shell scripts skip only there. A row with `base_only` names a test that only the coverage base
 still has; keep it as long as that base. Unix permission/TMPDIR cases have explicit Windows
 exclusions. Optional upstream regeneration may remain unexecuted without a
 matching `MULIX_MATTPOCOCK_SOURCE`; it is reported as SKIP, not PASS. Missing

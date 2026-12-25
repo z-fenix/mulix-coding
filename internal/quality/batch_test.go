@@ -259,6 +259,24 @@ func TestTheLastBatchThatPassed(t *testing.T) {
 	if last, err := LastBatch(t.Context(), f.p.Root, commits[1]); err != nil || len(last.Changes) != 2 || last.Changes[0].Change != "second" || last.Changes[1].Change != "first" {
 		t.Fatalf("the last batch = %+v, %v", last, err)
 	}
+	// Lists that cannot be read stop the queue, which says how to go on.
+	dir, err := RegressionDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := regressionPath(dir, all[0].Repository, commits[1], all[0].Definition)
+	if err := os.WriteFile(listsPath(path), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LastBatch(t.Context(), f.p.Root, commits[1]); err == nil || !strings.HasSuffix(err.Error(), "; remove "+path+", and the next batch is compared with the one before it") {
+		t.Fatalf("broken lists: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if last, err := LastBatch(t.Context(), f.p.Root, commits[1]); err != nil || last == nil || last.Commit != commits[0] {
+		t.Fatalf("the batch before it = %+v, %v", last, err)
+	}
 	// Another project of the same repository has batches of its own.
 	put(t, f.p.Root, "web/keep", "")
 	if all, err := Batches(t.Context(), filepath.Join(f.p.Root, "web")); err != nil || len(all) != 0 {
@@ -266,9 +284,8 @@ func TestTheLastBatchThatPassed(t *testing.T) {
 	}
 }
 
-// A suite that does not finish runs once more; when that is no use either, or
-// its environment is missing, or it changes what it tests, the batch stops and
-// tells no failure (AC-017, AC-029).
+// A suite that does not finish runs once more; when that is no use either, the
+// batch stops and tells no failure (AC-029).
 func TestABatchStopsWithoutBlame(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no exit code names a signal there")

@@ -23,10 +23,18 @@ import (
 
 // queueRun is one mulix queue run: it holds the queue's lock.
 type queueRun struct {
-	cmd         *cobra.Command
-	root, place string
-	store       *queue.Store
-	log         io.Writer
+	cmd   *cobra.Command
+	place string
+	store *queue.Store
+	log   io.Writer
+	// root is the project in the main checkout: the one the run was started in
+	// may be that of a change, which is removed once the change is archived.
+	// What the run needs of that one it has read before: the target branch, by
+	// the name base, and the project's tracker.
+	root, base string
+	branch     queueBranch
+	tracker    flow.State
+	untracked  error
 	// tried are the changes whose end this run has tried to write.
 	tried map[string]bool
 	// project is the project's directory in the queue's own worktree, whose
@@ -42,6 +50,36 @@ type queueRun struct {
 
 func (r *queueRun) out() io.Writer { return r.cmd.OutOrStdout() }
 
+// settleIn reads what the run needs of the checkout it was started in, and goes
+// on from the main one.
+func (r *queueRun) settleIn(ctx context.Context, started string) error {
+	policy, err := quality.LoadPolicy(started)
+	if err != nil {
+		return err
+	}
+	if r.branch, err = findQueueBranch(ctx, started, policy); err != nil {
+		return err
+	}
+	r.root, r.base = started, policy.Base
+	r.tracker, r.untracked = projectTracker(started)
+	_, prefix, err := gitread.Worktree(ctx, started)
+	if err != nil {
+		return err
+	}
+	// A bare repository has no main checkout, and an old one may lack the project.
+	main := filepath.Join(mainCheckout(ctx, started), prefix)
+	if _, at, err := gitread.Worktree(ctx, main); err == nil && at == prefix {
+		r.root = main
+	}
+	return nil
+}
+
+// target is the target branch as it is on the forge now.
+func (r *queueRun) target(ctx context.Context) (queueTarget, error) {
+	t := queueTarget{queueBranch: r.branch}
+	return t, t.fetch(ctx, r.root, r.base)
+}
+
 // all runs batch after batch until nothing waits.
 func (r *queueRun) all(ctx context.Context) (err error) {
 	defer func() { err = errors.Join(err, r.leaveCheckout(ctx)) }()
@@ -54,14 +92,14 @@ func (r *queueRun) all(ctx context.Context) (err error) {
 		_ = r.store.Update(ctx, func(q *queue.Queue) error { q.Stopped = &stop; return nil })
 	}()
 	r.clearLogs()
-	// What an interrupted run was at says nothing: whether it had pushed shows
-	// in the target branch.
-	if err := r.store.Update(ctx, func(q *queue.Queue) error { q.Running, q.Stopped = nil, nil; return nil }); err != nil {
-		return err
-	}
 	for {
-		t, err := findQueueTarget(r.cmd, r.root)
+		t, err := r.target(ctx)
 		if err != nil {
+			return err
+		}
+		// What an interrupted run was at says nothing any more: whether it had
+		// pushed shows in the target branch.
+		if err := r.store.Update(ctx, func(q *queue.Queue) error { q.Running, q.Stopped = nil, nil; return nil }); err != nil {
 			return err
 		}
 		before, err := r.finish(ctx, t)
@@ -402,7 +440,7 @@ func (r *queueRun) holds(ctx context.Context, t queueTarget, e queue.Entry) (flo
 
 // leave sends the entry away, unless it has gone or was replaced by now.
 func (r *queueRun) leave(ctx context.Context, e queue.Entry, why string) error {
-	lines, err := leaveQueue(ctx, r.store, r.root, e, oneLine(why))
+	lines, err := leaveQueue(ctx, r.store, r.root, r.base, e, oneLine(why))
 	for _, line := range lines {
 		say(r.out(), "%s%s", line, at())
 	}
@@ -842,7 +880,7 @@ func (r *queueRun) openWaivers(ctx context.Context) ([]quality.BaselineWaiver, e
 		if _, asked := closed[w.Issue]; asked {
 			continue
 		}
-		if closed[w.Issue], err = queueIssueClosed(ctx, r.root, w.Issue); err != nil {
+		if closed[w.Issue], err = r.issueClosed(ctx, w.Issue); err != nil {
 			return nil, fmt.Errorf("the waiver of `%s` `%s` holds only while its Issue is open: %w", w.Baseline.Suite, w.Baseline.Test, err)
 		}
 		if closed[w.Issue] {
@@ -856,6 +894,18 @@ func (r *queueRun) openWaivers(ctx context.Context) ([]quality.BaselineWaiver, e
 		}
 	}
 	return slices.DeleteFunc(q.Waivers, ended), nil
+}
+
+// issueClosed asks the project's tracker. The file of a local one counts as the
+// batch has it, or the main checkout.
+func (r *queueRun) issueClosed(ctx context.Context, issue string) (bool, error) {
+	if r.untracked != nil {
+		return false, r.untracked
+	}
+	if localIssues(r.tracker) && checkLocalIssue(r.project, issue) == nil {
+		return false, nil
+	}
+	return queueIssueClosed(ctx, r.root, r.tracker, issue)
 }
 
 // settle forgets what a batch settled that is on the target branch now, with
@@ -882,7 +932,7 @@ func settle(q *queue.Queue, result quality.BatchResult, landed []batchedChange) 
 func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merged []batchedChange, result quality.BatchResult) error {
 	// A change of the batch may have merged on the forge meanwhile: that is no
 	// reason to send those away that contain it.
-	now, err := findQueueTarget(r.cmd, r.root)
+	now, err := r.target(ctx)
 	if err != nil {
 		return err
 	}
@@ -931,7 +981,7 @@ func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merge
 		return nil
 	}
 	pushErr := gitwrite.Push(ctx, r.project, t.remote, t.branch, t.tip, b.Commit)
-	if now, err = findQueueTarget(r.cmd, r.root); err != nil {
+	if now, err = r.target(ctx); err != nil {
 		r.unknown = true
 		return errors.Join(pushErr, err)
 	}

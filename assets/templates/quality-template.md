@@ -337,6 +337,10 @@ parallel: [[logic, database]]
 - **Not with a queue:** `impact` and `regression`, since nothing guesses which tests
   a change affects and the queue's run is the full backstop; Karate suites; a target
   that is not a branch on GitHub, or one that nobody may push to directly.
+- **Changes go on running `mulix verify` while the queue tests**, on this machine too.
+  A suite with one fixed port or database gets in its own way then, also without
+  shards, and the queue may send back a change that broke nothing: name whatever only
+  one may use by `MULIX_RUN_ID`.
 - The queue takes an item that was in the last full run and is not in the list now
   for a lost test, unless the file it is in changed. Keep the names stable.
 - Changes under way when `queue: true` lands need not start over: they merge the

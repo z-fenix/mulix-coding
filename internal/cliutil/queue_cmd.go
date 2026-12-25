@@ -217,7 +217,11 @@ func withdraw(ctx context.Context, root, change, why string) (bool, error) {
 			return false, fmt.Errorf("change %s has merged; mulix queue run archives it", change)
 		}
 	}
-	lines, err := leaveQueue(ctx, store, root, e, why)
+	policy, err := quality.LoadPolicy(root)
+	if err != nil {
+		return false, err
+	}
+	lines, err := leaveQueue(ctx, store, root, policy.Base, e, why)
 	for _, line := range lines {
 		fmt.Println(line)
 	}
@@ -232,18 +236,15 @@ func beingMerged(ctx context.Context, store *queue.Store, q *queue.Queue, change
 
 // leaveQueue takes an entry out of the queue, with every change that waits and
 // contains its commits, and says so in lines. It does nothing when the entry is
-// gone, or another one of the same change has taken its place.
-func leaveQueue(ctx context.Context, store *queue.Store, root string, leaving queue.Entry, reason string) ([]string, error) {
+// gone, or another one of the same change has taken its place. base is the
+// target branch, by the name it has in this clone.
+func leaveQueue(ctx context.Context, store *queue.Store, root, base string, leaving queue.Entry, reason string) ([]string, error) {
 	change := leaving.Change
 	q, err := store.Load()
 	if err != nil {
 		return nil, err
 	}
-	policy, err := quality.LoadPolicy(root)
-	if err != nil {
-		return nil, err
-	}
-	tip, err := gitread.Commit(ctx, root, policy.Base)
+	tip, err := gitread.Commit(ctx, root, base)
 	if err != nil {
 		return nil, err
 	}
@@ -402,16 +403,21 @@ func findQueueTarget(cmd *cobra.Command, root string) (queueTarget, error) {
 	if t.queueBranch, err = findQueueBranch(ctx, root, here); err != nil {
 		return t, err
 	}
+	return t, t.fetch(ctx, root, here.Base)
+}
+
+// fetch takes in the target branch as it is on the forge now, which base names.
+func (t *queueTarget) fetch(ctx context.Context, root, base string) error {
 	if err := gitwrite.Fetch(ctx, root, t.remote, t.branch); err != nil {
-		return t, fmt.Errorf("the target branch could not be fetched: %w", err)
+		return fmt.Errorf("the target branch could not be fetched: %w", err)
 	}
-	if err := t.read(ctx, root, here.Base); err != nil {
-		return t, err
+	if err := t.read(ctx, root, base); err != nil {
+		return err
 	}
 	if !t.policy.Queue {
-		return t, fmt.Errorf("%s on %s does not say queue: true, so the project has no merge queue: a human merges the PR", quality.PolicyPath, here.Base)
+		return fmt.Errorf("%s on %s does not say queue: true, so the project has no merge queue: a human merges the PR", quality.PolicyPath, base)
 	}
-	return t, nil
+	return nil
 }
 
 // queueHere is the target branch as this clone knows it, or nil when that has
@@ -574,6 +580,13 @@ func runQueue(cmd *cobra.Command, root, place string) error {
 	if err != nil {
 		return err
 	}
+	r := queueRun{cmd: cmd, place: place, store: store, log: cmd.ErrOrStderr(), tried: map[string]bool{}}
+	if err := r.settleIn(ctx, root); err != nil {
+		return err
+	}
+	if here, err := os.Getwd(); err == nil && os.Chdir(r.root) == nil {
+		defer func() { _ = os.Chdir(here) }()
+	}
 	holder := fmt.Sprintf("mulix queue run in %s (pid %d, since %s)", root, os.Getpid(), time.Now().UTC().Format(time.RFC3339))
 	lock, err := lockfile.AcquireMachine(ctx, store.RunKey(), holder, func(current string) {
 		fmt.Fprintf(cmd.ErrOrStderr(), "waiting for this project's merge queue, run by %s; Ctrl-C stops waiting\n", current)
@@ -585,7 +598,6 @@ func runQueue(cmd *cobra.Command, root, place string) error {
 		return fmt.Errorf("the merge queue's lock: %w", err)
 	}
 	defer func() { _ = lock.Release() }()
-	r := queueRun{cmd: cmd, root: root, place: place, store: store, log: cmd.ErrOrStderr(), tried: map[string]bool{}}
 	return r.all(ctx)
 }
 

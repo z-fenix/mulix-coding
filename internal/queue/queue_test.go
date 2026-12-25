@@ -122,6 +122,18 @@ func TestARunThatIsAlive(t *testing.T) {
 	if s.Live(t.Context()) {
 		t.Fatal("nobody runs the queue")
 	}
+	// Whoever looks at the same time is no run.
+	other, err := lockfile.AcquireMachine(t.Context(), s.RunKey(), look, nil)
+	if errors.Is(err, lockfile.ErrUnsupported) {
+		t.Skip("no file locks here")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(100*time.Millisecond, func() { _ = other.Release() })
+	if s.Live(t.Context()) {
+		t.Fatal("another look was taken for a run")
+	}
 	lock, err := lockfile.AcquireMachine(t.Context(), s.RunKey(), "a run", nil)
 	if errors.Is(err, lockfile.ErrUnsupported) {
 		t.Skip("no file locks here")

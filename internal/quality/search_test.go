@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -472,6 +473,9 @@ func TestAMissingTestHidesNoOther(t *testing.T) {
 
 // A search that cannot be made returns nobody (AC-029).
 func TestASearchThatStops(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no exit code names a signal there")
+	}
 	f := newSearchFixture(t, nil)
 	f.change("one", map[string]string{"tests/unit/base.t": "ok fail\n"})
 	f.change("two", nil)

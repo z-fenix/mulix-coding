@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -236,8 +237,7 @@ func TestAWaiverEndsWithTheFailure(t *testing.T) {
 }
 
 // A suite that breaks without naming a test is searched whole; its change
-// leaves. One that never finishes stops the queue and blames nobody (AC-027,
-// AC-029).
+// leaves (AC-027).
 func TestASuiteThatBreaks(t *testing.T) {
 	p := newQueueProject(t, queuePolicy(t, ""))
 	p.push(map[string]string{"tests/logic/build.t": "compile is value.txt one\nbuilt pass\n"})
@@ -251,7 +251,17 @@ func TestASuiteThatBreaks(t *testing.T) {
 	if why := bad.why(); !strings.HasPrefix(why, "the batch fails from it on: suite `logic`: ") {
 		t.Fatalf("why = %q", why)
 	}
+	if batches, err := quality.Batches(t.Context(), p.root); err != nil || len(batches) != 1 {
+		t.Fatalf("%d batches are kept, %v", len(batches), err)
+	}
+}
 
+// A suite that never finishes stops the queue and blames nobody (AC-029).
+func TestASuiteThatNeverFinishes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no exit code names a signal there")
+	}
+	p := newQueueProject(t, queuePolicy(t, ""))
 	third := p.ready("third", "", "works pass", nil)
 	qualityCLIFile(t, p.trees, "kill-logic-run", "")
 	p.starts()
@@ -264,7 +274,7 @@ func TestASuiteThatBreaks(t *testing.T) {
 	}
 	p.run()
 	third.archived(true)
-	if batches, err := quality.Batches(t.Context(), p.root); err != nil || len(batches) != 2 {
+	if batches, err := quality.Batches(t.Context(), p.root); err != nil || len(batches) != 1 {
 		t.Fatalf("%d batches are kept, %v", len(batches), err)
 	}
 }

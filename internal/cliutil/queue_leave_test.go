@@ -220,3 +220,37 @@ func TestAPushThatNobodySawArrive(t *testing.T) {
 	p.run()
 	c.archived(true)
 }
+
+// A run goes on when the change in whose checkout it was started is archived
+// and cleaned up, while the next batch is tested (AC-017, AC-018).
+func TestARunOutlivesTheCheckoutItStartedIn(t *testing.T) {
+	p := newQueueProject(t, queuePolicy(t, ""))
+	first := p.ready("first", "", "works pass", nil)
+	files, mapped := logicTest("second", "works pass")
+	second := p.change("second", "", files, mapped)
+	second.deliver()
+	mulix := p.mulixScript()
+	// The second change joins during the first batch; as soon as that is on the
+	// forge, the next suite to run is one of the second batch.
+	p.during("cd '" + second.root + "' && " + mulix + " queue add --approved yes")
+	cleanUp := filepath.Join(t.TempDir(), "clean up")
+	if err := os.WriteFile(cleanUp, []byte("set -e\ncd '"+p.root+"' && "+mulix+" cleanup --change "+first.id+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	hook := filepath.Join(p.remote, "hooks", "post-receive")
+	qualityCLIFile(t, p.remote, "hooks/post-receive", "#!/bin/sh\nif [ -e '"+cleanUp+"' ]; then mv '"+cleanUp+"' '"+filepath.Join(p.trees, "during")+"'; fi\n")
+	if err := os.Chmod(hook, 0755); err != nil {
+		t.Fatal(err)
+	}
+	out := first.run("queue", "run")
+	if _, err := os.Stat(first.root); !os.IsNotExist(err) {
+		t.Fatalf("the first change's worktree is still there: %v\n%s", err, out)
+	}
+	second.archived(true)
+	if n := strings.Count(out, "Pushed "); n != 2 || !strings.Contains(out, "The merge queue is empty.") {
+		t.Fatalf("%d batches were pushed:\n%s", n, out)
+	}
+	if list := p.git(p.root, "worktree", "list"); strings.Contains(list, "prunable") || strings.Contains(list, "checkout") {
+		t.Fatalf("the queue left its own worktree:\n%s", list)
+	}
+}
