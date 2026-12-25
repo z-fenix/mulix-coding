@@ -38,7 +38,10 @@ type Request struct {
 }
 
 type Evidence struct {
-	ResultOID string    `yaml:"result_oid"`
+	ResultOID string `yaml:"result_oid"`
+	// ForgeOID is the result the forge names when Git shows another one in the
+	// target branch (ADR 0020).
+	ForgeOID  string    `yaml:"forge_oid,omitempty"`
 	ReceiptID string    `yaml:"receipt_id"`
 	Observed  time.Time `yaml:"observed_at"`
 	MergedAt  time.Time `yaml:"merged_at,omitempty"`
@@ -147,6 +150,7 @@ func (s *State) Validate(archived bool) error {
 	}
 	if e := s.Evidence; e != nil {
 		if !archived || s.Candidate == nil || !gitread.IsOID(e.ResultOID) || !lowerHex(e.ReceiptID, 32) || e.Observed.IsZero() ||
+			(e.ForgeOID != "" && (s.Target.Forge == nil || !gitread.IsOID(e.ForgeOID) || e.ForgeOID == e.ResultOID)) ||
 			(s.Target.Forge != nil && (s.Request == nil || e.MergedAt.IsZero())) || (s.Target.Forge == nil && !e.MergedAt.IsZero()) {
 			return fmt.Errorf("invalid archived integration evidence")
 		}
@@ -199,6 +203,32 @@ func (s State) IntegratedLocalResult(ctx context.Context, root string) (string, 
 		return "", fmt.Errorf("verified candidate has not entered the pinned target branch")
 	}
 	return gitread.EnteredAt(ctx, root, c.OID, tip)
+}
+
+// SetForgeResult records where the candidate entered the target branch, which
+// this clone has at tip. Git tells: one push may bring in several requests, and
+// the forge need not say which of its commits took in this one (ADR 0020). What
+// the forge reported counts only where Git cannot find the candidate, as after a
+// squash or a rebase, and is kept beside Git's answer when it is another.
+func (s State) SetForgeResult(ctx context.Context, root, tip, reported string, e *Evidence) error {
+	if s.Candidate == nil {
+		return fmt.Errorf("prepare the verified integration candidate first")
+	}
+	in, err := gitread.IsAncestor(ctx, root, s.Candidate.OID, tip)
+	if err != nil {
+		return err
+	}
+	e.ResultOID, e.ForgeOID = reported, ""
+	if !in {
+		if on, err := gitread.IsAncestor(ctx, root, reported, tip); err != nil || !on {
+			return fmt.Errorf("the target branch, at %s, holds neither the candidate %s nor %s, which the forge names as its merge result", tip, s.Candidate.OID, reported)
+		}
+		return nil
+	}
+	if e.ResultOID, err = gitread.EnteredAt(ctx, root, s.Candidate.OID, tip); err == nil && e.ResultOID != reported {
+		e.ForgeOID = reported
+	}
+	return err
 }
 
 func (s State) ReadRequest(ctx context.Context, number string) (tracker.IntegrationRequest, error) {
