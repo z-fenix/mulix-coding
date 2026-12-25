@@ -244,6 +244,21 @@ func TestTheLastBatchThatPassed(t *testing.T) {
 			t.Fatalf("the last batch at %s = %+v, %v; want %s", at, last, err, want)
 		}
 	}
+	// A second batch on the same commit, for changes that merged past the
+	// queue, leaves the first one's proof alone.
+	for _, name := range []string{"first", "second"} {
+		r, _, err := f.run(BatchRun{Changes: []BatchChange{batched(name, "unit fixture#TestValue")}})
+		if err != nil || !r.Passed {
+			t.Fatalf("the batch of %s = %+v, %v", name, r, err)
+		}
+		r.Commit = commits[1]
+		if err := SaveBatch(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if last, err := LastBatch(t.Context(), f.p.Root, commits[1]); err != nil || len(last.Changes) != 2 || last.Changes[0].Change != "second" || last.Changes[1].Change != "first" {
+		t.Fatalf("the last batch = %+v, %v", last, err)
+	}
 	// Another project of the same repository has batches of its own.
 	put(t, f.p.Root, "web/keep", "")
 	if all, err := Batches(t.Context(), filepath.Join(f.p.Root, "web")); err != nil || len(all) != 0 {

@@ -35,6 +35,15 @@ type Entry struct {
 	Candidate string    `yaml:"candidate_oid"`
 	Request   string    `yaml:"request"`
 	Added     time.Time `yaml:"added_at"`
+	// Contains are the waiting changes whose commits this one had when it
+	// joined: it leaves with them, even once their own states are gone.
+	Contains []string `yaml:"contains,omitempty"`
+}
+
+// Same reports whether o is the same delivery of the same change: one that was
+// prepared anew and added again is another.
+func (e Entry) Same(o Entry) bool {
+	return e.Change == o.Change && e.Candidate == o.Candidate && e.Request == o.Request
 }
 
 // Departure is why a change left without merging, or how it is to go on.
@@ -75,8 +84,9 @@ type Queue struct {
 	Left    []Departure `yaml:"left,omitempty"`
 	Closing []Closing   `yaml:"closing,omitempty"`
 	Running *Batch      `yaml:"running,omitempty"`
-	// Missing are the items of the suites' lists that a human let go, until a
-	// batch without them has passed.
+	// Lost are the items that a list was seen to lack, and Missing those of
+	// them that a human let go.
+	Lost    []LostItem      `yaml:"lost,omitempty"`
 	Missing []MissingWaiver `yaml:"missing,omitempty"`
 	// Base are the tests that failed on the target branch itself, and Waivers
 	// those that a human lets fail in every batch. Both hold until a batch that
@@ -85,12 +95,28 @@ type Queue struct {
 	Waivers []quality.BaselineWaiver `yaml:"waivers,omitempty"`
 }
 
-// MissingWaiver is a human's word that an item is gone for good: SUITE:ITEM,
-// or SUITE for all that its list lacks.
+// LostItem is an item that a suite's list named in the last batch that passed
+// and no longer does, though its file did not change. Change is the one with
+// which it went, or "" when the target branch itself lacks it.
+type LostItem struct {
+	Suite  string `yaml:"suite"`
+	Item   string `yaml:"item"`
+	Change string `yaml:"change,omitempty"`
+}
+
+// MissingWaiver is a human's word that a lost item is gone for good. It holds
+// for the batches with its change, until one has reached the target branch.
 type MissingWaiver struct {
-	Item   string    `yaml:"item"`
-	Reason string    `yaml:"reason"`
-	At     time.Time `yaml:"at"`
+	LostItem `yaml:",inline"`
+	Reason   string    `yaml:"reason"`
+	At       time.Time `yaml:"at"`
+}
+
+// Lose notes a lost item, once for every change.
+func (q *Queue) Lose(item LostItem) {
+	if !slices.Contains(q.Lost, item) {
+		q.Lost = append(q.Lost, item)
+	}
 }
 
 // Position is the change's place among those that wait, from 1, or 0.
@@ -135,6 +161,8 @@ func (q *Queue) Stuck(change, why string) {
 }
 
 func (q *Queue) Closed(change string) {
+	q.Lost = slices.DeleteFunc(q.Lost, func(l LostItem) bool { return l.Change == change })
+	q.Missing = slices.DeleteFunc(q.Missing, func(m MissingWaiver) bool { return m.Change == change })
 	q.Closing = slices.DeleteFunc(q.Closing, func(c Closing) bool { return c.Change == change })
 	q.drop(change)
 }
@@ -192,10 +220,30 @@ func (s *Store) Load() (Queue, error) {
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if err := dec.Decode(&q); err != nil && !errors.Is(err, io.EOF) || q.Schema != schema {
-		return q, fmt.Errorf("this mulix cannot read the merge queue in %s, which another version may have written (schema %q): %w", s.file(), q.Schema, err)
+	err = dec.Decode(&q)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	if q.Schema != schema {
+		err = fmt.Errorf("its schema is %q, not %q", q.Schema, schema)
+	}
+	if err != nil {
+		return q, fmt.Errorf("this mulix cannot read the merge queue in %s, which another version may have written: %w", s.file(), err)
 	}
 	return q, nil
+}
+
+// Live reports whether a run of the queue is under way on this machine: what
+// Running says of a run that died is history.
+func (s *Store) Live(ctx context.Context) bool {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	busy := false
+	lock, err := lockfile.AcquireMachine(ctx, s.RunKey(), "a look at whether the queue runs", func(string) { busy = true; cancel() })
+	if err == nil {
+		_ = lock.Release()
+	}
+	return busy
 }
 
 // Update changes the queue while no other mulix does.

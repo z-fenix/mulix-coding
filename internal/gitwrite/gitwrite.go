@@ -92,7 +92,19 @@ func runWith(ctx context.Context, dir string, limit time.Duration, config []stri
 
 // Fetch updates what dir's repository knows of a remote's branch.
 func Fetch(ctx context.Context, dir, remote, branch string) error {
-	return run(ctx, dir, "fetch", "--quiet", "--end-of-options", remote, "refs/heads/"+branch)
+	for attempt := 1; ; attempt++ {
+		// With settings, if none, Git speaks English.
+		err := runWith(ctx, dir, 2*time.Minute, []string{}, "fetch", "--quiet", "--end-of-options", remote, "refs/heads/"+branch)
+		// Another fetch of the same branch, from any worktree, got there first.
+		if err == nil || attempt == 5 || !strings.Contains(err.Error(), "cannot lock ref") {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(attempt) * 200 * time.Millisecond):
+		}
+	}
 }
 
 // SwitchDetached checks out commit in dir, on no branch.

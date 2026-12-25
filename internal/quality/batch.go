@@ -31,10 +31,16 @@ type MappedTest struct {
 	Suite     string `yaml:"suite"`
 	Test      string `yaml:"test"`
 	Status    string `yaml:"status,omitempty"`
+	// RanIn is the suite that ran it when that is another one: the project has
+	// divided or renamed its suites since the change's own run.
+	RanIn string `yaml:"ran_in,omitempty"`
 }
 
 func (t MappedTest) String() string {
 	how := map[string]string{"": "did not run", "skip": "was skipped", "fail": "failed", "pass": "passed"}[t.Status]
+	if t.RanIn != "" {
+		how += " in suite `" + t.RanIn + "`"
+	}
 	return fmt.Sprintf("`%s` `%s` (%s) %s", t.Suite, t.Test, t.Criterion, how)
 }
 
@@ -49,6 +55,18 @@ type BatchChange struct {
 	// own that does not pass keeps only that change from its archive.
 	Before bool         `yaml:"merged_before,omitempty"`
 	Tests  []MappedTest `yaml:"tests"`
+	// Definitions are the digests of the suites under which the change's own
+	// final run ran, by ID.
+	Definitions map[string]string `yaml:"-"`
+}
+
+// Definitions are the digests of the suites as the run had them, by ID.
+func (r RunRecord) Definitions() map[string]string {
+	out := map[string]string{}
+	for _, s := range r.Suites {
+		out[s.ID] = s.Definition
+	}
+	return out
 }
 
 // MappedTests is what a batch has to show for a change's mapping.
@@ -60,6 +78,13 @@ func MappedTests(mapping []AcceptanceEntry) []MappedTest {
 	return out
 }
 
+// maps reports whether the change names the test that failed.
+func (c BatchChange) maps(f BatchFailure) bool {
+	return f.Test != "" && slices.ContainsFunc(c.Tests, func(t MappedTest) bool {
+		return t.Test == f.Test && (t.Suite == f.Suite || t.RanIn == f.Suite)
+	})
+}
+
 // Unproved are the change's tests that did not pass in the batch.
 func (c BatchChange) Unproved() []MappedTest {
 	return slices.DeleteFunc(slices.Clone(c.Tests), func(t MappedTest) bool { return t.Status == "pass" })
@@ -69,8 +94,9 @@ func (c BatchChange) Unproved() []MappedTest {
 // criteria, and each passed.
 func (c BatchChange) Proves(mapping []AcceptanceEntry) bool {
 	return len(mapping) > 0 && !slices.ContainsFunc(MappedTests(mapping), func(t MappedTest) bool {
-		t.Status = "pass"
-		return !slices.Contains(c.Tests, t)
+		return !slices.ContainsFunc(c.Tests, func(ran MappedTest) bool {
+			return ran.Criterion == t.Criterion && ran.Suite == t.Suite && ran.Test == t.Test && ran.Status == "pass"
+		})
 	})
 }
 
@@ -209,7 +235,7 @@ func (b *Bench) preflights(ctx context.Context, suites []string) error {
 	for _, m := range missing {
 		lines = append(lines, fmt.Sprintf("suite %s: %v", m.Suite, m.Err))
 	}
-	return fmt.Errorf("the queue needs every suite, and the environment of some is missing: %s; no suite ran", strings.Join(lines, "; "))
+	return fmt.Errorf("the queue needs every suite, and the environment of some is missing: %s", strings.Join(lines, "; "))
 }
 
 // BatchRun is what RunEvery has to run and judge.
@@ -222,6 +248,31 @@ type BatchRun struct {
 	Before  *BatchResult
 	Allowed []string
 	Waivers []BaselineWaiver
+}
+
+// mapping is what the changes that the batch merges map, whom each belongs to
+// included.
+func (in BatchRun) mapping() []AcceptanceEntry {
+	var out []AcceptanceEntry
+	for _, c := range in.Changes {
+		if !c.Before {
+			out = append(out, c.entries()...)
+		}
+	}
+	return out
+}
+
+func (c BatchChange) entries() []AcceptanceEntry {
+	var out []AcceptanceEntry
+	for _, t := range c.Tests {
+		out = append(out, AcceptanceEntry{Criterion: t.Criterion + " of " + c.Change, Suite: t.Suite, Test: t.Test})
+	}
+	return out
+}
+
+// lost is the failure of a suite whose list lost items.
+func lost(suite string, items ...string) BatchFailure {
+	return BatchFailure{Suite: suite, Why: fmt.Sprintf("its list lacks %d item(s) of the last batch that passed, whose files did not change since: %s", len(items), quoteTests(items)), Gone: items}
 }
 
 // RunEvery runs every suite whole on the bench's commit and says what keeps the
@@ -245,15 +296,11 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 	if err := b.preflights(ctx, nil); err != nil {
 		return result, nil, err
 	}
-	var mapping, before []AcceptanceEntry
+	mapping := in.mapping()
+	var before []AcceptanceEntry
 	for _, c := range in.Changes {
-		for _, t := range c.Tests {
-			entry := AcceptanceEntry{Criterion: t.Criterion + " of " + c.Change, Suite: t.Suite, Test: t.Test}
-			if c.Before {
-				before = append(before, entry)
-			} else {
-				mapping = append(mapping, entry)
-			}
+		if c.Before {
+			before = append(before, c.entries()...)
 		}
 	}
 	in.Waivers = waiversInForce(b.policy, mapping, in.Waivers)
@@ -326,7 +373,7 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 		if why := s.broken(); why != "" {
 			fail(BatchFailure{Suite: s.ID, Why: why})
 		} else if gone := missing[s.ID]; len(gone) > 0 {
-			fail(BatchFailure{Suite: s.ID, Why: fmt.Sprintf("its list lacks %d item(s) of the last batch that passed, whose files did not change since: %s", len(gone), quoteTests(gone)), Gone: gone})
+			fail(lost(s.ID, gone...))
 		}
 		for _, test := range s.unwaived(in.Waivers) {
 			fail(BatchFailure{Suite: s.ID, Test: test, Why: "failed"})
@@ -341,15 +388,37 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 		change.Tests = slices.Clone(change.Tests)
 		for i := range change.Tests {
 			t := &change.Tests[i]
-			t.Status = statuses[t.Suite][t.Test]
+			result.find(t, change.Definitions)
 			if t.Status != "pass" && !change.Before {
-				fail(BatchFailure{Suite: t.Suite, Test: t.Test, Why: fmt.Sprintf("%s maps it to %s, and it %s", change.Change, t.Criterion, strings.TrimPrefix(t.String(), fmt.Sprintf("`%s` `%s` (%s) ", t.Suite, t.Test, t.Criterion))), Owner: change.Change})
+				suite := t.Suite
+				if t.RanIn != "" {
+					suite = t.RanIn
+				}
+				fail(BatchFailure{Suite: suite, Test: t.Test, Why: fmt.Sprintf("%s maps it to %s, and it %s", change.Change, t.Criterion, strings.TrimPrefix(t.String(), fmt.Sprintf("`%s` `%s` (%s) ", t.Suite, t.Test, t.Criterion))), Owner: change.Change})
 			}
 		}
 		result.Changes = append(result.Changes, change)
 	}
 	result.Passed = len(failures) == 0
 	return result, failures, nil
+}
+
+// find sets how a mapped test came out. A suite that is gone or defined anew
+// since the change's own run may have handed the test to another one, which the
+// change need not know (ADR 0020).
+func (r BatchResult) find(t *MappedTest, definitions map[string]string) {
+	t.Status, t.RanIn = r.statuses[t.Suite][t.Test], ""
+	if t.Status != "" {
+		return
+	}
+	if i := slices.IndexFunc(r.Suites, func(s SuiteResult) bool { return s.ID == t.Suite }); i >= 0 && (definitions == nil || r.Suites[i].Definition == definitions[t.Suite]) {
+		return
+	}
+	for _, s := range r.Suites {
+		if status := r.statuses[s.ID][t.Test]; status != "" && (t.Status == "" || status != "pass") {
+			t.Status, t.RanIn = status, s.ID
+		}
+	}
 }
 
 // batchFiles tells which tests are those of the batch's changes: a failure of
@@ -483,6 +552,16 @@ func SaveBatch(r BatchResult) error {
 	file := regressionPath(dir, r.Repository, r.Commit, r.Definition)
 	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 		return err
+	}
+	// Another batch on the same commit, for changes that merged past the queue,
+	// takes nothing from those that the first one proved.
+	var before BatchResult
+	if data, err := os.ReadFile(file); err == nil && decodeStrict(data, &before) == nil && before.Passed {
+		for _, c := range before.Changes {
+			if !slices.ContainsFunc(r.Changes, func(now BatchChange) bool { return now.Change == c.Change && now.Candidate == c.Candidate }) {
+				r.Changes = append(slices.Clone(r.Changes), c)
+			}
+		}
 	}
 	// The lists are long, and only the next batch reads them.
 	lists, err := json.Marshal(r.lists)

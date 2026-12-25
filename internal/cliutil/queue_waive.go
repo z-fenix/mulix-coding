@@ -28,10 +28,10 @@ on the target branch itself. It needs --issue, the open Issue that tracks the
 failure, and holds until a batch has passed the test, its suite is defined anew
 or the Issue closes. A test that a waiting change maps cannot be waived.
 
---missing SUITE:ITEM lets an item go that the suite's list named in the last
-batch that passed and no longer names, although its file did not change since.
---missing SUITE does so for all that the suite's list lacks. It holds until a
-batch without them has passed.`,
+--missing SUITE:ITEM lets an item go that a batch has seen the suite's list
+lack: the last batch that passed had it, and its file did not change since.
+--missing SUITE does so for all that the suite's list was seen to lack. It holds
+for the change with which the item went, until that has merged.`,
 		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			sessions, err := sessionctx.Open(".")
 			if err != nil {
@@ -47,18 +47,18 @@ batch without them has passed.`,
 			if reason = oneLine(reason); reason == "" {
 				return fmt.Errorf("a waiver needs --reason, in the human's words")
 			}
-			t, err := findQueueTarget(cmd, root)
-			if err != nil {
-				return err
-			}
 			store, err := queue.Open(cmd.Context(), root)
 			if err != nil {
 				return err
 			}
-			if test != "" {
-				return waiveBaseFailure(cmd.Context(), store, root, t, test, issue, reason)
+			if missing != "" {
+				return waiveMissing(cmd.Context(), store, missing, reason)
 			}
-			return waiveMissing(cmd.Context(), store, root, t, missing, reason)
+			t, err := findQueueTarget(cmd, root)
+			if err != nil {
+				return err
+			}
+			return waiveBaseFailure(cmd.Context(), store, root, t, test, issue, reason)
 		},
 	}
 	cmd.Flags().StringVar(&test, "test", "", "the SUITE:TEST that fails on the target branch")
@@ -68,29 +68,33 @@ batch without them has passed.`,
 	return cmd
 }
 
-func waiveMissing(ctx context.Context, store *queue.Store, root string, t queueTarget, missing, reason string) error {
-	last, err := quality.LastBatch(ctx, root, t.tip)
-	if err != nil {
-		return err
-	}
-	if last == nil {
-		return fmt.Errorf("no batch of this machine passed on %s yet, so no list can lack anything", t.policy.Base)
-	}
+func waiveMissing(ctx context.Context, store *queue.Store, missing, reason string) error {
 	suite, item, one := strings.Cut(missing, ":")
-	named := last.Listed(suite)
-	if len(named) == 0 {
-		return fmt.Errorf("the last batch that passed, on %s, has no list of a suite %q", last.Commit, suite)
-	}
-	if one && !slices.Contains(named, item) {
-		return fmt.Errorf("the list of suite %s did not name %q in the last batch that passed, on %s", suite, item, last.Commit)
-	}
+	var let []queue.LostItem
 	if err := store.Update(ctx, func(q *queue.Queue) error {
-		q.Missing = append(slices.DeleteFunc(q.Missing, func(m queue.MissingWaiver) bool { return m.Item == missing }), queue.MissingWaiver{Item: missing, Reason: reason, At: time.Now().UTC()})
+		for _, lost := range q.Lost {
+			if lost.Suite == suite && (!one || lost.Item == item) {
+				let = append(let, lost)
+			}
+		}
+		if len(let) == 0 {
+			return fmt.Errorf("no batch has seen the list of suite %s lack %s; mulix queue run finds that out", suite, map[bool]string{true: "`" + item + "`", false: "anything"}[one])
+		}
+		q.Missing = slices.DeleteFunc(q.Missing, func(m queue.MissingWaiver) bool { return slices.Contains(let, m.LostItem) })
+		for _, lost := range let {
+			q.Missing = append(q.Missing, queue.MissingWaiver{LostItem: lost, Reason: reason, At: time.Now().UTC()})
+		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	fmt.Printf("The list of suite %s may lack %s until a batch without it has passed. mulix queue run tests what waits.\n", suite, map[bool]string{true: "`" + item + "`", false: "what it named before"}[one])
+	for _, lost := range let {
+		with := "with whatever merges next"
+		if lost.Change != "" {
+			with = "with change " + lost.Change + ", which has to be added again"
+		}
+		fmt.Printf("The list of suite %s may lack `%s` %s.\n", suite, lost.Item, with)
+	}
 	return nil
 }
 
@@ -117,7 +121,7 @@ func waiveBaseFailure(ctx context.Context, store *queue.Store, root string, t qu
 				mapped = append(mapped, a)
 			}
 		}
-		if w, err = quality.NewQueueWaiver(t.policy, mapped, q.Base, test, number, reason); err != nil {
+		if w, err = quality.NewQueueWaiver(t.policy, mapped, q.Base, t.tip, test, number, reason); err != nil {
 			return err
 		}
 		q.Waivers = quality.AddWaiver(q.Waivers, w)

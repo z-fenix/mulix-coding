@@ -2,7 +2,6 @@ package quality
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -36,23 +35,34 @@ type Returned struct {
 
 // Search is what it takes to look for the cause of a batch's failures.
 type Search struct {
-	// Batch is what failed, on the commit that the bench ran it on.
+	// Batch is what failed, on the commit that the bench ran it on, with Result.
 	Batch    BatchRun
+	Result   BatchResult
 	Failures []BatchFailure
 	// Move puts the bench's checkout at a commit.
 	Move func(ctx context.Context, commit string) error
 	Log  io.Writer
 }
 
-// suspect is one failure while its cause is looked for. The commits are those
-// of the search: it does not show on commits[good], and does on commits[bad].
+// suspect is one failure while its cause is looked for. good and bad are
+// indexes of the search's commits: it does not show on the one, and does on
+// the other.
 type suspect struct {
 	BatchFailure
 	good, bad int
-	// from is the first commit on which an absent test counts as failing: the
-	// merge of the change that maps it. Before that it need not be there.
+	// from is the first commit on which a test that gives no result counts as
+	// failing: the merge of the first change that maps it.
 	from int
 }
+
+// sight is what a run on one commit tells of a failure there.
+type sight int
+
+const (
+	absent sight = iota // it does not show
+	shown
+	hidden // the suite breaks before it could
+)
 
 // Search finds out what each failure begins with. An error means that this
 // could not be found out, for a reason that is no change's.
@@ -69,7 +79,8 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 	if err != nil {
 		return blame, err
 	}
-	s := searching{Bench: b, in: in, id: id, commits: commits, definitions: suiteDigests(b.policy)}
+	in.Batch.Waivers = waiversInForce(b.policy, in.Batch.mapping(), in.Batch.Waivers)
+	s := searching{Bench: b, in: in, id: id, commits: commits, definitions: suiteDigests(b.policy), whole: map[string]SuiteResult{}, lists: map[string]listing{}}
 	if last == 0 {
 		// The batch was the target branch itself.
 		for _, f := range in.Failures {
@@ -77,80 +88,167 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 		}
 		return blame, nil
 	}
-	var open []*suspect
-	for _, f := range in.Failures {
-		p := &suspect{BatchFailure: f, bad: last, from: last + 1}
-		for i, c := range own {
-			if slices.ContainsFunc(c.Tests, func(t MappedTest) bool { return t.Suite == f.Suite && t.Test == f.Test }) {
-				p.from = i + 1
-			}
-		}
-		open = append(open, p)
+	if s.files, _, err = sourcePaths(Project{Root: b.root}); err != nil {
+		return blame, err
 	}
 	files := b.batchFiles(ctx, in.Batch)
 	if files.err != nil {
 		return blame, files.err
 	}
+	var open []*suspect
+	suspected := func(f BatchFailure) {
+		p := &suspect{BatchFailure: f, bad: last, from: last + 1}
+		if i := slices.IndexFunc(own, func(c BatchChange) bool { return c.maps(f) }); i >= 0 {
+			p.from = i + 1
+		}
+		open = append(open, p)
+	}
+	for _, f := range in.Failures {
+		if _, ok := b.policy.suite(f.Suite); !ok && f.Owner != "" {
+			// The project no longer has the suite, and no other ran the test.
+			blame.returns(f.Owner, f)
+			continue
+		}
+		if len(f.Gone) == 0 {
+			suspected(f)
+		}
+		for _, item := range f.Gone { // each may have gone with another change
+			suspected(lost(f.Suite, item))
+		}
+	}
 
-	// On the target branch first: what fails there is nobody's, unless a change
-	// says it makes that test pass, and does.
+	// On the target branch first: what fails there is nobody's.
 	seen, err := s.probe(ctx, 0, open)
 	if err != nil {
 		return blame, err
 	}
 	s.definitions = suiteDigests(s.policy)
-	var mended []*suspect
+	var old, veiled []*suspect
 	open = slices.DeleteFunc(open, func(p *suspect) bool {
-		if !seen[p] {
-			return false
+		switch seen[p] {
+		case shown:
+			old = append(old, p)
+		case hidden:
+			veiled = append(veiled, p)
 		}
-		if p.from < last {
-			mended = append(mended, p)
-		} else {
-			blame.onBase(p.BatchFailure, s.baseResult(p.BatchFailure))
-		}
-		return true
+		return seen[p] != absent
 	})
-	for _, p := range mended {
-		seen, err := s.probe(ctx, p.from, []*suspect{p})
-		if err != nil {
+	// Unless a change of the batch repaired it, and a later one broke it again.
+	// Only a test that a change maps is looked at for that, or a whole suite: a
+	// test that passes now and then has no culprit.
+	for at := last - 1; at > 0; at-- {
+		var here []*suspect
+		for _, p := range old {
+			if p.Test == "" || p.from <= at {
+				here = append(here, p)
+			}
+		}
+		if seen, err = s.probe(ctx, at, here); err != nil {
 			return blame, err
 		}
-		if seen[p] {
-			blame.onBase(p.BatchFailure, s.baseResult(p.BatchFailure))
-			continue
+		for _, p := range here {
+			if seen[p] == shown {
+				p.bad = at
+				continue
+			}
+			p.good = at
+			open = append(open, p)
+			old = slices.DeleteFunc(old, func(o *suspect) bool { return o == p })
 		}
-		p.good = p.from
-		open = append(open, p)
+	}
+	for _, p := range old {
+		blame.onBase(p.BatchFailure, s.baseResult(p.BatchFailure))
+	}
+	// A failure that a broken suite hid there was there as well, if it shows as
+	// soon as the suite works again.
+	first := map[*suspect]sight{}
+	for _, p := range veiled {
+		first[p] = shown
+	}
+	if err := s.halve(ctx, veiled, func(p *suspect, at int, is sight) {
+		if is == hidden {
+			p.good = at
+		} else {
+			p.bad, first[p] = at, is
+		}
+	}); err != nil {
+		return blame, err
+	}
+	for _, p := range veiled {
+		switch {
+		case first[p] == absent:
+			p.good, p.bad = p.bad, last
+			open = append(open, p)
+		case p.bad >= p.from:
+			blame.returns(own[p.from-1].Change, p.BatchFailure) // it brought the test
+		default:
+			blame.onBase(p.BatchFailure, s.baseResult(p.BatchFailure))
+		}
 	}
 
-	// With more than one change, does it show again at all?
-	if last > 1 && len(open) > 0 {
+	// Does it show again at all?
+	if len(open) > 0 {
 		if seen, err = s.probe(ctx, last, open); err != nil {
 			return blame, err
 		}
-		open = slices.DeleteFunc(open, func(p *suspect) bool {
-			if seen[p] {
-				return false
+		var again, loose []*suspect
+		for _, p := range open {
+			if seen[p] == shown {
+				again = append(again, p)
+			} else {
+				loose = append(loose, p)
 			}
-			near, failed := s.near(ctx, own, files, p.BatchFailure)
-			err = errors.Join(err, failed)
+		}
+		open = again
+		if last == 1 {
+			// Some tests fail only among all the others, and then perhaps on the
+			// target branch as well.
+			if seen, err = s.among(ctx, loose); err != nil {
+				return blame, err
+			}
+		}
+		for _, p := range loose {
+			if last == 1 && seen[p] == shown {
+				blame.onBase(p.BatchFailure, s.baseResult(p.BatchFailure))
+				continue
+			}
+			near, err := s.near(ctx, own, files, p.BatchFailure)
+			if err != nil {
+				return blame, err
+			}
+			if last == 1 {
+				near = []string{own[0].Change}
+			}
 			for _, change := range near {
 				blame.returns(change, p.BatchFailure)
 			}
 			if len(near) == 0 {
 				blame.Loose = append(blame.Loose, p.BatchFailure)
 			}
-			return true
-		})
-		if err != nil {
-			return blame, err
 		}
 	}
+	if err := s.halve(ctx, open, func(p *suspect, at int, is sight) {
+		if is == shown {
+			p.bad = at
+		} else {
+			p.good = at
+		}
+	}); err != nil {
+		return blame, err
+	}
+	for _, p := range open {
+		blame.returns(own[p.bad-1].Change, p.BatchFailure)
+	}
+	return blame, nil
+}
+
+// halve probes between good and bad of each suspect, several at once where that
+// goes, until nothing is left between them. found moves one of the two there.
+func (s *searching) halve(ctx context.Context, open []*suspect, found func(p *suspect, at int, is sight)) error {
 	for {
 		i := slices.IndexFunc(open, func(p *suspect) bool { return p.bad-p.good > 1 })
 		if i < 0 {
-			break
+			return nil
 		}
 		at := (open[i].good + open[i].bad) / 2
 		var here []*suspect
@@ -159,21 +257,14 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 				here = append(here, p)
 			}
 		}
-		if seen, err = s.probe(ctx, at, here); err != nil {
-			return blame, err
+		seen, err := s.probe(ctx, at, here)
+		if err != nil {
+			return err
 		}
 		for _, p := range here {
-			if seen[p] {
-				p.bad = at
-			} else {
-				p.good = at
-			}
+			found(p, at, seen[p])
 		}
 	}
-	for _, p := range open {
-		blame.returns(own[p.bad-1].Change, p.BatchFailure)
-	}
-	return blame, nil
 }
 
 func (b *Blame) returns(change string, f BatchFailure) {
@@ -201,6 +292,11 @@ type searching struct {
 	runs    int
 	// definitions are the suites' on the target branch.
 	definitions map[string]string
+	// files are those of the batch commit. whole are the runs of whole suites
+	// and lists what their list commands said, by commit and suite.
+	files []string
+	whole map[string]SuiteResult
+	lists map[string]listing
 }
 
 // baseResult records that the test failed on the target branch.
@@ -211,13 +307,16 @@ func (s *searching) baseResult(f BatchFailure) BaselineResult {
 // near are the changes that map the test, or touched the file that holds it.
 func (s *searching) near(ctx context.Context, own []BatchChange, files changeFiles, f BatchFailure) ([]string, error) {
 	suite, ok := s.policy.suite(f.Suite)
-	if f.Test == "" || !ok {
+	if f.Test == "" {
 		return nil, nil
 	}
-	holding := files.holding(suite, f.Test)
+	var holding []string
+	if ok {
+		holding = files.holding(suite, f.Test)
+	}
 	var out []string
 	for _, c := range own {
-		if slices.ContainsFunc(c.Tests, func(t MappedTest) bool { return t.Suite == f.Suite && t.Test == f.Test }) {
+		if c.maps(f) {
 			out = append(out, c.Change)
 			continue
 		}
@@ -232,39 +331,70 @@ func (s *searching) near(ctx context.Context, own []BatchChange, files changeFil
 	return out, nil
 }
 
-// probe runs, on commits[at], what the suspects failed in, and says which of
-// them show there.
-func (s *searching) probe(ctx context.Context, at int, suspects []*suspect) (map[*suspect]bool, error) {
-	seen := map[*suspect]bool{}
-	if len(suspects) == 0 {
-		return seen, nil
-	}
+// move puts the checkout at commits[at] and makes it ready for the suites.
+func (s *searching) move(ctx context.Context, at, failures int) error {
 	commit := s.commits[at]
 	where := "the target branch at " + commit
 	if at > 0 {
 		where = fmt.Sprintf("%s, where change %d of %d came in", commit, at, len(s.commits)-1)
 	}
-	fmt.Fprintf(s.in.Log, "queue: looking for %d failure(s) on %s\n", len(suspects), where)
+	fmt.Fprintf(s.in.Log, "queue: looking for %d failure(s) on %s\n", failures, where)
 	if err := s.in.Move(ctx, commit); err != nil {
-		return nil, err
+		return err
 	}
-	if err := s.Ready(ctx, commit); err != nil {
+	return s.Ready(ctx, commit)
+}
+
+// probe runs, on commits[at], what the suspects failed in, and says what it saw
+// of each there.
+func (s *searching) probe(ctx context.Context, at int, suspects []*suspect) (map[*suspect]sight, error) {
+	return s.each(ctx, at, suspects, func(suite Suite, suspects []*suspect, seen map[*suspect]sight) error {
+		return s.probeSuite(ctx, at, suite, suspects, seen)
+	})
+}
+
+// among runs the suites whole on the target branch, for tests that fail only
+// there.
+func (s *searching) among(ctx context.Context, suspects []*suspect) (map[*suspect]sight, error) {
+	return s.each(ctx, 0, suspects, func(suite Suite, suspects []*suspect, seen map[*suspect]sight) error {
+		result, err := s.all(ctx, suite)
+		for _, p := range suspects {
+			if p.Test != "" && statusOf(result, p.Test) == "fail" {
+				seen[p] = shown
+			}
+		}
+		return err
+	})
+}
+
+func (s *searching) each(ctx context.Context, at int, suspects []*suspect, look func(suite Suite, suspects []*suspect, seen map[*suspect]sight) error) (map[*suspect]sight, error) {
+	seen := map[*suspect]sight{}
+	if len(suspects) == 0 {
+		return seen, nil
+	}
+	if err := s.move(ctx, at, len(suspects)); err != nil {
 		return nil, err
 	}
 	bySuite := map[string][]*suspect{}
 	var suites []string
 	for _, p := range suspects {
+		if _, ok := s.policy.suite(p.Suite); !ok {
+			continue // a later change brought it: nothing of it fails here
+		}
 		if bySuite[p.Suite] == nil {
 			suites = append(suites, p.Suite)
 		}
 		bySuite[p.Suite] = append(bySuite[p.Suite], p)
 	}
+	if len(suites) == 0 {
+		return seen, nil
+	}
+	if err := s.preflights(ctx, suites); err != nil {
+		return nil, err
+	}
 	for _, id := range suites {
-		suite, ok := s.policy.suite(id)
-		if !ok {
-			continue // a later change brought it: nothing of it fails here
-		}
-		if err := s.probeSuite(ctx, at, suite, bySuite[id], seen); err != nil {
+		suite, _ := s.policy.suite(id)
+		if err := look(suite, bySuite[id], seen); err != nil {
 			return nil, err
 		}
 		if err := s.unchanged(ctx, "suite "+id); err != nil {
@@ -274,7 +404,7 @@ func (s *searching) probe(ctx context.Context, at int, suspects []*suspect) (map
 	return seen, nil
 }
 
-func (s *searching) probeSuite(ctx context.Context, at int, suite Suite, suspects []*suspect, seen map[*suspect]bool) error {
+func (s *searching) probeSuite(ctx context.Context, at int, suite Suite, suspects []*suspect, seen map[*suspect]sight) error {
 	var names []string
 	for _, p := range suspects {
 		switch {
@@ -285,17 +415,23 @@ func (s *searching) probeSuite(ctx context.Context, at int, suite Suite, suspect
 			if err != nil {
 				return err
 			}
-			seen[p] = len(uncovered(p.Gone, now)) > 0
+			if !now.works {
+				seen[p] = hidden
+			} else if len(uncovered(p.Gone, now.items)) > 0 {
+				seen[p] = shown
+			}
 		default:
-			result, err := s.finished(ctx, suite, func(x execution, id string) SuiteResult { return x.alone(ctx, suite, id).SuiteResult })
+			result, err := s.all(ctx, suite)
 			if err != nil {
 				return err
 			}
-			seen[p] = result.broken() != ""
+			if result.broken() != "" {
+				seen[p] = shown
+			}
 		}
 	}
-	statuses := map[string]string{}
-	if err := s.named(ctx, suite, s.present(ctx, suite, names), statuses); err != nil {
+	statuses, silent := map[string]string{}, map[string]bool{}
+	if err := s.named(ctx, suite, s.present(suite, names), statuses, silent); err != nil {
 		return err
 	}
 	for _, p := range suspects {
@@ -303,38 +439,87 @@ func (s *searching) probeSuite(ctx context.Context, at int, suite Suite, suspect
 			continue
 		}
 		status := statuses[p.Test]
-		// A test that is not there does not fail there, but for the change that
-		// maps it: from its merge on the test has to pass.
-		seen[p] = status == "fail" || status != "pass" && at >= p.from
+		switch {
+		case status == "fail", status != "pass" && at >= p.from:
+			// A test that is not there does not fail there, but for the change
+			// that maps it: from its merge on the test has to pass.
+			seen[p] = shown
+		case status == "" && silent[p.Test]:
+			is, err := s.unnamed(ctx, suite, p.Test)
+			if err != nil {
+				return err
+			}
+			seen[p] = is
+		}
 	}
 	return nil
 }
 
 // present are the tests that can be there: the name of a test begins with that
-// of its file in many suites, and some fail as a whole when one names a file
-// that is not there.
-func (s *searching) present(ctx context.Context, suite Suite, names []string) []string {
+// of its file in many suites, and some give no result at all when one names a
+// file that is not there. A path that mulix does not find on the batch commit
+// either tells it nothing.
+func (s *searching) present(suite Suite, names []string) []string {
 	files, _, err := sourcePaths(Project{Root: s.root})
 	if err != nil {
 		return names // they are run then, one by one if need be
 	}
-	return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
+	in := func(files []string, name string) bool {
 		file, _, ok := strings.Cut(name, "::")
-		if !ok || filepath.Ext(file) == "" || !strings.Contains(file, "/") {
-			return false
-		}
-		return !slices.ContainsFunc([]string{suite.CWD, "."}, func(base string) bool {
+		return ok && slices.ContainsFunc([]string{suite.CWD, "."}, func(base string) bool {
 			return slices.Contains(files, filepath.ToSlash(filepath.Join(base, file)))
 		})
-	})
+	}
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return in(s.files, name) && !in(files, name) })
 }
 
-// named runs the tests by their names. A suite that gives no result for all of
-// them, as many do when one does not exist, gets them in smaller parts.
-func (s *searching) named(ctx context.Context, suite Suite, names []string, statuses map[string]string) error {
+// named runs the tests by their names. A suite that breaks may only do so
+// because one of them does not exist: then it gets what its list names for
+// them, or them in smaller parts. silent are those of which it says nothing
+// even so.
+func (s *searching) named(ctx context.Context, suite Suite, names []string, statuses map[string]string, silent map[string]bool) error {
 	if len(names) == 0 {
 		return nil
 	}
+	works, err := s.some(ctx, suite, names, statuses)
+	if err != nil || works {
+		return err
+	}
+	now, err := s.listed(ctx, suite)
+	if err != nil {
+		return err
+	}
+	if len(suite.List) > 0 && now.works {
+		var items []string
+		itemOf := itemsOf(now.items)
+		for _, name := range names {
+			if item := itemOf(name); item != "" && !slices.Contains(items, item) {
+				items = append(items, item)
+			}
+		}
+		if len(items) == 0 {
+			return nil // the list knows none of them
+		}
+		if !slices.Equal(items, names) {
+			if works, err := s.some(ctx, suite, items, statuses); err != nil || works {
+				return err
+			}
+		}
+	}
+	if len(names) == 1 {
+		silent[names[0]] = true
+		return nil
+	}
+	half := len(names) / 2
+	if err := s.named(ctx, suite, names[:half], statuses, silent); err != nil {
+		return err
+	}
+	return s.named(ctx, suite, names[half:], statuses, silent)
+}
+
+// some runs a part of the suite, and reports whether its results can be
+// believed: also that it ran none, when it says so without an error.
+func (s *searching) some(ctx context.Context, suite Suite, names []string, statuses map[string]string) (bool, error) {
 	result, err := s.finished(ctx, suite, func(x execution, id string) SuiteResult {
 		x.slots = newSlots(1)
 		run, err := newRunID()
@@ -345,19 +530,68 @@ func (s *searching) named(ctx context.Context, suite Suite, names []string, stat
 		return r
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, t := range result.Tests {
 		statuses[t.Name] = t.Status
 	}
-	if len(names) == 1 || result.broken() == "" {
-		return nil
+	return result.broken() == "" || result.ExitCode == 0 && len(result.Tests) == 0, nil
+}
+
+// unnamed is what there is of a test that the suite does not run by its name:
+// the test may not exist, or the suite may be broken. The test nearest to it
+// that passed in the batch tells which, or else the whole suite.
+func (s *searching) unnamed(ctx context.Context, suite Suite, name string) (sight, error) {
+	near, most := "", -1
+	for other, status := range s.in.Result.statuses[suite.ID] {
+		if n := common(name, other); status == "pass" && (n > most || n == most && other < near) {
+			near, most = other, n
+		}
 	}
-	half := len(names) / 2
-	if err := s.named(ctx, suite, names[:half], statuses); err != nil {
-		return err
+	if near != "" && len(s.present(suite, []string{near})) > 0 {
+		statuses := map[string]string{}
+		if works, err := s.some(ctx, suite, []string{near}, statuses); err != nil || works && len(statuses) > 0 {
+			return absent, err
+		}
 	}
-	return s.named(ctx, suite, names[half:], statuses)
+	result, err := s.all(ctx, suite)
+	switch {
+	case err != nil:
+		return absent, err
+	case statusOf(result, name) == "fail":
+		return shown, nil
+	case statusOf(result, name) == "" && result.broken() != "":
+		return hidden, nil
+	}
+	return absent, nil
+}
+
+func common(a, b string) int {
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	return n
+}
+
+func statusOf(r SuiteResult, test string) string {
+	if i := slices.IndexFunc(r.Tests, func(t TestResult) bool { return t.Name == test }); i >= 0 {
+		return r.Tests[i].Status
+	}
+	return ""
+}
+
+// all runs the whole suite, once on a commit.
+func (s *searching) all(ctx context.Context, suite Suite) (SuiteResult, error) {
+	key := s.commit + " " + suite.ID
+	if result, ok := s.whole[key]; ok {
+		return result, nil
+	}
+	result, err := s.finished(ctx, suite, func(x execution, id string) SuiteResult { return x.alone(ctx, suite, id).SuiteResult })
+	if err == nil {
+		s.whole[key] = result
+	}
+	return result, err
 }
 
 // finished is a run that came to its end, at the second attempt at the latest.
@@ -379,12 +613,19 @@ func (s *searching) finished(ctx context.Context, suite Suite, run func(x execut
 	return result, fmt.Errorf("suite %s did not finish on %s, not the second time either: %s; no change is to blame for that", suite.ID, s.commit, oneLine(result.Error))
 }
 
-func (s *searching) listed(ctx context.Context, suite Suite) ([]string, error) {
-	if len(suite.List) == 0 {
-		return nil, nil
+// listing is what a suite's list command said on a commit, if it works there.
+type listing struct {
+	items []string
+	works bool
+}
+
+func (s *searching) listed(ctx context.Context, suite Suite) (listing, error) {
+	key := s.commit + " " + suite.ID
+	if now, ok := s.lists[key]; ok || len(suite.List) == 0 {
+		return listing{now.items, now.works || !ok}, nil
 	}
 	var items []string
-	_, err := s.finished(ctx, suite, func(x execution, id string) SuiteResult {
+	result, err := s.finished(ctx, suite, func(x execution, id string) SuiteResult {
 		run, err := newRunID()
 		if err != nil {
 			return SuiteResult{Error: err.Error()}
@@ -396,7 +637,10 @@ func (s *searching) listed(ctx context.Context, suite Suite) ([]string, error) {
 		}
 		return r
 	})
-	return items, err
+	if err == nil {
+		s.lists[key] = listing{items, result.Error == ""}
+	}
+	return s.lists[key], err
 }
 
 // execution is how the search runs a suite on the commit that is checked out.
@@ -408,9 +652,10 @@ func (s *searching) execution() execution {
 }
 
 // NewQueueWaiver checks a human's decision to let a test fail in every batch
-// (ADR 0020): the queue has seen it fail on the target branch, in results, and
-// no change of mapping, those that wait, has it for a criterion.
-func NewQueueWaiver(policy Policy, mapping []AcceptanceEntry, results []BaselineResult, test, issue, reason string) (BaselineWaiver, error) {
+// (ADR 0020): the queue has seen it fail, in results, on the target branch as
+// that is at tip, and no change of mapping, those that wait, has it for a
+// criterion.
+func NewQueueWaiver(policy Policy, mapping []AcceptanceEntry, results []BaselineResult, tip, test, issue, reason string) (BaselineWaiver, error) {
 	suite, name, ok := strings.Cut(test, ":")
 	if !ok || suite == "" || strings.TrimSpace(name) == "" {
 		return BaselineWaiver{}, fmt.Errorf("test %q must read suite:identity, as mulix queue run prints it", test)
@@ -422,5 +667,8 @@ func NewQueueWaiver(policy Policy, mapping []AcceptanceEntry, results []Baseline
 	if definition, ok := suiteDigests(policy)[suite]; !ok || definition != results[i].Definition {
 		return BaselineWaiver{}, fmt.Errorf("suite %s is defined anew since `%s` failed on the target branch; run mulix queue run again", suite, name)
 	}
-	return NewBaselineWaiver(policy, mapping, results, results[i].Commit, test, issue, reason)
+	if results[i].Commit != tip {
+		return BaselineWaiver{}, fmt.Errorf("`%s` `%s` failed on %s, and the target branch has moved to %s since; mulix queue run finds out whether it still does", suite, name, results[i].Commit, tip)
+	}
+	return NewBaselineWaiver(policy, mapping, results, tip, test, issue, reason)
 }

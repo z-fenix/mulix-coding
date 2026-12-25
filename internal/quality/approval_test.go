@@ -1,0 +1,91 @@
+package quality
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The standing approval is the text under its heading, in either language, up
+// to the next heading of that level (AC-034).
+func TestStandingApproval(t *testing.T) {
+	for name, tc := range map[string]struct{ text, want string }{
+		"none":             {"# C\n\n## Governance\n\nBe good.\n", ""},
+		"chinese":          {"# C\n\n## 长期合入授权\n\n验证通过就合入。\n\n## Governance\n\nBe good.\n", "验证通过就合入。"},
+		"english":          {"# C\n\n### standing merge approval ###\r\n\r\nMerge what passed.\r\n#### Limits\r\nNot on Fridays.\r\n### Else\r\nx\r\n", "Merge what passed.\n#### Limits\nNot on Fridays."},
+		"last section":     {"## Standing merge approval\nMerge what passed.", "Merge what passed."},
+		"empty":            {"## 长期合入授权\n\n## Governance\n\nBe good.\n", ""},
+		"only a comment":   {"## 长期合入授权\n\n<!-- Example:\nMerge what passed. -->\n\n## Governance\nx\n", ""},
+		"in a comment":     {"<!--\n## 长期合入授权\n\nMerge what passed.\n-->\n## Governance\nx\n", ""},
+		"open comment":     {"## 长期合入授权\n<!-- Merge what passed.\n", ""},
+		"in a code block":  {"## Governance\n```\n## 长期合入授权\nMerge what passed.\n```\n", ""},
+		"other heading":    {"## 长期合入授权的例外\n\nMerge nothing.\n", ""},
+		"not a heading":    {"#长期合入授权\n\nMerge what passed.\n", ""},
+		"the second one":   {"## 长期合入授权\n\n## Standing merge approval\n\nMerge what passed.\n", "Merge what passed."},
+		"a higher heading": {"### 长期合入授权\nYes.\n## Governance\nNo.\n", "Yes."},
+	} {
+		if got := standingApproval(tc.text); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// A change needs an approval of its own for what the target branch's policy
+// calls sensitive, for what the project is judged by, and for what it left open
+// (AC-032).
+func TestApprovalReasons(t *testing.T) {
+	f := newSearchFixture(t, nil)
+	target := Policy{
+		Sensitive: []string{"migrations/**", "*.lock"},
+		Prepare:   &Preflight{Command: []string{"scripts/prepare.sh"}, CWD: "."},
+		Suites: []Suite{{ID: "web", CWD: "web", Command: []string{"sh", "-c", "./run.sh --config=gate.toml && echo ok"}, List: []string{"scripts/list.py"},
+			Preflight: &Preflight{Command: []string{"scripts/ready.sh"}, CWD: "."}}},
+		Places: map[string]Place{"server": {Command: []string{"scripts/server.sh"}, Preflight: &Preflight{Command: []string{"scripts/reach.sh"}, CWD: "."}}},
+	}
+	reasons := func(files map[string]string, message string, final *RunRecord) []string {
+		t.Helper()
+		f.git("checkout", "-q", "-B", "change", f.base)
+		f.write(files)
+		got, err := ApprovalReasons(t.Context(), f.root, target, f.base, f.commit(message), final)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := reasons(map[string]string{"src/a.go": "a\n", "web/other.sh": "x\n", "docs/migrations.md": "x\n"}, "plain", &RunRecord{Waivers: []BaselineWaiver{{Baseline: BaselineResult{Suite: "unit", Test: "old"}}}}); len(got) != 0 {
+		t.Fatalf("reasons = %q", got)
+	}
+	got := reasons(map[string]string{
+		"migrations/2/up.sql": "x\n", "go.lock": "x\n",
+		PolicyPath: "schema: other\n", PolicyDir + "/more.yaml": "suites: []\n", ConstitutionPath: "# C\n",
+		"scripts/prepare.sh": "x\n", "web/run.sh": "x\n", "web/gate.toml": "x\n", "scripts/list.py": "x\n", "scripts/ready.sh": "x\n", "scripts/server.sh": "x\n", "scripts/reach.sh": "x\n", "scripts/other.sh": "x\n",
+	}, "deliver\n\nProvisional: cents, not euros; instead: euros; to undo: one constant\n", nil)
+	want := []string{
+		reasonSensitive + ": go.lock", reasonSensitive + ": migrations/2/up.sql",
+		reasonPolicy + ": " + ConstitutionPath, reasonPolicy + ": " + PolicyDir + "/more.yaml", reasonPolicy + ": " + PolicyPath,
+		reasonPolicy + ": scripts/list.py", reasonPolicy + ": scripts/prepare.sh", reasonPolicy + ": scripts/reach.sh", reasonPolicy + ": scripts/ready.sh", reasonPolicy + ": scripts/server.sh",
+		reasonPolicy + ": web/gate.toml", reasonPolicy + ": web/run.sh",
+		reasonProvisional + ": cents, not euros; instead: euros; to undo: one constant",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("reasons:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if lines := DescribeReasons(got); len(lines) != 3 || lines[0] != reasonSensitive+": go.lock, migrations/2/up.sql" {
+		t.Fatalf("lines = %q", lines)
+	}
+	failed := &RunRecord{Waivers: []BaselineWaiver{{Baseline: BaselineResult{Suite: "unit", Test: "old"}}}, Suites: []SuiteResult{{ID: "unit", ExitCode: 1, Failed: 1, Tests: []TestResult{{Name: "old", Status: "fail"}}}}}
+	if got := reasons(map[string]string{"src/a.go": "a\n"}, "plain", failed); !slices.Equal(got, []string{reasonWaived + ": `unit` `old`"}) {
+		t.Fatalf("reasons = %q", got)
+	}
+
+	// A project below the repository's top reads its paths from its own root,
+	// and a command may name a file above it.
+	target.Suites[0].Command = []string{"../tools/run.sh"}
+	target.Suites[0].CWD = "."
+	f.git("checkout", "-q", "-B", "nested", f.base)
+	f.write(map[string]string{"app/migrations/1.sql": "x\n", "migrations/1.sql": "x\n", "tools/run.sh": "x\n"})
+	got, err := ApprovalReasons(t.Context(), f.root+"/app", target, f.base, f.commit("nested"), nil)
+	if err != nil || !slices.Equal(got, []string{reasonSensitive + ": migrations/1.sql", reasonPolicy + ": ../tools/run.sh"}) {
+		t.Fatalf("reasons = %q, %v", got, err)
+	}
+}

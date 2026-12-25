@@ -209,6 +209,9 @@ func newStateTransitionCmd() *cobra.Command {
 				if err := checkArchiveFeedbackPending(cmd.Context(), store.Root(), *s); err != nil {
 					return err
 				}
+				if _, err := withdraw(cmd.Context(), store.Root(), s.Change, "it went back to be changed: "+oneLine(reason)); err != nil {
+					return err
+				}
 			}
 			if event == flow.EventArchived && report.Passed() {
 				if err := takeArchiveEvidence(cmd.Context(), store.Root(), s, verified); err != nil {

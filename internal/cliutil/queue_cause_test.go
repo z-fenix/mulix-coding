@@ -177,9 +177,67 @@ func TestAWaiverEndsWithItsIssue(t *testing.T) {
 	}
 }
 
+// known is the one Issue of the tracker, open.
+func (p *queueProject) known() {
+	p.t.Helper()
+	qualityCLIFile(p.t, p.fake, "issues.json", `[{"id":5077,"number":77,"node_id":"I_77","repository_url":"https://tracker.example.test/api/v3/repos/team/project","title":"Old failure","state":"open"}]`)
+}
+
+// A waiver covers what the target branch fails, not what a change breaks: once
+// the target branch passes the test, whoever repaired it, the waiver is over
+// (AC-031).
+func TestAWaiverEndsWithTheFailure(t *testing.T) {
+	p := newQueueProject(t, queuePolicy(t, ""))
+	p.push(map[string]string{"tests/logic/old.t": "old is state.txt good\n", "state.txt": "bad\n"})
+	first := p.ready("first", "", "works pass", nil)
+	p.stops("the queue stops: origin/main fails by itself")
+	p.known()
+	waive := []string{"queue", "waive", "--test", "logic:tests/logic/old.t::old", "--issue", "77", "--reason", "the calendar changed"}
+	p.push(map[string]string{"other.txt": "other\n"})
+	rejectDeliveryCommand(t, "and the target branch has moved to "+p.remoteTip()+" since; mulix queue run finds out whether it still does", waive...)
+	p.stops("the queue stops: origin/main fails by itself")
+	qualityCommand(t, waive...)
+
+	// It still fails after another push, which the queue finds out.
+	p.push(map[string]string{"other.txt": "another\n"})
+	looks := func() int {
+		return len(slices.DeleteFunc(p.starts(), func(line string) bool { return !strings.HasSuffix(line, "names=tests/logic/old.t::old") }))
+	}
+	looks()
+	p.run()
+	first.archived(true)
+	if n := looks(); n != 1 {
+		t.Fatalf("%d looks at the target branch", n)
+	}
+	second := p.ready("second", "", "works pass", nil)
+	p.run()
+	second.archived(true)
+	if n := looks(); n != 0 {
+		t.Fatalf("%d looks at what the last batch showed", n)
+	}
+
+	// A change that defines the suite anew ends it too, and has to wait.
+	policy := queuePolicy(t, "")
+	head, logic, _ := strings.Cut(policy, "  - id: logic\n")
+	anew := p.ready("anew", "", "works pass", map[string]string{quality.PolicyPath: head + "  - id: logic\n" + strings.Replace(logic, "timeout_seconds: 60", "timeout_seconds: 90", 1)})
+	p.stops("- `logic` `tests/logic/old.t::old`: a human waived it, but change " + anew.id + " defines the suite anew, and no waiver outlives that; take that one out with mulix queue remove --change " + anew.id + " until the test passes\nAdd a change that repairs it; then run mulix queue run again")
+	anew.run("queue", "remove")
+
+	// Someone repairs it past the queue, and a change breaks it again.
+	breaks := p.ready("breaks", "", "works pass", map[string]string{"extra.txt": "extra\n"})
+	p.push(map[string]string{"tests/logic/old.t": "old is extra.txt\n"})
+	if out := p.run(); !strings.Contains(out, "`logic` `tests/logic/old.t::old` passes on origin/main again, so it is no longer waived; it fails in this batch.") || !strings.HasPrefix(breaks.why(), "the batch fails from it on: `logic` `tests/logic/old.t::old`: failed") {
+		t.Fatalf("it left for %q; the run says:\n%s", breaks.why(), out)
+	}
+	breaks.archived(false)
+	if q := p.queue(); len(q.Waivers) != 0 || len(q.Base) != 0 {
+		t.Fatalf("the waiver outlives the failure: %+v", q)
+	}
+}
+
 // A suite that breaks without naming a test is searched whole; its change
-// leaves. One that never finishes, or whose place is gone, stops the queue and
-// blames nobody (AC-027, AC-029).
+// leaves. One that never finishes stops the queue and blames nobody (AC-027,
+// AC-029).
 func TestASuiteThatBreaks(t *testing.T) {
 	p := newQueueProject(t, queuePolicy(t, ""))
 	p.push(map[string]string{"tests/logic/build.t": "compile is value.txt one\nbuilt pass\n"})

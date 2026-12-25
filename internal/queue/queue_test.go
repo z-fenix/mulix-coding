@@ -108,10 +108,31 @@ func TestTheQueuesFile(t *testing.T) {
 	if err := os.WriteFile(s.file(), []byte(newer), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Update(t.Context(), func(*Queue) error { return nil }); err == nil || !strings.Contains(err.Error(), "another version may have written") {
+	if err := s.Update(t.Context(), func(*Queue) error { return nil }); err == nil || !strings.HasSuffix(err.Error(), `which another version may have written: its schema is "mulix.queue.v2", not "mulix.queue.v1"`) {
 		t.Fatalf("update = %v", err)
 	}
 	if data, _ := os.ReadFile(s.file()); string(data) != newer {
 		t.Fatalf("the file is %q", data)
+	}
+}
+
+// Whether a run goes on shows in its lock, not in what a dead one wrote.
+func TestARunThatIsAlive(t *testing.T) {
+	s := open(t, repository(t))
+	if s.Live(t.Context()) {
+		t.Fatal("nobody runs the queue")
+	}
+	lock, err := lockfile.AcquireMachine(t.Context(), s.RunKey(), "a run", nil)
+	if errors.Is(err, lockfile.ErrUnsupported) {
+		t.Skip("no file locks here")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Live(t.Context()) {
+		t.Fatal("the run was not seen")
+	}
+	if err := lock.Release(); err != nil || s.Live(t.Context()) {
+		t.Fatalf("the run has ended: %v", err)
 	}
 }

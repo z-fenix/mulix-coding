@@ -440,3 +440,31 @@ func TestMergeNamesConflictsAndResetCleansUp(t *testing.T) {
 		t.Fatalf("reset to another commit: %v", err)
 	}
 }
+
+// Another fetch of the same branch may hold its reference for a moment.
+func TestFetchWaitsForAnother(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git is required")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	remote, clone := filepath.Join(t.TempDir(), "remote"), filepath.Join(t.TempDir(), "clone")
+	git(t, t.TempDir(), "init", "-q", "-b", "main", remote)
+	git(t, remote, "commit", "-q", "--allow-empty", "-m", "one")
+	git(t, remote, "clone", "-q", remote, clone)
+	git(t, remote, "commit", "-q", "--allow-empty", "-m", "two")
+	lock := filepath.Join(clone, ".git", "refs", "remotes", "origin", "main.lock")
+	if err := os.WriteFile(lock, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(300*time.Millisecond, func() { _ = os.Remove(lock) })
+	if err := Fetch(t.Context(), clone, "origin", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := git(t, clone, "rev-parse", "origin/main"), git(t, remote, "rev-parse", "main"); got != want {
+		t.Fatalf("origin/main = %s, want %s", got, want)
+	}
+	if err := Fetch(t.Context(), clone, "origin", "gone"); err == nil || !strings.Contains(err.Error(), "refs/heads/gone") {
+		t.Fatalf("a branch that is not there: %v", err)
+	}
+}

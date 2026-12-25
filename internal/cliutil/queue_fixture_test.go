@@ -67,8 +67,8 @@ func fakePull(dir, number string) {
 // "compile is FILE TEXT" breaks the suite when it does not hold. An empty file
 // "fail-SUITE-MODE" or "kill-SUITE-MODE" there fails or kills those runs.
 // Every start is logged in MULIX_FIXTURE_TREES. A script in its file "during"
-// runs once, in the middle of the first suite that finds it. The file "skip"
-// names one that the lists leave out.
+// runs once, in the middle of the first suite that finds it. The file "skip",
+// there or in tests/SUITE, names one that the lists leave out.
 func TestTreeSuiteProcess(t *testing.T) {
 	dir := os.Getenv("MULIX_FIXTURE_TREES")
 	if dir == "" || os.Args[len(os.Args)-1] != "tree-suite" {
@@ -105,8 +105,9 @@ func treeSuite(dir, suite, mode string) int {
 	files, _ := filepath.Glob(filepath.Join("tests", suite, "*.t"))
 	if mode == "list" {
 		skip, _ := os.ReadFile(filepath.Join(dir, "skip"))
+		here, _ := os.ReadFile(filepath.Join("tests", suite, "skip"))
 		for _, file := range files {
-			if file = filepath.ToSlash(file); file != string(skip) {
+			if file = filepath.ToSlash(file); file != string(skip) && file != string(here) {
 				fmt.Println(file)
 			}
 		}

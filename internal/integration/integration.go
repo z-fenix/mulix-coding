@@ -58,16 +58,22 @@ type Approval struct {
 	By string `yaml:"by"`
 	// Words are the human's own, or the standing approval in the constitution
 	// of the target branch.
-	Words string    `yaml:"words"`
-	At    time.Time `yaml:"at"`
+	Words string `yaml:"words"`
+	// Reasons are why the change needed an approval of its own; a human's
+	// covers these and no other.
+	Reasons []string  `yaml:"reasons,omitempty"`
+	At      time.Time `yaml:"at"`
 }
 
 type State struct {
 	Target    Target     `yaml:"target"`
 	Candidate *Candidate `yaml:"candidate,omitempty"`
 	Request   *Request   `yaml:"request,omitempty"`
-	Approval  *Approval  `yaml:"approval,omitempty"`
-	Evidence  *Evidence  `yaml:"evidence,omitempty"`
+	// ApprovalReasons are the reasons for an approval of the change's own that
+	// mulix has listed for the human (ADR 0020).
+	ApprovalReasons []string  `yaml:"approval_reasons,omitempty"`
+	Approval        *Approval `yaml:"approval,omitempty"`
+	Evidence        *Evidence `yaml:"evidence,omitempty"`
 }
 
 func NewTarget(ctx context.Context, root, kind, base, host, project string) (Target, error) {
@@ -165,7 +171,7 @@ func (s *State) Validate(archived bool) error {
 		}
 	}
 	if a := s.Approval; a != nil {
-		if s.Candidate == nil || (a.By != ApprovedByHuman && a.By != ApprovedByConstitution) || strings.TrimSpace(a.Words) == "" || a.At.IsZero() {
+		if s.Candidate == nil || (a.By != ApprovedByHuman && a.By != ApprovedByConstitution) || strings.TrimSpace(a.Words) == "" || a.At.IsZero() || a.By == ApprovedByConstitution && len(a.Reasons) > 0 {
 			return fmt.Errorf("invalid approval of the merge")
 		}
 	}

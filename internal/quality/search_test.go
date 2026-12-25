@@ -14,30 +14,42 @@ import (
 
 // searchFixture is a batch whose suites read what they report from the
 // checkout, so that every commit has results of its own. A file tests/SUITE/F.t
-// holds lines "NAME STATUS"; "broken" in one breaks the suite.
+// holds lines "NAME STATUS"; "broken" in one breaks the suite. Beside pass,
+// fail and skip a status is fails-once, or fails-among: only in a run of the
+// whole suite. Files in MULIX_QUALITY_PRINT kill the named runs, have them
+// write into the checkout, or let the preflight fail.
 type searchFixture struct {
 	t       *testing.T
 	root    string
 	bench   *Bench
 	base    string
 	changes []BatchChange
+	// before is done between the batch and the search.
+	before func()
 }
 
 // filesProcess is a suite of the fixture.
 func filesProcess(suite, mode string) int {
 	dir := os.Getenv("MULIX_QUALITY_PRINT")
 	files, _ := filepath.Glob(filepath.Join("tests", suite, "*.t"))
+	told := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
 	log := func(line string) {
 		if f, err := os.OpenFile(filepath.Join(dir, "files.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
 			fmt.Fprintln(f, line)
 			_ = f.Close()
 		}
 	}
+	if mode == "files-ready" {
+		if told("down") {
+			return 1
+		}
+		return 0
+	}
 	if mode == "files-list" {
 		log(suite + " list")
 		skip, _ := os.ReadFile(filepath.Join("tests", suite, "skip"))
 		for _, file := range files {
-			if file = filepath.ToSlash(file); file != string(skip) {
+			if file = filepath.ToSlash(file); !slices.Contains(strings.Fields(string(skip)), file) {
 				fmt.Println(file)
 			}
 		}
@@ -47,8 +59,14 @@ func filesProcess(suite, mode string) int {
 	wanted := strings.Fields(string(data))
 	if os.Getenv(ShardEnv) == "" {
 		log(strings.TrimSpace(suite + " " + strings.Join(wanted, ",")))
-		if _, err := os.Stat(filepath.Join(dir, "kill-named")); err == nil && len(wanted) > 0 {
+		if told("kill-named") && len(wanted) > 0 {
 			return 137
+		}
+		if told("write-named") && len(wanted) > 0 {
+			_ = os.WriteFile("written.txt", nil, 0600)
+		}
+		if waived := os.Getenv(WaivedTestsEnv); waived != "" && len(wanted) > 0 {
+			log("waived " + strings.Join(strings.Fields(waived), ","))
 		}
 	}
 	code, found := 0, map[string]bool{}
@@ -62,12 +80,20 @@ func filesProcess(suite, mode string) int {
 				return 2
 			}
 			test := file + "::" + name
+			if suite == "unit" {
+				test = os.Getenv("MULIX_QUALITY_PREFIX") + test
+			}
 			if len(wanted) > 0 && !slices.Contains(wanted, test) && !slices.Contains(wanted, file) {
 				continue
 			}
 			found[test] = true
 			if mark := filepath.Join(dir, "seen-"+name); status == "fails-once" {
 				if status = "pass"; os.Mkdir(mark, 0700) == nil {
+					status = "fail"
+				}
+			}
+			if status == "fails-among" {
+				if status = "pass"; len(wanted) == 0 {
 					status = "fail"
 				}
 			}
@@ -99,9 +125,9 @@ func newSearchFixture(t *testing.T, files map[string]string) *searchFixture {
 		command := func(mode string) string {
 			return fmt.Sprintf(`["%s", "-test.run=^TestQualityProcess$", "--", %s, %s]`, filepath.ToSlash(exe), id, mode)
 		}
-		return fmt.Sprintf("  - {id: %s, command: %s, cwd: ., format: json, timeout_seconds: 20%s}\n", id, command("files"), strings.ReplaceAll(more, "LIST", command("files-list")))
+		return fmt.Sprintf("  - {id: %s, command: %s, cwd: ., format: json, timeout_seconds: 20%s}\n", id, command("files"), strings.NewReplacer("LIST", command("files-list"), "READY", command("files-ready")).Replace(more))
 	}
-	put(t, f.root, PolicyPath, "schema: mulix.quality.v1\nbase: origin/main\nqueue: true\nsuites:\n"+suite("unit", "")+suite("logic", ", list: LIST, shards: 2"))
+	put(t, f.root, PolicyPath, "schema: mulix.quality.v1\nbase: origin/main\nqueue: true\nsuites:\n"+suite("unit", ", preflight: {command: READY}")+suite("logic", ", list: LIST, shards: 2"))
 	f.git("init", "-q", "-b", "main")
 	f.git("config", "user.name", "Fixture")
 	f.git("config", "user.email", "fixture@example.invalid")
@@ -167,7 +193,7 @@ func (f *searchFixture) search(in BatchRun) (Blame, error) {
 		f.t.Fatal(err)
 	}
 	in.Base, in.Changes = f.base, f.changes
-	_, failures, err := f.bench.RunEvery(f.t.Context(), in)
+	result, failures, err := f.bench.RunEvery(f.t.Context(), in)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -175,7 +201,10 @@ func (f *searchFixture) search(in BatchRun) (Blame, error) {
 		f.t.Fatal("the batch passed")
 	}
 	f.started()
-	blame, err := f.bench.Search(f.t.Context(), Search{Batch: in, Failures: failures, Log: f.t.Output(), Move: func(_ context.Context, commit string) error {
+	if f.before != nil {
+		f.before()
+	}
+	blame, err := f.bench.Search(f.t.Context(), Search{Batch: in, Result: result, Failures: failures, Log: f.t.Output(), Move: func(_ context.Context, commit string) error {
 		f.git("checkout", "-q", "--detach", commit)
 		return nil
 	}})
@@ -239,12 +268,12 @@ func TestTheSearchFindsTheFirstBadChange(t *testing.T) {
 	}
 }
 
-// Only one change needs no search beyond the target branch.
+// Only one change needs no search beyond the target branch and itself.
 func TestTheOnlyChangeIsToBlame(t *testing.T) {
 	f := newSearchFixture(t, nil)
 	f.change("one", map[string]string{"tests/unit/base.t": "ok fail\n"})
 	f.blames("one unit tests/unit/base.t::ok")
-	if starts := f.started(); len(starts) != 1 {
+	if starts := f.started(); len(starts) != 2 {
 		t.Fatalf("the search ran %q", starts)
 	}
 }
@@ -285,12 +314,73 @@ func TestAMappedTestGoesMissing(t *testing.T) {
 	f.change("four", map[string]string{"tests/unit/one.t": "one skip\n"})
 	f.change("five", map[string]string{"tests/logic/x.t": "x pass\n"}, "logic tests/logic/x.t::y")
 	f.blames("four unit tests/unit/one.t::one", "three unit tests/unit/one.t::mine", "five logic tests/logic/x.t::y")
+
+	// Two changes may map the same test.
+	f = newSearchFixture(t, nil)
+	f.change("one", map[string]string{"tests/unit/one.t": "one pass\n"}, "unit tests/unit/one.t::one")
+	f.change("deletes", map[string]string{"tests/unit/one.t": ""})
+	f.change("two", nil, "unit tests/unit/one.t::one")
+	f.blames("deletes unit tests/unit/one.t::one")
+
+	// Its suite may be gone, or have another name by now (AC-041).
+	f = newSearchFixture(t, nil)
+	f.change("one", map[string]string{"tests/unit/one.t": "one fail\n"}, "old tests/unit/one.t::one")
+	f.change("two", nil, "old tests/unit/two.t::two")
+	f.changes[0].Definitions, f.changes[1].Definitions = map[string]string{"old": "x"}, map[string]string{"old": "x"}
+	f.blames("two old tests/unit/two.t::two", "one unit tests/unit/one.t::one")
+}
+
+// A suite that is broken hides what fails in it: whoever repairs the suite did
+// not break that (AC-030).
+func TestABrokenSuiteHidesAFailure(t *testing.T) {
+	broken := map[string]string{"tests/unit/old.t": "old fail\nnew pass\n", "tests/unit/x.t": "broken\n"}
+	f := newSearchFixture(t, broken)
+	f.change("repairs", map[string]string{"tests/unit/x.t": "x pass\n"})
+	f.blames("base unit tests/unit/old.t::old")
+	f.change("two", nil)
+	f.change("breaks", map[string]string{"tests/unit/old.t": "old fail\nnew fail\n"})
+	f.change("three", map[string]string{"tests/unit/base.t": "ok pass\nmine fail\n"}, "unit tests/unit/base.t::mine")
+	f.blames("three unit tests/unit/base.t::mine", "breaks unit tests/unit/old.t::new", "base unit tests/unit/old.t::old")
+
+	// The change that repairs the suite answers for the test it brings.
+	f = newSearchFixture(t, broken)
+	f.change("one", nil)
+	f.change("repairs", map[string]string{"tests/unit/x.t": "x pass\n", "tests/unit/old.t": "old pass\nmine fail\n"}, "unit tests/unit/old.t::mine")
+	f.blames("repairs unit tests/unit/old.t::mine")
+
+	// One that breaks it anew is to blame for that.
+	f = newSearchFixture(t, broken)
+	f.change("repairs", map[string]string{"tests/unit/x.t": "x pass\n", "tests/unit/old.t": "old pass\n"})
+	f.change("two", nil)
+	f.change("breaks", map[string]string{"tests/unit/x.t": "broken\n"})
+	f.blames("breaks unit ")
+}
+
+// A test's name may begin with a path that mulix cannot find: it is run
+// wherever the search looks (AC-030).
+func TestAPathThatMulixDoesNotKnow(t *testing.T) {
+	t.Setenv("MULIX_QUALITY_PREFIX", "backend/")
+	f := newSearchFixture(t, map[string]string{"tests/unit/old.t": "old fail\n"})
+	f.change("one", nil)
+	f.blames("base unit backend/tests/unit/old.t::old")
+}
+
+// A test that fails only among all the others is looked for that way on the
+// target branch, before the last change is blamed for it (AC-028, AC-030).
+func TestAFailureAmongAllTheOthers(t *testing.T) {
+	f := newSearchFixture(t, map[string]string{"tests/unit/old.t": "old fails-among\n"})
+	f.change("one", nil)
+	f.blames("base unit tests/unit/old.t::old")
+
+	f = newSearchFixture(t, nil)
+	f.change("one", map[string]string{"tests/unit/base.t": "ok fails-among\n"})
+	f.blames("one unit tests/unit/base.t::ok")
 }
 
 // A suite that breaks without naming a test is searched whole, and a list that
 // lost an item by the list (AC-027).
 func TestTheSearchUsesTheWholeSuite(t *testing.T) {
-	f := newSearchFixture(t, map[string]string{"tests/logic/lost.t": "lost pass\n"})
+	f := newSearchFixture(t, map[string]string{"tests/logic/lost.t": "lost pass\n", "tests/logic/more.t": "more pass\n"})
 	first, failures, err := func() (BatchResult, []BatchFailure, error) {
 		if err := f.bench.Ready(t.Context(), f.base); err != nil {
 			t.Fatal(err)
@@ -302,7 +392,7 @@ func TestTheSearchUsesTheWholeSuite(t *testing.T) {
 	}
 	f.change("one", map[string]string{"tests/unit/one.t": "one pass\n"})
 	f.change("two", map[string]string{"tests/unit/two.t": "broken\n"})
-	f.change("three", map[string]string{"tests/logic/skip": "tests/logic/lost.t"})
+	f.change("three", map[string]string{"tests/logic/skip": "tests/logic/lost.t\n"})
 	blame, err := f.search(BatchRun{Before: &first})
 	if err != nil || blame.text() != "two unit \nthree logic " {
 		t.Fatalf("%v, blamed:\n%s", err, blame.text())
@@ -311,6 +401,36 @@ func TestTheSearchUsesTheWholeSuite(t *testing.T) {
 		if line != "unit" && line != "logic list" {
 			t.Errorf("the search ran %q", line)
 		}
+	}
+
+	// Each item is looked for on its own: the target branch lost one, and a
+	// change the other.
+	f.base, f.changes = f.changes[2].Merge, nil
+	f.change("mends", map[string]string{"tests/unit/two.t": "two pass\n"})
+	f.base, f.changes = f.changes[0].Merge, nil
+	f.change("four", map[string]string{"tests/logic/skip": "tests/logic/lost.t\ntests/logic/base.t\n"})
+	blame, err = f.search(BatchRun{Before: &first})
+	if err != nil || blame.text() != "four logic \nbase logic " || blame.Returned[0].Failures[0].Gone[0] != "tests/logic/base.t" || blame.Broken[0].Gone[0] != "tests/logic/lost.t" {
+		t.Fatalf("%v, blamed: %+v", err, blame)
+	}
+}
+
+// The search names only the waivers that hold in the batch (AC-031).
+func TestTheSearchWaivesNoMore(t *testing.T) {
+	f := newSearchFixture(t, map[string]string{"tests/unit/old.t": "old fail\nmine fail\n"})
+	f.change("one", map[string]string{"tests/unit/base.t": "ok fail\n"}, "unit tests/unit/old.t::mine")
+	if err := f.bench.Ready(t.Context(), f.changes[0].Merge); err != nil {
+		t.Fatal(err)
+	}
+	waiver := func(test string) BaselineWaiver {
+		return BaselineWaiver{Baseline: BaselineResult{Suite: "unit", Test: test, Definition: suiteDigests(f.bench.policy)["unit"]}, Issue: "7", Reason: "known"}
+	}
+	blame, err := f.search(BatchRun{Waivers: []BaselineWaiver{waiver("tests/unit/old.t::old"), waiver("tests/unit/old.t::mine")}})
+	if err != nil || blame.text() != "one unit tests/unit/base.t::ok\nbase unit tests/unit/old.t::mine" {
+		t.Fatalf("%v, blamed:\n%s", err, blame.text())
+	}
+	if starts := f.started(); !slices.Contains(starts, "waived tests/unit/old.t::old") || slices.ContainsFunc(starts, func(line string) bool { return strings.HasPrefix(line, "waived") && strings.Contains(line, "mine") }) {
+		t.Fatalf("the search ran %q", starts)
 	}
 }
 
@@ -355,5 +475,27 @@ func TestASearchThatStops(t *testing.T) {
 	}
 	if head, err := gitread.Commit(t.Context(), f.root, "HEAD"); err != nil || head != f.changes[1].Merge {
 		t.Fatalf("the checkout is at %s, %v", head, err)
+	}
+}
+
+// The search trusts its runs no more than the batch: it needs the suites'
+// environment, an unchanged checkout and, at a place, the right commit
+// (AC-006, AC-029).
+func TestTheSearchTrustsNoRunBlindly(t *testing.T) {
+	for want, break_ := range map[string]func(f *searchFixture){
+		"the environment of some is missing: suite unit: ": func(f *searchFixture) { put(t, os.Getenv("MULIX_QUALITY_PRINT"), "down", "") },
+		"suite unit changed the queue's checkout":          func(f *searchFixture) { put(t, os.Getenv("MULIX_QUALITY_PRINT"), "write-named", "") },
+		"suite unit ran on " + batchCommit + " at place far, not on ": func(f *searchFixture) {
+			t.Setenv("MULIX_QUALITY_SAYS", batchCommit)
+			f.bench.at = &elsewhere{name: "far", command: place(t, 1).Command, shards: 1}
+		},
+	} {
+		f := newSearchFixture(t, nil)
+		f.change("one", map[string]string{"tests/unit/base.t": "ok fail\n"})
+		f.before = func() { break_(f) }
+		blame, err := f.search(BatchRun{})
+		if err == nil || !strings.Contains(err.Error(), want) || blame.text() != "" {
+			t.Errorf("%v, want %q, blamed:\n%s", err, want, blame.text())
+		}
 	}
 }

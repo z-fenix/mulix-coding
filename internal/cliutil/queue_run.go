@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -298,7 +299,7 @@ func (r *queueRun) waiting(ctx context.Context, t queueTarget) ([]waitingChange,
 			return nil, err
 		}
 		if why != "" {
-			if err := r.leave(ctx, e.Change, why); err != nil {
+			if err := r.leave(ctx, e, why); err != nil {
 				return nil, err
 			}
 			continue
@@ -306,6 +307,11 @@ func (r *queueRun) waiting(ctx context.Context, t queueTarget) ([]waitingChange,
 		within, err := changesWithin(ctx, r.root, t.tip, e.Candidate, e.Change, open)
 		if err != nil {
 			return nil, err
+		}
+		for _, id := range e.Contains {
+			if q.Position(id) > 0 && !slices.Contains(within, id) {
+				within = append(within, id)
+			}
 		}
 		out = append(out, waitingChange{Entry: e, state: s, within: within})
 	}
@@ -327,7 +333,7 @@ func (r *queueRun) waiting(ctx context.Context, t queueTarget) ([]waitingChange,
 		out = slices.Delete(out, i, i+1)
 		for _, id := range w.within {
 			if !placed[id] {
-				if err := r.leave(ctx, w.Change, fmt.Sprintf("it contains commits of %s, which does not wait in the queue", id)); err != nil {
+				if err := r.leave(ctx, w.Entry, fmt.Sprintf("it contains commits of %s, which does not wait in the queue", id)); err != nil {
 					return nil, err
 				}
 				w.Change = ""
@@ -362,8 +368,18 @@ func (r *queueRun) holds(ctx context.Context, t queueTarget, e queue.Entry) (flo
 	if why := heldEvidence(ctx, e.Root, s); why != "" {
 		return s, "it lacks " + why, nil
 	}
-	if why := mergeApproval(s, ""); why != "" {
-		return s, "it lacks " + why, nil
+	if in.Approval == nil {
+		return s, "it lacks an approval of the merge", nil
+	}
+	a, err := t.findApproval(ctx, e.Root, s, "")
+	if err != nil {
+		return s, "", err
+	}
+	if a.why != "" {
+		return s, "its approval no longer covers it; it needs " + a.why, nil
+	}
+	if a.given != in.Approval {
+		return s, "the constitution's standing approval is another one by now; add it again", nil
 	}
 	why, err := t.openRequest(ctx, in, e.Request)
 	if why != "" {
@@ -372,8 +388,9 @@ func (r *queueRun) holds(ctx context.Context, t queueTarget, e queue.Entry) (flo
 	return s, why, err
 }
 
-func (r *queueRun) leave(ctx context.Context, change, why string) error {
-	lines, err := leaveQueue(ctx, r.store, r.root, change, oneLine(why))
+// leave sends the entry away, unless it has gone or was replaced by now.
+func (r *queueRun) leave(ctx context.Context, e queue.Entry, why string) error {
+	lines, err := leaveQueue(ctx, r.store, r.root, e, oneLine(why))
 	for _, line := range lines {
 		say(r.out(), "%s", line)
 	}
@@ -416,7 +433,7 @@ func (r *queueRun) batch(ctx context.Context, t queueTarget, waiting []waitingCh
 	}
 	for _, c := range before {
 		in.Changes = append(in.Changes, quality.BatchChange{Change: c.state.Change, Request: c.state.Integration.Request.Number, Candidate: c.state.Integration.Candidate.OID,
-			Merge: c.result, Before: true, Tests: quality.MappedTests(c.state.FinalRun.Acceptance)})
+			Merge: c.result, Before: true, Tests: quality.MappedTests(c.state.FinalRun.Acceptance), Definitions: c.state.FinalRun.Definitions()})
 	}
 	if err := r.store.Update(ctx, func(q *queue.Queue) error { q.Running = &running; return nil }); err != nil {
 		return err
@@ -430,7 +447,7 @@ func (r *queueRun) batch(ctx context.Context, t queueTarget, waiting []waitingCh
 		return err
 	}
 	if len(merged) == 0 {
-		return r.landed(ctx, *result)
+		return r.store.Update(ctx, func(q *queue.Queue) error { settle(q, *result, nil); return nil })
 	}
 	return r.push(ctx, t, running, merged, *result)
 }
@@ -524,11 +541,12 @@ func (r *queueRun) merge(ctx context.Context, t queueTarget, waiting []waitingCh
 		}
 		why := ""
 		if len(conflicts) > 0 {
-			with := t.policy.Base
+			with, wait := t.policy.Base, ""
 			if len(merged) > 0 {
 				with += " and the changes before it"
+				wait = "once those have merged, "
 			}
-			why = fmt.Sprintf("it conflicts with %s in %s; merge %s into its branch, resolve that, and have it reviewed and verified again", with, strings.Join(conflicts, ", "), t.policy.Base)
+			why = fmt.Sprintf("it conflicts with %s in %s; %smerge %s into its branch, resolve that, and have it reviewed and verified again", with, strings.Join(conflicts, ", "), wait, t.policy.Base)
 		} else if policy, err := quality.LoadPolicy(r.project); err != nil {
 			why = "with it the quality policy does not load: " + err.Error()
 		} else if !policy.Queue || policy.Base != t.policy.Base {
@@ -539,7 +557,7 @@ func (r *queueRun) merge(ctx context.Context, t queueTarget, waiting []waitingCh
 			if err := gitwrite.Reset(ctx, r.store.Checkout(), at); err != nil {
 				return nil, err
 			}
-			if err := r.leave(ctx, w.Change, why); err != nil {
+			if err := r.leave(ctx, w.Entry, why); err != nil {
 				return nil, err
 			}
 			continue
@@ -547,7 +565,7 @@ func (r *queueRun) merge(ctx context.Context, t queueTarget, waiting []waitingCh
 		if at, err = gitread.Commit(ctx, r.project, "HEAD"); err != nil {
 			return nil, err
 		}
-		merged = append(merged, batchedChange{w, quality.BatchChange{Change: w.Change, Request: w.Request, Candidate: w.Candidate, Merge: at, Tests: quality.MappedTests(w.state.FinalRun.Acceptance)}})
+		merged = append(merged, batchedChange{w, quality.BatchChange{Change: w.Change, Request: w.Request, Candidate: w.Candidate, Merge: at, Tests: quality.MappedTests(w.state.FinalRun.Acceptance), Definitions: w.state.FinalRun.Definitions()}})
 	}
 	return merged, nil
 }
@@ -585,7 +603,9 @@ func (r *queueRun) test(ctx context.Context, t queueTarget, in quality.BatchRun,
 		return nil, err
 	}
 	for _, m := range q.Missing {
-		in.Allowed = append(in.Allowed, m.Item)
+		if m.Change == "" || slices.ContainsFunc(merged, func(c batchedChange) bool { return c.Entry.Change == m.Change }) {
+			in.Allowed = append(in.Allowed, m.Suite+":"+m.Item)
+		}
 	}
 	if in.Before, err = quality.LastBatch(ctx, r.project, t.tip); err != nil {
 		return nil, err
@@ -594,8 +614,21 @@ func (r *queueRun) test(ctx context.Context, t queueTarget, in quality.BatchRun,
 	if err != nil {
 		return nil, fmt.Errorf("the batch stopped, and no change left: %w", err)
 	}
-	if len(failures) > 0 {
-		return nil, r.findCause(ctx, t, in, merged, result, failures)
+	// A waiver ends once the target branch passes the test. The queue sees that
+	// in its own batches; after any other push it has to look.
+	var doubtful []quality.BatchFailure
+	for _, w := range result.Waivers {
+		if !slices.ContainsFunc(q.Base, func(b quality.BaselineResult) bool {
+			return b.Suite == w.Baseline.Suite && b.Test == w.Baseline.Test && b.Definition == w.Baseline.Definition && b.Commit == t.tip
+		}) {
+			doubtful = append(doubtful, quality.BatchFailure{Suite: w.Baseline.Suite, Test: w.Baseline.Test, Why: "failed"})
+		}
+	}
+	if len(failures) > 0 || len(doubtful) > 0 {
+		in.Changes = result.Changes // with the suites that ran their tests
+		if passed, err := r.findCause(ctx, t, in, merged, result, failures, doubtful); err != nil || !passed {
+			return nil, err
+		}
 	}
 	if err := quality.SaveBatch(result); err != nil {
 		return nil, err
@@ -619,43 +652,85 @@ func (r *queueRun) test(ctx context.Context, t queueTarget, in quality.BatchRun,
 }
 
 // findCause looks for the change that each failure of the batch begins with
-// and sends it away. It returns an error when the queue has to stop.
-func (r *queueRun) findCause(ctx context.Context, t queueTarget, in quality.BatchRun, merged []batchedChange, result quality.BatchResult, failures []quality.BatchFailure) error {
-	say(r.out(), "The batch failed; its output is in %s*:", result.Output)
+// and sends it away. doubtful are the waived failures that the target branch
+// may have got over. It reports whether the batch passed after all, since
+// nothing but such failures is left and they are still there, and returns an
+// error when the queue has to stop.
+func (r *queueRun) findCause(ctx context.Context, t queueTarget, in quality.BatchRun, merged []batchedChange, result quality.BatchResult, failures, doubtful []quality.BatchFailure) (bool, error) {
+	if len(failures) > 0 {
+		say(r.out(), "The batch failed; its output is in %s*:", result.Output)
+	}
 	for _, f := range failures {
 		say(r.out(), "- %s", f)
 	}
-	blame, err := r.bench.Search(ctx, quality.Search{Batch: in, Failures: failures, Log: r.log, Move: func(ctx context.Context, commit string) error {
+	blame, err := r.bench.Search(ctx, quality.Search{Batch: in, Result: result, Failures: append(slices.Clone(failures), doubtful...), Log: r.log, Move: func(ctx context.Context, commit string) error {
 		return gitwrite.Reset(ctx, r.store.Checkout(), commit)
 	}})
 	if err != nil {
-		return fmt.Errorf("what the batch's failures begin with could not be found out, and no change left: %w", err)
+		return false, fmt.Errorf("what the batch's failures begin with could not be found out, and no change left: %w", err)
 	}
-	if len(blame.Base) > 0 {
-		if err := r.store.Update(ctx, func(q *queue.Queue) error {
-			q.Base = quality.AddBaselineResults(q.Base, blame.Base)
-			return nil
-		}); err != nil {
-			return err
+	// What still fails on the target branch stays waived, and stops nothing.
+	still := blame.Base
+	waived := func(b quality.BaselineResult) bool {
+		return slices.ContainsFunc(doubtful, func(f quality.BatchFailure) bool { return f.Suite == b.Suite && f.Test == b.Test })
+	}
+	blame.Base = slices.DeleteFunc(slices.Clone(still), waived)
+	var over []quality.BatchFailure
+	for _, f := range doubtful {
+		if !slices.ContainsFunc(still, func(b quality.BaselineResult) bool { return f.Suite == b.Suite && f.Test == b.Test }) {
+			over = append(over, f)
+			say(r.out(), "`%s` `%s` passes on %s again, so it is no longer waived; it fails in this batch.", f.Suite, f.Test, t.policy.Base)
 		}
 	}
+	if len(failures)+len(over) == 0 {
+		return true, r.store.Update(ctx, func(q *queue.Queue) error { q.Base = quality.AddBaselineResults(q.Base, still); return nil })
+	}
+	alone := len(blame.Returned) == 0 && len(blame.Base) == 0 && len(blame.Broken) == 0 && len(merged) == 1
+	if err := r.store.Update(ctx, func(q *queue.Queue) error {
+		q.Base = quality.AddBaselineResults(q.Base, still)
+		ended := func(suite, test string) bool {
+			return slices.ContainsFunc(over, func(f quality.BatchFailure) bool { return f.Suite == suite && f.Test == test })
+		}
+		q.Base = slices.DeleteFunc(q.Base, func(b quality.BaselineResult) bool { return ended(b.Suite, b.Test) })
+		q.Waivers = slices.DeleteFunc(q.Waivers, func(w quality.BaselineWaiver) bool { return ended(w.Baseline.Suite, w.Baseline.Test) })
+		lose := func(change string, failures []quality.BatchFailure) {
+			for _, f := range failures {
+				for _, item := range f.Gone {
+					q.Lose(queue.LostItem{Suite: f.Suite, Item: item, Change: change})
+				}
+			}
+		}
+		lose("", blame.Broken)
+		for _, returned := range blame.Returned {
+			lose(returned.Change, returned.Failures)
+		}
+		if alone {
+			lose(merged[0].Entry.Change, blame.Loose)
+		}
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	stay := slices.Clone(merged)
 	for _, returned := range blame.Returned {
-		if err := r.leaveIfWaiting(ctx, returned.Change, fmt.Sprintf("the batch fails from it on: %s. Output: %s*. Repair it, have it reviewed and verified again, and add it again", told(returned.Failures), result.Output)); err != nil {
-			return err
+		i := slices.IndexFunc(merged, func(c batchedChange) bool { return c.Entry.Change == returned.Change })
+		if err := r.leave(ctx, merged[i].Entry, fmt.Sprintf("the batch fails from it on: %s. Output: %s*. Repair it, have it reviewed and verified again, and add it again%s", told(returned.Failures), result.Output, lettingGo(returned.Failures))); err != nil {
+			return false, err
 		}
+		stay = slices.DeleteFunc(stay, func(c batchedChange) bool { return c.Entry.Change == returned.Change })
 	}
 	if len(blame.Base) > 0 || len(blame.Broken) > 0 {
-		return baseFailed(t, in, blame)
+		return false, r.baseFailed(ctx, t, in.Base, stay, blame)
 	}
 	if len(blame.Returned) > 0 || len(blame.Loose) == 0 {
-		return nil
+		return false, nil
 	}
-	if len(merged) == 1 {
-		return r.leaveIfWaiting(ctx, merged[0].Change, fmt.Sprintf("the batch with it alone fails: %s. Output: %s*", told(blame.Loose), result.Output))
+	if alone {
+		return false, r.leave(ctx, merged[0].Entry, fmt.Sprintf("the batch with it alone fails: %s. Output: %s*%s", told(blame.Loose), result.Output, lettingGo(blame.Loose)))
 	}
 	var ids []string
 	for _, c := range merged {
-		ids = append(ids, c.Change)
+		ids = append(ids, c.Entry.Change)
 	}
 	rest := r.halves
 	if len(rest) > 0 {
@@ -664,7 +739,7 @@ func (r *queueRun) findCause(ctx context.Context, t queueTarget, in quality.Batc
 	middle := len(ids) / 2
 	r.halves = append([][]string{ids[:middle], ids[middle:]}, rest...)
 	say(r.out(), "No change is near what failed, and it did not fail again: testing %s and %s apart.", strings.Join(ids[:middle], ", "), strings.Join(ids[middle:], ", "))
-	return nil
+	return false, nil
 }
 
 func told(failures []quality.BatchFailure) string {
@@ -675,40 +750,61 @@ func told(failures []quality.BatchFailure) string {
 	return strings.Join(lines, "; ")
 }
 
-// baseFailed is the end of a run whose target branch fails by itself.
-func baseFailed(t queueTarget, in quality.BatchRun, blame quality.Blame) error {
+// lettingGo is the other way on from a list that lost items.
+func lettingGo(failures []quality.BatchFailure) string {
+	if !slices.ContainsFunc(failures, func(f quality.BatchFailure) bool { return len(f.Gone) > 0 }) {
+		return ""
+	}
+	return `; or, if the missing items are gone for good, let a human say so with mulix queue waive --missing SUITE[:ITEM] --reason "...", and add it again`
+}
+
+// baseFailed is the end of a run whose target branch, at base, fails by itself.
+// stay are the changes of the batch that still wait.
+func (r *queueRun) baseFailed(ctx context.Context, t queueTarget, base string, stay []batchedChange, blame quality.Blame) error {
+	q, err := r.store.Load()
+	if err != nil {
+		return err
+	}
 	var lines []string
+	waivable := false
 	for _, b := range blame.Base {
 		line := fmt.Sprintf("`%s` `%s`", b.Suite, b.Test)
-		for _, c := range in.Changes {
+		mapped := false
+		for _, c := range stay {
 			for _, m := range c.Tests {
-				if !c.Before && m.Suite == b.Suite && m.Test == b.Test {
-					line += fmt.Sprintf(": change %s maps it to %s, but does not make it pass either; take that one out with mulix queue remove --change %s", c.Change, m.Criterion, c.Change)
+				if m.Test == b.Test && (m.Suite == b.Suite || m.RanIn == b.Suite) {
+					mapped = true
+					line += fmt.Sprintf(": change %s maps it to %s, but does not make it pass either; take that one out with mulix queue remove --change %s", c.Entry.Change, m.Criterion, c.Entry.Change)
 				}
 			}
 		}
+		if !mapped && slices.ContainsFunc(q.Waivers, func(w quality.BaselineWaiver) bool { return w.Baseline.Suite == b.Suite && w.Baseline.Test == b.Test }) {
+			// The batch did not count the waiver: its policy has another suite.
+			for _, c := range stay {
+				anew, err := quality.DefinesAnew(ctx, r.root, c.Merge, b.Suite)
+				if err != nil {
+					return err
+				}
+				if anew {
+					mapped = true
+					line += fmt.Sprintf(": a human waived it, but change %s defines the suite anew, and no waiver outlives that; take that one out with mulix queue remove --change %s until the test passes", c.Entry.Change, c.Entry.Change)
+				}
+			}
+		}
+		waivable = waivable || !mapped
 		lines = append(lines, line)
 	}
 	for _, f := range blame.Broken {
 		lines = append(lines, f.String())
 	}
 	advice := "Add a change that repairs it"
-	if len(blame.Base) > 0 {
+	if waivable {
 		advice += ", or let a human waive a test with mulix queue waive --test SUITE:TEST --issue N --reason \"...\""
 	}
 	if slices.ContainsFunc(blame.Broken, func(f quality.BatchFailure) bool { return len(f.Gone) > 0 }) {
 		advice += ", or let a human let an item go with mulix queue waive --missing SUITE[:ITEM] --reason \"...\""
 	}
-	return fmt.Errorf("the queue stops: %s fails by itself at %s, which is the fault of no change that waits:\n- %s\n%s; then run mulix queue run again", t.policy.Base, in.Base, strings.Join(lines, "\n- "), advice)
-}
-
-// leaveIfWaiting is leave for a change that may have left with another by now.
-func (r *queueRun) leaveIfWaiting(ctx context.Context, change, why string) error {
-	q, err := r.store.Load()
-	if err != nil || q.Position(change) == 0 {
-		return err
-	}
-	return r.leave(ctx, change, why)
+	return fmt.Errorf("the queue stops: %s fails by itself at %s, which is the fault of no change that waits:\n- %s\n%s; then run mulix queue run again", t.policy.Base, base, strings.Join(lines, "\n- "), advice)
 }
 
 // openWaivers are the waivers whose Issue is still open; the others end here.
@@ -738,41 +834,63 @@ func (r *queueRun) openWaivers(ctx context.Context) ([]quality.BaselineWaiver, e
 	return slices.DeleteFunc(q.Waivers, ended), nil
 }
 
-// landed forgets what a batch settled that is on the target branch now: the
-// next one is compared with its lists, and what it passed no longer fails.
-func (r *queueRun) landed(ctx context.Context, result quality.BatchResult) error {
-	return r.store.Update(ctx, func(q *queue.Queue) error { settle(q, result); return nil })
-}
-
-func settle(q *queue.Queue, result quality.BatchResult) {
-	q.Missing = slices.DeleteFunc(q.Missing, func(m queue.MissingWaiver) bool {
-		return slices.ContainsFunc(result.Allowed, func(item string) bool { return item == m.Item || strings.HasPrefix(item, m.Item+":") })
-	})
+// settle forgets what a batch settled that is on the target branch now, with
+// the changes that landed: the next one is compared with its lists, and what it
+// passed no longer fails.
+func settle(q *queue.Queue, result quality.BatchResult, landed []batchedChange) {
+	over := func(l queue.LostItem) bool {
+		return l.Change == "" || slices.ContainsFunc(landed, func(c batchedChange) bool { return c.Entry.Change == l.Change })
+	}
+	q.Lost = slices.DeleteFunc(q.Lost, over)
+	q.Missing = slices.DeleteFunc(q.Missing, func(m queue.MissingWaiver) bool { return over(m.LostItem) })
 	q.Base = slices.DeleteFunc(q.Base, result.Settled)
+	for i, b := range q.Base {
+		if slices.ContainsFunc(result.Waivers, func(w quality.BaselineWaiver) bool { return w.Baseline.Suite == b.Suite && w.Baseline.Test == b.Test }) {
+			q.Base[i].Commit = result.Commit // it fails there too, and that is the target branch now
+		}
+	}
 	q.Waivers = slices.DeleteFunc(q.Waivers, func(w quality.BaselineWaiver) bool { return result.Settled(w.Baseline) })
 }
 
 // push checks every change once more and moves the target branch to the batch
 // commit.
 func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merged []batchedChange, result quality.BatchResult) error {
-	for _, c := range merged {
-		_, why, err := r.holds(ctx, t, c.Entry)
+	// A change of the batch may have merged on the forge meanwhile: that is no
+	// reason to send those away that contain it.
+	now, err := findQueueTarget(r.cmd, r.root)
+	if err != nil {
+		return err
+	}
+	moved := func() error {
+		say(r.out(), "%s moved to %s while the batch was tested; starting over from there.", t.policy.Base, now.tip)
+		return nil
+	}
+	if now.tip != t.tip {
+		return moved()
+	}
+	checked := make([]flow.State, len(merged))
+	for i, c := range merged {
+		s, why, err := r.holds(ctx, t, c.Entry)
 		if err != nil {
 			return err
 		}
+		checked[i] = s
 		if why == "" {
 			continue
 		}
-		if err := r.leaveIfWaiting(ctx, c.Change, why); err != nil {
+		if err := r.leave(ctx, c.Entry, why); err != nil {
 			return err
 		}
 	}
-	// From here on nobody can leave.
+	// From here on nobody can leave. Whoever changes a change's delivery takes
+	// it out of the queue first, so what still waits is what was checked.
 	gone := ""
-	err := r.store.Update(ctx, func(q *queue.Queue) error {
-		for _, c := range merged {
-			if i := q.Position(c.Change); i == 0 || q.Entries[i-1].Candidate != c.Candidate || q.Entries[i-1].Request != c.Request {
-				gone = c.Change
+	err = r.store.Update(ctx, func(q *queue.Queue) error {
+		for n, c := range merged {
+			i := q.Position(c.Entry.Change)
+			s, err := state.Load(c.Root, c.Entry.Change)
+			if i == 0 || !q.Entries[i-1].Same(c.Entry) || err != nil || s.Archived || s.Phase != checked[n].Phase || !reflect.DeepEqual(s.Integration, checked[n].Integration) {
+				gone = c.Entry.Change
 				return nil
 			}
 		}
@@ -784,12 +902,11 @@ func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merge
 		return err
 	}
 	if gone != "" {
-		say(r.out(), "Change %s no longer waits, so this batch is not pushed; the others are tested again without it.", gone)
+		say(r.out(), "Change %s no longer waits as it was tested, so this batch is not pushed; what waits is tested again.", gone)
 		return nil
 	}
 	pushErr := gitwrite.Push(ctx, r.project, t.remote, t.branch, t.tip, b.Commit)
-	now, err := findQueueTarget(r.cmd, r.root)
-	if err != nil {
+	if now, err = findQueueTarget(r.cmd, r.root); err != nil {
 		// The next run finds out whether it arrived.
 		return errors.Join(pushErr, err)
 	}
@@ -801,15 +918,14 @@ func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merge
 		say(r.out(), "Pushed %s to %s.", b.Commit, t.policy.Base)
 		return r.store.Update(ctx, func(q *queue.Queue) error {
 			for _, c := range merged {
-				q.Merged(c.Change, c.Root)
+				q.Merged(c.Entry.Change, c.Root)
 			}
-			settle(q, result)
+			settle(q, result, merged)
 			q.Running = nil
 			return nil
 		})
 	case now.tip != t.tip:
-		say(r.out(), "%s moved to %s while the batch was tested; starting over from there.", t.policy.Base, now.tip)
-		return nil
+		return moved()
 	case pushErr != nil:
 		return fmt.Errorf("every test passed, but the batch could not be pushed, and no change left: %w", pushErr)
 	}

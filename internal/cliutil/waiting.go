@@ -68,6 +68,9 @@ func waitingChanges(ctx context.Context, root string) []checkoutChange {
 	var q queue.Queue
 	if store, err := queue.Open(ctx, root); err == nil {
 		q, _ = store.Load()
+		if q.Running != nil && !store.Live(ctx) {
+			q.Running = nil // its run died
+		}
 	}
 	for _, c := range changesEverywhere(ctx, root, func(_ string, data []byte) bool {
 		return bytes.Contains(data, []byte("\nphase: archive"))

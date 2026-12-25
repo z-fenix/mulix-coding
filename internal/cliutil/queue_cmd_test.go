@@ -315,7 +315,7 @@ func TestAChangeLeavesWhileItsBatchRuns(t *testing.T) {
 	if !third.state().FinalRun.Success {
 		t.Fatal("the third change could not verify while the queue ran")
 	}
-	if !strings.Contains(out, "Change "+first.id+" no longer waits, so this batch is not pushed") || first.why() != "it was taken out: not yet" {
+	if !strings.Contains(out, "Change "+first.id+" no longer waits as it was tested, so this batch is not pushed") || first.why() != "it was taken out: not yet" {
 		t.Fatalf("the run says:\n%s", out)
 	}
 	first.archived(false)
@@ -422,7 +422,7 @@ func TestEveryChangeIsCheckedBeforeThePush(t *testing.T) {
 		name, want string
 		during     func(c *queuedChange) string
 	}{
-		{"phase", "it is in build by now, no longer ready to merge", func(c *queuedChange) string {
+		{"phase", "it went back to be changed: the human saw a mistake", func(c *queuedChange) string {
 			return "(cd '" + c.root + "' && " + p.mulixScript() + " state transition archive-feedback --reason 'the human saw a mistake')"
 		}},
 		{"closed", "it lacks an open PR: #11 is closed", func(c *queuedChange) string {
@@ -434,7 +434,7 @@ func TestEveryChangeIsCheckedBeforeThePush(t *testing.T) {
 		{"content", "it lacks a review and a final run that hold: ", func(c *queuedChange) string {
 			return "echo two > '" + filepath.Join(c.root, "value.txt") + "'"
 		}},
-		{"approval", "it lacks a human's approval of the merge", func(c *queuedChange) string {
+		{"approval", "it lacks an approval of the merge", func(c *queuedChange) string {
 			file := state.PathFor(c.root, c.id)
 			return "sed '/^  approval:/,/^    at:/d' '" + file + "' > '" + file + ".new' && mv '" + file + ".new' '" + file + "'"
 		}},
@@ -483,6 +483,10 @@ func TestTheTargetBranchMovesMeanwhile(t *testing.T) {
 // change away.
 func TestARefusedPushStops(t *testing.T) {
 	p := newQueueProject(t, queuePolicy(t, ""))
+	files, mapped := logicTest("past", "works pass")
+	past := p.change("past", "", files, mapped)
+	past.deliver()
+	merged := past.mergeOnTheForge()
 	first := p.ready("first", "", "works pass", nil)
 	hook := filepath.Join(p.remote, "hooks", "pre-receive")
 	qualityCLIFile(t, p.remote, "hooks/pre-receive", "#!/bin/sh\necho 'main is protected' >&2\nexit 1\n")
@@ -491,6 +495,8 @@ func TestARefusedPushStops(t *testing.T) {
 	}
 	base := p.remoteTip()
 	p.stops("every test passed, but the batch could not be pushed, and no change left: ")
+	// What never reached the target branch proves nothing of it.
+	past.refuses("archive needs a batch of the merge queue that holds merge result "+merged, "state", "transition", "archived")
 	if p.remoteTip() != base || p.waits() != first.id || p.queue().Running != nil {
 		t.Fatalf("the queue holds %+v", p.queue())
 	}
@@ -564,9 +570,9 @@ func TestTheQueueClosesTheIssues(t *testing.T) {
 func TestAHumanLetsAListedItemGo(t *testing.T) {
 	policy := queuePolicy(t, "")
 	p := newQueueProject(t, policy)
-	rejectDeliveryCommand(t, "no batch of this machine passed on origin/main yet", "queue", "waive", "--missing", "logic", "--reason", "moved")
 	p.ready("first", "", "works pass", nil)
 	p.run()
+	rejectDeliveryCommand(t, "no batch has seen the list of suite logic lack anything; mulix queue run finds that out", "queue", "waive", "--missing", "logic", "--reason", "moved")
 
 	// The list skips a file that is still there.
 	qualityCLIFile(t, p.trees, "skip", "tests/logic/old.t")
@@ -575,20 +581,51 @@ func TestAHumanLetsAListedItemGo(t *testing.T) {
 	for args, want := range map[string]string{
 		"--reason moved":                          "name what may pass: --test SUITE:TEST or --missing SUITE[:ITEM]",
 		"--missing logic:tests/logic/old.t":       "a waiver needs --reason",
-		"--missing logic:tests/x.t --reason gone": `the list of suite logic did not name "tests/x.t"`,
-		"--missing checks --reason gone":          `has no list of a suite "checks"`,
+		"--missing logic:tests/x.t --reason gone": "no batch has seen the list of suite logic lack `tests/x.t`",
+		"--missing checks --reason gone":          "no batch has seen the list of suite checks lack anything",
 	} {
 		rejectDeliveryCommand(t, want, append([]string{"queue", "waive"}, strings.Fields(args)...)...)
 	}
-	if out := qualityCommand(t, "queue", "waive", "--missing", "logic:tests/logic/old.t", "--reason", "covered by the new one"); !strings.Contains(out, "may lack `tests/logic/old.t` until a batch without it has passed") {
+	if out := qualityCommand(t, "queue", "waive", "--missing", "logic:tests/logic/old.t", "--reason", "covered by the new one"); !strings.Contains(out, "may lack `tests/logic/old.t` with whatever merges next") {
 		t.Fatalf("waive says:\n%s", out)
 	}
-	if out := p.run(); !strings.Contains(out, "Gone from the lists, as a human agreed: logic:tests/logic/old.t") {
+	// A batch that is not pushed does not use the waiver up.
+	p.during("git clone -q '" + p.remote + "' '" + p.trees + "/forge'\ncd '" + p.trees + "/forge'\necho other > other.txt\ngit add other.txt\ngit commit -qm other\ngit push -q origin main")
+	if out := p.run(); !strings.Contains(out, "Gone from the lists, as a human agreed: logic:tests/logic/old.t") || !strings.Contains(out, "origin/main moved to ") {
 		t.Fatalf("the run says:\n%s", out)
 	}
 	second.archived(true)
-	if q := p.queue(); len(q.Missing) != 0 {
-		t.Fatalf("the waiver outlives its use: %+v", q.Missing)
+	if q := p.queue(); len(q.Missing) != 0 || len(q.Lost) != 0 {
+		t.Fatalf("the waiver outlives its use: %+v", q)
+	}
+}
+
+// An item that goes with one change is waived for that change only, and that
+// has to join again (AC-019).
+func TestAHumanLetsAnItemGoWithItsChange(t *testing.T) {
+	p := newQueueProject(t, queuePolicy(t, ""))
+	p.ready("first", "", "works pass", nil)
+	p.run()
+	bad := p.ready("bad", "", "works pass", map[string]string{"tests/logic/skip": "tests/logic/old.t"})
+	good := p.ready("good", "", "works pass", nil)
+	p.run()
+	good.archived(true)
+	if why := bad.why(); !strings.Contains(why, "its list lacks 1 item(s) of the last batch that passed, whose files did not change since: `tests/logic/old.t`") || !strings.Contains(why, "let a human say so with mulix queue waive --missing SUITE[:ITEM]") {
+		t.Fatalf("it left for %q", why)
+	}
+	if out := qualityCommand(t, "queue", "waive", "--missing", "logic", "--reason", "covered elsewhere"); !strings.Contains(out, "may lack `tests/logic/old.t` with change "+bad.id+", which has to be added again") {
+		t.Fatalf("waive says:\n%s", out)
+	}
+	other := p.ready("other", "", "works pass", nil)
+	if out := p.run(); strings.Contains(out, "Gone from the lists") || len(p.queue().Missing) != 1 {
+		t.Fatalf("another change used the waiver:\n%s", out)
+	}
+	other.archived(true)
+	bad.run("queue", "add")
+	p.run()
+	bad.archived(true)
+	if q := p.queue(); len(q.Missing) != 0 || len(q.Lost) != 0 {
+		t.Fatalf("the waiver outlives its use: %+v", q)
 	}
 }
 

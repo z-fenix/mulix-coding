@@ -98,6 +98,7 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 	cmd := &cobra.Command{Use: "prepare", Short: "Pin the current verified, committed candidate and print the request's Refs and Closes lines", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
 		var closes, tell []string
+		approve := ""
 		err := updateIntegration(cmd, *change, func(root string, s *flow.State) error {
 			tell = append(unrunBeforeMerge(*s), unstableBeforeMerge(*s)...)
 			if s.Integration == nil {
@@ -136,9 +137,27 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 			}
 			snapshot := result.Snapshot
 			c := integration.Candidate{OID: head, ReceiptID: result.ID, Checkout: snapshot.Project, Contract: snapshot.Contract, Tests: snapshot.Tests, Karate: snapshot.Karate, Adopted: adopt}
+			var reasons []string
+			if policy.Queue {
+				prepared := *s
+				prepared.Integration = &integration.State{Target: s.Integration.Target, Candidate: &c}
+				var line string
+				if reasons, approve, line, err = approvalNotes(ctx, root, policy, prepared); err != nil {
+					return err
+				}
+				if line != "" {
+					tell = append(tell, line)
+				}
+			}
 			old := s.Integration.Candidate
 			if old != nil && old.OID == c.OID && old.Checkout == c.Checkout && old.Contract == c.Contract && old.Tests == c.Tests && old.Karate == c.Karate {
-				return errIntegrationUnchanged
+				if slices.Equal(reasons, s.Integration.ApprovalReasons) {
+					return errIntegrationUnchanged
+				}
+				updated := *s.Integration
+				updated.ApprovalReasons = reasons
+				s.Integration = &updated
+				return nil
 			}
 			if s.Integration.Target.Kind == "local" {
 				before, err := s.Integration.Target.LocalTip(ctx, root)
@@ -160,9 +179,12 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 					c.BeforeOID = before
 				}
 			}
+			if _, err := withdraw(ctx, root, s.Change, "it was prepared anew; add it again"); err != nil {
+				return err
+			}
 			s.RememberIntegrationPreparation()
 			s.Integration.Candidate = &c
-			s.Integration.Request, s.Integration.Approval = nil, nil
+			s.Integration.Request, s.Integration.Approval, s.Integration.ApprovalReasons = nil, nil, reasons
 			s.ArchiveConfirmation = flow.ArchivePending
 			return nil
 		})
@@ -170,6 +192,9 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 			printClosingLines(cmd.OutOrStdout(), closes)
 			if len(tell) > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "Tell whoever merges, in the request body if there is one:\n%s\n", strings.Join(tell, "\n"))
+			}
+			if approve != "" {
+				fmt.Fprintln(cmd.OutOrStdout(), approve)
 			}
 		}
 		return err
@@ -197,6 +222,9 @@ func newIntegrationLinkCmd(change *string) *cobra.Command {
 			}
 			if r.State == "closed" {
 				return fmt.Errorf("request was closed without merging")
+			}
+			if _, err := withdraw(cmd.Context(), root, s.Change, "it has another PR by now; add it again"); err != nil {
+				return err
 			}
 			s.RememberIntegrationPreparation()
 			s.Integration.Request = &integration.Request{ID: r.ID, Number: r.Number}
@@ -308,6 +336,13 @@ func showIntegration(s *integration.State) {
 	}
 	if s.Request != nil {
 		fmt.Printf("integration_request: %s (ID %s)\n", s.Request.Number, s.Request.ID)
+	}
+	if a := s.Approval; a != nil {
+		by := "a human"
+		if a.By == integration.ApprovedByConstitution {
+			by = "the constitution's standing approval"
+		}
+		fmt.Printf("integration_approval: by %s: %s\n", by, oneLine(a.Words))
 	}
 	if s.Evidence != nil {
 		fmt.Printf("integration_result: %s (verified by final run %s)\n", s.Evidence.ResultOID, s.Evidence.ReceiptID)

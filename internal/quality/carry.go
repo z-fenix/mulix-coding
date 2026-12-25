@@ -293,6 +293,24 @@ func PolicyAt(ctx context.Context, root, revision string) (Policy, error) {
 	return p, nil
 }
 
+// DefinesAnew reports whether the merge commit gave the suite another
+// definition than its first parent has.
+func DefinesAnew(ctx context.Context, root, merge, suite string) (bool, error) {
+	var digests [2]string
+	for i, revision := range []string{merge + "^1", merge} {
+		files, err := policyFilesAt(ctx, root, revision)
+		if err != nil {
+			return false, err
+		}
+		policy, err := parsePolicyFiles(root, files)
+		if err != nil {
+			return false, err
+		}
+		digests[i] = suiteDigests(policy)[suite]
+	}
+	return digests[0] != digests[1], nil
+}
+
 // withPolicyAt is c with the quality policy as it was at revision.
 func (c Contract) withPolicyAt(ctx context.Context, p Project, revision string) (Contract, error) {
 	files, err := policyFilesAt(ctx, p.Root, revision)

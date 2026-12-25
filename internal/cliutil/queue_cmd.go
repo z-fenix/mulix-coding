@@ -38,10 +38,15 @@ func newQueueAddCmd() *cobra.Command {
 		Long: `Put the change into the project's merge queue on this machine. It has to be in
 its archive phase, with a review and a final run that still hold, its prepared
 candidate (mulix integration prepare), its linked PR (mulix integration link)
-and a human's approval of this very candidate. The command names everything
-that is missing.
+and an approval of the merge. The command names everything that is missing.
 
---approved records the human's own words. Only a human approves a merge.`,
+The approval is the constitution's standing one, the section
+"` + quality.StandingApprovalHeadings[0] + `" or "` + quality.StandingApprovalHeadings[1] + `" as it is on the target branch, or a human's own
+for this very candidate. A change needs its own when it touches a path that the
+quality policy calls sensitive or what the project is judged by, passed on a
+waived failure or holds a provisional ruling; mulix integration prepare lists
+the reasons. --approved records the human's own words. Only a human approves a
+merge.`,
 		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 			if err != nil {
@@ -85,36 +90,53 @@ func addToQueue(cmd *cobra.Command, root, change, approved string) error {
 		return err
 	}
 	in := s.Integration
-	if why := mergeApproval(s, approved); why != "" {
-		missing = append(missing, why)
+	var a approval
+	if in != nil && in.Candidate != nil {
+		if a, err = t.findApproval(ctx, root, s, approved); err != nil {
+			return err
+		}
+	} else {
+		a.why = "an approval of the merge, once there is a candidate"
 	}
-	if len(missing) > 0 {
-		return fmt.Errorf("change %s cannot join the merge queue yet:\n- %s", change, strings.Join(missing, "\n- "))
+	if a.why != "" {
+		missing = append(missing, a.why)
 	}
-	if strings.TrimSpace(approved) != "" {
-		consent := integration.Approval{By: integration.ApprovedByHuman, Words: strings.TrimSpace(approved), At: time.Now().UTC()}
+	within, err := t.within(ctx, c)
+	if err != nil {
+		return err
+	}
+	joins := len(missing) == 0
+	// What the refusal lists for the human counts as listed the next time.
+	if joins && a.given != in.Approval || len(a.fresh) > 0 {
 		if _, err := state.Update(ctx, root, change, func(now *flow.State) error {
 			if now.Integration == nil || now.Integration.Candidate == nil || *now.Integration.Candidate != *in.Candidate {
 				return fmt.Errorf("the change's candidate moved while it was checked; run mulix queue add again")
 			}
 			updated := *now.Integration
-			updated.Approval = &consent
+			updated.ApprovalReasons = a.reasons
+			if joins {
+				updated.Approval = a.given
+			}
 			now.Integration = &updated
 			return nil
 		}, nil); err != nil {
 			return err
 		}
 	}
+	if !joins {
+		return fmt.Errorf("change %s cannot join the merge queue yet:\n- %s", change, strings.Join(missing, "\n- "))
+	}
 	position := 0
 	err = store.Update(ctx, func(q *queue.Queue) error {
-		if i := q.Position(change); i > 0 && q.Entries[i-1].Candidate == in.Candidate.OID && q.Entries[i-1].Request == in.Request.Number {
+		e := queue.Entry{Change: change, Root: root, Candidate: in.Candidate.OID, Request: in.Request.Number, Added: time.Now().UTC(), Contains: within}
+		if i := q.Position(change); i > 0 && q.Entries[i-1].Same(e) {
 			position = i
 			return nil
 		}
-		if b := q.Running; b != nil && b.Pushing && slices.Contains(b.Changes, change) {
+		if beingMerged(ctx, store, q, change) {
 			return fmt.Errorf("change %s is being merged right now", change)
 		}
-		q.Add(queue.Entry{Change: change, Root: root, Candidate: in.Candidate.OID, Request: in.Request.Number, Added: time.Now().UTC()})
+		q.Add(e)
 		position = len(q.Entries)
 		return nil
 	})
@@ -122,21 +144,15 @@ func addToQueue(cmd *cobra.Command, root, change, approved string) error {
 		return err
 	}
 	fmt.Printf("Change %s waits in the merge queue of %s, position %d: candidate %s, PR #%s.\n", change, t.policy.Base, position, in.Candidate.OID, in.Request.Number)
-	if q.Running != nil && position > 0 {
+	if a.given.By == integration.ApprovedByConstitution {
+		fmt.Printf("Approved by the constitution's standing approval: %s\n", oneLine(a.given.Words))
+	}
+	if q.Running != nil && store.Live(ctx) {
 		fmt.Println("A batch is running; this change goes with the next one.")
 	} else {
 		fmt.Println("mulix queue run tests and merges what waits.")
 	}
 	return nil
-}
-
-// mergeApproval says why the change's current candidate may not merge yet, or
-// returns "": words are the human's, given now.
-func mergeApproval(s flow.State, words string) string {
-	if strings.TrimSpace(words) != "" || s.Integration != nil && s.Integration.Approval != nil {
-		return ""
-	}
-	return `a human's approval of the merge: show them the PR, and pass on what they say with --approved "..."`
 }
 
 func newQueueRemoveCmd() *cobra.Command {
@@ -149,32 +165,76 @@ func newQueueRemoveCmd() *cobra.Command {
 		if err := requireChange(r); err != nil {
 			return err
 		}
-		ctx := cmd.Context()
-		store, err := queue.Open(ctx, root.Root())
-		if err != nil {
-			return err
-		}
 		why := "it was taken out"
 		if reason = strings.TrimSpace(reason); reason != "" {
 			why += ": " + reason
 		}
-		left, err := leaveQueue(ctx, store, root.Root(), r.Change, why)
-		if err != nil {
-			return err
+		left, err := withdraw(cmd.Context(), root.Root(), r.Change, why)
+		if err == nil && !left {
+			err = fmt.Errorf("change %s does not wait in the merge queue", r.Change)
 		}
-		for _, line := range left {
-			fmt.Println(line)
-		}
-		return nil
+		return err
 	}}
 	cmd.Flags().StringVar(&change, "change", "", "change id (must match effective session context)")
 	cmd.Flags().StringVar(&reason, "reason", "", "why, for mulix status")
 	return cmd
 }
 
-// leaveQueue takes a change out of the queue, with every change that waits and
-// contains its commits, and says so in lines.
-func leaveQueue(ctx context.Context, store *queue.Store, root, change, reason string) ([]string, error) {
+// withdraw takes a change out of the queue, if it waits there, before anything
+// is done to it that the queue does not expect, and prints who left. It refuses
+// when the change is on its way to the target branch or there already.
+func withdraw(ctx context.Context, root, change, why string) (bool, error) {
+	store, err := queue.Open(ctx, root)
+	if err != nil {
+		return false, nil // no repository, so no queue
+	}
+	q, err := store.Load()
+	i := q.Position(change)
+	if err != nil || i == 0 {
+		return false, err
+	}
+	e := q.Entries[i-1]
+	if b := q.Running; b != nil && b.Pushing && slices.Contains(b.Changes, change) && !store.Live(ctx) {
+		// A run died while it pushed.
+		policy, err := quality.LoadPolicy(root)
+		if err != nil {
+			return false, err
+		}
+		b, err := findQueueBranch(ctx, root, policy)
+		if err != nil {
+			return false, err
+		}
+		if err := gitwrite.Fetch(ctx, root, b.remote, b.branch); err != nil {
+			return false, fmt.Errorf("a batch with change %s was being pushed when its run ended, and whether it arrived cannot be seen: %w", change, err)
+		}
+		tip, err := gitread.Commit(ctx, root, b.ref)
+		if err != nil {
+			return false, err
+		}
+		if merged, err := gitread.IsAncestor(ctx, root, e.Candidate, tip); err != nil {
+			return false, err
+		} else if merged {
+			return false, fmt.Errorf("change %s has merged; mulix queue run archives it", change)
+		}
+	}
+	lines, err := leaveQueue(ctx, store, root, e, why)
+	for _, line := range lines {
+		fmt.Println(line)
+	}
+	return len(lines) > 0, err
+}
+
+// beingMerged reports whether a run that is alive has begun to push the change.
+func beingMerged(ctx context.Context, store *queue.Store, q *queue.Queue, change string) bool {
+	b := q.Running
+	return b != nil && b.Pushing && slices.Contains(b.Changes, change) && store.Live(ctx)
+}
+
+// leaveQueue takes an entry out of the queue, with every change that waits and
+// contains its commits, and says so in lines. It does nothing when the entry is
+// gone, or another one of the same change has taken its place.
+func leaveQueue(ctx context.Context, store *queue.Store, root string, leaving queue.Entry, reason string) ([]string, error) {
+	change := leaving.Change
 	q, err := store.Load()
 	if err != nil {
 		return nil, err
@@ -191,6 +251,7 @@ func leaveQueue(ctx context.Context, store *queue.Store, root, change, reason st
 	reasons := map[string]string{change: reason}
 	order := []string{change}
 	open := openChanges(ctx, root)
+	candidates := map[string]string{change: leaving.Candidate}
 	for i := 0; i < len(order); i++ {
 		for _, e := range q.Entries {
 			if _, known := reasons[e.Change]; known {
@@ -200,18 +261,24 @@ func leaveQueue(ctx context.Context, store *queue.Store, root, change, reason st
 			if err != nil {
 				return nil, err
 			}
-			if slices.Contains(needs, order[i]) {
+			// The state of the one that leaves may be gone.
+			whole, err := gitread.IsAncestor(ctx, root, candidates[order[i]], e.Candidate)
+			if err != nil {
+				return nil, err
+			}
+			if whole || slices.Contains(needs, order[i]) || slices.Contains(e.Contains, order[i]) {
 				reasons[e.Change] = fmt.Sprintf("it contains commits of %s, which left the queue; it can join again once that change waits or has merged", order[i])
 				order = append(order, e.Change)
+				candidates[e.Change] = e.Candidate
 			}
 		}
 	}
 	var lines []string
 	err = store.Update(ctx, func(q *queue.Queue) error {
-		if q.Position(change) == 0 {
-			return fmt.Errorf("change %s does not wait in the merge queue", change)
+		if i := q.Position(change); i == 0 || !q.Entries[i-1].Same(leaving) {
+			return nil
 		}
-		if b := q.Running; b != nil && b.Pushing && slices.Contains(b.Changes, change) {
+		if beingMerged(ctx, store, q, change) {
 			return fmt.Errorf("change %s is being merged right now: every test passed and the batch is on its way to the target branch", change)
 		}
 		for _, id := range order {
@@ -338,17 +405,24 @@ func findQueueTarget(cmd *cobra.Command, root string) (queueTarget, error) {
 	if err := gitwrite.Fetch(ctx, root, t.remote, t.branch); err != nil {
 		return t, fmt.Errorf("the target branch could not be fetched: %w", err)
 	}
-	if t.tip, err = gitread.Commit(ctx, root, t.ref); err != nil {
-		return t, err
-	}
-	if t.policy, err = quality.PolicyAt(ctx, root, t.tip); err != nil {
+	if err := t.read(ctx, root, here.Base); err != nil {
 		return t, err
 	}
 	if !t.policy.Queue {
 		return t, fmt.Errorf("%s on %s does not say queue: true, so the project has no merge queue: a human merges the PR", quality.PolicyPath, here.Base)
 	}
-	t.policy.Base = here.Base
 	return t, nil
+}
+
+// read takes in the target branch as this clone knows it, which base names.
+func (t *queueTarget) read(ctx context.Context, root, base string) error {
+	var err error
+	if t.tip, err = gitread.Commit(ctx, root, t.ref); err != nil {
+		return err
+	}
+	t.policy, err = quality.PolicyAt(ctx, root, t.tip)
+	t.policy.Base = base
+	return err
 }
 
 // missing names all that keeps the change from the queue, but the approval.
@@ -387,7 +461,7 @@ func (t queueTarget) missing(ctx context.Context, c checkoutChange, q queue.Queu
 			out = append(out, why)
 		}
 	}
-	within, err := changesWithin(ctx, c.root, t.tip, in.Candidate.OID, s.Change, openChanges(ctx, c.root))
+	within, err := t.within(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -397,6 +471,14 @@ func (t queueTarget) missing(ctx context.Context, c checkoutChange, q queue.Queu
 		}
 	}
 	return out, nil
+}
+
+// within are the open changes whose commits the change would bring along.
+func (t queueTarget) within(ctx context.Context, c checkoutChange) ([]string, error) {
+	if in := c.state.Integration; in != nil && in.Candidate != nil {
+		return changesWithin(ctx, c.root, t.tip, in.Candidate.OID, c.state.Change, openChanges(ctx, c.root))
+	}
+	return nil, nil
 }
 
 // heldEvidence says why the change's review and final run do not cover the
