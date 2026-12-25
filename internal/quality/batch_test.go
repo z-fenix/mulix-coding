@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/gitread"
 )
@@ -433,14 +434,15 @@ func TestABatchGoesByThePolicy(t *testing.T) {
 	}
 }
 
-// Trouble that this machine has with a command is no failure of a suite
-// (AC-029), other than in a change's own run; a command that is not there is.
-func TestABatchBlamesNobodyForTheMachine(t *testing.T) {
+// The output of a slow machine may take its time in a batch, and nobody is to
+// blame for what the machine lacks (AC-029). What a change leaves running, and a
+// command that cannot start as it is, break the suite (AC-027).
+func TestABatchTellsTheMachineFromTheChange(t *testing.T) {
 	f := newBatchFixture(t, nil)
 	held := func() { put(t, f.dir, "gate.held", "") }
 	held()
-	if result, failures, err := f.run(BatchRun{}); err != nil || !result.Passed || len(f.received("gate", "change")) != 2 {
-		t.Fatalf("its output ends the second time: %v\n%s", err, told(failures))
+	if result, failures, err := f.run(BatchRun{}); err != nil || !result.Passed || len(f.received("gate", "change")) != 1 {
+		t.Fatalf("its output takes a while: %v\n%s", err, told(failures))
 	}
 	held()
 	own := execution{p: f.p, stage: finalStage, scratch: t.TempDir()}.alone(t.Context(), f.policy.Suites[2], "gate")
@@ -448,17 +450,53 @@ func TestABatchBlamesNobodyForTheMachine(t *testing.T) {
 		t.Fatalf("a change's own run: %+v", own.SuiteResult)
 	}
 
-	suites := slices.Clone(f.policy.Suites)
-	for i := range suites {
-		if suites[i].ID == "legacy" {
-			suites[i].List = []string{"no-such-command"}
-		} else if suites[i].ID == "gate" {
-			suites[i].Command = []string{"no-such-command"}
+	old := batchOutputWait
+	defer func() { batchOutputWait = old }()
+	batchOutputWait = 500 * time.Millisecond
+	waived := BatchRun{Waivers: []BaselineWaiver{{Baseline: BaselineResult{Suite: "gate", Test: "gate#Old", Definition: suiteDigests(f.policy)["gate"]}}}}
+	// Also when the exit code says nothing of it: a failure may have come late.
+	for _, printed := range []string{results("gate#Coverage pass"), results("gate#Coverage pass", "gate#Old fail")} {
+		held()
+		f.print("gate", "change", printed)
+		if _, failures, err := f.run(waived); err != nil || told(failures) != "suite `gate`: its output did not end within 500ms of the command itself; does something that it started still run?" {
+			t.Fatalf("its output never ends: %v\n%s", err, told(failures))
 		}
 	}
-	f.setPolicy(func(p *Policy) { p.Suites, p.Queue, p.Base = suites, true, "origin/main" })
+	batchOutputWait = old
+
+	if runtime.GOOS != "windows" { // no exit code names a signal there
+		f.print("gate", "change", "exit 137\n"+results("gate#Old fail"), results("gate#Coverage pass", "gate#Old fail"))
+		f.received("gate", "change")
+		if result, failures, err := f.run(waived); err != nil || !result.Passed || len(f.received("gate", "change")) != 2 {
+			t.Fatalf("killed after a waived failure: %v\n%s", err, told(failures))
+		}
+	}
+
+	f.setPolicy(func(p *Policy) {
+		p.Suites, p.Queue, p.Base = slices.Clone(f.bench.policy.Suites), true, "origin/main"
+		p.Suites[1].List = []string{"no-such-command"}
+		p.Suites[2].Command = []string{"no-such-command"}
+	})
 	if _, failures, err := f.run(BatchRun{}); err != nil || len(failures) != 2 || !strings.HasPrefix(told(failures), "suite `legacy`: its list command: ") {
 		t.Fatalf("no command: %v\n%s", err, told(failures))
+	}
+
+	batch, final := execution{stage: batchStage}, execution{stage: finalStage}
+	full := &os.PathError{Op: "write", Path: "x", Err: machineErrors[0]}
+	if batch.machines(fmt.Errorf("a file: %w", full)) != IncompleteKilled || final.machines(full) != "" || batch.machines(os.ErrNotExist) != "" {
+		t.Fatal("the machine's errors are mistaken")
+	}
+	one := func(status string, r SuiteResult) shardRun {
+		r.Tests = []TestResult{{Name: "a.py::" + status, Status: status}}
+		return shardRun{items: []string{"a.py::" + status}, result: r}
+	}
+	w := wholeRun{items: []string{"a.py::fail", "a.py::pass"}, shards: []shardRun{one("fail", SuiteResult{ID: "legacy", ExitCode: 1, Failed: 1}), one("pass", SuiteResult{ID: "legacy", Incomplete: IncompleteTimeout, Error: "timed out"})}}
+	batch.c.waivers = []BaselineWaiver{{Baseline: BaselineResult{Suite: "legacy", Test: "a.py::fail"}}}
+	final.c.waivers = batch.c.waivers
+	for x, want := range map[*execution]string{&batch: IncompleteTimeout, &final: ""} {
+		if w.merge(*x, Suite{ID: "legacy"}); w.Incomplete != want {
+			t.Fatalf("a shard timed out beside a waived failure in a %s: %+v", x.stage, w.SuiteResult)
+		}
 	}
 }
 

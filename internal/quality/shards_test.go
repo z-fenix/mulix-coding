@@ -331,7 +331,7 @@ func TestTheOutputIsThatOfTheBrokenShards(t *testing.T) {
 	} {
 		w.shards = append(w.shards, shardRun{items: w.items[i : i+1], result: r})
 	}
-	w.merge(Suite{ID: "legacy"})
+	w.merge(execution{}, Suite{ID: "legacy"})
 	if !strings.HasPrefix(w.Output, "first says why\n") || !strings.HasSuffix(w.Output, "second says why\n") || len(w.Output) > maxExcerpt || strings.Contains(w.Output, "well") {
 		t.Fatalf("output = %q", w.Output)
 	}

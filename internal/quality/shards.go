@@ -228,7 +228,7 @@ func (x execution) whole(ctx context.Context, s Suite, id string) wholeRun {
 		})
 	}
 	running.Wait()
-	w.merge(s)
+	w.merge(x, s)
 	w.Seconds = tookSeconds(time.Since(started))
 	w.saveTimes(times)
 	return w
@@ -257,7 +257,7 @@ func (x execution) again(ctx context.Context, s Suite, first wholeRun, id string
 	for _, i := range first.failedShards(waivers) {
 		w.runShard(ctx, x, s, id, run, i)
 	}
-	w.merge(s)
+	w.merge(x, s)
 	w.Seconds = tookSeconds(time.Since(started))
 	return w
 }
@@ -281,7 +281,7 @@ func (w wholeRun) failedShards(waivers []BaselineWaiver) []int {
 // merge makes the suite's one result out of those of its shards. A shard that
 // broke, a listed item without a result, a result that belongs to none and a
 // test that two shards ran each leave the suite without a complete result.
-func (w *wholeRun) merge(s Suite) {
+func (w *wholeRun) merge(x execution, s Suite) {
 	r := SuiteResult{ID: s.ID, Command: slices.Clone(s.Command), CWD: s.CWD, Format: s.Format}
 	var broke, unfinished, kinds, stdout, stderr, output []string
 	at := map[string]int{}
@@ -331,11 +331,11 @@ func (w *wholeRun) merge(s Suite) {
 	}
 	r.Output = strings.Join(output, "")
 	r.StdoutDigest, r.StderrDigest = digestAll(stdout), digestAll(stderr)
-	switch {
-	case len(broke) > 0 || len(unfinished) > 0 && r.Failed > 0:
+	switch failed := x.failures(r); {
+	case len(broke) > 0 || len(unfinished) > 0 && failed > 0:
 		why := append(broke, unfinished...)
 		if len(broke) == 0 {
-			why = append(why, fmt.Sprintf("%d test(s) failed", r.Failed))
+			why = append(why, fmt.Sprintf("%d test(s) failed", failed))
 		}
 		r.Error = strings.Join(why, "; ")
 	case len(unfinished) > 0:
@@ -471,7 +471,7 @@ func (x execution) list(ctx context.Context, s Suite, id, run string) (items []s
 		return nil, "", err
 	}
 	env := x.at.env(numbered((&exec.Cmd{Dir: cwd}).Environ(), run))
-	got, err := runCaptured(ctx, x.at.argv(s.List), cwd, env, filepath.Join(x.scratch, id+"-"+s.ID+".list"), s.timeout())
+	got, err := x.captured(ctx, x.at.argv(s.List), cwd, env, filepath.Join(x.scratch, id+"-"+s.ID+".list"), s.timeout())
 	if lost := x.at.prove(ctx, "the list command of suite "+s.ID, got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
 		return nil, "", lost
 	}

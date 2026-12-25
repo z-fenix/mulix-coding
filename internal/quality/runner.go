@@ -375,7 +375,12 @@ func (x execution) part(ctx context.Context, s Suite, id string, part suitePart)
 	started := time.Now()
 	defer func() { r.Seconds = tookSeconds(time.Since(started)) }()
 	r = SuiteResult{ID: s.ID, Command: append([]string(nil), s.Command...), CWD: s.CWD, Format: s.Format, ExitCode: -1}
-	fail := func(err error) (SuiteResult, parsedResults) { r.Error = err.Error(); return r, results }
+	fail := func(err error) (SuiteResult, parsedResults) {
+		if r.Error = err.Error(); r.Incomplete == "" {
+			r.Incomplete = x.machines(err)
+		}
+		return r, results
+	}
 	if err := os.MkdirAll(x.scratch, 0700); err != nil {
 		return fail(err)
 	}
@@ -423,13 +428,12 @@ func (x execution) part(ctx context.Context, s Suite, id string, part suitePart)
 			env = append(env, TestsFileEnv+"="+file)
 		}
 	}
-	got, err := runCaptured(ctx, x.at.argv(argv), cwd, x.at.env(env), output, s.timeout())
+	got, err := x.captured(ctx, x.at.argv(argv), cwd, x.at.env(env), output, s.timeout())
 	r.ExitCode, r.StderrDropped = got.exit, got.stderrDropped
 	if lost := x.at.prove(ctx, part.of(s), got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
 		return fail(lost)
 	}
 	if err != nil {
-		r.Incomplete = x.machines(err)
 		return fail(err)
 	}
 	out, incomplete, why := got.stdout, got.incomplete, got.why
@@ -462,8 +466,9 @@ func (x execution) part(ctx context.Context, s Suite, id string, part suitePart)
 		}
 	}
 	if incomplete != "" {
-		if r.count(); r.Failed > 0 {
-			return fail(fmt.Errorf("%s, after it reported %d failed test(s)", why, r.Failed))
+		r.count()
+		if failed := x.failures(r); failed > 0 {
+			return fail(fmt.Errorf("%s, after it reported %d failed test(s)", why, failed))
 		}
 		r.Incomplete = incomplete
 		return fail(errors.New(why))
@@ -510,12 +515,15 @@ type captured struct {
 	stdout, stderr  []byte
 	stderrDropped   int64
 	incomplete, why string
+	// cut says that the results had not come to their end when mulix stopped
+	// reading them.
+	cut bool
 }
 
-// runCaptured runs a command for at most seconds and keeps its output in files
-// that start with output, in a directory made if need be. The error is mulix's own trouble with the command,
-// not an exit code.
-func runCaptured(ctx context.Context, argv []string, cwd string, env []string, output string, seconds int) (captured, error) {
+// runCaptured runs a command for at most seconds, plus wait until its output
+// ends, and keeps that in files that start with output, in a directory made if
+// need be. The error is mulix's own trouble with the command, not an exit code.
+func runCaptured(ctx context.Context, argv []string, cwd string, env []string, output string, seconds int, wait time.Duration) (captured, error) {
 	got := captured{exit: -1}
 	if err := os.MkdirAll(filepath.Dir(output), 0700); err != nil {
 		return got, err
@@ -534,7 +542,7 @@ func runCaptured(ctx context.Context, argv []string, cwd string, env []string, o
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = cwd, env
-	cmd.WaitDelay = 2 * time.Second
+	cmd.WaitDelay = wait
 	stdoutCapture := &boundedFile{file: stdout, left: outputLimit}
 	stderrCapture := &boundedFile{file: stderr, left: outputLimit, log: true}
 	cmd.Stdout = stdoutCapture
@@ -551,12 +559,12 @@ func runCaptured(ctx context.Context, argv []string, cwd string, env []string, o
 	if stderrCapture.err != nil {
 		return got, fmt.Errorf("stderr capture: %w", stderrCapture.err)
 	}
-	got.stderrDropped = stderrCapture.dropped
+	got.stderrDropped, got.cut = stderrCapture.dropped, !stdoutCapture.ended.Load()
 	got.incomplete, got.why = interrupted(ctx, runCtx, runErr, stdoutCapture.err, got.exit, seconds)
-	if runErr != nil && got.incomplete == "" {
-		if _, ok := runErr.(*exec.ExitError); !ok {
-			return got, runErr
-		}
+	if _, ok := runErr.(*exec.ExitError); ok || got.incomplete != "" {
+		runErr = nil
+	} else if runErr != nil && !errors.Is(runErr, exec.ErrWaitDelay) {
+		return got, runErr
 	}
 	if err := stdout.Close(); err != nil {
 		return got, err
@@ -567,8 +575,10 @@ func runCaptured(ctx context.Context, argv []string, cwd string, env []string, o
 	if got.stdout, err = os.ReadFile(stdout.Name()); err != nil {
 		return got, err
 	}
-	got.stderr, err = os.ReadFile(stderr.Name())
-	return got, err
+	if got.stderr, err = os.ReadFile(stderr.Name()); err != nil {
+		return got, err
+	}
+	return got, runErr
 }
 
 // TestsEnv is the variable through which a baseline run hands each suite the
