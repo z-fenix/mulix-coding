@@ -341,8 +341,9 @@ parallel: [[logic, database]]
   A suite with one fixed port or database gets in its own way then, also without
   shards, and the queue may send back a change that broke nothing: name whatever only
   one may use by `MULIX_RUN_ID`.
-- The queue takes an item that was in the last full run and is not in the list now
-  for a lost test, unless the file it is in changed. Keep the names stable.
+- The queue takes an item that a list named in the last full run and that is gone now
+  for a lost test, unless the file it is in changed. It may move to another suite
+  under the same name, or its suite may drop the list and still run it.
 - Changes under way when `queue: true` lands need not start over: they merge the
   target branch in and go on by the new policy.
 

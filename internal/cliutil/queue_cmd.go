@@ -194,12 +194,15 @@ func withdraw(ctx context.Context, root, change, why string) (bool, error) {
 		return false, err
 	}
 	e := q.Entries[i-1]
-	if b := q.Running; b != nil && b.Pushing && slices.Contains(b.Changes, change) && !store.Live(ctx) {
-		// A run died while it pushed.
-		policy, err := quality.LoadPolicy(root)
-		if err != nil {
+	policy, err := quality.LoadPolicy(root)
+	if err != nil {
+		// Whoever is editing the policy may take the change out all the same.
+		if policy, err = quality.PolicyAt(ctx, root, "HEAD"); err != nil {
 			return false, err
 		}
+	}
+	if b := q.Running; b != nil && b.Pushing && slices.Contains(b.Changes, change) && !store.Live(ctx) {
+		// A run died while it pushed.
 		b, err := findQueueBranch(ctx, root, policy)
 		if err != nil {
 			return false, err
@@ -216,10 +219,6 @@ func withdraw(ctx context.Context, root, change, why string) (bool, error) {
 		} else if merged {
 			return false, fmt.Errorf("change %s has merged; mulix queue run archives it", change)
 		}
-	}
-	policy, err := quality.LoadPolicy(root)
-	if err != nil {
-		return false, err
 	}
 	lines, err := leaveQueue(ctx, store, root, policy.Base, e, why)
 	for _, line := range lines {

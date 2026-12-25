@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -177,7 +178,7 @@ func TestAnItemThatTheListLost(t *testing.T) {
 		return result, told(failures)
 	}
 	script("tests/a.py", "tests/c.py", "nowhere")
-	if _, failed := try(); failed != "suite `legacy`: its list lacks 1 item(s) of the last batch that passed, whose files did not change since: `tests/b.py`" {
+	if _, failed := try(); failed != "suite `legacy`: the lists lost 1 item(s) that it had in the last batch that passed, whose files did not change since: `tests/b.py`" {
 		t.Fatalf("a lost item:\n%s", failed)
 	}
 	if r, failed := try("legacy:tests/b.py"); failed != "" || !slices.Equal(r.Allowed, []string{"legacy:tests/b.py"}) {
@@ -203,6 +204,86 @@ func TestAnItemThatTheListLost(t *testing.T) {
 	script("tests/a.py", "nowhere")
 	if _, failed := try(); failed != "" {
 		t.Fatalf("items whose files changed:\n%s", failed)
+	}
+}
+
+// The items of a suite that is renamed, divided, removed or without its list now
+// have to go on in another one that did not have them, or in its results
+// (AC-019).
+func TestASuiteThatGoesTakesNoItemAlong(t *testing.T) {
+	f := newBatchFixture(t, nil)
+	suites := slices.Clone(f.policy.Suites)
+	legacy := suites[1]
+	named := func(id string) Suite {
+		s := legacy
+		s.ID = id
+		s.Command, s.List = slices.Clone(s.Command), slices.Clone(s.List)
+		for _, argv := range [][]string{s.Command, s.List} {
+			argv[slices.Index(argv, "legacy")] = id
+		}
+		return s
+	}
+	both := []string{"tests/a.py: tests/a.py::one pass", "tests/b.py: tests/b.py::one pass"}
+	policy := func(more ...Suite) {
+		f.setPolicy(func(p *Policy) {
+			p.Suites, p.Queue, p.Base = append([]Suite{suites[0], suites[2]}, more...), true, "origin/main"
+		})
+	}
+	// Two suites run tests/b.py, each in its own way.
+	f.script("other", "tests/b.py", both[1:]...)
+	policy(legacy, named("other"))
+	before, failures, err := f.run(BatchRun{})
+	if err != nil || !before.Passed {
+		t.Fatalf("%v:\n%s", err, told(failures))
+	}
+	try := func(allowed ...string) string {
+		t.Helper()
+		r, failures, err := f.run(BatchRun{Before: &before, Allowed: allowed})
+		if err != nil || len(r.Unlisted) != 0 || !slices.Equal(r.Allowed, allowed) {
+			t.Fatalf("%v, unlisted %q, allowed %q", err, r.Unlisted, r.Allowed)
+		}
+		return told(failures)
+	}
+	lacks := func(suite string, items ...string) string {
+		return fmt.Sprintf("suite `%s`: the lists lost %d item(s) that it had in the last batch that passed, whose files did not change since: %s", suite, len(items), quoteTests(items))
+	}
+	check := func(what, got string, want ...string) {
+		t.Helper()
+		if got != strings.Join(want, "\n") {
+			t.Fatalf("%s:\n%s", what, got)
+		}
+	}
+
+	f.script("rules", "tests/a.py tests/b.py", both...)
+	policy(named("rules"), named("other"))
+	check("a new name", try())
+	f.script("rules", "tests/a.py", both[:1]...)
+	check("a new name for less", try(), lacks("legacy", "tests/b.py"))
+	check("a human lets it go", try("legacy:tests/b.py"))
+	f.script("rest", "tests/b.py", both[1:]...)
+	policy(named("rules"), named("rest"), named("other"))
+	check("divided", try())
+	policy(named("other"))
+	check("removed", try(), lacks("legacy", "tests/a.py", "tests/b.py"))
+	policy()
+	check("both removed", try(), lacks("legacy", "tests/a.py", "tests/b.py"), lacks("other", "tests/b.py"))
+
+	// Without its list a suite is known by what it ran.
+	bare := suites[0]
+	bare.ID, bare.Command = "legacy", slices.Clone(bare.Command)
+	bare.Command[slices.Index(bare.Command, "unit")] = "legacy"
+	policy(bare, named("other"))
+	f.print("legacy", "change", results("tests/a.py::one pass", "tests/b.py::one pass"))
+	check("no list", try())
+	f.print("legacy", "change", results("tests/a.py::one pass"))
+	check("no list, and less", try(), lacks("legacy", "tests/b.py"))
+	// What a suite that ran before without a list has now may be nothing new.
+	f.print("gate", "change", results("gate#Coverage pass", "tests/b.py::one pass"))
+	check("in a suite that nobody knows", try(), lacks("legacy", "tests/b.py"))
+	// A suite that breaks does not tell what it has, and fails the batch.
+	f.print("legacy", "change", "exit 2\n")
+	if got := try(); strings.Contains(got, "lost") || !strings.HasPrefix(got, "suite `legacy`: ") {
+		t.Fatalf("a broken suite:\n%s", got)
 	}
 }
 
@@ -298,6 +379,56 @@ func TestABatchStopsWithoutBlame(t *testing.T) {
 	f.print("gate", "change", "exit 137\n")
 	if _, failures, err := f.run(BatchRun{}); err == nil || !strings.HasPrefix(err.Error(), "suite gate did not finish, not the second time either: killed (exit 137 is signal 9); no change is to blame") || len(failures) != 0 || len(f.received("gate", "change")) != 2 {
 		t.Fatalf("it never finishes: %v\n%s", err, told(failures))
+	}
+}
+
+// The batch goes by the policy as every run does: groups run at once (AC-016),
+// a failure that no change of the batch is near gets a second attempt (ADR
+// 0019), each suite needs its environment (AC-029), and at a place its commit
+// (AC-008).
+func TestABatchGoesByThePolicy(t *testing.T) {
+	f := newBatchFixture(t, func(p *Policy) { p.Parallel = [][]string{{"unit", "gate"}} })
+	t.Setenv("MULIX_QUALITY_MEET", "unit gate") // each waits for the other to start
+	base := f.commit()
+	put(t, f.p.Root, "tests/a.py", "changed\n")
+	flaky := func(test string) {
+		f.print("gate", "change", results("gate#Coverage pass", test+" fail"), results("gate#Coverage pass", test+" pass"))
+	}
+	flaky("tests/b.py::two")
+	result, failures, err := f.run(BatchRun{Base: base})
+	if err != nil || !result.Passed || !slices.ContainsFunc(result.Suites, func(s SuiteResult) bool {
+		return s.ID == "gate" && s.FirstAttempt != nil && slices.Equal(s.FirstAttempt.Failed, []string{"tests/b.py::two"})
+	}) {
+		t.Fatalf("%v, suites %+v:\n%s", err, result.Suites, told(failures))
+	}
+	flaky("tests/a.py::two")
+	if _, failures, err = f.run(BatchRun{Base: base}); err != nil || told(failures) != "`gate` `tests/a.py::two`: failed" {
+		t.Fatalf("a test of the batch's own: %v\n%s", err, told(failures))
+	}
+
+	f.received("gate", "change")
+	f.bench.at = &elsewhere{name: "far", command: place(t, 4).Command, shards: 4}
+	t.Setenv("MULIX_QUALITY_SAYS", batchCommit)
+	if _, failures, err := f.run(BatchRun{}); err == nil || !strings.Contains(err.Error(), " ran on "+batchCommit+" at place far, not on ") || !strings.HasSuffix(err.Error(), "; this run counts for nothing") || len(failures) != 0 {
+		t.Fatalf("another commit: %v\n%s", err, told(failures))
+	}
+	f.bench.at = nil
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	suites := slices.Clone(f.policy.Suites)
+	suites[2].Preflight = &Preflight{Command: []string{exe, "-test.run=^TestQualityProcess$", "--", "gate", "files-ready"}, CWD: "."}
+	f.setPolicy(func(p *Policy) { p.Suites, p.Queue, p.Base = suites, true, "origin/main" })
+	put(t, f.dir, "down", "")
+	f.received("gate", "change")
+	f.received("unit", "change")
+	if _, failures, err := f.run(BatchRun{}); err == nil || !strings.HasPrefix(err.Error(), "the queue needs every suite, and the environment of some is missing: suite gate: ") || len(failures) != 0 {
+		t.Fatalf("no environment: %v\n%s", err, told(failures))
+	}
+	if ran := append(f.received("unit", "change"), f.received("gate", "change")...); len(ran) != 0 {
+		t.Fatalf("suites ran all the same: %q", ran)
 	}
 }
 

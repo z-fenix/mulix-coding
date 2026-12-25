@@ -82,7 +82,7 @@ func (p *queueProject) status() (out, human string) {
 	return out, strings.TrimSpace(human)
 }
 
-const inArchiveTitle = "waiting to merge or to be closed"
+const inArchiveTitle = "in archive, waiting to merge or to be closed"
 
 // listed checks the change's line under the title; TREE stands for its worktree.
 func (c *queuedChange) listed(out, title, want string) {

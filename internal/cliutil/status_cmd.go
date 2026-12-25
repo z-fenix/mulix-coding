@@ -83,7 +83,7 @@ func newStatusCmd() *cobra.Command {
 			}
 		}
 		list("under way, in every worktree:", changesUnderWay(ctx, store.Root()), func(c checkoutChange) (string, bool) { return c.progress(ctx) })
-		list("waiting to merge or to be closed, in every worktree:", waitingChanges(ctx, store.Root()), func(c checkoutChange) (string, bool) { return c.describe(ctx, true) })
+		list("in archive, waiting to merge or to be closed, in every worktree:", waitingChanges(ctx, store.Root()), func(c checkoutChange) (string, bool) { return c.describe(ctx, true) })
 		for _, line := range unreadEverywhere(ctx, store.Root()) {
 			fmt.Printf("  %s\n", line)
 		}

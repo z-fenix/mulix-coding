@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -273,7 +274,7 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 				blame.returns(change, p.BatchFailure)
 			}
 			if len(near) == 0 {
-				blame.Loose = append(blame.Loose, p.BatchFailure)
+				blame.Loose = joined(blame.Loose, p.BatchFailure)
 			}
 		}
 	}
@@ -322,12 +323,23 @@ func (b *Blame) returns(change string, f BatchFailure) {
 	if i < 0 {
 		i, b.Returned = len(b.Returned), append(b.Returned, Returned{Change: change})
 	}
-	b.Returned[i].Failures = append(b.Returned[i].Failures, f)
+	b.Returned[i].Failures = joined(b.Returned[i].Failures, f)
+}
+
+// joined adds a failure; what a suite lost is one, however many items that is.
+func joined(failures []BatchFailure, f BatchFailure) []BatchFailure {
+	if len(f.Gone) > 0 {
+		if i := slices.IndexFunc(failures, func(o BatchFailure) bool { return o.Suite == f.Suite && len(o.Gone) > 0 }); i >= 0 {
+			failures[i] = lost(f.Suite, append(failures[i].Gone, f.Gone...)...)
+			return failures
+		}
+	}
+	return append(failures, f)
 }
 
 func (b *Blame) onBase(f BatchFailure, r BaselineResult) {
 	if f.Test == "" {
-		b.Broken = append(b.Broken, f)
+		b.Broken = joined(b.Broken, f)
 		return
 	}
 	b.Base = append(b.Base, r)
@@ -398,9 +410,74 @@ func (s *searching) move(ctx context.Context, at, failures int) error {
 // probe runs, on commits[at], what the suspects failed in, and says what it saw
 // of each there.
 func (s *searching) probe(ctx context.Context, at int, suspects []*suspect) (map[*suspect]sight, error) {
-	return s.each(ctx, at, suspects, func(suite Suite, suspects []*suspect, seen map[*suspect]sight) error {
+	seen, err := s.each(ctx, at, suspects, func(suite Suite, suspects []*suspect, seen map[*suspect]sight) error {
 		return s.probeSuite(ctx, at, suite, suspects, seen)
 	})
+	if err == nil {
+		err = s.probeLists(ctx, suspects, seen)
+	}
+	return seen, err
+}
+
+// probeLists looks for the items that the batch lost, in every suite that may
+// have them by now.
+func (s *searching) probeLists(ctx context.Context, suspects []*suspect, seen map[*suspect]sight) error {
+	items := map[string][]string{}
+	for _, p := range suspects {
+		if len(p.Gone) > 0 {
+			items[p.Suite] = append(items[p.Suite], p.Gone...)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(items)) {
+		gone, unsure, err := s.in.Batch.Before.gone(id, items[id], s.policy, func(suite Suite) (listing, error) { return s.has(ctx, suite) })
+		if err != nil {
+			return err
+		}
+		is := map[string]sight{}
+		for _, item := range unsure {
+			is[item] = hidden
+		}
+		for _, item := range gone {
+			is[item] = shown
+		}
+		for _, p := range suspects {
+			if p.Suite == id && len(p.Gone) > 0 {
+				seen[p] = is[p.Gone[0]]
+			}
+		}
+	}
+	return nil
+}
+
+// has is what a suite has on the commit: the items of its list, or without one
+// the tests it runs.
+func (s *searching) has(ctx context.Context, suite Suite) (listing, error) {
+	if len(suite.List) == 0 && s.commit == s.in.Result.Commit {
+		return s.in.Result.has(suite.ID), nil
+	}
+	key := s.commit + " " + suite.ID
+	if now, ok := s.lists[key]; ok {
+		return now, nil
+	}
+	if err := s.preflights(ctx, []string{suite.ID}); err != nil {
+		return listing{}, err
+	}
+	now, err := listing{}, error(nil)
+	if len(suite.List) > 0 {
+		now, err = s.listed(ctx, suite)
+	} else {
+		var result SuiteResult
+		result, err = s.all(ctx, suite)
+		now.works = result.broken() == ""
+		for _, t := range result.Tests {
+			now.items = append(now.items, t.Name)
+		}
+		s.lists[key] = now
+	}
+	if err != nil {
+		return now, err
+	}
+	return now, s.unchanged(ctx, "suite "+suite.ID)
 }
 
 // among runs the suites whole on the target branch, for tests that fail only
@@ -432,6 +509,9 @@ func (s *searching) each(ctx context.Context, at int, suspects []*suspect, look 
 	bySuite := map[string][]*suspect{}
 	var suites []string
 	for _, p := range suspects {
+		if len(p.Gone) > 0 {
+			continue // not only its own suite tells
+		}
 		if _, ok := s.policy.suite(p.Suite); !ok {
 			// A later change brought it, and nothing of it fails here, or one
 			// removed it, with a test that has to pass from its own change on.
@@ -469,16 +549,6 @@ func (s *searching) probeSuite(ctx context.Context, at int, suite Suite, suspect
 		switch {
 		case p.Test != "":
 			names = append(names, p.Test)
-		case len(p.Gone) > 0:
-			now, err := s.listed(ctx, suite)
-			if err != nil {
-				return err
-			}
-			if !now.works {
-				seen[p] = hidden
-			} else if len(uncovered(p.Gone, now.items)) > 0 {
-				seen[p] = shown
-			}
 		default:
 			result, err := s.all(ctx, suite)
 			if err != nil {
@@ -672,7 +742,8 @@ func (s *searching) finished(ctx context.Context, suite Suite, run func(x execut
 	return result, fmt.Errorf("suite %s did not finish on %s, not the second time either: %s; no change is to blame for that", suite.ID, s.commit, oneLine(result.Error))
 }
 
-// listing is what a suite's list command said on a commit, if it works there.
+// listing is what a suite's list command said on a commit, or what the suite
+// ran without one, if it works there.
 type listing struct {
 	items []string
 	works bool

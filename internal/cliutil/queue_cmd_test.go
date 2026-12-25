@@ -271,9 +271,12 @@ func TestJoiningTheQueue(t *testing.T) {
 		t.Fatalf("a second add changed the queue:\n%s", out)
 	}
 	p.shows(c, "needs mulix queue run: it waits in the merge queue, position 1 of 1")
+	// Also while its policy does not load.
+	qualityCLIFile(t, c.root, quality.PolicyPath, "suites: {\n")
 	if out := c.run("queue", "remove", "--reason", "wait for the docs"); !strings.Contains(out, "Change "+c.id+" left the merge queue: it was taken out: wait for the docs") || p.waits() != "" {
 		t.Fatalf("queue remove says:\n%s", out)
 	}
+	p.git(c.root, "checkout", "-q", "--", quality.PolicyPath)
 	p.shows(c, "needs another mulix queue add once that is settled: it left the merge queue: it was taken out: wait for the docs")
 	c.refuses("does not wait in the merge queue", "queue", "remove")
 	// The approval was for this candidate, which is still the same.
@@ -584,7 +587,7 @@ func TestAHumanLetsAListedItemGo(t *testing.T) {
 	// The list skips a file that is still there.
 	qualityCLIFile(t, p.trees, "skip", "tests/logic/old.t")
 	second := p.ready("second", "", "works pass", nil)
-	p.stops("- suite `logic`: its list lacks 1 item(s) of the last batch that passed, whose files did not change since: `tests/logic/old.t`\nAdd a change that repairs it, or let a human let an item go with mulix queue waive --missing SUITE[:ITEM]")
+	p.stops("- suite `logic`: the lists lost 1 item(s) that it had in the last batch that passed, whose files did not change since: `tests/logic/old.t`\nAdd a change that repairs it, or let a human let an item go with mulix queue waive --missing SUITE[:ITEM]")
 	for args, want := range map[string]string{
 		"--reason moved":                          "name what may pass: --test SUITE:TEST or --missing SUITE[:ITEM]",
 		"--missing logic:tests/logic/old.t":       "a waiver needs --reason",
@@ -617,7 +620,7 @@ func TestAHumanLetsAnItemGoWithItsChange(t *testing.T) {
 	good := p.ready("good", "", "works pass", nil)
 	p.run()
 	good.archived(true)
-	if why := bad.why(); !strings.Contains(why, "its list lacks 1 item(s) of the last batch that passed, whose files did not change since: `tests/logic/old.t`") || !strings.Contains(why, "let a human say so with mulix queue waive --missing SUITE[:ITEM]") {
+	if why := bad.why(); !strings.Contains(why, "the lists lost 1 item(s) that it had in the last batch that passed, whose files did not change since: `tests/logic/old.t`") || !strings.Contains(why, "let a human say so with mulix queue waive --missing SUITE[:ITEM]") {
 		t.Fatalf("it left for %q", why)
 	}
 	if out := qualityCommand(t, "queue", "waive", "--missing", "logic", "--reason", "covered elsewhere"); !strings.Contains(out, "may lack `tests/logic/old.t` with change "+bad.id+", which has to be added again") {
@@ -634,6 +637,34 @@ func TestAHumanLetsAnItemGoWithItsChange(t *testing.T) {
 	if q := p.queue(); len(q.Missing) != 0 || len(q.Lost) != 0 {
 		t.Fatalf("the waiver outlives its use: %+v", q)
 	}
+}
+
+// Nor does an item go unseen with the name of its suite: the search finds the
+// change that renamed the one and dropped the other (AC-019).
+func TestASuiteTakesAnItemAlong(t *testing.T) {
+	policy := queuePolicy(t, "")
+	p := newQueueProject(t, policy)
+	p.ready("first", "", "works pass", nil)
+	p.run()
+	renamed := strings.Replace(policy, "  - id: logic\n", "  - id: rules\n", 1)
+	files := map[string]string{quality.PolicyPath: renamed, "tests/logic/skip": "tests/logic/old.t"}
+	bad := p.change("bad", "", files, "checks tests/checks/style.t::style")
+	bad.deliver()
+	bad.add()
+	good := p.change("good", "", map[string]string{"value.txt": "two\n"}, "checks tests/checks/style.t::style")
+	good.deliver()
+	good.add()
+	p.run()
+	good.archived(true)
+	if why := bad.why(); !strings.HasPrefix(why, "the batch fails from it on: suite `logic`: the lists lost 1 item(s) that it had in the last batch that passed, whose files did not change since: `tests/logic/old.t`") {
+		t.Fatalf("it left for %q", why)
+	}
+	qualityCommand(t, "queue", "waive", "--missing", "logic:tests/logic/old.t", "--reason", "nobody needs it")
+	bad.run("queue", "add")
+	if out := p.run(); !strings.Contains(out, "Gone from the lists, as a human agreed: logic:tests/logic/old.t") {
+		t.Fatalf("the run says:\n%s", out)
+	}
+	bad.archived(true)
 }
 
 // A run that died after the push only closes what it pushed; one that died

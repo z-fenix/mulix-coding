@@ -15,6 +15,9 @@ import (
 type queueBranch struct{ ref, remote, branch string }
 
 func findQueueBranch(ctx context.Context, root string, policy quality.Policy) (queueBranch, error) {
+	if policy.Base == "" {
+		return queueBranch{}, fmt.Errorf("the project has a merge queue, but %s in this checkout names no base: it is older than the queue; merge the target branch in", quality.PolicyPath)
+	}
 	ref, err := gitread.FullName(ctx, root, policy.Base)
 	if err != nil || ref == "" {
 		return queueBranch{}, fmt.Errorf("%s has queue: true, but its base %q names no branch this clone knows; fetch it, or name the forge's branch like origin/main", quality.PolicyPath, policy.Base)

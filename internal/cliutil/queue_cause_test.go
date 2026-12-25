@@ -236,6 +236,31 @@ func TestAWaiverEndsWithTheFailure(t *testing.T) {
 	}
 }
 
+// What a human waived for one change counts in that change's own runs, not in a
+// batch: there it takes the queue's own waiver (AC-031).
+func TestAChangesOwnWaiverDoesNotCountInTheBatch(t *testing.T) {
+	p := newQueueProject(t, queuePolicy(t, ""))
+	p.push(map[string]string{"tests/checks/old.t": "old fail\n"})
+	p.git(p.root, "fetch", "-q", "origin")
+	files, mapped := logicTest("first", "works pass")
+	first := p.change("first", "", files, mapped)
+	base := filepath.Join(t.TempDir(), "base")
+	p.git(p.root, "worktree", "add", "-q", "--detach", base, "origin/main")
+	p.known()
+	first.refuses("suite checks failed", "verify")
+	first.run("baseline", "run", "--checkout", base)
+	first.run("baseline", "waive", "--test", "checks:tests/checks/old.t::old", "--issue", "77", "--reason", "known since last week")
+	first.deliver()
+	first.add()
+	p.stops("the queue stops: origin/main fails by itself")
+	if p.waits() != first.id {
+		t.Fatalf("the queue holds %q", p.waits())
+	}
+	qualityCommand(t, "queue", "waive", "--test", "checks:tests/checks/old.t::old", "--issue", "77", "--reason", "known since last week")
+	p.run()
+	first.archived(true)
+}
+
 // A suite that breaks without naming a test is searched whole; its change
 // leaves (AC-027).
 func TestASuiteThatBreaks(t *testing.T) {

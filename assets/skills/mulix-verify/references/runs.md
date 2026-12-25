@@ -87,7 +87,8 @@ never counts as the full backstop: the queue runs every test before the merge.
 - **`left to the merge queue`**: the mapping names none of the suite's tests, or
   its environment is missing here. Nobody has to owe it; whatever does run must
   pass. The report lists a criterion of which no test ran as `Not tested yet`: the
-  queue tests it before the merge, so go on.
+  queue tests it before the merge, so go on. Only a suite that already ran and
+  failed on this very content is not left to it: that failure is known.
 
 Never run a whole suite by hand to make up for it. A change that comes back from
 the queue is repaired as [the queue's page](../../mulix-archive/references/queue.md)

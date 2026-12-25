@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -39,6 +40,11 @@ func filesProcess(suite, mode string) int {
 			fmt.Fprintln(f, line)
 			_ = f.Close()
 		}
+	}
+	if mode == "files-ready" && suite == "prepare" {
+		out, _ := exec.Command("git", "rev-parse", "HEAD").Output()
+		log("prepare " + strings.TrimSpace(string(out)))
+		return 0
 	}
 	if mode == "files-ready" {
 		if told("down") {
@@ -423,6 +429,80 @@ func TestTheSearchUsesTheWholeSuite(t *testing.T) {
 	blame, err = f.search(BatchRun{Before: &first})
 	if err != nil || blame.text() != "four logic \nbase logic " || blame.Returned[0].Failures[0].Gone[0] != "tests/logic/base.t" || blame.Broken[0].Gone[0] != "tests/logic/lost.t" {
 		t.Fatalf("%v, blamed: %+v", err, blame)
+	}
+}
+
+// An item is looked for in every suite that may have it by then: neither who
+// renamed its suite nor who dropped the list lost it (AC-019, AC-027).
+func TestTheSearchFollowsAnItem(t *testing.T) {
+	f := newSearchFixture(t, map[string]string{"tests/logic/lost.t": "lost pass\n"})
+	data, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(PolicyPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := string(data)
+	without, logic, _ := strings.Cut(policy, "  - {id: logic")
+	renamed := without + "  - {id: rules" + logic
+	command, _, _ := strings.Cut(logic, ", list: ")
+	bare := without + "  - {id: rules" + command + "}\n"
+	if err := f.bench.Ready(t.Context(), f.base); err != nil {
+		t.Fatal(err)
+	}
+	first, failures, err := f.bench.RunEvery(t.Context(), BatchRun{Base: f.base})
+	if err != nil || len(failures) != 0 {
+		t.Fatalf("%v: %s", err, told(failures))
+	}
+	try := func(want string, starts ...string) Blame {
+		t.Helper()
+		blame, err := f.search(BatchRun{Before: &first})
+		if err != nil || blame.text() != want {
+			t.Fatalf("%v, blamed:\n%s", err, blame.text())
+		}
+		if got := f.started(); !slices.Equal(got, starts) {
+			t.Fatalf("the search ran %q", got)
+		}
+		return blame
+	}
+	f.change("renames", map[string]string{PolicyPath: renamed})
+	f.change("two", nil)
+	f.change("loses", map[string]string{"tests/logic/skip": "tests/logic/lost.t\n"})
+	// The target branch, the batch, and the two between them.
+	try("loses logic ", "logic list", "logic list", "logic list", "logic list")
+
+	// Without its list the suite tells only by running, once on a commit; what
+	// it ran in the batch is known.
+	f.base, f.changes = f.changes[1].Merge, nil
+	f.change("bare", map[string]string{PolicyPath: bare})
+	f.change("four", nil)
+	f.change("removes", map[string]string{PolicyPath: without})
+	blame := try("removes logic ", "logic list", "logic", "logic")
+	if gone := blame.Returned[0].Failures[0].Gone; !slices.Equal(gone, []string{"tests/logic/base.t", "tests/logic/lost.t"}) {
+		t.Fatalf("gone: %q", gone)
+	}
+}
+
+// The queue's checkout is prepared after every move, also while mulix looks for
+// a cause (AC-017).
+func TestTheSearchPreparesEveryCommit(t *testing.T) {
+	f := newSearchFixture(t, nil)
+	data, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(PolicyPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, _ := os.Executable()
+	f.write(map[string]string{PolicyPath: strings.Replace(string(data), "suites:\n", fmt.Sprintf("prepare: {command: [\"%s\", \"-test.run=^TestQualityProcess$\", \"--\", prepare, files-ready]}\nsuites:\n", filepath.ToSlash(exe)), 1)})
+	f.base = f.commit("prepares")
+	f.change("one", map[string]string{"tests/unit/base.t": "ok fail\n"})
+	f.change("two", nil)
+	f.blames("one unit tests/unit/base.t::ok")
+	var prepared []string
+	for _, line := range f.started() {
+		if commit, ok := strings.CutPrefix(line, "prepare "); ok {
+			prepared = append(prepared, commit)
+		}
+	}
+	if want := []string{f.base, f.changes[1].Merge, f.changes[0].Merge}; !slices.Equal(prepared, want) {
+		t.Fatalf("prepared %q, want %q", prepared, want)
 	}
 }
 

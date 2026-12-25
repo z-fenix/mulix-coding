@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -134,7 +135,7 @@ type BatchFailure struct {
 	// Owner is the change that maps a test which did not fail, but did not
 	// pass either.
 	Owner string
-	// Gone are the items that the suite's list lost.
+	// Gone are the items of the suite's list that the project lost.
 	Gone []string
 }
 
@@ -267,9 +268,9 @@ func (c BatchChange) entries() []AcceptanceEntry {
 	return out
 }
 
-// lost is the failure of a suite whose list lost items.
+// lost is the failure of a suite whose items are gone, itself perhaps with them.
 func lost(suite string, items ...string) BatchFailure {
-	return BatchFailure{Suite: suite, Why: fmt.Sprintf("its list lacks %d item(s) of the last batch that passed, whose files did not change since: %s", len(items), quoteTests(items)), Gone: items}
+	return BatchFailure{Suite: suite, Why: fmt.Sprintf("the lists lost %d item(s) that it had in the last batch that passed, whose files did not change since: %s", len(items), quoteTests(items)), Gone: items}
 }
 
 // RunEvery runs every suite whole on the bench's commit and says what keeps the
@@ -381,6 +382,11 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 			}
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(missing)) {
+		if _, ok := ran[id]; !ok { // the suite went, and with it its items
+			fail(lost(id, missing[id]...))
+		}
+	}
 	for _, change := range in.Changes {
 		change.Tests = slices.Clone(change.Tests)
 		for i := range change.Tests {
@@ -461,9 +467,9 @@ func changedBetween(ctx context.Context, root, from, to string) ([]string, error
 	return slices.DeleteFunc(names, excluded), nil
 }
 
-// checkLists compares the lists with those of the last batch that passed. An
-// item that is gone although its file did not change since is missing, unless a
-// finer or a coarser one covers it: something lost it.
+// checkLists looks for the items that the last batch that passed had and this
+// one has not, by the suite whose list named them. One is missing when its file
+// did not change since: something lost it.
 func (r *BatchResult) checkLists(ctx context.Context, root string, policy Policy, in BatchRun) (map[string][]string, error) {
 	if in.Before == nil {
 		return nil, nil
@@ -476,42 +482,111 @@ func (r *BatchResult) checkLists(ctx context.Context, root string, policy Policy
 	if err != nil {
 		return nil, err
 	}
+	was, err := PolicyAt(ctx, root, in.Before.Commit)
+	if err != nil {
+		return nil, err
+	}
 	files := changeFiles{root: root, all: strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), changed: changed}
 	missing := map[string][]string{}
-	for _, s := range policy.Suites {
-		now, ok := r.lists[s.ID]
-		if !ok {
-			continue // without a list, for whatever reason, there is nothing to compare
+	for _, id := range slices.Sorted(maps.Keys(in.Before.lists)) {
+		// The batch fails for a suite that is broken: what that may have waits.
+		gone, _, err := in.Before.gone(id, in.Before.lists[id], policy, func(s Suite) (listing, error) { return r.has(s.ID), nil })
+		if err != nil {
+			return nil, err
 		}
-		for _, item := range uncovered(in.Before.lists[s.ID], now) {
-			holding := files.holdingItem(s, item)
-			name := s.ID + ":" + item
+		suite, _ := was.suite(id)
+		for _, item := range gone {
+			holding := files.holdingItem(suite, item)
+			name := id + ":" + item
 			switch {
 			case slices.ContainsFunc(holding, func(file string) bool { return slices.Contains(changed, file) }):
-			case slices.Contains(in.Allowed, name) || slices.Contains(in.Allowed, s.ID):
+			case slices.Contains(in.Allowed, name) || slices.Contains(in.Allowed, id):
 				r.Allowed = append(r.Allowed, name)
 			case len(holding) == 0:
 				r.Unlisted = append(r.Unlisted, name)
 			default:
-				missing[s.ID] = append(missing[s.ID], item)
+				missing[id] = append(missing[id], item)
 			}
 		}
 	}
 	return missing, nil
 }
 
-// uncovered are the items of before that now neither names nor covers by a
-// finer or a coarser one.
-func uncovered(before, now []string) []string {
-	coarser, finer := itemsOf(now), map[string]bool{}
-	for _, item := range now {
+// has is what the suite had in the batch: the items of its list, or without
+// one the tests it ran.
+func (r *BatchResult) has(suite string) listing {
+	if items, ok := r.lists[suite]; ok {
+		return listing{items, true}
+	}
+	i := slices.IndexFunc(r.Suites, func(s SuiteResult) bool { return s.ID == suite })
+	return listing{slices.Collect(maps.Keys(r.statuses[suite])), i >= 0 && r.Suites[i].broken() == ""}
+}
+
+// gone are those of the items, which the suite had in r, that no suite of policy
+// took over. That is the suite itself, or one that did not have the item in r:
+// two suites may run the same files in two ways, and neither stands in for the
+// other. has says what a suite has now; those without a list, which may have to
+// run for that, are asked last. unsure are the items that one of them may have,
+// but does not work.
+func (r *BatchResult) gone(suite string, items []string, policy Policy, has func(Suite) (listing, error)) (gone, unsure []string, err error) {
+	order := slices.Clone(policy.Suites)
+	rank := func(s Suite) int {
+		switch {
+		case s.ID == suite:
+			return 0
+		case len(s.List) > 0:
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(order, func(a, b Suite) int { return rank(a) - rank(b) })
+	items = slices.Clone(items)
+	doubt := map[string]bool{}
+	for _, s := range order {
+		had := func(string) bool { return false }
+		if s.ID != suite {
+			if list, ok := r.lists[s.ID]; ok {
+				had = coveredBy(list)
+			} else if slices.ContainsFunc(r.Suites, func(o SuiteResult) bool { return o.ID == s.ID }) {
+				continue // it had no list, so nobody knows whether it had the item
+			}
+		}
+		if !slices.ContainsFunc(items, func(item string) bool { return !had(item) }) {
+			continue
+		}
+		now, err := has(s)
+		if err != nil {
+			return nil, nil, err
+		}
+		covered := coveredBy(now.items)
+		items = slices.DeleteFunc(items, func(item string) bool {
+			may := !had(item)
+			doubt[item] = doubt[item] || may && !now.works
+			return may && covered(item)
+		})
+	}
+	for _, item := range items {
+		if doubt[item] {
+			unsure = append(unsure, item)
+		} else {
+			gone = append(gone, item)
+		}
+	}
+	return gone, unsure, nil
+}
+
+// coveredBy tells the items that those of a list name, or cover as a finer or a
+// coarser one.
+func coveredBy(list []string) func(item string) bool {
+	coarser, finer := itemsOf(list), map[string]bool{}
+	for _, item := range list {
 		for i := 1; i < len(item); i++ {
 			if goesOn(item, i) {
 				finer[item[:i]] = true
 			}
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(before), func(item string) bool { return coarser(item) != "" || finer[item] })
+	return func(item string) bool { return coarser(item) != "" || finer[item] }
 }
 
 // holdingItem lists the files that hold an item of the suite's list: the file
