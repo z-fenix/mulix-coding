@@ -201,14 +201,15 @@ class NativeContextTest(unittest.TestCase):
                 return SimpleNamespace(stdout="\n".join(map(json.dumps, events)))
 
         for label, target, deadline, budget in (
-            ("root-full", "windows_amd64", ["-timeout=20m"], 1260),
-            ("root-base", "windows_arm64", ["-timeout=20m"], 1260),
-            ("root-full", "darwin_amd64", ["-timeout=20m"], 1260),
-            ("root-base", "darwin_amd64", ["-timeout=20m"], 1260),
+            ("root-full", "windows_amd64", ["-timeout=40m"], 2460),
+            ("root-base", "windows_arm64", ["-timeout=40m"], 2460),
+            ("root-full", "darwin_amd64", ["-timeout=40m"], 2460),
+            ("root-base", "darwin_amd64", ["-timeout=40m"], 2460),
             ("example-full", "windows_arm64", [], 600),
             ("example-full", "darwin_amd64", [], 600),
-            ("root-full", "darwin_arm64", [], 600),
-            ("root-full", "linux_amd64", [], 600),
+            ("root-full", "darwin_arm64", ["-timeout=20m"], 1260),
+            ("root-full", "linux_amd64", ["-timeout=20m"], 1260),
+            ("root-race", "linux_amd64", ["-timeout=20m"], 1260),
         ):
             with self.subTest(label=label, target=target):
                 runner = Runner()

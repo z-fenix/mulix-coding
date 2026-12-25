@@ -115,18 +115,20 @@ def packages(runner, label, cwd):
 def go_tests(runner, label, cwd, target, policy, profile=None, race=False, required=None, env=None):
     inventory = packages(runner, label, cwd)
     argv = ["go", "test", "-count=1", "-json"]
-    # Hosted Windows and Intel macOS runners can need over 10 minutes for the root suite.
-    slow_root = (target.startswith("windows_") or target == "darwin_amd64") and label in ("root-full", "root-base")
-    if slow_root:
+    # The root suite walks whole changes through real Git repositories, which takes
+    # over 10 minutes on a slow runner; hosted Windows and Intel macOS need twice that.
+    minutes = 10
+    if label.startswith("root-"):
+        minutes = 40 if target.startswith("windows_") or target == "darwin_amd64" else 20
         # Let Go emit per-package diagnostics before the outer process deadline.
-        argv += ["-timeout=20m"]
+        argv += [f"-timeout={minutes}m"]
     if profile is not None:
         argv += ["-coverprofile=" + str(profile)]
         if Path(cwd).name == "todo-cli":
             argv += ["-coverpkg=./..."]
     if race:
         argv += ["-race"]
-    result = runner.run(label, argv + ["./..."], cwd=cwd, env=env, timeout=1260 if slow_root else 600)
+    result = runner.run(label, argv + ["./..."], cwd=cwd, env=env, timeout=minutes * 60 + (60 if minutes > 10 else 0))
     return evaluate_go(result.stdout, inventory, target, policy, required=required)
 
 

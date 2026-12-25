@@ -565,3 +565,67 @@ func TestAWaivedTestThatFailsOnlyAmongTheOthers(t *testing.T) {
 		t.Fatalf("the search ran %q", starts)
 	}
 }
+
+// A human lets a test fail in every batch only when the queue has seen it fail
+// on the target branch as it is now, under the suite's definition of now, and
+// no change that waits has it for a criterion (AC-031).
+func TestAQueueWaiverNeedsWhatTheQueueSaw(t *testing.T) {
+	policy := Policy{Suites: []Suite{{ID: "logic", Command: []string{"make"}, CWD: ".", Format: "json"}}}
+	mapping := []AcceptanceEntry{{Criterion: "AC-001 of another", Suite: "logic", Test: "mapped"}}
+	seen := func(test string, edit func(*BaselineResult)) BaselineResult {
+		b := BaselineResult{Suite: "logic", Test: test, Definition: suiteDigests(policy)["logic"], Commit: "tip", Failed: 1, Total: 1}
+		if edit != nil {
+			edit(&b)
+		}
+		return b
+	}
+	results := []BaselineResult{
+		seen("old", nil), seen("mapped", nil),
+		seen("anew", func(b *BaselineResult) { b.Definition = "before" }),
+		seen("moved", func(b *BaselineResult) { b.Commit = "earlier" }),
+	}
+	for _, tc := range []struct{ test, reason, want string }{
+		{"logic:old", "known", ""},
+		{"logic:old", " ", "needs --reason"},
+		{"old", "known", "as mulix queue run prints it"},
+		{"logic:", "known", "as mulix queue run prints it"},
+		{"logic:unseen", "known", "the queue has not seen `logic` `unseen` fail on the target branch"},
+		{"gone:old", "known", "the queue has not seen `gone` `old` fail"},
+		{"logic:anew", "known", "suite logic is defined anew since `anew` failed"},
+		{"logic:moved", "known", "failed on earlier, and the target branch has moved to tip since"},
+		{"logic:mapped", "known", "mapped to AC-001 of another"},
+	} {
+		w, err := NewQueueWaiver(policy, mapping, results, "tip", tc.test, "77", tc.reason)
+		if tc.want == "" {
+			if err != nil || w.Baseline != results[0] || w.Issue != "77" || w.At.IsZero() {
+				t.Errorf("%s: %+v, %v", tc.test, w, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s (%q): %v, want %q", tc.test, tc.reason, err, tc.want)
+		}
+	}
+}
+
+// What archive keeps of a batch names its commit, place, counts and waivers,
+// and the suites that passed there without one; and what was known of a test
+// holds until it passes or its suite is defined anew (AC-022, AC-031).
+func TestWhatABatchLeavesBehind(t *testing.T) {
+	waived := BaselineWaiver{Baseline: BaselineResult{Suite: "logic", Test: "old", Definition: "d2"}, Issue: "77", Reason: "known"}
+	batch := BatchResult{
+		Commit: "tip", Definition: "policy", Place: "server", Waivers: []BaselineWaiver{waived},
+		Suites:   []SuiteResult{{ID: "checks", Definition: "d1", Passed: 3, Skipped: 1}, {ID: "logic", Definition: "d2", ExitCode: 1, Passed: 4, Failed: 1}},
+		statuses: map[string]map[string]string{"logic": {"old": "fail", "mended": "pass"}},
+	}
+	e := batch.Evidence()
+	if e.Source != RegressionBatch || !slices.Equal(e.Suites, []string{"checks"}) || len(e.Waivers) != 1 ||
+		e.String() != "the merge queue's batch on tip: passed 7, failed 1, skipped 1; at place server; 1 failure(s) waived, not every test passed" {
+		t.Errorf("evidence = %+v\n%s", e, e)
+	}
+	for test, want := range map[string]bool{"logic old d2": false, "logic mended d2": true, "logic old d0": true, "gone old d2": true} {
+		var b BaselineResult
+		fmt.Sscan(test, &b.Suite, &b.Test, &b.Definition)
+		if got := batch.Settled(b); got != want {
+			t.Errorf("Settled(%s) = %v", test, got)
+		}
+	}
+}

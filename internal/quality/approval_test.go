@@ -175,3 +175,48 @@ func TestAFileThatIsPutBack(t *testing.T) {
 		t.Fatalf("a merge that kept its own: %q", got)
 	}
 }
+
+// The constitution counts as the target branch has it, not the checkout, and a
+// branch without one approves nothing (AC-034). A merge that defines a suite
+// anew is told from one that does not (AC-018).
+func TestWhatARevisionSays(t *testing.T) {
+	p := fixture(t)
+	policy, err := LoadPolicy(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := policy.Suites[0].ID
+	fixtureGit(t, p, "init", "-q", "-b", "main")
+	carryCommit(t, p, "base")
+	fixtureGit(t, p, "switch", "-q", "-c", "feature")
+	put(t, p.Root, "value_note.txt", "a note\n")
+	carryCommit(t, p, "the change")
+	fixtureGit(t, p, "switch", "-q", "main")
+	put(t, p.Root, ConstitutionPath, "# Constitution\n\n## Standing merge approval\n\nOrdinary changes merge.\n")
+	carryCommit(t, p, "the rules")
+	for revision, want := range map[string]string{"main": "Ordinary changes merge.", "main~1": ""} {
+		if got, err := StandingApproval(t.Context(), p.Root, revision); err != nil || got != want {
+			t.Errorf("%s approves %q, %v", revision, got, err)
+		}
+	}
+	if _, err := StandingApproval(t.Context(), p.Root, "nowhere"); err == nil {
+		t.Error("a revision that does not exist approves nothing, but says nothing either")
+	}
+
+	fixtureGit(t, p, "merge", "-q", "--no-ff", "-m", "merge the change", "feature")
+	same, err := DefinesAnew(t.Context(), p.Root, carryRevision(t, p, "HEAD"), id)
+	if err != nil || same {
+		t.Errorf("a merge that leaves the policy alone defines %s anew: %v, %v", id, same, err)
+	}
+	fixtureGit(t, p, "switch", "-q", "feature")
+	put(t, p.Root, PolicyPath, strings.Replace(policyFixture, "timeout_seconds: 30", "timeout_seconds: 60", 1))
+	carryCommit(t, p, "more time")
+	fixtureGit(t, p, "switch", "-q", "main")
+	fixtureGit(t, p, "merge", "-q", "--no-ff", "-m", "merge the policy", "feature")
+	if anew, err := DefinesAnew(t.Context(), p.Root, carryRevision(t, p, "HEAD"), id); err != nil || !anew {
+		t.Errorf("a merge with another definition of %s: %v, %v", id, anew, err)
+	}
+	if _, err := DefinesAnew(t.Context(), p.Root, carryRevision(t, p, "main~3"), id); err == nil {
+		t.Error("a commit without a parent has no definition before it")
+	}
+}
