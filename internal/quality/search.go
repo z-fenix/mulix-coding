@@ -185,7 +185,9 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 		for _, p := range here {
 			if seen[p] == shown {
 				p.bad = at
-				continue
+			}
+			if seen[p] != absent {
+				continue // a suite that is broken there repaired nothing
 			}
 			p.good = at
 			open = append(open, p)

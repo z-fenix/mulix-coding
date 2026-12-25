@@ -501,6 +501,17 @@ func TestTheSearchFollowsAnItem(t *testing.T) {
 	if err != nil || blame.text() != "empties logic " {
 		t.Fatalf("%v, blamed:\n%s", err, blame.text())
 	}
+	// Nor one that the target branch had already the fault of a change.
+	f.git("reset", "-q", "--hard", f.base)
+	f.write(map[string]string{PolicyPath: policy, "tests/logic/skip": "tests/logic/lost.t\n"})
+	f.base, f.changes = f.commit("past the queue"), nil
+	f.change("broken", map[string]string{PolicyPath: with, "tests/extra/x.t": "broken\n"})
+	f.change("mended", map[string]string{"tests/extra/x.t": "x pass\n"})
+	f.change("last", nil)
+	blame, err = f.search(BatchRun{Before: &first})
+	if err != nil || blame.text() != "base logic " {
+		t.Fatalf("%v, blamed:\n%s", err, blame.text())
+	}
 }
 
 // The queue's checkout is prepared after every move, also while mulix looks for
