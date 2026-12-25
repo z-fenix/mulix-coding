@@ -16,11 +16,13 @@ import (
 func TestAChangeThatIsBeingMergedStays(t *testing.T) {
 	p := newQueueProject(t, queuePolicy(t, ""))
 	c := p.ready("first", "", "works pass", nil)
+	amend := amendCommand(c, "tasks")
 	said := filepath.Join(t.TempDir(), "said")
 	mulix := p.mulixScript()
 	hook := filepath.Join(p.root, ".git", "hooks", "pre-push")
 	qualityCLIFile(t, p.root, ".git/hooks/pre-push", "#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\ncd '"+c.root+"'\n("+
 		mulix+" state transition archive-feedback --reason 'a mistake'\n"+mulix+" queue remove\n"+
+		mulix+" state transition verify-fail --force --reason again\n"+mulix+" "+amend+"\n"+
 		"git commit -q --allow-empty -m again\n"+mulix+" integration prepare\n) > '"+said+"' 2>&1\nexit 0\n")
 	if err := os.Chmod(hook, 0755); err != nil {
 		t.Fatal(err)
@@ -28,8 +30,8 @@ func TestAChangeThatIsBeingMergedStays(t *testing.T) {
 	p.run()
 	c.archived(true)
 	data, _ := os.ReadFile(said)
-	if n := strings.Count(string(data), "change "+c.id+" is being merged right now: every test passed and the batch is on its way to the target branch"); n != 3 {
-		t.Fatalf("%d of 3 were refused:\n%s", n, data)
+	if n := strings.Count(string(data), "change "+c.id+" is being merged right now: every test passed and the batch is on its way to the target branch"); n != 5 {
+		t.Fatalf("%d of 5 were refused:\n%s", n, data)
 	}
 }
 
@@ -164,4 +166,58 @@ func TestASuiteIsRenamedMeanwhile(t *testing.T) {
 	if why := bad.why(); !strings.Contains(why, "`rules` `tests/logic/bad.t::works`") {
 		t.Fatalf("the bad change left for %q", why)
 	}
+}
+
+// amendCommand is the confirmed amendment of the change, as a shell takes it.
+func amendCommand(c *queuedChange, to string) string {
+	c.p.t.Helper()
+	out := c.run("amend", to, "--reason", "split", "--dry-run")
+	_, token, ok := strings.Cut(out, "\ntoken: ")
+	if !ok {
+		c.p.t.Fatalf("the preview has no token:\n%s", out)
+	}
+	return "amend " + to + " --reason split --expect " + strings.TrimSpace(token)
+}
+
+// Whatever takes a change back out of archive takes it out of the queue: no
+// batch merges what its human wants changed (AC-015).
+func TestAChangeThatGoesBackLeaves(t *testing.T) {
+	p := newQueueProject(t, queuePolicy(t, ""))
+	amended := p.ready("amended", "", "works pass", nil)
+	failed := p.ready("failed", "", "works pass", nil)
+	amended.run(strings.Fields(amendCommand(amended, "tasks"))...)
+	if amended.why() != "it is being amended: split" || p.waits() != failed.id {
+		t.Fatalf("it left for %q, the queue holds %q", amended.why(), p.waits())
+	}
+	failed.run("state", "transition", "verify-fail", "--force", "--reason", "it fails here")
+	if failed.why() != "it went back to be changed: it fails here" || p.waits() != "" {
+		t.Fatalf("it left for %q, the queue holds %q", failed.why(), p.waits())
+	}
+}
+
+// When nobody can see whether a push arrived, the change stays in the queue as
+// one that is on its way, and the next run finds out (AC-022, AC-025).
+func TestAPushThatNobodySawArrive(t *testing.T) {
+	p := newQueueProject(t, queuePolicy(t, ""))
+	c := p.ready("first", "", "works pass", nil)
+	away := p.remote + ".away"
+	hook := filepath.Join(p.remote, "hooks", "post-receive")
+	qualityCLIFile(t, p.remote, "hooks/post-receive", "#!/bin/sh\nmv '"+p.remote+"' '"+away+"'\n")
+	if err := os.Chmod(hook, 0755); err != nil {
+		t.Fatal(err)
+	}
+	p.stops("the target branch could not be fetched")
+	if q := p.queue(); q.Running == nil || !q.Running.Pushing || p.waits() != c.id {
+		t.Fatalf("the queue holds %+v", q)
+	}
+	c.refuses("whether it arrived cannot be seen", "queue", "remove")
+	if err := os.Rename(away, p.remote); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	c.refuses("change "+c.id+" has merged; mulix queue run archives it", "queue", "remove")
+	p.run()
+	c.archived(true)
 }

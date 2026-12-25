@@ -211,7 +211,7 @@ func TestTheQueueMergesABatch(t *testing.T) {
 	if _, err := os.Stat(p.store().Checkout()); !os.IsNotExist(err) || strings.Contains(p.git(p.root, "worktree", "list"), "checkout") {
 		t.Fatalf("the queue's worktree stays: %v", err)
 	}
-	for _, want := range []string{"Testing batch " + tip, "Every suite passed on " + tip, "Pushed " + tip + " to origin/main.", "Change " + first.id + " is archived.", "The merge queue is empty."} {
+	for _, want := range []string{"Testing batch " + tip, "Every suite passed on " + tip, "Pushed " + tip + " to origin/main.", "Change " + first.id + " is archived (", "The merge queue is empty."} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("the run does not say %q:\n%s", want, out)
 		}
@@ -528,7 +528,7 @@ func TestTheEndOfAChangeIsMadeUpFor(t *testing.T) {
 		t.Fatalf("closing a change started %q and left %+v", starts, p.queue().Closing)
 	}
 	own := p.git(p.remote, "rev-parse", "main~1")
-	if e := first.state().Integration.Evidence; e.ResultOID != own || e.ForgeOID != tip || !strings.Contains(out, "is archived. It merged as "+own+"; the forge names "+tip+".") {
+	if e := first.state().Integration.Evidence; e.ResultOID != own || e.ForgeOID != tip || !strings.Contains(out, "). It merged as "+own+"; the forge names "+tip+".") {
 		t.Fatalf("evidence = %+v:\n%s", e, out)
 	}
 }

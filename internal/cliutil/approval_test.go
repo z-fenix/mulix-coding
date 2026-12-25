@@ -152,3 +152,60 @@ func TestNoChangeApprovesItself(t *testing.T) {
 	third.deliver()
 	third.refuses("- it changes what the project is judged by: "+filepath.ToSlash(quality.PolicyDir)+"/more.yaml", "queue", "add")
 }
+
+// The standing approval that a change joined with ends when a reason for one of
+// its own comes up, and a waived failure is such a reason (AC-020, AC-032).
+func TestAStandingApprovalMeetsAReason(t *testing.T) {
+	policy := queuePolicy(t, "sensitive: [secrets/**]\n")
+	p := newQueueProject(t, policy)
+	p.push(standing(standingText))
+	p.git(p.root, "fetch", "-q", "origin")
+	files, mapped := logicTest("first", "works pass")
+	files["deploy/prod.txt"] = "x\n"
+	c := p.change("first", "", files, mapped)
+	c.deliver()
+	c.run("queue", "add")
+	p.push(map[string]string{quality.PolicyPath: strings.Replace(policy, "[secrets/**]", "[deploy/**]", 1)})
+	p.run()
+	c.archived(false)
+	if why := c.why(); !strings.HasPrefix(why, "its approval no longer covers it; it needs a human's approval of this very change") || !strings.Contains(why, "deploy/prod.txt") {
+		t.Fatalf("it left for %q", why)
+	}
+
+	files, mapped = logicTest("second", "works pass")
+	p.push(map[string]string{"tests/checks/old.t": "old fail\n"})
+	p.git(p.root, "fetch", "-q", "origin")
+	second := p.change("second", "", files, mapped)
+	base := filepath.Join(t.TempDir(), "base")
+	p.git(p.root, "worktree", "add", "-q", "--detach", base, "origin/main")
+	p.known()
+	second.refuses("suite checks failed", "verify")
+	second.run("baseline", "run", "--checkout", base)
+	second.run("baseline", "waive", "--test", "checks:tests/checks/old.t::old", "--issue", "77", "--reason", "known since last week")
+	if out := second.deliver(); !strings.Contains(out, "- its final run passed on a failure that was waived: `checks` `tests/checks/old.t::old`") {
+		t.Fatalf("prepare says:\n%s", out)
+	}
+	second.refuses("- its final run passed on a failure that was waived", "queue", "add")
+}
+
+// Whether the queue asks for an approval depends on the target branch, not on
+// the policy in the change's own checkout (AC-032, AC-041).
+func TestPrepareGoesByTheTargetBranch(t *testing.T) {
+	with := queuePolicy(t, "sensitive: [secrets/**]\n")
+	without := strings.Replace(strings.Replace(with, "queue: true\n", "", 1), "sensitive: [secrets/**]\n", "", 1)
+	p := newQueueProject(t, without)
+	files, mapped := logicTest("opens", "works pass")
+	files[quality.PolicyPath] = with
+	opens := p.change("opens", "", files, mapped)
+	if out := opens.deliver(); strings.Contains(out, "queue") {
+		t.Fatalf("a human merges what brings the queue, but prepare says:\n%s", out)
+	}
+	files, mapped = logicTest("older", "works pass")
+	files["secrets/key.txt"] = "x\n"
+	older := p.change("older", "", files, mapped)
+	p.push(map[string]string{quality.PolicyPath: with})
+	p.git(p.root, "fetch", "-q", "origin")
+	if out := older.deliver(); !strings.Contains(out, "This change needs a human's own approval before mulix queue add") || !strings.Contains(out, "sensitive: secrets/key.txt") {
+		t.Fatalf("prepare says:\n%s", out)
+	}
+}

@@ -22,6 +22,15 @@ func TestStandingApproval(t *testing.T) {
 		"other heading":    {"## 长期合入授权的例外\n\nMerge nothing.\n", ""},
 		"not a heading":    {"#长期合入授权\n\nMerge what passed.\n", ""},
 		"the second one":   {"## 长期合入授权\n\n## Standing merge approval\n\nMerge what passed.\n", "Merge what passed."},
+		"only a rule":      {"## 长期合入授权\n\n---\n", ""},
+		"a placeholder":    {"## 长期合入授权\n\n[什么可以直接合入]\n", ""},
+		"nothing yet":      {"## 长期合入授权\n\nTODO\n", ""},
+		"nothing at all":   {"## 长期合入授权\n\n- 无。\n", ""},
+		"only headings":    {"## 长期合入授权\n\n### 条件\n\n### 例外\n", ""},
+		"only an example":  {"## 长期合入授权\n\n```text\nMerge what passed.\n```\n\n    Merge what passed.\n", ""},
+		"below a heading":  {"## 长期合入授权\n\n### 条件\n\n- 验证通过。\n", "### 条件\n\n- 验证通过。"},
+		"a longer fence":   {"````md\n```\nx\n```\n## 长期合入授权\nMerge what passed.\n````\n", ""},
+		"an indented one":  {"Like this:\n\n    ## 长期合入授权\n    Merge what passed.\n\nNo more.\n", ""},
 		"a higher heading": {"### 长期合入授权\nYes.\n## Governance\nNo.\n", "Yes."},
 	} {
 		if got := standingApproval(tc.text); got != tc.want {
@@ -87,5 +96,82 @@ func TestApprovalReasons(t *testing.T) {
 	got, err := ApprovalReasons(t.Context(), f.root+"/app", target, f.base, f.commit("nested"), nil)
 	if err != nil || !slices.Equal(got, []string{reasonSensitive + ": migrations/1.sql", reasonPolicy + ": ../tools/run.sh"}) {
 		t.Fatalf("reasons = %q, %v", got, err)
+	}
+}
+
+// The commands of a policy name files in many ways; each asks for an approval
+// when the file changes, and nothing else does (AC-032).
+func TestFilesThatThePolicyNames(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		names   bool
+	}{
+		{"./web/run.sh", true},
+		{"cd web && ./run.sh", true},
+		{"$PWD/web/run.sh", true},
+		{`"${ROOT}/web/run.sh" --fast`, true},
+		{"sh <web/run.sh", true},
+		{"./web/run.sh>out", true},
+		{"echo `web/run.sh`", true},
+		{"/home/ci/project/web/run.sh", true},
+		{"../project/web/run.sh", true},
+		{"web/run.sh.old", false},
+		{"other/run.sh", false},
+		{"run", false},
+		{"pytest web", false},
+		{". ./...", false},
+	} {
+		p := Policy{Suites: []Suite{{ID: "web", CWD: ".", Command: []string{"sh", "-c", tc.command}}}}
+		if got := p.namesFile("web/run.sh"); got != tc.names {
+			t.Errorf("%s names web/run.sh: %v", tc.command, got)
+		}
+	}
+	// A submodule that holds the file changes as a path of its own.
+	p := Policy{Suites: []Suite{{ID: "web", CWD: "web", Command: []string{"../tools/run.sh"}}}}
+	if !p.namesFile("tools") || p.namesFile("tool") || p.namesFile("web") {
+		t.Error("the submodule tools holds the runner")
+	}
+}
+
+// What a change takes back counts too: it merges as a change of the file once
+// the change it took that from has merged (AC-032).
+func TestAFileThatIsPutBack(t *testing.T) {
+	f := newSearchFixture(t, map[string]string{"secrets/key.txt": "one\n"})
+	target := Policy{Sensitive: []string{"secrets/**"}}
+	reasons := func(tip, candidate string) string {
+		t.Helper()
+		got, err := ApprovalReasons(t.Context(), f.root, target, tip, candidate, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(got, "\n")
+	}
+	const want = reasonSensitive + ": secrets/key.txt"
+	f.git("checkout", "-q", "-b", "lower")
+	f.write(map[string]string{"secrets/key.txt": "two\n"})
+	f.commit("lower")
+	f.git("checkout", "-q", "main")
+	f.write(map[string]string{"other.txt": "x\n"})
+	main := f.commit("main goes on")
+	f.git("checkout", "-q", "-b", "upper", "lower")
+	f.git("merge", "-q", "--no-ff", "-m", "take main in", "main")
+	f.write(map[string]string{"secrets/key.txt": "one\n"})
+	upper := f.commit("put it back")
+	if got := reasons(main, upper); got != want {
+		t.Fatalf("before the lower change merged: %q", got)
+	}
+	f.git("checkout", "-q", "main")
+	f.git("merge", "-q", "--no-ff", "-m", "merge lower", "lower")
+	if got := reasons(f.git("rev-parse", "HEAD"), upper); got != want {
+		t.Fatalf("after the lower change merged: %q", got)
+	}
+
+	// So does a merge that kept the file as it was against the target branch.
+	f.git("checkout", "-q", "-b", "keeps", main)
+	f.git("merge", "-q", "--no-ff", "--no-commit", "lower")
+	f.git("checkout", "-q", main, "--", "secrets/key.txt")
+	kept := f.commit("take lower in without its key")
+	if got := reasons(f.git("rev-parse", "main"), kept); got != want {
+		t.Fatalf("a merge that kept its own: %q", got)
 	}
 }

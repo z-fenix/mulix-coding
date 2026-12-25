@@ -29,13 +29,16 @@ Go through these whenever something finished, and at the start.
    session or background subagent of its own, with the change or Issue to deliver
    and the order to follow `mulix-using` to the archive phase. Changes that will
    edit the same files go one after the other.
-4. **Fill the queue.** With `queue: true` in `.mulix/quality.yaml`, a change
-   whose PR is open joins with `mulix queue add`, in its worktree, as soon as its
+   For an Issue without a confirmed spec, offer the human a session that writes it
+   with them (`mulix-specify`).
+4. **Fill the queue.** With `queue: true` in the target branch's
+   `.mulix/quality.yaml`, a change whose PR is open joins with `mulix queue add`, in its worktree, as soon as its
    merge is approved: [through the queue](../mulix-archive/references/queue.md).
    Without a queue the human merges each PR, as `mulix-archive` says.
 5. **Run the queue** in the background with `mulix queue run`, one run at a time:
    it takes along what joins meanwhile, tests each batch once, merges it and
-   archives its changes. It runs on this machine unless the constitution says
+   archives its changes; then `mulix cleanup --change ID` for each, from the main
+   checkout. It runs on this machine unless the constitution says
    when to use another place: then `--place NAME`. If that place is not ready, do
    what the constitution says for that case, or else ask.
 6. **Send back what left.** Pass the reason and the output that `mulix status`

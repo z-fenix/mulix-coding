@@ -36,18 +36,30 @@ const (
 // is the quality policy on the target branch at tip: the change's own may be
 // what it changed.
 func ApprovalReasons(ctx context.Context, root string, target Policy, tip, candidate string, final *RunRecord) ([]string, error) {
-	base, err := gitread.MergeBase(ctx, root, tip, candidate)
-	if err != nil {
-		return nil, err
-	}
 	top, prefix, err := gitread.Worktree(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	names, err := gitread.DiffNames(ctx, top, base, candidate)
+	// Every commit counts, and not only what is left of them in the end: a
+	// change that takes back what another one did may bring that about only when
+	// it merges after it.
+	names, err := gitread.TouchedNames(ctx, top, tip, candidate)
 	if err != nil {
 		return nil, err
 	}
+	bases, err := gitread.MergeBases(ctx, root, tip, candidate)
+	if err != nil {
+		return nil, err
+	}
+	for _, base := range bases {
+		differ, err := gitread.DiffNames(ctx, top, base, candidate)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, differ...)
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
 	files := make([]string, len(names))
 	for i, name := range names {
 		// A command may name a file of the repository outside the project.
@@ -64,9 +76,8 @@ func ApprovalReasons(ctx context.Context, root string, target Policy, tip, candi
 		}
 	}
 	add(reasonSensitive, matching(target.Sensitive, files)...)
-	run := target.namedFiles()
 	for _, file := range files {
-		if file == PolicyPath || strings.HasPrefix(file, PolicyDir+"/") || file == ConstitutionPath || slices.Contains(run, file) {
+		if file == PolicyPath || strings.HasPrefix(file, PolicyDir+"/") || file == ConstitutionPath || target.namesFile(file) {
 			add(reasonPolicy, file)
 		}
 	}
@@ -105,14 +116,28 @@ func DescribeReasons(reasons []string) []string {
 	return lines
 }
 
-// namedFiles are the paths, from the project's root, that a command of the
-// policy may name in one of its words.
-func (p Policy) namedFiles() []string {
-	var out []string
+// namesFile reports whether a word of the policy's commands may name the file, a
+// path from the project's root. Commands go through shells and change
+// directories, so the end of a path is enough; a bare word, which is mostly a
+// program or an argument, has to be the whole path.
+func (p Policy) namesFile(file string) bool {
+	named := false
 	add := func(cwd string, command []string) {
 		for _, word := range command {
-			for _, name := range strings.FieldsFunc(word, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(`='";&|(),:`, r) }) {
-				out = append(out, path.Clean(name), path.Join(cwd, name))
+			for _, name := range strings.FieldsFunc(word, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("=`'\";&|(){}<>,:@", r) }) {
+				if strings.HasPrefix(name, "$") {
+					_, name, _ = strings.Cut(name, "/") // $PWD/run.sh
+				}
+				if name = path.Clean(name); name == "." || name == "/" {
+					continue
+				}
+				for _, whole := range []string{name, path.Join(cwd, name)} {
+					// A submodule changes as a path that holds the file.
+					named = named || file == whole || strings.HasPrefix(whole, file+"/")
+				}
+				end := strings.TrimLeft(name, "./")
+				named = named || strings.ContainsAny(end, "./") && strings.HasSuffix(file, "/"+end) ||
+					(strings.HasPrefix(name, "/") || strings.HasPrefix(name, "../")) && strings.HasSuffix(name, "/"+file)
 			}
 		}
 	}
@@ -135,7 +160,7 @@ func (p Policy) namedFiles() []string {
 	if p.Regression != nil {
 		add(p.Regression.CWD, p.Regression.Command)
 	}
-	return out
+	return named
 }
 
 // StandingApproval is the text with which the constitution at revision approves
@@ -157,39 +182,71 @@ func StandingApproval(ctx context.Context, root, revision string) (string, error
 	return standingApproval(string(data)), nil
 }
 
-// standingApproval is the text under the first of the headings that has any,
-// up to the next heading of the same or a higher level. What an HTML comment
-// or a code block holds is no heading, and a comment is no text.
+// standingApproval is the text under the first of the headings that says
+// something, up to the next heading of the same or a higher level. What an HTML
+// comment or a code block holds is no heading, and says nothing.
 func standingApproval(text string) string {
-	level, fence := 0, ""
+	level, fence, says := 0, "", false
 	var section []string
+	said := func() string {
+		if !says {
+			return ""
+		}
+		return strings.TrimSpace(strings.Join(section, "\n"))
+	}
 	for line := range strings.Lines(withoutComments(text)) {
 		line = strings.TrimRight(line, "\r\n")
 		trimmed := strings.TrimSpace(line)
 		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) {
+			if fenceEnd(line, fence) {
 				fence = ""
 			}
-		} else if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fence = trimmed[:3]
+		} else if fence = fenceStart(line); fence != "" || indented(line) {
+			// An example.
 		} else if depth := len(trimmed) - len(strings.TrimLeft(trimmed, "#")); depth > 0 && depth <= 6 && (len(trimmed) == depth || trimmed[depth] == ' ' || trimmed[depth] == '\t') {
 			if level > 0 && depth <= level {
-				if said := strings.TrimSpace(strings.Join(section, "\n")); said != "" {
-					return said
+				if words := said(); words != "" {
+					return words
 				}
-				level, section = 0, nil
+				level, section, says = 0, nil, false
 			}
 			title := strings.TrimSpace(strings.TrimRight(trimmed[depth:], "#"))
 			if level == 0 && slices.ContainsFunc(StandingApprovalHeadings, func(name string) bool { return strings.EqualFold(name, title) }) {
 				level = depth
 				continue
 			}
+		} else if level > 0 && meant(trimmed) {
+			says = true
 		}
 		if level > 0 {
 			section = append(section, line)
 		}
 	}
-	return strings.TrimSpace(strings.Join(section, "\n"))
+	return said()
+}
+
+// indented reports whether Markdown reads the line as code.
+func indented(line string) bool {
+	return strings.HasPrefix(line, "    ") || strings.HasPrefix(strings.TrimLeft(line, " "), "\t")
+}
+
+// nothing are the ways to fill in a section without giving an approval.
+var nothing = []string{"todo", "tbd", "none", "no", "na", "notgiven", "notgranted", "无", "没有", "暂无", "待定", "未授权", "不授权"}
+
+// meant reports whether somebody said something on the line: it is no rule, no
+// placeholder and no word for nothing.
+func meant(line string) bool {
+	line = strings.TrimLeft(line, "-*+> ")
+	if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+		return false
+	}
+	letters := strings.ToLower(strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, line))
+	return letters != "" && !slices.Contains(nothing, letters)
 }
 
 func withoutComments(text string) string {

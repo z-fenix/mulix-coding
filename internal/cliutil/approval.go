@@ -73,14 +73,7 @@ func reasonLines(reasons []string) string {
 // approvalNotes are what integration prepare says of the approval, and the
 // reasons for one of the change's own. They go by the target branch as this
 // clone knows it; mulix queue add looks again.
-func approvalNotes(ctx context.Context, root string, policy quality.Policy, s flow.State) (reasons []string, note, request string, err error) {
-	t := queueTarget{}
-	if t.queueBranch, err = findQueueBranch(ctx, root, policy); err != nil {
-		return nil, "", "", err
-	}
-	if err := t.read(ctx, root, policy.Base); err != nil {
-		return nil, "", "", err
-	}
+func approvalNotes(ctx context.Context, root string, t queueTarget, s flow.State) (reasons []string, note, request string, err error) {
 	s.Integration = &integration.State{Target: s.Integration.Target, Candidate: s.Integration.Candidate}
 	a, err := t.findApproval(ctx, root, s, "")
 	if err != nil {

@@ -120,22 +120,32 @@ func FirstParentAncestor(ctx context.Context, root, commit, tip string) (bool, e
 
 // MergeBase returns the commit two histories last had in common.
 func MergeBase(ctx context.Context, root, a, b string) (string, error) {
-	if !IsOID(a) || !IsOID(b) {
-		return "", fmt.Errorf("a merge base requires exact commit object IDs")
-	}
-	out, err := Output(ctx, root, "merge-base", a, b)
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return "", fmt.Errorf("the commits have no common history in this clone")
-	}
+	bases, err := MergeBases(ctx, root, a, b)
 	if err != nil {
 		return "", err
 	}
-	oid := strings.TrimSpace(string(out))
-	if !IsOID(oid) {
-		return "", fmt.Errorf("Git did not return an exact commit object ID")
+	return bases[0], nil
+}
+
+// MergeBases are all the best common ancestors of the commits, at least one:
+// branches that merged each other have several.
+func MergeBases(ctx context.Context, root, a, b string) ([]string, error) {
+	if !IsOID(a) || !IsOID(b) {
+		return nil, fmt.Errorf("a merge base requires exact commit object IDs")
 	}
-	return oid, nil
+	out, err := Output(ctx, root, "merge-base", "--all", a, b)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil, fmt.Errorf("the commits have no common history in this clone")
+	}
+	if err != nil {
+		return nil, err
+	}
+	bases := strings.Fields(string(out))
+	if len(bases) == 0 || slices.ContainsFunc(bases, func(oid string) bool { return !IsOID(oid) }) {
+		return nil, fmt.Errorf("Git did not return an exact commit object ID")
+	}
+	return bases, nil
 }
 
 // ChangedFiles lists, relative to root and sorted, every file under root that

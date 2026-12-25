@@ -33,6 +33,9 @@ func TestLeadCoordinates(t *testing.T) {
 	texts := mulixSkillTexts(t)
 	requireSkillText(t, leadSkill, texts[leadSkill],
 		"**List what comes next** from the tracker's open Issues",
+		"offer the human a session that writes it with them",
+		"then `mulix cleanup --change ID` for each",
+		"With `queue: true` in the target branch's `.mulix/quality.yaml`",
 		"**Start** each change whose spec is confirmed and that nothing blocks, up to **three at the same time**, or the constitution's number",
 		"joins with `mulix queue add`",
 		"`mulix queue run`",
@@ -66,17 +69,23 @@ func TestLeadKeepsItsHandsOff(t *testing.T) {
 func TestSkillsMergeThroughTheQueue(t *testing.T) {
 	texts := mulixSkillTexts(t)
 	const archive, verify, runs = "skills/mulix-archive/SKILL.md", "skills/mulix-verify/SKILL.md", "skills/mulix-verify/references/runs.md"
-	requireSkillText(t, archive, texts[archive], "With `queue: true` in `.mulix/quality.yaml`, go on [through the queue](references/queue.md)", "Without a queue, once the human says to merge")
-	requireSkillText(t, sharedRules, texts[sharedRules], "**The one exception is a standing merge approval:**", "`长期合入授权` or `Standing merge approval`", "for which `mulix integration prepare` lists no reason to ask", "Such a project merges with `mulix queue add`, never by hand")
+	requireSkillText(t, archive, texts[archive], "When `integration prepare` names `mulix queue add`, go on [through the queue](references/queue.md)", "Without a queue, once the human says to merge",
+		"that stands, except in a queue", "every line that `integration prepare` prints for whoever merges")
+	requireSkillText(t, sharedRules, texts[sharedRules], "**The one exception is a standing merge approval:**", "`长期合入授权` or `Standing merge approval`", "for which `mulix integration prepare` lists no reason to ask", "in a project whose target branch has a merge queue", "Only the human grants or widens it.", "Such a project merges with `mulix queue add`, not by hand")
 	for p, text := range texts {
 		if p != sharedRules && strings.Contains(text, "one exception is a standing merge approval") {
 			t.Errorf("%s repeats the rule of %s", p, sharedRules)
 		}
 	}
 	requireSkillText(t, verify, texts[verify], "With `queue: true` it runs the change's own tests", "a return from the queue, follows `mulix-archive`")
-	requireSkillText(t, runs, texts[runs], "It never counts as the full backstop", "**`named tests only`**", "**`left to the merge queue`**", "Never run a whole suite by hand")
+	requireSkillText(t, runs, texts[runs], "It never counts as the full backstop", "**`named tests only`**", "**`left to the merge queue`**", "The report lists a criterion of which no test ran as `Not tested yet`: the queue tests it before the merge, so go on.", "Never run a whole suite by hand")
 	requireSkillText(t, queuePage, texts[queuePage],
-		"nobody merges a PR by hand",
+		"The project has a merge queue when the **target branch's** `.mulix/quality.yaml` says `queue: true`",
+		"Nobody merges a PR by hand there, but for one that turns the queue on or off or moves `base`: give that one to the human.",
+		"give the human the PR with those reasons and wait for their word",
+		"Only a human may let it go",
+		"or a human waives the test",
+		"wait until those have merged",
 		"`按宪法授权合入`",
 		"a new commit, or one more reason, needs the human again",
 		"`mulix state transition archive-feedback --reason \"<why it left>\"`",

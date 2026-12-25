@@ -63,6 +63,9 @@ func newAmendmentCmd() *cobra.Command {
 			if token != expect {
 				return fmt.Errorf("amendment token is stale; preview the exact current inputs and impact again")
 			}
+			if _, err := withdraw(ctx, root, s.Change, "it is being amended: "+oneLine(reason)); err != nil {
+				return err
+			}
 			a.At = time.Now().UTC()
 			s.BeginAmendment(a)
 			return nil

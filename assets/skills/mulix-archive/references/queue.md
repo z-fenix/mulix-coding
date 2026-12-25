@@ -1,7 +1,9 @@
 # Merge through the queue
 
-With `queue: true` in the target branch's `.mulix/quality.yaml`, nobody merges a
-PR by hand. The merge queue merges the changes that wait into the newest target
+The project has a merge queue when the **target branch's** `.mulix/quality.yaml`
+says `queue: true`; `mulix integration prepare` then names `mulix queue add`. Nobody
+merges a PR by hand there, but for one that turns the queue on or off or moves
+`base`: give that one to the human. The merge queue merges the changes that wait into the newest target
 branch, runs every test of every suite there once, pushes exactly what it tested,
 archives the changes and closes their Issues. `mulix queue add` replaces
 everything under "Merge and close in one go" but its last step, the cleanup.
@@ -29,11 +31,13 @@ everything under "Merge and close in one go" but its last step, the cleanup.
 `mulix status` says why a change left, and names the output of a failed batch.
 One that contains its commits left with it.
 
-- **A test fails from this change on, or it conflicts:** `mulix state transition
-  archive-feedback --reason "<why it left>"`. In build, merge the target branch,
-  repair the change test-first and commit; review that increment, run `mulix
-  verify`, push, `mulix integration prepare`, `mulix integration link` and
-  `mulix queue add` again.
+- **A test fails from this change on:** `mulix state transition archive-feedback
+  --reason "<why it left>"`. In build, merge the target branch, repair the change
+  test-first and commit; review that increment, run `mulix verify`, push, `mulix
+  integration prepare`, `mulix integration link` and `mulix queue add` again.
+- **It conflicts:** stay in archive. If it conflicts with changes before it in the
+  batch, wait until those have merged. Then fetch, and resolve it as `mulix-archive`
+  says for a PR that conflicts, up to `mulix queue add`.
 - **Its list lost a test item:** bring it back the same way. Only a human may let
   it go: `mulix queue waive --missing SUITE:ITEM --reason "<their reason>"`.
 - **Its PR, approval or record no longer holds:** put that right and add it again.

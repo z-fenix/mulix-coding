@@ -414,6 +414,26 @@ func findQueueTarget(cmd *cobra.Command, root string) (queueTarget, error) {
 	return t, nil
 }
 
+// queueHere is the target branch as this clone knows it, or nil when that has
+// no merge queue. What decides is the target branch and not policy, which is the
+// checkout's: that may be older, or be what brings the queue.
+func queueHere(ctx context.Context, root string, policy quality.Policy) (*queueTarget, error) {
+	var t queueTarget
+	var err error
+	if policy.Base != "" {
+		if t.queueBranch, err = findQueueBranch(ctx, root, policy); err == nil {
+			err = t.read(ctx, root, policy.Base)
+		}
+	}
+	if err != nil && policy.Queue {
+		return nil, err
+	}
+	if err != nil || !t.policy.Queue {
+		return nil, nil
+	}
+	return &t, nil
+}
+
 // read takes in the target branch as this clone knows it, which base names.
 func (t *queueTarget) read(ctx context.Context, root, base string) error {
 	var err error

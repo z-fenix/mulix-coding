@@ -39,6 +39,10 @@ type Search struct {
 	Batch    BatchRun
 	Result   BatchResult
 	Failures []BatchFailure
+	// Waived are failures that a waiver let pass, although the target branch may
+	// have got over them. One that shows there comes back in Base; the others are
+	// failures of the batch like the rest.
+	Waived []BatchFailure
 	// Move puts the bench's checkout at a commit.
 	Move func(ctx context.Context, commit string) error
 	Log  io.Writer
@@ -53,6 +57,9 @@ type suspect struct {
 	// from is the first commit on which a test that gives no result counts as
 	// failing: the merge of the first change that maps it.
 	from int
+	// waived is one of Search.Waived, and unseen one of them whose suite gives no
+	// result on the target branch.
+	waived, unseen bool
 }
 
 // sight is what a run on one commit tells of a failure there.
@@ -83,7 +90,7 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 	s := searching{Bench: b, in: in, id: id, commits: commits, definitions: suiteDigests(b.policy), whole: map[string]SuiteResult{}, lists: map[string]listing{}}
 	if last == 0 {
 		// The batch was the target branch itself.
-		for _, f := range in.Failures {
+		for _, f := range slices.Concat(in.Failures, in.Waived) {
 			blame.onBase(f, s.baseResult(f))
 		}
 		return blame, nil
@@ -96,18 +103,27 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 		return blame, files.err
 	}
 	var open []*suspect
-	suspected := func(f BatchFailure) {
+	suspected := func(f BatchFailure) *suspect {
 		p := &suspect{BatchFailure: f, bad: last, from: last + 1}
 		if i := slices.IndexFunc(own, func(c BatchChange) bool { return c.maps(f) }); i >= 0 {
 			p.from = i + 1
 		}
 		open = append(open, p)
+		return p
 	}
 	for _, f := range in.Failures {
 		if _, ok := b.policy.suite(f.Suite); !ok && f.Owner != "" {
-			// The project no longer has the suite, and no other ran the test.
-			blame.returns(f.Owner, f)
-			continue
+			// The project no longer has the suite, and no other ran the test. Its
+			// own change is to blame when that was so as it came in.
+			i := slices.IndexFunc(own, func(c BatchChange) bool { return c.Change == f.Owner })
+			at, err := PolicyAt(ctx, b.root, own[i].Merge)
+			if err != nil {
+				return blame, err
+			}
+			if _, had := at.suite(f.Suite); !had {
+				blame.returns(f.Owner, f)
+				continue
+			}
 		}
 		if len(f.Gone) == 0 {
 			suspected(f)
@@ -116,6 +132,9 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 			suspected(lost(f.Suite, item))
 		}
 	}
+	for _, f := range in.Waived {
+		suspected(f).waived = true
+	}
 
 	// On the target branch first: what fails there is nobody's.
 	seen, err := s.probe(ctx, 0, open)
@@ -123,6 +142,21 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 		return blame, err
 	}
 	s.definitions = suiteDigests(s.policy)
+	// By its name a test may pass that fails among all the others. No waiver
+	// ends before that is known.
+	doubt := slices.DeleteFunc(slices.Clone(open), func(p *suspect) bool { return !p.waived || seen[p] == shown })
+	among, err := s.among(ctx, doubt)
+	if err != nil {
+		return blame, err
+	}
+	for p, is := range among {
+		if is == hidden {
+			p.unseen = true
+		}
+		if is != absent {
+			seen[p] = shown
+		}
+	}
 	var old, veiled []*suspect
 	open = slices.DeleteFunc(open, func(p *suspect) bool {
 		switch seen[p] {
@@ -135,7 +169,8 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 	})
 	// Unless a change of the batch repaired it, and a later one broke it again.
 	// Only a test that a change maps is looked at for that, or a whole suite: a
-	// test that passes now and then has no culprit.
+	// test that passes now and then has no culprit. For a suite that takes a run
+	// for every change, but only while the target branch itself is broken.
 	for at := last - 1; at > 0; at-- {
 		var here []*suspect
 		for _, p := range old {
@@ -157,10 +192,15 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 		}
 	}
 	for _, p := range old {
-		blame.onBase(p.BatchFailure, s.baseResult(p.BatchFailure))
+		result := s.baseResult(p.BatchFailure)
+		if p.unseen {
+			result.Seen = commits[last]
+		}
+		blame.onBase(p.BatchFailure, result)
 	}
-	// A failure that a broken suite hid there was there as well, if it shows as
-	// soon as the suite works again.
+	// A failure that a broken suite hid there shows as soon as the suite works
+	// again. It was there before as well, unless the change that repaired the
+	// suite is near it.
 	first := map[*suspect]sight{}
 	for _, p := range veiled {
 		first[p] = shown
@@ -182,7 +222,17 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 		case p.bad >= p.from:
 			blame.returns(own[p.from-1].Change, p.BatchFailure) // it brought the test
 		default:
-			blame.onBase(p.BatchFailure, s.baseResult(p.BatchFailure))
+			near, err := s.near(ctx, own[p.bad-1:p.bad], files, p.BatchFailure)
+			if err != nil {
+				return blame, err
+			}
+			if len(near) > 0 {
+				blame.returns(near[0], p.BatchFailure)
+				continue
+			}
+			hidden := s.baseResult(p.BatchFailure)
+			hidden.Seen = commits[p.bad]
+			blame.onBase(p.BatchFailure, hidden)
 		}
 	}
 
@@ -354,13 +404,17 @@ func (s *searching) probe(ctx context.Context, at int, suspects []*suspect) (map
 }
 
 // among runs the suites whole on the target branch, for tests that fail only
-// there.
+// then.
 func (s *searching) among(ctx context.Context, suspects []*suspect) (map[*suspect]sight, error) {
 	return s.each(ctx, 0, suspects, func(suite Suite, suspects []*suspect, seen map[*suspect]sight) error {
 		result, err := s.all(ctx, suite)
 		for _, p := range suspects {
-			if p.Test != "" && statusOf(result, p.Test) == "fail" {
+			switch status := statusOf(result, p.Test); {
+			case p.Test == "":
+			case status == "fail":
 				seen[p] = shown
+			case status == "" && result.broken() != "":
+				seen[p] = hidden
 			}
 		}
 		return err
@@ -379,7 +433,12 @@ func (s *searching) each(ctx context.Context, at int, suspects []*suspect, look 
 	var suites []string
 	for _, p := range suspects {
 		if _, ok := s.policy.suite(p.Suite); !ok {
-			continue // a later change brought it: nothing of it fails here
+			// A later change brought it, and nothing of it fails here, or one
+			// removed it, with a test that has to pass from its own change on.
+			if p.Test != "" && at >= p.from {
+				seen[p] = shown
+			}
+			continue
 		}
 		if bySuite[p.Suite] == nil {
 			suites = append(suites, p.Suite)

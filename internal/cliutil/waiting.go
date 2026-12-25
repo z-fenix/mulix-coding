@@ -3,6 +3,7 @@ package cliutil
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,9 +33,21 @@ type checkoutChange struct {
 
 // changesEverywhere reads the changes that keep accepts, by ID and raw state,
 // in every checkout of root's repository: a change lives in the state of the
-// one it was made in. A state this mulix cannot read is left out; mulix status
-// reports those of its own checkout.
+// one it was made in. A state this mulix cannot read is left out.
 func changesEverywhere(ctx context.Context, root string, keep func(id string, data []byte) bool) []checkoutChange {
+	found, _ := readEverywhere(ctx, root, keep)
+	return found
+}
+
+// unreadEverywhere names the changes of the other checkouts whose state this
+// mulix cannot read; mulix status reports those of its own one by one.
+func unreadEverywhere(ctx context.Context, root string) []string {
+	_, unread := readEverywhere(ctx, root, func(string, []byte) bool { return true })
+	return unread
+}
+
+func readEverywhere(ctx context.Context, root string, keep func(id string, data []byte) bool) (found []checkoutChange, unread []string) {
+	here := root
 	checkouts := []checkoutChange{{top: root, root: root}}
 	if _, prefix, err := gitread.Worktree(ctx, root); err == nil {
 		if tops, err := gitread.Worktrees(ctx, root); err == nil && len(tops) > 0 {
@@ -42,9 +55,11 @@ func changesEverywhere(ctx context.Context, root string, keep func(id string, da
 			for i, top := range tops {
 				checkouts = append(checkouts, checkoutChange{top: top, root: filepath.Join(top, prefix), linked: i > 0})
 			}
+			if top, _, err := gitread.Worktree(ctx, root); err == nil {
+				here = filepath.Join(top, prefix)
+			}
 		}
 	}
-	var out []checkoutChange
 	for _, c := range checkouts {
 		ids, _ := state.List(c.root)
 		for _, id := range ids {
@@ -52,12 +67,15 @@ func changesEverywhere(ctx context.Context, root string, keep func(id string, da
 			if err != nil || !keep(id, data) {
 				continue
 			}
-			if c.state, err = state.Load(c.root, id); err == nil {
-				out = append(out, c)
+			c.state, err = state.Load(c.root, id)
+			if retired := new(state.RetiredWorkflowError); err == nil {
+				found = append(found, c)
+			} else if c.root != here && (!errors.As(err, &retired) || !retired.Archived) {
+				unread = append(unread, fmt.Sprintf("%s: its state cannot be read; worktree %s: %s", id, c.top, oneLine(err.Error())))
 			}
 		}
 	}
-	return out
+	return found, unread
 }
 
 // inArchive tells by a change's raw state that it is in its archive phase.
@@ -95,8 +113,11 @@ func (c checkoutChange) progress(ctx context.Context) (line string, human bool) 
 	next := v.Next
 	switch {
 	case flow.IsBefore(s.Phase, flow.PhaseBuild):
-		if human = guard.CheckApproval(c.root, s) != nil; human {
-			next = "the human's answers and confirmation of the spec and its tasks"
+		next = "its spec and tasks"
+		if guard.CheckApproval(c.root, s) == nil {
+			next = "the way into build: they are confirmed"
+		} else if human = written(c.root, s); human {
+			next = "the human's confirmation of the spec and its tasks"
 		}
 	case v.ReviewBlocked != nil && v.ReviewBlocked.AwaitsDecision:
 		human = true
@@ -106,6 +127,16 @@ func (c checkoutChange) progress(ctx context.Context) (line string, human bool) 
 		line += "; it left the merge queue: " + left
 	}
 	return line, human
+}
+
+// written reports whether the change before build lacks nothing but the human's
+// confirmation: what is not written yet is still its session's work.
+func written(root string, s flow.State) bool {
+	event := flow.EventTasksComplete
+	if s.Phase == flow.PhaseSpecify {
+		event = flow.EventSingleTask
+	}
+	return !slices.ContainsFunc(guard.Run(root, s, event).Failures(), func(r guard.Result) bool { return r.Name != guard.DeliveryApproved })
 }
 
 // waitingChanges are the changes that wait for the human's merge or for what
@@ -184,16 +215,19 @@ func (c checkoutChange) queued(ctx context.Context, policy quality.Policy) (stri
 		if b := c.queue.Running; b != nil && slices.Contains(b.Changes, id) {
 			return fmt.Sprintf("nothing: its batch %s is being tested since %s", b.Commit, b.Started.Local().Format("15:04")), false
 		}
-		return fmt.Sprintf("mulix queue run: it waits in the merge queue, position %d of %d", i, len(c.queue.Entries)), false
+		waits := fmt.Sprintf("mulix queue run: it waits in the merge queue, position %d of %d", i, len(c.queue.Entries))
+		if stop := c.queue.Stopped; stop != nil && c.queue.Running == nil {
+			return fmt.Sprintf("%s; the last run stopped: %s", waits, stop.Why), stop.TargetFails
+		}
+		return waits, false
 	}
 	left := c.left()
-	if left == "" && !policy.Queue {
+	t, err := queueHere(ctx, c.root, policy)
+	if left == "" && err == nil && t == nil {
 		return "", false
 	}
 	human := true
-	var t queueTarget
-	var err error
-	if t.queueBranch, err = findQueueBranch(ctx, c.root, policy); err == nil && t.read(ctx, c.root, policy.Base) == nil {
+	if err == nil && t != nil {
 		if a, err := t.findApproval(ctx, c.root, c.state, ""); err == nil {
 			human = a.given == nil
 		}
@@ -215,18 +249,22 @@ func (c checkoutChange) needs(ctx context.Context, online bool) (what string, hu
 	if s.Archived {
 		return "only its cleanup: mulix tracker close if its Issues are open, then mulix cleanup --change " + s.Change, false
 	}
+	policy, err := quality.LoadPolicy(c.root)
+	merge := "the human's merge"
+	if t, err := queueHere(ctx, c.root, policy); err == nil && t != nil {
+		merge = "mulix queue add"
+	}
 	if in == nil || in.Candidate == nil {
-		return "mulix integration prepare, then its PR and the human's merge", false
+		return "mulix integration prepare, then its PR and " + merge, false
 	}
 	if in.Target.Forge != nil && in.Request == nil {
-		return "its PR, recorded with mulix integration link, and the human's merge", false
+		return "its PR, recorded with mulix integration link, and " + merge, false
 	}
 	var owed []string
 	for _, o := range unpaidSuites(s) {
 		owed = append(owed, "owed suite "+o.Suite)
 	}
 	merged, mergedAt, why := c.mergeResult(ctx, online)
-	policy, err := quality.LoadPolicy(c.root)
 	human = !strings.HasPrefix(why, unreadRequest)
 	if why == waitsForMerge || why == waitsForMergeHere {
 		if place, who := c.queued(ctx, policy); place != "" {

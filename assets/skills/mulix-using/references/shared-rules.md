@@ -65,11 +65,11 @@ Red flags that mean stop and verify first: "should pass", "probably fixed",
   Changing a confirmed text ends it.
 - **Merging** is the human's second and last fixed stop. No confirmation covers
   it, a baseline waiver, an owed suite or how a review that keeps blocking goes
-  on. **The one exception is a standing merge approval:** with `queue: true`, the
-  section `长期合入授权` or `Standing merge approval` of the constitution on the
+  on. **The one exception is a standing merge approval:** in a project whose target
+  branch has a merge queue (`queue: true` in its `.mulix/quality.yaml`), the section `长期合入授权` or `Standing merge approval` of the constitution on the
   target branch approves the merge of each change for which `mulix integration
   prepare` lists no reason to ask. Only the human grants or widens it. Such a
-  project merges with `mulix queue add`, never by hand:
+  project merges with `mulix queue add`, not by hand:
   [through the queue](../../mulix-archive/references/queue.md).
 - A test seam that neither the spec's Testing Decisions nor a confirmed
   task card names needs the human's confirmation before a test relies on

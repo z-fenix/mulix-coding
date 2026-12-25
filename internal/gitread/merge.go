@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -87,13 +88,31 @@ func DiffNames(ctx context.Context, root, a, b string) ([]string, error) {
 	if !IsOID(a) || !IsOID(b) {
 		return nil, fmt.Errorf("a comparison requires exact object IDs")
 	}
-	out, err := Output(ctx, root, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "--relative", a, b, "--")
+	return names(ctx, root, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "--relative", a, b, "--")
+}
+
+// TouchedNames lists, relative to root, every file under it that a commit
+// touched which b has and a lacks, also when a later one put it back. A merge
+// counts with what its author changed in it.
+func TouchedNames(ctx context.Context, root, a, b string) ([]string, error) {
+	if !IsOID(a) || !IsOID(b) {
+		return nil, fmt.Errorf("a comparison requires exact object IDs")
+	}
+	files, err := names(ctx, root, "log", "--format=", "--name-only", "-z", "-c", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "--relative", "^"+a, b, "--")
+	slices.Sort(files)
+	return slices.Compact(files), err
+}
+
+// names are the paths a Git command printed, each ended by a zero byte.
+func names(ctx context.Context, root string, args ...string) ([]string, error) {
+	out, err := Output(ctx, root, args...)
 	if err != nil {
 		return nil, err
 	}
 	var files []string
 	for name := range strings.SplitSeq(string(out), "\x00") {
-		if name != "" {
+		// The log ends a commit with a newline of its own.
+		if name = strings.TrimPrefix(name, "\n"); name != "" {
 			files = append(files, name)
 		}
 	}

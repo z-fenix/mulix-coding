@@ -336,7 +336,11 @@ func TestABrokenSuiteHidesAFailure(t *testing.T) {
 	broken := map[string]string{"tests/unit/old.t": "old fail\nnew pass\n", "tests/unit/x.t": "broken\n"}
 	f := newSearchFixture(t, broken)
 	f.change("repairs", map[string]string{"tests/unit/x.t": "x pass\n"})
-	f.blames("base unit tests/unit/old.t::old")
+	// Nobody saw it fail on the target branch, and the record says so.
+	if blame := f.blames("base unit tests/unit/old.t::old"); blame.Base[0].Commit != f.base || blame.Base[0].Seen != f.changes[0].Merge ||
+		blame.Base[0].String() != "could not be seen on base "+f.base+", where its suite gives no result; it failed on "+f.changes[0].Merge {
+		t.Fatalf("base = %+v", blame.Base)
+	}
 	f.change("two", nil)
 	f.change("breaks", map[string]string{"tests/unit/old.t": "old fail\nnew fail\n"})
 	f.change("three", map[string]string{"tests/unit/base.t": "ok pass\nmine fail\n"}, "unit tests/unit/base.t::mine")
@@ -347,6 +351,12 @@ func TestABrokenSuiteHidesAFailure(t *testing.T) {
 	f.change("one", nil)
 	f.change("repairs", map[string]string{"tests/unit/x.t": "x pass\n", "tests/unit/old.t": "old pass\nmine fail\n"}, "unit tests/unit/old.t::mine")
 	f.blames("repairs unit tests/unit/old.t::mine")
+
+	// So it does for one that it broke on the way, mapped or not.
+	f = newSearchFixture(t, map[string]string{"tests/unit/old.t": "old pass\n", "tests/unit/x.t": "broken\n"})
+	f.change("repairs", map[string]string{"tests/unit/x.t": "x pass\n", "tests/unit/old.t": "old fail\n"})
+	f.change("two", nil)
+	f.blames("repairs unit tests/unit/old.t::old")
 
 	// One that breaks it anew is to blame for that.
 	f = newSearchFixture(t, broken)
@@ -497,5 +507,61 @@ func TestTheSearchTrustsNoRunBlindly(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) || blame.text() != "" {
 			t.Errorf("%v, want %q, blamed:\n%s", err, want, blame.text())
 		}
+	}
+}
+
+// A suite that a later change removes takes the test of an earlier one along:
+// the later one leaves (AC-026).
+func TestASuiteIsRemoved(t *testing.T) {
+	f := newSearchFixture(t, nil)
+	policy, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(PolicyPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, _, ok := strings.Cut(string(policy), "  - {id: logic")
+	if !ok {
+		t.Fatalf("policy:\n%s", policy)
+	}
+	f.change("one", map[string]string{"tests/logic/one.t": "one pass\n"}, "logic tests/logic/one.t::one")
+	f.change("two", nil)
+	f.change("removes", map[string]string{PolicyPath: without})
+	f.change("three", nil)
+	f.blames("removes logic tests/logic/one.t::one")
+
+	// It was gone before the change that needs it came in.
+	f.base, f.changes = f.git("rev-parse", "HEAD"), nil
+	f.change("four", nil)
+	f.change("five", map[string]string{"tests/logic/five.t": "five pass\n"}, "logic tests/logic/five.t::five")
+	f.blames("five logic tests/logic/five.t::five")
+}
+
+// No waiver ends because the test passes by its name: it may still fail among
+// all the others on the target branch (AC-031).
+func TestAWaivedTestThatFailsOnlyAmongTheOthers(t *testing.T) {
+	f := newSearchFixture(t, map[string]string{"tests/unit/among.t": "among fails-among\n", "tests/unit/old.t": "old pass\n"})
+	f.change("one", nil)
+	f.change("two", map[string]string{"tests/unit/old.t": "old fail\n"})
+	waived := func(name string) BatchFailure {
+		return BatchFailure{Suite: "unit", Test: "tests/unit/" + name + ".t::" + name, Why: "failed"}
+	}
+	commit := f.git("rev-parse", "HEAD")
+	if err := f.bench.Ready(t.Context(), commit); err != nil {
+		t.Fatal(err)
+	}
+	in := BatchRun{Base: f.base, Changes: f.changes}
+	result, _, err := f.bench.RunEvery(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.started()
+	blame, err := f.bench.Search(t.Context(), Search{Batch: in, Result: result, Waived: []BatchFailure{waived("among"), waived("old")}, Log: t.Output(), Move: func(_ context.Context, commit string) error {
+		f.git("checkout", "-q", "--detach", commit)
+		return nil
+	}})
+	if err != nil || blame.text() != "two unit tests/unit/old.t::old\nbase unit tests/unit/among.t::among" {
+		t.Fatalf("%v, blamed:\n%s", err, blame.text())
+	}
+	if starts := f.started(); !slices.Equal(starts[:2], []string{"unit tests/unit/among.t::among,tests/unit/old.t::old", "unit"}) {
+		t.Fatalf("the search ran %q", starts)
 	}
 }

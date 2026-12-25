@@ -84,9 +84,10 @@ never counts as the full backstop: the queue runs every test before the merge.
 - A suite marked `every_change` runs whole.
 - **`named tests only`**: any other suite runs the tests that the mapping names,
   each of which must pass, and nothing else.
-- **`left to the merge queue`**: the suite's own environment is missing here, so
-  the queue runs those tests. Nobody has to owe it; whatever does run must pass.
-  When no mapped test ran at all, the change is not verified.
+- **`left to the merge queue`**: the mapping names none of the suite's tests, or
+  its environment is missing here. Nobody has to owe it; whatever does run must
+  pass. The report lists a criterion of which no test ran as `Not tested yet`: the
+  queue tests it before the merge, so go on.
 
 Never run a whole suite by hand to make up for it. A change that comes back from
 the queue is repaired as [the queue's page](../../mulix-archive/references/queue.md)

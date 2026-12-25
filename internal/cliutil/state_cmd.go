@@ -209,9 +209,6 @@ func newStateTransitionCmd() *cobra.Command {
 				if err := checkArchiveFeedbackPending(cmd.Context(), store.Root(), *s); err != nil {
 					return err
 				}
-				if _, err := withdraw(cmd.Context(), store.Root(), s.Change, "it went back to be changed: "+oneLine(reason)); err != nil {
-					return err
-				}
 			}
 			if event == flow.EventArchived && report.Passed() {
 				if err := takeArchiveEvidence(cmd.Context(), store.Root(), s, verified); err != nil {
@@ -254,6 +251,15 @@ func newStateTransitionCmd() *cobra.Command {
 				}
 				if err := recheckTrackerInputs(store.Root(), *s, verified); err != nil {
 					return fmt.Errorf("tracker sync for %s: %w", event, err)
+				}
+			}
+			if s.Phase == flow.PhaseArchive && event != flow.EventArchived {
+				why := "it went back to be changed"
+				if reason := oneLine(reason); reason != "" {
+					why += ": " + reason
+				}
+				if _, err := withdraw(cmd.Context(), store.Root(), s.Change, why); err != nil {
+					return err
 				}
 			}
 			if event == flow.EventArchiveFeedback {

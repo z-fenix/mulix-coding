@@ -93,6 +93,16 @@ type Queue struct {
 	// reached the target branch passed the test, or defines its suite anew.
 	Base    []quality.BaselineResult `yaml:"base_failures,omitempty"`
 	Waivers []quality.BaselineWaiver `yaml:"waivers,omitempty"`
+	// Stopped is why the last run ended before the queue was empty.
+	Stopped *Stop `yaml:"stopped,omitempty"`
+}
+
+// Stop is the end of a run that did not finish its work. TargetFails is set when
+// the target branch fails by itself: that takes a repair or a human's waiver.
+type Stop struct {
+	Why         string    `yaml:"why"`
+	TargetFails bool      `yaml:"target_fails,omitempty"`
+	At          time.Time `yaml:"at"`
 }
 
 // LostItem is an item that a suite's list named in the last batch that passed

@@ -117,6 +117,13 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			queued, err := queueHere(ctx, root, policy)
+			if err == nil && queued != nil {
+				err = checkQueueTarget(ctx, root, queued.policy, s.Integration.Target)
+			}
+			if err != nil {
+				return err
+			}
 			closes = closingLines(*s)
 			if adopt && s.Integration.Target.Kind != "local" {
 				return fmt.Errorf("use integration link --adopt for a previously merged forge request")
@@ -138,11 +145,11 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 			snapshot := result.Snapshot
 			c := integration.Candidate{OID: head, ReceiptID: result.ID, Checkout: snapshot.Project, Contract: snapshot.Contract, Tests: snapshot.Tests, Karate: snapshot.Karate, Adopted: adopt}
 			var reasons []string
-			if policy.Queue {
+			if queued != nil {
 				prepared := *s
 				prepared.Integration = &integration.State{Target: s.Integration.Target, Candidate: &c}
 				var line string
-				if reasons, approve, line, err = approvalNotes(ctx, root, policy, prepared); err != nil {
+				if reasons, approve, line, err = approvalNotes(ctx, root, *queued, prepared); err != nil {
 					return err
 				}
 				if line != "" {

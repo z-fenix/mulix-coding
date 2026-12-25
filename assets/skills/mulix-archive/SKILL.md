@@ -23,15 +23,15 @@ The delivery confirmation covers pushing the change's branch and opening its PR
    first: `mulix integration target github BASE --host H --project P`.
 4. Push the branch, open the PR and record it with `mulix integration link
    <number>`.
-5. With `queue: true` in `.mulix/quality.yaml`, go on [through the
+5. When `integration prepare` names `mulix queue add`, go on [through the
    queue](references/queue.md). Otherwise give the human the PR: merging it is their
    decision. The PRs of a request over two repositories go to them together, once
    both are ready. Until the merge, stay in archive and keep the verified checkout.
 
 When the PR conflicts, merge its target into the change's branch and resolve it,
-also after the human said to merge: that stands. `mulix handoff` then lists the
-files to re-review: do so as in `mulix-verify`, run `mulix verify` and repeat
-steps 2 to 4. A merge without conflicts or edits keeps the review and final run.
+also after the human said to merge: that stands, except in a queue. `mulix handoff`
+then lists the files to re-review: do so as in `mulix-verify`, run `mulix verify` and
+repeat from step 2. A merge without conflicts or edits keeps the review and final run.
 
 A local Markdown tracker names no project, so ask once, before step 3: merge
 locally (`mulix integration target local BASE`), open a PR or keep the work?
@@ -44,9 +44,9 @@ locally (`mulix integration target local BASE`), open a PR or keep the work?
 - **Summary:** the smallest view that shows the change.
 - **Acceptance** (single task): every AC verbatim, its final result and its tests.
 - **Evidence:** from `report_path`, the final run, each suite's scope, each
-  waived failure's full line and each `Not run before the merge` and `Unstable`
-  line of `integration prepare`, as printed; the review's `deferred` findings, and every `Ruling:`
-  line of the change's commits. No more.
+  waived failure's full line and every line that `integration prepare` prints for
+  whoever merges, `Not run before the merge` and `Unstable` among them; the review's
+  `deferred` findings, and every `Ruling:` line of the change's commits. No more.
 - **Merge Danger:** one-way or two-way door, and the blast radius.
 - **Closes:** the lines `integration prepare` prints, or a single task's origin Issue.
 

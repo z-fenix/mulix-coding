@@ -36,6 +36,8 @@ type queueRun struct {
 	// halves are the parts of a batch that failed for a reason nobody found:
 	// each goes on its own before anything else does.
 	halves [][]string
+	// unknown is set when a push may have arrived and nobody could see.
+	unknown bool
 }
 
 func (r *queueRun) out() io.Writer { return r.cmd.OutOrStdout() }
@@ -43,10 +45,18 @@ func (r *queueRun) out() io.Writer { return r.cmd.OutOrStdout() }
 // all runs batch after batch until nothing waits.
 func (r *queueRun) all(ctx context.Context) (err error) {
 	defer func() { err = errors.Join(err, r.leaveCheckout(ctx)) }()
+	defer func() {
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		var fails targetFails
+		stop := queue.Stop{Why: oneLine(err.Error()), TargetFails: errors.As(err, &fails), At: time.Now().UTC()}
+		_ = r.store.Update(ctx, func(q *queue.Queue) error { q.Stopped = &stop; return nil })
+	}()
 	r.clearLogs()
 	// What an interrupted run was at says nothing: whether it had pushed shows
 	// in the target branch.
-	if err := r.store.Update(ctx, func(q *queue.Queue) error { q.Running = nil; return nil }); err != nil {
+	if err := r.store.Update(ctx, func(q *queue.Queue) error { q.Running, q.Stopped = nil, nil; return nil }); err != nil {
 		return err
 	}
 	for {
@@ -235,7 +245,7 @@ func (r *queueRun) close(ctx context.Context, c checkoutChange) error {
 	if s, err := state.Load(c.root, id); err == nil && s.Integration.Evidence.ForgeOID != "" {
 		note = fmt.Sprintf(" It merged as %s; the forge names %s.", s.Integration.Evidence.ResultOID, s.Integration.Evidence.ForgeOID)
 	}
-	say(r.out(), "Change %s is archived.%s", id, note)
+	say(r.out(), "Change %s is archived%s.%s", id, at(), note)
 	return r.closeIssues(ctx, c.root, id)
 }
 
@@ -269,6 +279,8 @@ func (r *queueRun) closeArchived(ctx context.Context) error {
 		case found[0].state.Archived && !r.tried[c.Change]:
 			r.tried[c.Change] = true
 			err = r.closeIssues(ctx, found[0].root, c.Change)
+		case !found[0].state.Archived && found[0].state.Phase != flow.PhaseArchive:
+			err = r.stuck(ctx, c.Change, fmt.Sprintf("it merged, but it is in %s by now; bring it back to archive", found[0].state.Phase))
 		}
 		if err != nil {
 			return err
@@ -392,10 +404,14 @@ func (r *queueRun) holds(ctx context.Context, t queueTarget, e queue.Entry) (flo
 func (r *queueRun) leave(ctx context.Context, e queue.Entry, why string) error {
 	lines, err := leaveQueue(ctx, r.store, r.root, e, oneLine(why))
 	for _, line := range lines {
-		say(r.out(), "%s", line)
+		say(r.out(), "%s%s", line, at())
 	}
 	return err
 }
+
+// at is when a change left or was archived: whoever measures the flow reads
+// the output of a run long after (scripts/flow_time.py).
+func at() string { return " (" + time.Now().UTC().Format(time.RFC3339) + ")" }
 
 // batch merges the changes into the target branch at t in the queue's own
 // worktree, runs every test there and pushes the result. It returns without an
@@ -439,6 +455,9 @@ func (r *queueRun) batch(ctx context.Context, t queueTarget, waiting []waitingCh
 		return err
 	}
 	defer func() {
+		if r.unknown {
+			return // whoever looks next finds out what became of the push
+		}
 		_ = r.store.Update(context.WithoutCancel(ctx), func(q *queue.Queue) error { q.Running = nil; return nil })
 	}()
 	r.announce(t, running, in.Changes)
@@ -663,7 +682,7 @@ func (r *queueRun) findCause(ctx context.Context, t queueTarget, in quality.Batc
 	for _, f := range failures {
 		say(r.out(), "- %s", f)
 	}
-	blame, err := r.bench.Search(ctx, quality.Search{Batch: in, Result: result, Failures: append(slices.Clone(failures), doubtful...), Log: r.log, Move: func(ctx context.Context, commit string) error {
+	blame, err := r.bench.Search(ctx, quality.Search{Batch: in, Result: result, Failures: failures, Waived: doubtful, Log: r.log, Move: func(ctx context.Context, commit string) error {
 		return gitwrite.Reset(ctx, r.store.Checkout(), commit)
 	}})
 	if err != nil {
@@ -804,8 +823,13 @@ func (r *queueRun) baseFailed(ctx context.Context, t queueTarget, base string, s
 	if slices.ContainsFunc(blame.Broken, func(f quality.BatchFailure) bool { return len(f.Gone) > 0 }) {
 		advice += ", or let a human let an item go with mulix queue waive --missing SUITE[:ITEM] --reason \"...\""
 	}
-	return fmt.Errorf("the queue stops: %s fails by itself at %s, which is the fault of no change that waits:\n- %s\n%s; then run mulix queue run again", t.policy.Base, base, strings.Join(lines, "\n- "), advice)
+	return targetFails(fmt.Sprintf("the queue stops: %s fails by itself at %s, which is the fault of no change that waits:\n- %s\n%s; then run mulix queue run again", t.policy.Base, base, strings.Join(lines, "\n- "), advice))
 }
+
+// targetFails stops the queue because the target branch fails by itself.
+type targetFails string
+
+func (e targetFails) Error() string { return string(e) }
 
 // openWaivers are the waivers whose Issue is still open; the others end here.
 func (r *queueRun) openWaivers(ctx context.Context) ([]quality.BaselineWaiver, error) {
@@ -846,7 +870,8 @@ func settle(q *queue.Queue, result quality.BatchResult, landed []batchedChange) 
 	q.Base = slices.DeleteFunc(q.Base, result.Settled)
 	for i, b := range q.Base {
 		if slices.ContainsFunc(result.Waivers, func(w quality.BaselineWaiver) bool { return w.Baseline.Suite == b.Suite && w.Baseline.Test == b.Test }) {
-			q.Base[i].Commit = result.Commit // it fails there too, and that is the target branch now
+			// It fails there too, and that is the target branch now.
+			q.Base[i].Commit, q.Base[i].Seen = result.Commit, ""
 		}
 	}
 	q.Waivers = slices.DeleteFunc(q.Waivers, func(w quality.BaselineWaiver) bool { return result.Settled(w.Baseline) })
@@ -907,12 +932,13 @@ func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merge
 	}
 	pushErr := gitwrite.Push(ctx, r.project, t.remote, t.branch, t.tip, b.Commit)
 	if now, err = findQueueTarget(r.cmd, r.root); err != nil {
-		// The next run finds out whether it arrived.
+		r.unknown = true
 		return errors.Join(pushErr, err)
 	}
 	arrived, err := gitread.IsAncestor(ctx, r.root, b.Commit, now.tip)
 	switch {
 	case err != nil:
+		r.unknown = true
 		return errors.Join(pushErr, err)
 	case arrived:
 		say(r.out(), "Pushed %s to %s.", b.Commit, t.policy.Base)
