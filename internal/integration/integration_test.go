@@ -233,6 +233,7 @@ func TestForgeResultIsWhereGitShowsTheCandidateEntered(t *testing.T) {
 		{name: "fast-forward", candidate: first, tip: first, reported: first, want: first},
 		{name: "squash", candidate: second, tip: squashed, reported: squashed, want: squashed},
 		{name: "neither is there", candidate: second, tip: mergeFirst, reported: other, why: "holds neither the candidate"},
+		{name: "a result this clone lacks", candidate: second, tip: mergeFirst, reported: strings.Repeat("f", 40), why: "look for " + strings.Repeat("f", 40)},
 		{name: "not prepared", tip: mergeFirst, reported: mergeFirst, why: "prepare the verified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -245,6 +246,9 @@ func TestForgeResultIsWhereGitShowsTheCandidateEntered(t *testing.T) {
 			if tc.why != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.why) {
 					t.Fatalf("SetForgeResult = %v, want %q", err, tc.why)
+				}
+				if e != (integration.Evidence{}) {
+					t.Fatalf("a refused result left %+v", e)
 				}
 				return
 			}

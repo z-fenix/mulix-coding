@@ -218,17 +218,25 @@ func (s State) SetForgeResult(ctx context.Context, root, tip, reported string, e
 	if err != nil {
 		return err
 	}
-	e.ResultOID, e.ForgeOID = reported, ""
 	if !in {
-		if on, err := gitread.IsAncestor(ctx, root, reported, tip); err != nil || !on {
+		on, err := gitread.IsAncestor(ctx, root, reported, tip)
+		if err != nil {
+			return fmt.Errorf("look for %s, which the forge names as the merge result, on the target branch at %s: %w", reported, tip, err)
+		}
+		if !on {
 			return fmt.Errorf("the target branch, at %s, holds neither the candidate %s nor %s, which the forge names as its merge result", tip, s.Candidate.OID, reported)
 		}
+		e.ResultOID, e.ForgeOID = reported, ""
 		return nil
 	}
-	if e.ResultOID, err = gitread.EnteredAt(ctx, root, s.Candidate.OID, tip); err == nil && e.ResultOID != reported {
+	result, err := gitread.EnteredAt(ctx, root, s.Candidate.OID, tip)
+	if err != nil {
+		return err
+	}
+	if e.ResultOID, e.ForgeOID = result, ""; result != reported {
 		e.ForgeOID = reported
 	}
-	return err
+	return nil
 }
 
 func (s State) ReadRequest(ctx context.Context, number string) (tracker.IntegrationRequest, error) {

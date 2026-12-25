@@ -1,11 +1,15 @@
 package gitwrite
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -140,6 +144,12 @@ func TestTestedMergesReachTheRemoteInOnePush(t *testing.T) {
 		}
 	}
 	git(t, clone, "config", "core.hooksPath", hooks)
+	for _, event := range []string{"post-checkout", "pre-merge-commit"} {
+		git(t, clone, "config", "hook.person.event", event)
+		git(t, clone, "config", "hook.person.command", "exit 1 #")
+	}
+	// A person may look at part of the project only; the queue tests all.
+	git(t, clone, "sparse-checkout", "set", "--no-cone", "/shared.txt")
 	tree := filepath.Join(t.TempDir(), "queue")
 	if err := AddWorktree(ctx, clone, tree, base); err != nil {
 		t.Fatal(err)
@@ -154,7 +164,13 @@ func TestTestedMergesReachTheRemoteInOnePush(t *testing.T) {
 	if got, want := git(t, tree, "rev-list", "--first-parent", "--parents", "HEAD"), merges[1]+" "+merges[0]+" "+second+"\n"+merges[0]+" "+base+" "+first+"\n"+base; got != want {
 		t.Fatalf("the branch holds\n%s\nwant\n%s", got, want)
 	}
-	if err := Push(ctx, tree, "origin", merges[1], "main"); err != nil {
+	if files := git(t, tree, "ls-files", "-t"); files != "H first.txt\nH second.txt\nH shared.txt" {
+		t.Fatalf("the worktree holds\n%s", files)
+	}
+	if _, err := Merge(ctx, tree, first, "Merge it again"); err == nil || !strings.Contains(err.Error(), "holds it already") {
+		t.Fatalf("merging a commit the branch holds: %v", err)
+	}
+	if err := Push(ctx, tree, "origin", "main", base, merges[1]); err != nil {
 		t.Fatal(err)
 	}
 	if got := git(t, remote, "rev-parse", "main"); got != merges[1] {
@@ -174,36 +190,192 @@ func TestTestedMergesReachTheRemoteInOnePush(t *testing.T) {
 	}
 }
 
-// A target branch that moved on is never overwritten, whatever the person
-// configured for their own pushes (AC-021).
+// The push moves the branch from the commit the work began on, or not at all,
+// whatever the person configured for their own pushes (AC-021).
 func TestPushOnlyMovesTheBranchForward(t *testing.T) {
 	ctx := t.Context()
 	remote, clone, first, second := queueRepository(t)
-	git(t, clone, "push", "-q", "origin", first+":refs/heads/main")
+	base := git(t, clone, "rev-parse", "main")
 	git(t, clone, "config", "remote.origin.push", "+refs/heads/*:refs/heads/*")
 	git(t, clone, "config", "push.followTags", "true")
 	git(t, clone, "tag", "-a", "-m", "private", "private", second)
-	err := Push(ctx, clone, "origin", second, "main")
-	if err == nil || !strings.HasPrefix(err.Error(), "git push: ") {
-		t.Fatalf("a push over the moved branch: %v", err)
+	git(t, remote, "config", "receive.denyDeleteCurrent", "ignore")
+	at := func() string { return git(t, remote, "for-each-ref", "--format=%(refname) %(objectname)") }
+
+	// It moved on, was wound back, and is gone.
+	git(t, clone, "branch", "-q", "stacked", first)
+	git(t, clone, "switch", "-q", "stacked")
+	git(t, clone, "commit", "-q", "--allow-empty", "-m", "on first")
+	stacked := git(t, clone, "rev-parse", "HEAD")
+	for name, tc := range map[string]struct{ now, base, commit string }{
+		"moved on":             {first, base, second},
+		"moved on to its work": {first, base, stacked},
+		"wound back":           {base, first, stacked},
+		"gone":                 {"", base, second},
+		"nothing to push":      {base, base, ""},
+		"backwards":            {first, first, base},
+		"no move":              {base, base, base},
+	} {
+		git(t, clone, "push", "-q", "--force", "origin", tc.now+":refs/heads/main")
+		before := at()
+		if err := Push(ctx, clone, "origin", "main", tc.base, tc.commit); err == nil {
+			t.Errorf("%s: the push went through", name)
+		}
+		if after := at(); after != before {
+			t.Errorf("%s: the remote went from %q to %q", name, before, after)
+		}
+		if tc.now == "" {
+			git(t, clone, "push", "-q", "origin", base+":refs/heads/main")
+		}
 	}
-	if got := git(t, remote, "rev-parse", "main"); got != first {
-		t.Fatalf("the remote moved to %s", got)
-	}
-	if err := Push(ctx, clone, "origin", second, "other"); err != nil {
-		t.Fatal(err)
-	}
-	if refs := git(t, remote, "for-each-ref", "--format=%(refname)"); refs != "refs/heads/main\nrefs/heads/other" {
-		t.Fatalf("the push also sent\n%s", refs)
-	}
+
 	// The project's own guard against a push has its say.
+	git(t, clone, "push", "-q", "--force", "origin", base+":refs/heads/main")
 	hooks := t.TempDir()
 	if err := os.WriteFile(filepath.Join(hooks, "pre-push"), []byte("#!/bin/sh\necho not on a Friday >&2\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	git(t, clone, "config", "core.hooksPath", hooks)
-	if err := Push(ctx, clone, "origin", second, "third"); err == nil || !strings.Contains(err.Error(), "not on a Friday") {
+	if err := Push(ctx, clone, "origin", "main", base, second); err == nil || !strings.Contains(err.Error(), "not on a Friday") {
 		t.Fatalf("the pre-push hook was passed over: %v", err)
+	}
+	git(t, clone, "config", "--unset", "core.hooksPath")
+	if err := Push(ctx, clone, "origin", "main", base, second); err != nil {
+		t.Fatal(err)
+	}
+	if refs := at(); refs != "refs/heads/main "+second {
+		t.Fatalf("the push also sent\n%s", refs)
+	}
+}
+
+// A command that a hook holds up ends when its time is over.
+func TestACommandEndsInTime(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
+	_, clone, _, second := queueRepository(t)
+	hooks := t.TempDir()
+	if err := os.WriteFile(filepath.Join(hooks, "pre-push"), []byte("#!/bin/sh\nsleep 60\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, clone, "config", "core.hooksPath", hooks)
+	started := time.Now()
+	err := runWith(t.Context(), clone, time.Second, nil, "push", "--quiet", "origin", second+":refs/heads/main")
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > 30*time.Second {
+		t.Fatalf("after %s: %v", time.Since(started), err)
+	}
+}
+
+// Whatever state a run left its worktree in, the next one starts clean, and
+// nobody else's worktree is touched.
+func TestDiscardOnlyTakesTheQueuesWorktree(t *testing.T) {
+	ctx := t.Context()
+	_, clone, _, _ := queueRepository(t)
+	person := filepath.Join(t.TempDir(), "person")
+	git(t, clone, "worktree", "add", "-q", "--detach", person)
+	away := person + "-unmounted"
+	if err := os.Rename(person, away); err != nil {
+		t.Fatal(err)
+	}
+	for name, spoil := range map[string]func(tree string) error{
+		"whole":            func(string) error { return nil },
+		"without its .git": func(tree string) error { return os.Remove(filepath.Join(tree, ".git")) },
+		"locked and broken": func(tree string) error {
+			git(t, clone, "worktree", "lock", tree)
+			return os.Remove(filepath.Join(tree, ".git"))
+		},
+		"locked and gone": func(tree string) error { git(t, clone, "worktree", "lock", tree); return os.RemoveAll(tree) },
+	} {
+		tree := filepath.Join(t.TempDir(), "queue")
+		if err := AddWorktree(ctx, clone, tree, "main"); err != nil {
+			t.Fatal(err)
+		}
+		if err := spoil(tree); err != nil {
+			t.Fatal(err)
+		}
+		if err := DiscardWorktree(ctx, clone, tree); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := AddWorktree(ctx, clone, tree, "main"); err != nil {
+			t.Errorf("%s: a new one at the same place: %v", name, err)
+		}
+	}
+	if err := os.Rename(away, person); err != nil {
+		t.Fatal(err)
+	}
+	git(t, person, "status") // still a worktree
+	for _, path := range []string{clone, filepath.Dir(clone)} {
+		if err := DiscardWorktree(ctx, clone, path); err == nil {
+			t.Fatalf("%s was discarded", path)
+		}
+	}
+	git(t, clone, "status")
+}
+
+// A merge that a killed run left open is not taken for the next change's
+// conflict, and Reset drops it.
+func TestAnUnfinishedMergeIsNotTheNextOnes(t *testing.T) {
+	ctx := t.Context()
+	_, clone, first, second := queueRepository(t)
+	git(t, clone, "switch", "-q", "first")
+	put(t, clone, "second.txt", "by first\n")
+	git(t, clone, "add", "-A")
+	git(t, clone, "commit", "-q", "-m", "the same file")
+	git(t, clone, "switch", "-q", "main")
+	tree := filepath.Join(t.TempDir(), "queue")
+	if err := AddWorktree(ctx, clone, tree, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", tree, "merge", "-q", second).CombinedOutput(); err == nil {
+		t.Fatalf("the merge has no conflict: %s", out)
+	}
+	if conflicts, err := Merge(ctx, tree, first, "Merge first"); err == nil || conflicts != nil {
+		t.Fatalf("conflicts = %q, %v", conflicts, err)
+	}
+	if err := Reset(ctx, tree, first); err != nil {
+		t.Fatal(err)
+	}
+	if status := git(t, tree, "status", "--porcelain"); status != "" || git(t, tree, "rev-parse", "HEAD") != first {
+		t.Fatalf("reset left %q", status)
+	}
+	if conflicts, err := Merge(ctx, tree, second, "Merge second"); err != nil || conflicts != nil {
+		t.Fatalf("conflicts = %q, %v", conflicts, err)
+	}
+}
+
+// Two sides that moved the same directory conflict without an unmerged file.
+func TestADirectoryConflictIsAConflict(t *testing.T) {
+	ctx := t.Context()
+	_, clone, _, _ := queueRepository(t)
+	commit := func(message string) { git(t, clone, "add", "-A"); git(t, clone, "commit", "-q", "-m", message) }
+	if err := os.Mkdir(filepath.Join(clone, "old"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b"} {
+		put(t, filepath.Join(clone, "old"), name, strings.Repeat(name+"\n", 20))
+	}
+	commit("a directory")
+	git(t, clone, "switch", "-q", "-c", "split")
+	for _, name := range []string{"a", "b"} {
+		if err := os.Mkdir(filepath.Join(clone, "new-"+name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		git(t, clone, "mv", "old/"+name, "new-"+name+"/"+name)
+	}
+	commit("split it")
+	git(t, clone, "switch", "-q", "main")
+	put(t, filepath.Join(clone, "old"), "c", "c\n")
+	commit("add to it")
+	tree := filepath.Join(t.TempDir(), "queue")
+	if err := AddWorktree(ctx, clone, tree, "main"); err != nil {
+		t.Fatal(err)
+	}
+	conflicts, err := Merge(ctx, tree, "split", "Merge the split")
+	if err != nil || len(conflicts) != 1 || !strings.HasPrefix(conflicts[0], "(directory rename split)") {
+		t.Fatalf("conflicts = %q, %v", conflicts, err)
+	}
+	if status := git(t, tree, "status", "--porcelain"); status != "" {
+		t.Fatalf("the conflict left %q", status)
 	}
 }
 
@@ -219,6 +391,18 @@ func TestMergeNamesConflictsAndResetCleansUp(t *testing.T) {
 		git(t, clone, "add", "-A")
 		git(t, clone, "commit", "-q", "-m", "edit the same files")
 	}
+	git(t, clone, "switch", "-q", "main")
+	// How a person resolved the same conflict before does not count.
+	git(t, clone, "config", "rerere.enabled", "true")
+	git(t, clone, "config", "rerere.autoUpdate", "true")
+	git(t, clone, "switch", "-q", "--detach", "first")
+	if out, err := exec.Command("git", "-C", clone, "merge", "-q", "second").CombinedOutput(); err == nil {
+		t.Fatalf("the merge has no conflict: %s", out)
+	}
+	put(t, clone, "shared.txt", "resolved\n")
+	put(t, clone, "über.txt", "resolved\n")
+	git(t, clone, "add", "-A")
+	git(t, clone, "commit", "-q", "-m", "resolved by hand")
 	git(t, clone, "switch", "-q", "main")
 	tree := filepath.Join(t.TempDir(), "queue")
 	if err := AddWorktree(ctx, clone, tree, "main"); err != nil {
