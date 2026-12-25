@@ -113,7 +113,19 @@ type Policy struct {
 	// by ID (ADR 0019); any other runs alone. It is declared only in
 	// quality.yaml.
 	Parallel [][]string `yaml:"parallel,omitempty" json:"parallel,omitempty"`
-	Suites   []Suite    `yaml:"suites" json:"suites"`
+	// Queue puts a merge queue before the target branch (ADR 0020): a change's
+	// own final run proves only the change, and the queue runs every test of
+	// every suite before anything merges.
+	Queue bool `yaml:"queue,omitempty" json:"queue,omitempty"`
+	// Prepare readies the queue's checkout for the suites, after every move to
+	// another commit.
+	Prepare *Preflight `yaml:"prepare,omitempty" json:"prepare,omitempty"`
+	// Places are where the queue may run instead of on this machine, by name.
+	Places map[string]Place `yaml:"places,omitempty" json:"places,omitempty"`
+	// Sensitive are the paths a change may touch only when a human approves
+	// its merge on its own.
+	Sensitive []string `yaml:"sensitive,omitempty" json:"sensitive,omitempty"`
+	Suites    []Suite  `yaml:"suites" json:"suites"`
 }
 
 // Preflight is the project's own check that the environment a verification
@@ -127,8 +139,12 @@ type Preflight struct {
 	TimeoutSeconds int      `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
 }
 
-// DefaultPreflightTimeout bounds a preflight that declares no timeout.
-const DefaultPreflightTimeout = 120
+// DefaultPreflightTimeout bounds a preflight that declares no timeout, and
+// DefaultPrepareTimeout a prepare command: it may install dependencies.
+const (
+	DefaultPreflightTimeout = 120
+	DefaultPrepareTimeout   = 1800
+)
 
 func ReadProjectFile(root, rel string) ([]byte, error) {
 	p, err := fileutil.ControlPath(root, rel, false)
@@ -345,6 +361,19 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 	if pf := p.Preflight; pf != nil {
 		if err := pf.validate(root, "quality policy"); err != nil {
 			return p, err
+		}
+	}
+	if p.Prepare != nil {
+		if err := p.Prepare.validateCommand(root, "quality policy prepare", 7200, DefaultPrepareTimeout); err != nil {
+			return p, err
+		}
+	}
+	if err := p.validatePlaces(root); err != nil {
+		return p, err
+	}
+	if len(p.Sensitive) > 0 {
+		if err := validatePatterns("sensitive", p.Sensitive); err != nil {
+			return p, fmt.Errorf("quality policy: %w", err)
 		}
 	}
 	if strings.HasPrefix(p.Base, "-") || strings.ContainsAny(p.Base, " \t\r\n") {

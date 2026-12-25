@@ -179,7 +179,7 @@ type shardRun struct {
 
 // alone runs all of a suite that no other runs beside.
 func (x execution) alone(ctx context.Context, s Suite, id string) wholeRun {
-	x.slots = newSlots(idleCores())
+	x.slots = newSlots(x.at.limit())
 	x.slots.take()
 	return x.whole(ctx, s, id)
 }
@@ -446,8 +446,11 @@ func (x execution) list(ctx context.Context, s Suite, id, run string) (items []s
 	if err != nil {
 		return nil, "", err
 	}
-	env := numbered((&exec.Cmd{Dir: cwd}).Environ(), run)
-	got, err := runCaptured(ctx, s.List, cwd, env, filepath.Join(x.scratch, id+"-"+s.ID+"-list"), s.timeout())
+	env := x.at.env(numbered((&exec.Cmd{Dir: cwd}).Environ(), run))
+	got, err := runCaptured(ctx, x.at.argv(s.List), cwd, env, filepath.Join(x.scratch, id+"-"+s.ID+"-list"), s.timeout())
+	if lost := x.at.prove("the list command of suite "+s.ID, got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
+		return nil, "", lost
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf("its list command: %w", err)
 	}

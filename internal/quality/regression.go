@@ -37,6 +37,7 @@ const DefaultRegressionTimeout = 3600
 const (
 	maxRegressionTimeout = 14400
 	regressionStage      = "regression"
+	batchStage           = "batch"
 )
 
 // Regression declares the project's full backstop: a GitHub Actions workflow

@@ -317,6 +317,7 @@ type execution struct {
 	scratch  string
 	snapshot Snapshot
 	slots    *slots
+	at       *elsewhere
 }
 
 // suitePart is one start of a suite's command. run is its RunIDEnv, shard its
@@ -325,6 +326,13 @@ type suitePart struct {
 	run   string
 	shard int
 	tests []string
+}
+
+func (p suitePart) of(s Suite) string {
+	if p.shard == 0 {
+		return "suite " + s.ID
+	}
+	return fmt.Sprintf("suite %s, shard %d,", s.ID, p.shard)
 }
 
 // executeSuite starts the suite's command once, for all it has or, in a
@@ -399,8 +407,11 @@ func (x execution) part(ctx context.Context, s Suite, id string, part suitePart)
 			env = append(env, TestsFileEnv+"="+file)
 		}
 	}
-	got, err := runCaptured(ctx, argv, cwd, env, output, s.timeout())
+	got, err := runCaptured(ctx, x.at.argv(argv), cwd, x.at.env(env), output, s.timeout())
 	r.ExitCode, r.StderrDropped = got.exit, got.stderrDropped
+	if lost := x.at.prove(part.of(s), got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
+		return fail(lost)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -595,7 +606,7 @@ func suiteEnv(environ []string, c Contract, s Suite, stage string) ([]string, er
 			return env, nil
 		}
 		variable, tests = IncludeTestsEnv, c.included
-	case regressionStage, owedStage:
+	case regressionStage, owedStage, batchStage:
 		return env, nil
 	}
 	var names []string

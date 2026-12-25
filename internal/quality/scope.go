@@ -39,25 +39,32 @@ func (i Impact) validate() error {
 	if len(i.Paths) == 0 {
 		return fmt.Errorf("impact needs at least one path pattern")
 	}
-	for _, pattern := range i.Paths {
+	return validatePatterns("impact", i.Paths)
+}
+
+func validatePatterns(field string, patterns []string) error {
+	for _, pattern := range patterns {
 		invalid := strings.TrimSpace(pattern) != pattern || strings.HasPrefix(pattern, "!") || strings.Contains(pattern, `\`)
 		for _, part := range strings.Split(pattern, "/") {
 			_, err := path.Match(part, "")
 			invalid = invalid || err != nil || part == "" || part == "." || part == ".." || part != "**" && strings.Contains(part, "**")
 		}
 		if invalid {
-			return fmt.Errorf("impact path pattern %q must be relative to the project root, like web/** or **/*.css: no leading or trailing slash, no ! or backslash, and ** only as a whole segment", pattern)
+			return fmt.Errorf("%s path pattern %q must be relative to the project root, like web/** or **/*.css: no leading or trailing slash, no ! or backslash, and ** only as a whole segment", field, pattern)
 		}
 	}
 	return nil
 }
 
 // touched lists the files the impact paths cover.
-func (i Impact) touched(files []string) []string {
+func (i Impact) touched(files []string) []string { return matching(i.Paths, files) }
+
+// matching lists the files that any of the patterns covers.
+func matching(patterns, files []string) []string {
 	var out []string
 	for _, file := range files {
 		parts := strings.Split(file, "/")
-		if slices.ContainsFunc(i.Paths, func(pattern string) bool { return covers(strings.Split(pattern, "/"), parts) }) {
+		if slices.ContainsFunc(patterns, func(pattern string) bool { return covers(strings.Split(pattern, "/"), parts) }) {
 			out = append(out, file)
 		}
 	}

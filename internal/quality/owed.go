@@ -80,17 +80,21 @@ func (e *MissingSuitesError) Error() string {
 // RunSuitePreflights runs the preflight of every suite that declares one, or
 // of those named, and returns the suites whose environment is missing.
 func RunSuitePreflights(ctx context.Context, p Project, policy Policy, only []string, out io.Writer) ([]MissingSuite, error) {
+	return policy.suitePreflightsAt(ctx, p.Root, only, nil, out)
+}
+
+func (p Policy) suitePreflightsAt(ctx context.Context, root string, only []string, at *elsewhere, out io.Writer) ([]MissingSuite, error) {
 	var missing []MissingSuite
 	// Suites often need the same environment: ask once.
 	seen := map[string]error{}
-	for _, s := range policy.Suites {
+	for _, s := range p.Suites {
 		if s.Preflight == nil || only != nil && !slices.Contains(only, s.ID) {
 			continue
 		}
 		key := preflightDigest(s.Preflight)
 		err, known := seen[key]
 		if !known {
-			err = s.Preflight.run(ctx, p.Root, out)
+			err = s.Preflight.runAt(ctx, root, at, out)
 			seen[key] = err
 		}
 		if ctx.Err() != nil {

@@ -21,6 +21,9 @@ func TestQualityProcess(t *testing.T) {
 	if os.Getenv("MULIX_QUALITY_PROCESS") != "1" {
 		return
 	}
+	if i := slices.Index(os.Args, "--"); i > 0 && i+1 < len(os.Args) && os.Args[i+1] == "enter" {
+		os.Exit(enterProcess(os.Args[i+2:]))
+	}
 	mode := os.Args[len(os.Args)-1]
 	event := func(status string) { fmt.Printf("{\"name\":\"fixture#TestValue\",\"status\":%q}\n", status) }
 	switch mode {
