@@ -76,7 +76,9 @@ func readLoad() (float64, error) {
 	case "linux":
 		data, err = os.ReadFile("/proc/loadavg")
 	case "darwin":
-		data, err = exec.Command("/usr/sbin/sysctl", "-n", "vm.loadavg").Output()
+		cmd := exec.Command("/usr/sbin/sysctl", "-n", "vm.loadavg")
+		cmd.Env = []string{"LC_ALL=C"} // others write 1,5
+		data, err = cmd.Output()
 	default:
 		return 0, fmt.Errorf("no load average on %s", runtime.GOOS)
 	}
@@ -179,7 +181,7 @@ type shardRun struct {
 
 // alone runs all of a suite that no other runs beside.
 func (x execution) alone(ctx context.Context, s Suite, id string) wholeRun {
-	x.slots = newSlots(x.at.limit())
+	x.slots = newSlots(x.limit())
 	x.slots.take()
 	return x.whole(ctx, s, id)
 }
@@ -274,7 +276,7 @@ func (w wholeRun) failedShards(waivers []BaselineWaiver) []int {
 func (w *wholeRun) merge(s Suite) {
 	r := SuiteResult{ID: s.ID, Command: slices.Clone(s.Command), CWD: s.CWD, Format: s.Format}
 	var broke, unfinished, kinds, stdout, stderr, output []string
-	shardOf := map[string]bool{}
+	at := map[string]int{}
 	var twice []string
 	for i, sh := range w.shards {
 		got := sh.result
@@ -282,23 +284,27 @@ func (w *wholeRun) merge(s Suite) {
 		if len(w.shards) > 1 {
 			name = fmt.Sprintf("shard %d of %d: ", i+1, len(w.shards))
 		}
+		why := got.broken()
 		if got.Incomplete != "" {
 			unfinished, kinds = append(unfinished, name+got.Error), append(kinds, got.Incomplete)
-		} else if why := got.broken(); why != "" {
+		} else if why != "" {
 			broke = append(broke, name+why)
 		}
 		for _, t := range got.Tests {
-			if shardOf[t.Name] {
+			if before, ok := at[t.Name]; ok {
 				twice = append(twice, t.Name)
+				if t.Status == "fail" {
+					r.Tests[before].Status = t.Status
+				}
 				continue
 			}
-			shardOf[t.Name] = true
+			at[t.Name] = len(r.Tests)
 			r.Tests = append(r.Tests, t)
 		}
 		if r.ExitCode == 0 {
 			r.ExitCode = got.ExitCode
 		}
-		if got.ExitCode != 0 {
+		if got.ExitCode != 0 || why != "" {
 			output = append(output, got.Output)
 		}
 		r.StoppedEarly = r.StoppedEarly || got.StoppedEarly
@@ -312,7 +318,10 @@ func (w *wholeRun) merge(s Suite) {
 	if len(output) == 0 && len(w.shards) > 0 {
 		output = append(output, w.shards[len(w.shards)-1].result.Output)
 	}
-	r.Output = excerpt([]byte(strings.Join(output, "")))
+	for i, out := range output {
+		output[i] = out[max(0, len(out)-maxExcerpt/len(output)):]
+	}
+	r.Output = strings.Join(output, "")
 	r.StdoutDigest, r.StderrDigest = digestAll(stdout), digestAll(stderr)
 	switch {
 	case len(broke) > 0 || len(unfinished) > 0 && r.Failed > 0:
@@ -447,7 +456,7 @@ func (x execution) list(ctx context.Context, s Suite, id, run string) (items []s
 		return nil, "", err
 	}
 	env := x.at.env(numbered((&exec.Cmd{Dir: cwd}).Environ(), run))
-	got, err := runCaptured(ctx, x.at.argv(s.List), cwd, env, filepath.Join(x.scratch, id+"-"+s.ID+"-list"), s.timeout())
+	got, err := runCaptured(ctx, x.at.argv(s.List), cwd, env, filepath.Join(x.scratch, id+"-"+s.ID+".list"), s.timeout())
 	if lost := x.at.prove("the list command of suite "+s.ID, got.stdout, got.how(err)); lost != nil && ctx.Err() == nil {
 		return nil, "", lost
 	}
@@ -527,6 +536,9 @@ func readTimes(path string) map[string]float64 {
 func (w wholeRun) saveTimes(path string) {
 	times := map[string]float64{}
 	for _, sh := range w.shards {
+		if sh.result.broken() != "" {
+			continue // it may have stopped in the middle of an item
+		}
 		for item, seconds := range itemSeconds(w.items, sh.results) {
 			times[item] += seconds
 		}
@@ -582,7 +594,10 @@ func shardSummary(s SuiteResult) string {
 func (r RegressionResult) Files() string {
 	prefix := r.Output + "-" + r.Suite.ID
 	if n := len(r.Suite.Shards); n > 0 {
-		return fmt.Sprintf("%s-shardN-stdout.log and -stderr.log, N from 1 to %d, and what each was to run in -tests.txt", prefix, n)
+		return fmt.Sprintf("%s.shardN-stdout.log and -stderr.log, N from 1 to %d, and what each was to run in -tests.txt", prefix, n)
+	}
+	if _, err := os.Stat(prefix + ".list-stderr.log"); err == nil {
+		prefix += ".list" // it ran no shard
 	}
 	return prefix + "-stdout.log and -stderr.log"
 }

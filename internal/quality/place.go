@@ -113,14 +113,6 @@ func (e *elsewhere) env(environ []string) []string {
 	return append(environ, CommitEnv+"="+e.commit)
 }
 
-// limit is how many commands may run at the same time.
-func (e *elsewhere) limit() int {
-	if e == nil {
-		return idleCores()
-	}
-	return e.shards
-}
-
 // prove checks that a command run there used the commit it was given: by the
 // line it prints. Without that nothing it reports counts. how says how it ended.
 func (e *elsewhere) prove(what string, stdout []byte, how string) error {

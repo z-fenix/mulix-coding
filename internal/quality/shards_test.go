@@ -281,6 +281,8 @@ func TestAShardThatDoesNotFinish(t *testing.T) {
 	}{
 		"alone":            {"pass", IncompleteTimeout, "shard 2 of 2: timed out after 2s"},
 		"beside a failure": {"fail", "", "shard 2 of 2: timed out after 2s; 1 test(s) failed"},
+		// Another shard ran it too: the failure is what counts.
+		"beside a doubtful failure": {"pass\nb.py: a.py::one fail", "", "shard 2 of 2: timed out after 2s, after it reported 1 failed test(s)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newBaselineFixture(t)
@@ -295,6 +297,43 @@ func TestAShardThatDoesNotFinish(t *testing.T) {
 				t.Fatalf("legacy = %+v", legacy)
 			}
 		})
+	}
+}
+
+// The directory for the output need not exist yet, whatever runs first, and a
+// suite's shards and list share no file with a suite of another name.
+func TestShardsKeepTheirOutputApart(t *testing.T) {
+	setCores(t, 8, 0)
+	f := newBaselineFixture(t)
+	f.sharded(2, "legacy")
+	f.script("legacy", "a.py b.py", "a.py: a.py::one pass", "b.py: b.py::one pass")
+	x := execution{p: f.p, stage: batchStage, scratch: filepath.Join(t.TempDir(), "not", "there")}
+	if r := x.alone(t.Context(), f.policy.Suites[1], "run"); r.Error != "" || len(r.Shards) != 2 {
+		t.Fatalf("legacy = %+v", r)
+	}
+	for _, id := range []string{"legacy-list", "legacy-shard1"} {
+		other := f.policy.Suites[0]
+		other.ID = id
+		if r := x.alone(t.Context(), other, "run"); r.Error != "" {
+			t.Fatalf("%s: %s", id, r.Error)
+		}
+	}
+}
+
+// What a record keeps of the output is that of the shards that went wrong,
+// some of each.
+func TestTheOutputIsThatOfTheBrokenShards(t *testing.T) {
+	w := wholeRun{items: []string{"a", "b", "c"}}
+	for i, r := range []SuiteResult{
+		{ExitCode: 1, Failed: 1, Tests: []TestResult{{Name: "a", Status: "fail"}}, Output: "first says why\n"},
+		{ExitCode: 0, Error: "invalid test JSON", Output: strings.Repeat("x", 4000) + "second says why\n"},
+		{ExitCode: 0, Passed: 1, Tests: []TestResult{{Name: "c", Status: "pass"}}, Output: "all is well\n"},
+	} {
+		w.shards = append(w.shards, shardRun{items: w.items[i : i+1], result: r})
+	}
+	w.merge(Suite{ID: "legacy"})
+	if !strings.HasPrefix(w.Output, "first says why\n") || !strings.HasSuffix(w.Output, "second says why\n") || len(w.Output) > maxExcerpt || strings.Contains(w.Output, "well") {
+		t.Fatalf("output = %q", w.Output)
 	}
 }
 
@@ -348,6 +387,16 @@ func TestTimesComeFromTheRunBefore(t *testing.T) {
 		t.Fatalf("with times the shards were %q", lines)
 	}
 
+	// A shard that did not finish may have stopped inside a.py.
+	times := filepath.Join(t.TempDir(), "times.json")
+	wholeRun{items: []string{"a.py", "b.py"}, shards: []shardRun{
+		{result: SuiteResult{ExitCode: -1, Incomplete: IncompleteTimeout, Error: "timed out"}, results: parsedResults{seconds: map[string]float64{"a.py::one": 3}}},
+		{result: SuiteResult{Passed: 1}, results: parsedResults{seconds: map[string]float64{"b.py::one": 2}}},
+	}}.saveTimes(times)
+	if got := readTimes(times); len(got) != 1 || got["b.py"] != 2 {
+		t.Fatalf("times = %v", got)
+	}
+
 	out, err := parseResults([]byte(`{"Action":"run","Package":"p","Test":"A"}
 {"Action":"run","Package":"p","Test":"A/sub"}
 {"Action":"pass","Package":"p","Test":"A/sub","Elapsed":1.5}
@@ -390,9 +439,26 @@ func TestTheMachineLimitsTheShards(t *testing.T) {
 		t.Fatalf("without a load %d cores count as idle, want half of 8", got)
 	}
 	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		t.Setenv("LC_ALL", "de_DE.UTF-8")
 		if load, err := readLoad(); err != nil || load < 0 {
 			t.Fatalf("load = %v, %v", load, err)
 		}
+	}
+}
+
+// The load of the run's own suites takes no shard from those after them.
+func TestTheLoadIsReadBeforeTheFirstSuite(t *testing.T) {
+	setCores(t, 8, 5)
+	reads := 0
+	machineLoad = func() (float64, error) { reads++; return float64(reads * 5), nil }
+	f := newBaselineFixture(t)
+	f.sharded(3, "legacy", "gate")
+	for _, suite := range []string{"legacy", "gate"} {
+		f.script(suite, "a b c", "a: a::one pass", "b: b::one pass", "c: c::one pass")
+	}
+	run, err := f.final()
+	if err != nil || reads != 1 || len(suiteByID(t, run, "gate").Shards) != 3 {
+		t.Fatalf("%d reads of the load, gate = %+v, %v", reads, suiteByID(t, run, "gate"), err)
 	}
 }
 
@@ -465,10 +531,18 @@ func TestEveryRunHasItsOwnNumber(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// So does a suite without a list, in every stage.
+	plain := Suite{ID: "plain", Command: pf.Command, CWD: ".", Format: "json", TimeoutSeconds: 20}
+	for _, stage := range []string{finalStage, regressionStage, owedStage, batchStage} {
+		x := execution{p: f.p, stage: stage, scratch: t.TempDir()}
+		x.alone(t.Context(), plain, "run")
+	}
+	executeSuite(t.Context(), f.p, Contract{}, plain, baselineStage, t.TempDir(), "run", Snapshot{})
 	data, _ := os.ReadFile(out)
 	ids := strings.Fields(string(data))
-	if len(ids) != 2 || ids[0] == ids[1] || len(ids[0]) != 32 {
-		t.Fatalf("the preflights received %q", ids)
+	slices.Sort(ids)
+	if len(ids) != 7 || len(slices.Compact(ids)) != 7 || len(ids[0]) != 32 {
+		t.Fatalf("the preflights and the suite received %q", ids)
 	}
 }
 
@@ -513,6 +587,18 @@ func TestOnlyTheFailedShardRunsAgain(t *testing.T) {
 	requireRunError(t, run, err, "suite legacy failed (exit 1)")
 	if lines := f.shardRuns("legacy"); len(lines) != 3 || !strings.Contains(suiteByID(t, run, "legacy").Rerun, "it is mapped to AC-001") {
 		t.Fatalf("the suite started %q", lines)
+	}
+}
+
+// A waived failure starts no shard again.
+func TestAWaivedFailureIsNoReasonToRunAShardAgain(t *testing.T) {
+	w := wholeRun{shards: []shardRun{
+		{result: SuiteResult{ID: "legacy", ExitCode: 1, Failed: 1, Tests: []TestResult{{Name: "old", Status: "fail"}}}},
+		{result: SuiteResult{ID: "legacy", ExitCode: 1, Failed: 1, Tests: []TestResult{{Name: "new", Status: "fail"}}}},
+	}}
+	waivers := []BaselineWaiver{{Baseline: BaselineResult{Suite: "legacy", Test: "old", Failed: 1}}}
+	if got := w.failedShards(waivers); !slices.Equal(got, []int{1}) {
+		t.Fatalf("shards to run again = %v", got)
 	}
 }
 

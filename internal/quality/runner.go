@@ -318,6 +318,20 @@ type execution struct {
 	snapshot Snapshot
 	slots    *slots
 	at       *elsewhere
+	// idle are this machine's idle cores before the run's first suite: the
+	// load it reads later is, for the most part, the run's own.
+	idle int
+}
+
+// limit is how many commands may run at the same time.
+func (x execution) limit() int {
+	if x.at != nil {
+		return x.at.shards
+	}
+	if x.idle == 0 {
+		return idleCores()
+	}
+	return x.idle
 }
 
 // suitePart is one start of a suite's command. run is its RunIDEnv, shard its
@@ -365,7 +379,7 @@ func (x execution) part(ctx context.Context, s Suite, id string, part suitePart)
 	}
 	output := filepath.Join(x.scratch, id+"-"+s.ID)
 	if part.shard > 0 {
-		output += fmt.Sprintf("-shard%d", part.shard)
+		output += fmt.Sprintf(".shard%d", part.shard)
 	}
 	var inv karateInvocation
 	var cwd string
@@ -475,12 +489,12 @@ func (s Suite) timeout() int {
 	return s.TimeoutSeconds
 }
 
+// maxExcerpt is how many bytes of an output a record keeps.
+const maxExcerpt = 4096
+
 // excerpt is the end of an output, as much as a record keeps.
 func excerpt(output []byte) string {
-	if len(output) > 4096 {
-		output = output[len(output)-4096:]
-	}
-	return string(output)
+	return string(output[max(0, len(output)-maxExcerpt):])
 }
 
 // captured is how a command ended and what it printed. incomplete says that
@@ -493,10 +507,13 @@ type captured struct {
 }
 
 // runCaptured runs a command for at most seconds and keeps its output in files
-// that start with output. The error is mulix's own trouble with the command,
+// that start with output, in a directory made if need be. The error is mulix's own trouble with the command,
 // not an exit code.
 func runCaptured(ctx context.Context, argv []string, cwd string, env []string, output string, seconds int) (captured, error) {
 	got := captured{exit: -1}
+	if err := os.MkdirAll(filepath.Dir(output), 0700); err != nil {
+		return got, err
+	}
 	stdout, err := os.OpenFile(output+"-stdout.log", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return got, err
@@ -777,6 +794,7 @@ type suiteRuns struct {
 	previous *RunRecord
 	failures []SuiteFailure
 	files    changeFiles
+	idle     int
 }
 
 // before is the suite's result in the previous run, when it is one of the same
@@ -827,7 +845,8 @@ func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
 func (r suiteRuns) runGroup(ctx context.Context, group []Suite) []SuiteResult {
 	results := make([]SuiteResult, len(group))
 	runs := make([]*wholeRun, len(group))
-	x := execution{p: r.p, c: r.c, stage: finalStage, scratch: r.scratch, snapshot: r.record.Snapshot, slots: newSlots(idleCores())}
+	x := execution{p: r.p, c: r.c, stage: finalStage, scratch: r.scratch, snapshot: r.record.Snapshot, idle: r.idle}
+	x.slots = newSlots(x.limit())
 	ready := make([]bool, len(group))
 	for i, s := range group {
 		if results[i], ready[i] = r.withoutRunning(s); !ready[i] {
@@ -929,7 +948,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	// any suite runs; the snapshot comparison below covers the rest of the run.
 	// Without it no failed suite gets a second attempt; only a suite that
 	// selects by impact cannot run.
-	run := suiteRuns{p: p, c: c, scratch: scratch, record: &record, failures: opts.Failures, files: readChangeFiles(ctx, p, policy)}
+	run := suiteRuns{p: p, c: c, scratch: scratch, record: &record, failures: opts.Failures, files: readChangeFiles(ctx, p, policy), idle: idleCores()}
 	if policy.selects() {
 		if err = run.files.err; err != nil {
 			return record, err

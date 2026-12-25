@@ -411,6 +411,8 @@ type targetCheckout struct {
 	repository, commit     string
 	// dir is the project's directory in the worktree.
 	dir string
+	// idle are the idle cores before the first suite ran there.
+	idle int
 }
 
 func openTarget(ctx context.Context, p Project, policy Policy, checkout, merged string) (targetCheckout, error) {
@@ -422,6 +424,7 @@ func openTarget(ctx context.Context, p Project, policy Policy, checkout, merged 
 	if t.repository, err = gitread.Repository(ctx, p.Root); err != nil {
 		return t, err
 	}
+	t.idle = idleCores()
 	t.dir, t.commit, err = t.check(ctx)
 	return t, err
 }
@@ -466,7 +469,7 @@ func (t targetCheckout) run(ctx context.Context, s Suite, stage, scratch string)
 			return result, err
 		}
 	}
-	result.Suite = execution{p: t.there(), stage: stage, scratch: scratch, snapshot: inputs}.alone(ctx, s, id).SuiteResult
+	result.Suite = execution{p: t.there(), stage: stage, scratch: scratch, snapshot: inputs, idle: t.idle}.alone(ctx, s, id).SuiteResult
 	result.Suite.Definition = result.Definition
 	if err := ctx.Err(); err != nil {
 		return result, err
