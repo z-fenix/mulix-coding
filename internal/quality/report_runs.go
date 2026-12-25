@@ -23,6 +23,8 @@ var (
 	runSuite     = regexp.MustCompile(`^- Suite (\S+): exit (-?[0-9]+); passed ([0-9]+), failed ([0-9]+), skipped ([0-9]+)(; failures waived)?(?:; took [0-9.]+s)?( \(reused from run \S+.*\))?\s*$`)
 	runNone      = regexp.MustCompile(`^- Suite (\S+): not applicable: .*?( \(reused from run \S+, started \S+\))?\s*$`)
 	runUnended   = regexp.MustCompile(`^- Suite (\S+): did not finish: `)
+	runQueued    = regexp.MustCompile(`^- Suite (\S+): left to the merge queue: `)
+	runNamed     = regexp.MustCompile(`^  - Scope: named: `)
 	runOwed      = regexp.MustCompile(`^- Suite (\S+): owed, not run: `)
 	runWaived    = regexp.MustCompile(`^- Waived failures: ([0-9]+);`)
 	runFailure   = regexp.MustCompile(`^- (?:Failure|(Did not finish), and no test failed): (.*)$`)
@@ -169,7 +171,7 @@ func ReportWithRun(report []byte, r RunRecord) []byte {
 
 // runLine condenses one run's Summary block into a history line: its ID,
 // start and result, how many suites it holds, how many of them were
-// not applicable, reused or owed, how many failures were waived, which suites
+// not applicable, reused, owed or left to the queue, how many failures were waived, which suites
 // failed, did not finish or proved unstable. A suite that proved so in an
 // earlier run is marked, for verify_stats.py to count it once.
 func runLine(block []string) string {
@@ -177,8 +179,8 @@ func runLine(block []string) string {
 	success, started, failure, waived := "?", "?", "", ""
 	var failed, unended, unstable []string
 	incomplete := false
-	suites, none, reused := 0, 0, 0
-	var owed []string
+	suites, none, reused, named := 0, 0, 0, 0
+	var owed, queued []string
 	current, reusedNow := "", false
 	for _, line := range block[1:] {
 		if m := runSuccess.FindStringSubmatch(line); m != nil {
@@ -210,6 +212,12 @@ func runLine(block []string) string {
 			suites++
 			current = m[1]
 			owed = append(owed, m[1])
+		} else if m := runQueued.FindStringSubmatch(line); m != nil {
+			suites++
+			current = m[1]
+			queued = append(queued, m[1])
+		} else if runNamed.MatchString(line) {
+			named++
 		} else if strings.HasPrefix(line, "  - Error: ") && current != "" {
 			if len(failed) == 0 || failed[len(failed)-1] != current {
 				failed = append(failed, current)
@@ -245,6 +253,12 @@ func runLine(block []string) string {
 	if len(owed) > 0 {
 		fmt.Fprintf(&b, ", %d owed and not run (%s)", len(owed), strings.Join(owed, ", "))
 	}
+	if named > 0 {
+		fmt.Fprintf(&b, ", %d with named tests only", named)
+	}
+	if len(queued) > 0 {
+		fmt.Fprintf(&b, ", %d left to the merge queue (%s)", len(queued), strings.Join(queued, ", "))
+	}
 	if waived != "" {
 		fmt.Fprintf(&b, ", %s failure(s) waived", waived)
 	}
@@ -269,7 +283,7 @@ func runLine(block []string) string {
 // summaryPrefixes start the lines Summary writes under a run's heading.
 var summaryPrefixes = []string{
 	"- Success: ", "- Started: ", "- Finished: ", "- Source: ", "- Contract: ", "- Revision: ",
-	"- Test inputs: ", "- Base: ", "- Input ", "- Named tests: ", "- Suite ",
+	"- Test inputs: ", "- Base: ", "- Input ", "- Named tests: ", "- Suite ", "- Not tested yet: ",
 	"- Waived failures: ", "- Unused waivers: ", "- Failure: ", "- Did not finish, ", "- AC-", "  - ", "#### Acceptance mapping results",
 }
 

@@ -65,8 +65,10 @@ type Contract struct {
 	included []TestRef
 	// The waivers the final run may pass on (ADR 0015).
 	waivers []BaselineWaiver
-	// The suites the final run leaves out (ADR 0017).
-	owed []OwedSuite
+	// The suites the final run leaves out (ADR 0017), and under a merge queue
+	// those whose environment is missing here (ADR 0020).
+	owed    []OwedSuite
+	missing []MissingSuite
 }
 
 // TestRef names one test: the policy suite that emits it and its exact
@@ -436,6 +438,9 @@ func validatePolicy(root string, p Policy) (Policy, error) {
 		if s.TimeoutSeconds == 0 {
 			s.TimeoutSeconds = 300
 		}
+	}
+	if err := p.validateQueue(); err != nil {
+		return p, err
 	}
 	return p, p.validateParallel()
 }

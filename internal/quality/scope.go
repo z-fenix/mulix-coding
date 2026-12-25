@@ -21,6 +21,11 @@ const (
 	// ScopeNone means the suite tested nothing because the change does not
 	// touch it. It is never a pass.
 	ScopeNone = "none"
+	// ScopeNamed (只跑点名) and ScopeQueued (留给队列) are what a change's own
+	// final run takes of a suite under a merge queue (ADR 0020): only the tests
+	// its acceptance mapping names, or nothing.
+	ScopeNamed  = "named"
+	ScopeQueued = "queued"
 )
 
 // IncludeTestsEnv is the variable through which the final run hands a suite
@@ -149,9 +154,13 @@ func (r *SuiteResult) takeScope(s Suite, reported *suiteScope, final bool) error
 func (s SuiteResult) notApplicable() bool { return s.Scope == ScopeNone && s.passed() }
 
 // checkScopeRecorded requires a final run's result to carry a scope exactly
-// when the policy's suite selects by impact.
-func checkScopeRecorded(s Suite, r SuiteResult) error {
-	if (s.Impact != nil) != (r.Scope != "") {
+// when the policy's suite selects by impact, or leaves tests to the queue.
+func checkScopeRecorded(policy Policy, s Suite, r SuiteResult) error {
+	ok := (s.Impact != nil) == (r.Scope != "") && r.Scope != ScopeNamed && r.Scope != ScopeQueued
+	if policy.Queue {
+		ok = r.Scope == ScopeQueued || r.Scope == ScopeNamed && !s.EveryChange || r.Scope == "" && s.EveryChange
+	}
+	if !ok {
 		return fmt.Errorf("verification does not record the scope of suite %s as the current policy needs; run mulix verify again", s.ID)
 	}
 	return nil
@@ -200,13 +209,13 @@ func changedFiles(ctx context.Context, p Project, base string) ([]string, error)
 }
 
 // ForFinal returns the contract of the final run: the acceptance mapping it
-// judges, and the mapped tests in suites that select by impact, which those
-// suites must run.
+// judges, and the mapped tests in suites that select by impact, or that run
+// only the named tests under a merge queue: those suites must run them.
 func (c Contract) ForFinal(mapping []AcceptanceEntry) Contract {
 	c.acceptance, c.included = mapping, nil
 	selects := map[string]bool{}
 	for _, s := range c.Policy().Suites {
-		selects[s.ID] = s.Impact != nil
+		selects[s.ID] = s.Impact != nil || c.Policy().Queue && !s.EveryChange
 	}
 	for _, e := range mapping {
 		if t := (TestRef{Suite: e.Suite, Test: e.Test}); selects[e.Suite] && !slices.Contains(c.included, t) {

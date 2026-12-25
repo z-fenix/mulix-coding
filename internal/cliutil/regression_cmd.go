@@ -102,7 +102,7 @@ func executeRegression(cmd *cobra.Command, change, checkout string) error {
 	if err != nil {
 		return fmt.Errorf("the full backstop needs the change's merge result: %w", err)
 	}
-	if quality.FinalRunGap(ctx, p, s.FinalRun, proof.ResultOID) == "" {
+	if quality.FinalRunGap(ctx, p, policy, s.FinalRun, proof.ResultOID) == "" {
 		if len(owedByFinalRun(s)) == 0 {
 			fmt.Printf("Full backstop of change %s %s. Run mulix state transition archived.\n", r.Change, quality.FinalRunEvidence(*s.FinalRun, proof.ResultOID))
 			return nil
@@ -224,7 +224,7 @@ func checkRegression(ctx context.Context, root string, s flow.State, merged stri
 		// it, the comparison below says what is missing.
 		_ = quality.FetchTarget(ctx, p, policy)
 	}
-	gap := quality.FinalRunGap(ctx, p, s.FinalRun, merged)
+	gap := quality.FinalRunGap(ctx, p, policy, s.FinalRun, merged)
 	if gap == "" && len(owedByFinalRun(s)) == 0 {
 		evidence := quality.FinalRunEvidence(*s.FinalRun, merged)
 		return &evidence, nil

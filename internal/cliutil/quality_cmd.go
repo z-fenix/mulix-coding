@@ -25,7 +25,7 @@ import (
 func newVerifyCmd() *cobra.Command {
 	var change string
 	var fresh bool
-	cmd := &cobra.Command{Use: "verify", Short: "Run every mandatory suite and bind the delivery report to current inputs", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "verify", Short: "Run the change's final run and bind the delivery report to current inputs", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		// One full run per project (ADR 0013): its runs fight over the same
 		// databases, ports and memory, and lose hours to failures that are
 		// not test results. The lock is taken before any input is read.
@@ -117,8 +117,21 @@ func readReportSnapshot(root, rel string) ([]byte, error) {
 	return data, err
 }
 
-// runVerification takes the change's final run: every suite of the policy, on
-// the content that is delivered.
+// ownSuites are the suites a change's final run needs the environment of: all,
+// or under a merge queue those it takes tests of. A mapping that cannot be read
+// is reported by the run itself.
+func ownSuites(p quality.Project, policy quality.Policy) []string {
+	if !policy.Queue {
+		return nil
+	}
+	report, _ := quality.ReadProjectFile(p.Root, p.ReportPath)
+	mapping, _ := quality.ParseAcceptanceMap(report)
+	return quality.OwnSuites(policy, mapping)
+}
+
+// runVerification takes the change's final run, on the content that is
+// delivered: every suite of the policy or, under a merge queue, what proves
+// the change alone.
 func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 	store, r, err := resolveCommandContext(cmd, change, sessionctx.Mutate)
 	if err != nil {
@@ -154,7 +167,7 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 	// Then the suites that need more than the project does: one whose
 	// environment is missing runs only elsewhere, or later if a human said so
 	// (ADR 0017).
-	missing, err := quality.RunSuitePreflights(cmd.Context(), p, policy, nil, cmd.ErrOrStderr())
+	missing, err := quality.RunSuitePreflights(cmd.Context(), p, policy, ownSuites(p, policy), cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
@@ -257,6 +270,9 @@ func runVerification(cmd *cobra.Command, change string, fresh bool) error {
 		for _, suite := range quality.UnstableSuites(record) {
 			fmt.Printf("note: unstable %s\n", suite)
 		}
+	}
+	for _, note := range record.QueueNotes() {
+		fmt.Println("note: " + note)
 	}
 	for _, o := range record.OwedSuites() {
 		fmt.Printf("note: suite %s did not run, so not every suite passed; the change owes it: %s. %s\n", o.Suite, o.Reason, owedPayoff(policy, o.Suite))

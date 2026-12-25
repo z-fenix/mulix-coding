@@ -108,10 +108,15 @@ func (p Policy) suitePreflightsAt(ctx context.Context, root string, only []strin
 }
 
 // WithOwed attaches the suites the final run leaves out: every missing one, if
-// a human let the change owe it.
+// a human let the change owe it, or in any case under a merge queue, which
+// runs them before the change merges (ADR 0020).
 func (c Contract) WithOwed(policy Policy, missing []MissingSuite, owed []OwedSuite) (Contract, error) {
 	inForce := OwedInForce(policy, owed)
-	c.owed = nil
+	c.owed, c.missing = nil, nil
+	if policy.Queue {
+		c.missing = missing
+		return c, nil
+	}
 	var refused []MissingSuite
 	for _, m := range missing {
 		i := slices.IndexFunc(inForce, func(o OwedSuite) bool { return o.Suite == m.Suite })
@@ -196,7 +201,7 @@ type SuiteFailure struct {
 func AddSuiteFailures(failures []SuiteFailure, final RunRecord) []SuiteFailure {
 	out := slices.Clone(failures)
 	for _, s := range final.Suites {
-		if s.Owed != nil || s.Incomplete != "" || final.Snapshot.Source == "" {
+		if s.unrun() || s.Incomplete != "" || final.Snapshot.Source == "" {
 			continue
 		}
 		passed := s.passedWith(final.Waivers)
@@ -231,6 +236,9 @@ func (f SuiteFailure) waived(waivers []BaselineWaiver) bool {
 // suite's preflight, which the caller runs and records. source is the digest
 // of the delivered content now.
 func NewOwedSuite(c Contract, policy Policy, mapping []AcceptanceEntry, owed []OwedSuite, failures []SuiteFailure, source, suite, reason string) (OwedSuite, error) {
+	if policy.Queue {
+		return OwedSuite{}, fmt.Errorf("the project has a merge queue, so no suite is owed: mulix verify leaves one whose environment is missing to the queue, which runs it before the change merges")
+	}
 	s, ok := policy.suite(suite)
 	if !ok {
 		return OwedSuite{}, fmt.Errorf("the quality policy has no suite %q", suite)
@@ -263,7 +271,7 @@ func AddOwed(owed []OwedSuite, o OwedSuite) []OwedSuite {
 // whatever came out, and those whose suite is defined anew.
 func RemainingOwed(policy Policy, owed []OwedSuite, final RunRecord) []OwedSuite {
 	return slices.DeleteFunc(OwedInForce(policy, owed), func(o OwedSuite) bool {
-		return slices.ContainsFunc(final.Suites, func(s SuiteResult) bool { return s.ID == o.Suite && s.Owed == nil })
+		return slices.ContainsFunc(final.Suites, func(s SuiteResult) bool { return s.ID == o.Suite && !s.unrun() })
 	})
 }
 

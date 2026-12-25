@@ -420,9 +420,14 @@ func describeOwed(root string, s flow.State, o quality.OwedSuite) string {
 }
 
 // unrunBeforeMerge are the lines that tell whoever merges which suites the
-// final run left out.
+// final run left out, and which tests and criteria it left to the merge queue.
 func unrunBeforeMerge(s flow.State) []string {
 	var lines []string
+	if s.FinalRun != nil {
+		for _, note := range s.FinalRun.QueueNotes() {
+			lines = append(lines, "- "+note)
+		}
+	}
 	for _, o := range owedByFinalRun(s) {
 		lines = append(lines, fmt.Sprintf("- Not run before the merge: suite `%s`: %s", o.Suite, o.Reason))
 	}

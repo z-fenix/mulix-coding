@@ -470,10 +470,10 @@ func TestScopedRecordsAreJudgedAgain(t *testing.T) {
 	// A suite with results but no scope passes judge, not the policy check.
 	whole := r.Suites[1]
 	whole.Scope, whole.ScopeReason = "", ""
-	if err := checkScopeRecorded(f.policy.Suites[1], whole); err == nil || !strings.Contains(err.Error(), "web") {
+	if err := checkScopeRecorded(f.policy, f.policy.Suites[1], whole); err == nil || !strings.Contains(err.Error(), "web") {
 		t.Fatalf("an impact suite without a recorded scope was accepted: %v", err)
 	}
-	if err := checkScopeRecorded(f.policy.Suites[0], r.Suites[0]); err != nil {
+	if err := checkScopeRecorded(f.policy, f.policy.Suites[0], r.Suites[0]); err != nil {
 		t.Fatal(err)
 	}
 }

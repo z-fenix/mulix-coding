@@ -713,6 +713,12 @@ func judge(c Contract, r RunRecord) error {
 			}
 			continue
 		}
+		if suite.queued() {
+			if err := checkQueuedResult(suite); err != nil {
+				return err
+			}
+			continue
+		}
 		if suite.Incomplete != "" {
 			unfinished = true // a failure elsewhere says more
 			continue
@@ -747,7 +753,7 @@ func judge(c Contract, r RunRecord) error {
 			if !concrete(suite.ScopeReason) || len(suite.Tests) != 0 {
 				return fmt.Errorf("suite %s is not applicable only with a reason and without test results", suite.ID)
 			}
-		case "", ScopeWhole, ScopeSelected:
+		case "", ScopeWhole, ScopeSelected, ScopeNamed:
 			if passed+failed == 0 {
 				return fmt.Errorf("suite %s has no executed tests", suite.ID)
 			}
@@ -804,7 +810,7 @@ func (r suiteRuns) before(s Suite) (SuiteResult, bool) {
 		return SuiteResult{}, false
 	}
 	i := slices.IndexFunc(r.previous.Suites, func(b SuiteResult) bool { return b.ID == s.ID })
-	if i < 0 || r.previous.Suites[i].Definition != suiteDigest(s) || r.previous.Suites[i].Owed != nil {
+	if i < 0 || r.previous.Suites[i].Definition != suiteDigest(s) || r.previous.Suites[i].unrun() {
 		return SuiteResult{}, false
 	}
 	return r.previous.Suites[i], true
@@ -821,10 +827,17 @@ func (r suiteRuns) touched(s Suite) []string {
 // withoutRunning is the result of a suite that the previous run passed, or
 // that the change owes; any other suite has to run.
 func (r suiteRuns) withoutRunning(s Suite) (SuiteResult, bool) {
+	scope, _, why := r.c.ownScope(s)
+	if scope == ScopeQueued {
+		return leftToQueue(s, why), true
+	}
 	before, known := r.before(s)
 	// A selection is reused only if it still covers the change and the
 	// tests named since: the mapping and the base can move on their own.
 	covered := s.Impact == nil || before.ranAll(r.c.includedTests(s.ID)) && (before.Scope != ScopeNone || len(r.touched(s)) == 0)
+	if r.c.Policy().Queue {
+		covered = before.Scope == scope && before.ranAll(r.c.includedTests(s.ID))
+	}
 	// Only what the previous run executed is reused, except that a run
 	// which merely did not finish hands on what it had reused itself.
 	if known && before.passedWith(r.record.Waivers) && (before.ReusedFrom == "" || r.previous.Incomplete) && covered {
@@ -857,7 +870,7 @@ func (r suiteRuns) runGroup(ctx context.Context, group []Suite) []SuiteResult {
 	for i, s := range group {
 		if !ready[i] {
 			running.Go(func() {
-				run := r.judged(s, x.whole(ctx, s, r.record.ID))
+				run := r.judged(s, x.own(ctx, s, r.record.ID))
 				runs[i] = &run
 			})
 		}
@@ -908,6 +921,9 @@ func (r suiteRuns) settle(ctx context.Context, x execution, s Suite, first whole
 	// been on other content.
 	if s.Format != KarateFormat && result.passedWith(waivers) {
 		if i := slices.IndexFunc(r.failures, func(f SuiteFailure) bool {
+			if result.Scope == ScopeNamed && !result.ran(f.Failed) {
+				return false // other tests were named then
+			}
 			return f.Suite == s.ID && f.Source == r.record.Snapshot.Source && (f.Definition == result.Definition || f.Definition == "") && !f.waived(waivers)
 		}); i >= 0 {
 			failed := r.failures[i]

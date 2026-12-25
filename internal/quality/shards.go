@@ -169,6 +169,8 @@ type ShardResult struct {
 // so that a second attempt can run only those that failed.
 type wholeRun struct {
 	SuiteResult
+	// named marks a run of the tests a change names, not of all (ADR 0020).
+	named  bool
 	items  []string
 	shards []shardRun
 }
@@ -235,6 +237,11 @@ func (x execution) whole(ctx context.Context, s Suite, id string) wholeRun {
 // waiver covers runs once more, whole, one after another, and the others keep
 // their results.
 func (x execution) again(ctx context.Context, s Suite, first wholeRun, id string, waivers []BaselineWaiver) wholeRun {
+	if first.named {
+		x.slots = newSlots(1)
+		x.slots.take()
+		return x.own(ctx, s, id)
+	}
 	if len(first.shards) == 0 {
 		return x.alone(ctx, s, id)
 	}

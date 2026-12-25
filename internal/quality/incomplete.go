@@ -187,6 +187,6 @@ func (r RunRecord) unfinishedSuites() []string {
 // noFailure reports whether no suite the run holds failed.
 func (r RunRecord) noFailure() bool {
 	return !slices.ContainsFunc(r.Suites, func(s SuiteResult) bool {
-		return s.Incomplete == "" && s.Owed == nil && !s.passedWith(r.Waivers)
+		return s.Incomplete == "" && !s.unrun() && !s.passedWith(r.Waivers)
 	})
 }

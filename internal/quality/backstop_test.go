@@ -44,7 +44,7 @@ func TestFinalRunGap(t *testing.T) {
 		"another change with it": {run(nil), other("others.txt"), "what merged differs from what the final run tested: others.txt"},
 		"a merge not fetched":    {run(nil), strings.Repeat("f", 40), "this clone cannot compare merge result"},
 	} {
-		if got := FinalRunGap(t.Context(), f.p, tc.run, tc.merged); tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+		if got := FinalRunGap(t.Context(), f.p, f.policy, tc.run, tc.merged); tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
 			t.Errorf("%s: gap = %q, want %q", name, got, tc.want)
 		}
 	}

@@ -17,7 +17,7 @@ import (
 
 // shardedProcess acts as a suite that names its tests. list prints what the
 // test prepared in SUITE.list; shard runs the items of the file it is given,
-// each as SUITE.items says: "item: name status [seconds]" per result, where
+// or the tests, each as SUITE.items says: "item: name status [seconds]" per result, where
 // flaky fails the first time, or "item: exit N" and "item: sleep".
 func shardedProcess(suite, mode string) int {
 	dir := os.Getenv("MULIX_QUALITY_PRINT")
@@ -52,7 +52,7 @@ func shardedProcess(suite, mode string) int {
 	for line := range strings.Lines(string(script)) {
 		item, result, _ := strings.Cut(strings.TrimSpace(line), ": ")
 		fields := strings.Fields(result)
-		if !slices.Contains(items, item) || len(fields) == 0 {
+		if len(fields) == 0 || !slices.Contains(items, item) && !slices.Contains(items, fields[0]) {
 			continue
 		}
 		switch fields[0] {

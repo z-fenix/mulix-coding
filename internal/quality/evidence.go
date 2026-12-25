@@ -168,7 +168,7 @@ func ValidateVerification(p Project, c Contract, final *RunRecord) error {
 			}
 			continue
 		}
-		if err := checkScopeRecorded(suite, actual); err != nil {
+		if err := checkScopeRecorded(policy, suite, actual); err != nil {
 			return err
 		}
 		if suite.Format == KarateFormat {
@@ -254,11 +254,19 @@ func Summary(r RunRecord) string {
 		for _, t := range r.Tests {
 			suites[t.Suite] = true
 		}
-		fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), included through %s\n", len(r.Tests), len(suites), IncludeTestsEnv)
+		through := IncludeTestsEnv
+		if slices.ContainsFunc(r.Suites, func(s SuiteResult) bool { return s.Scope == ScopeNamed || s.queued() }) {
+			through = TestsFileEnv
+		}
+		fmt.Fprintf(&b, "- Named tests: %d in %d suite(s), included through %s\n", len(r.Tests), len(suites), through)
 	}
 	for _, s := range r.Suites {
 		if s.Owed != nil {
 			fmt.Fprintf(&b, "- Suite %s: owed, not run: %s\n  - Command: %q (cwd %s)\n  - Preflight: %s\n", s.ID, s.Owed.Reason, s.Command, s.CWD, oneLine(s.Owed.Preflight))
+			continue
+		}
+		if s.queued() {
+			b.WriteString(queuedSummary(s))
 			continue
 		}
 		if s.notApplicable() {
@@ -309,6 +317,9 @@ func Summary(r RunRecord) string {
 		if s.Rerun != "" {
 			fmt.Fprintf(&b, "  - Rerun: %s\n", oneLine(s.Rerun))
 		}
+	}
+	if untested := r.Untested(); len(untested) > 0 {
+		fmt.Fprintf(&b, "- Not tested yet: %s: the merge queue runs the tests that prove them\n", strings.Join(untested, ", "))
 	}
 	b.WriteString(waiverSummary(r))
 	if r.Incomplete {

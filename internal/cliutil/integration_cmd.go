@@ -41,6 +41,12 @@ func newIntegrationTargetCmd(change *string) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				// Prepare reports a policy that does not load.
+				if policy, err := quality.LoadPolicy(root); err == nil {
+					if err := checkQueueTarget(cmd.Context(), root, policy, t); err != nil {
+						return err
+					}
+				}
 				return setIntegrationTarget(s, t)
 			})
 		}}
@@ -102,6 +108,13 @@ func newIntegrationPrepareCmd(change *string) *cobra.Command {
 				if err := setIntegrationTarget(s, t); err != nil {
 					return err
 				}
+			}
+			policy, err := quality.LoadPolicy(root)
+			if err == nil {
+				err = checkQueueTarget(ctx, root, policy, s.Integration.Target)
+			}
+			if err != nil {
+				return err
 			}
 			closes = closingLines(*s)
 			if adopt && s.Integration.Target.Kind != "local" {

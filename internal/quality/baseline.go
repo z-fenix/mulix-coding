@@ -363,7 +363,7 @@ func RunBaseline(ctx context.Context, p Project, policy Policy, final *RunRecord
 	}
 	failing := map[string][]TestRef{}
 	for _, s := range final.Suites {
-		if s.Owed != nil {
+		if s.unrun() {
 			continue
 		}
 		names := s.unwaived(nil)

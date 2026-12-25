@@ -166,7 +166,7 @@ func (c checkoutChange) mergeResult(ctx context.Context, online bool) (merged st
 // Offline it cannot see the regression workflow's runs.
 func backstopLeft(ctx context.Context, root string, s flow.State, policy quality.Policy, merged string, mergedAt time.Time, online bool) bool {
 	reg := policy.Regression
-	if quality.FinalRunGap(ctx, s.QualityProject(root), s.FinalRun, merged) == "" && (reg == nil || len(owedByFinalRun(s)) == 0) {
+	if quality.FinalRunGap(ctx, s.QualityProject(root), policy, s.FinalRun, merged) == "" && (reg == nil || len(owedByFinalRun(s)) == 0) {
 		return false
 	}
 	if r, _, _, err := coveringBackstop(ctx, root, s, policy, merged); err == nil && r != nil {
