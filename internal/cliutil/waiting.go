@@ -43,12 +43,25 @@ func changesEverywhere(ctx context.Context, root string, keep func(id string, da
 // mulix cannot read; mulix status reports those of its own one by one.
 func unreadEverywhere(ctx context.Context, root string) []string {
 	_, unread, _ := readEverywhere(ctx, root, func(string, []byte) bool { return true })
-	return unread
+	var others []string
+	for _, u := range unread {
+		if !u.here {
+			others = append(others, u.why)
+		}
+	}
+	return others
+}
+
+// unreadChange is a change whose state this mulix cannot read; here means that
+// it is in the checkout that looked.
+type unreadChange struct {
+	here bool
+	why  string
 }
 
 // readEverywhere returns an error when Git does not list the checkouts; then it
 // read root alone.
-func readEverywhere(ctx context.Context, root string, keep func(id string, data []byte) bool) (found []checkoutChange, unread []string, err error) {
+func readEverywhere(ctx context.Context, root string, keep func(id string, data []byte) bool) (found []checkoutChange, unread []unreadChange, err error) {
 	here := root
 	checkouts := []checkoutChange{{top: root, root: root}}
 	_, prefix, err := gitread.Worktree(ctx, root)
@@ -74,8 +87,8 @@ func readEverywhere(ctx context.Context, root string, keep func(id string, data 
 			c.state, err = state.Load(c.root, id)
 			if retired := new(state.RetiredWorkflowError); err == nil {
 				found = append(found, c)
-			} else if c.root != here && (!errors.As(err, &retired) || !retired.Archived) {
-				unread = append(unread, fmt.Sprintf("%s: its state cannot be read; worktree %s: %s", id, c.top, oneLine(err.Error())))
+			} else if !errors.As(err, &retired) || !retired.Archived {
+				unread = append(unread, unreadChange{c.root == here, fmt.Sprintf("%s: its state cannot be read; worktree %s: %s", id, c.top, oneLine(err.Error()))})
 			}
 		}
 	}

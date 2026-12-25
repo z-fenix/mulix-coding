@@ -979,6 +979,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	}
 	record.Snapshot, err = ExecutionFingerprint(ctx, p, c)
 	if err != nil {
+		record.Incomplete = ctx.Err() != nil
 		return record, err
 	}
 	policy := c.Policy()
@@ -1023,7 +1024,7 @@ func Run(ctx context.Context, p Project, c Contract, scratch string, opts RunOpt
 	}
 	after, err := ExecutionFingerprint(ctx, p, c)
 	if err != nil {
-		record.Incomplete = ctx.Err() != nil
+		record.Incomplete = ctx.Err() != nil && record.noFailure()
 		return record, err
 	}
 	if after != record.Snapshot {

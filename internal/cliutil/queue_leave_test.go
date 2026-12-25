@@ -13,6 +13,7 @@ import (
 	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/queue"
+	"github.com/z-fenix/mulix-coding/internal/state"
 )
 
 // Once the batch is on its way to the target branch, nothing can take a change
@@ -292,6 +293,16 @@ func TestABusyMachineReturnsNobody(t *testing.T) {
 	merged(func(q *queue.Queue) { q.Merged("2026-01-01-another", p.root) })
 	if err := r.closeArchived(ctx); err == nil || len(p.queue().Closing) != 1 {
 		t.Fatalf("a change whose Issues are to be closed was forgotten: %v", err)
+	}
+	broken := state.PathFor(p.root, "2026-01-01-another")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(broken), 0755), os.WriteFile(broken, []byte("schema: another\n"), 0600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.closeArchived(t.Context()); err != nil || len(p.queue().Closing) != 1 || !strings.Contains(p.queue().Closing[0].Why, "its state cannot be read") {
+		t.Fatalf("a change whose state cannot be read was forgotten: %v, %+v", err, p.queue().Closing)
+	}
+	if err := os.RemoveAll(filepath.Dir(broken)); err != nil {
+		t.Fatal(err)
 	}
 	r.root = t.TempDir() // Git lists no checkouts there
 	if err := r.closeArchived(t.Context()); err == nil || len(p.queue().Closing) != 1 {

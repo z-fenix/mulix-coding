@@ -348,7 +348,7 @@ func (r *queueRun) closeArchived(ctx context.Context) error {
 		}
 		switch {
 		case len(found) == 0 && len(unread) > 0:
-			err = r.stuck(ctx, c.Change, unread[0])
+			err = r.stuck(ctx, c.Change, unread[0].why)
 		case len(found) == 0:
 			err = r.update(ctx, func(q *queue.Queue) error { q.Closed(c.Change); return nil })
 		case found[0].state.Archived && !r.tried[c.Change]:

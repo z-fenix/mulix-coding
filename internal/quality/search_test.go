@@ -491,6 +491,16 @@ func TestTheSearchFollowsAnItem(t *testing.T) {
 	if err != nil || blame.text() != "drops logic " {
 		t.Fatalf("%v, blamed:\n%s", err, blame.text())
 	}
+	// Nor does it make a loss of a new name.
+	f.git("reset", "-q", "--hard", f.base)
+	f.changes = nil
+	f.change("breaks", map[string]string{PolicyPath: bare, "tests/logic/y.t": "broken\n"})
+	f.change("mends", map[string]string{"tests/logic/y.t": "y pass\n"})
+	f.change("empties", map[string]string{PolicyPath: without})
+	blame, err = f.search(BatchRun{Before: &first})
+	if err != nil || blame.text() != "empties logic " {
+		t.Fatalf("%v, blamed:\n%s", err, blame.text())
+	}
 }
 
 // The queue's checkout is prepared after every move, also while mulix looks for

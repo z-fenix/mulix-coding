@@ -206,7 +206,7 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 	for _, p := range veiled {
 		first[p] = shown
 	}
-	if err := s.halve(ctx, veiled, func(p *suspect, at int, is sight) {
+	if err := s.halve(ctx, veiled, false, func(p *suspect, at int, is sight) {
 		if is == hidden {
 			p.good = at
 		} else {
@@ -278,7 +278,7 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 			}
 		}
 	}
-	if err := s.halve(ctx, open, func(p *suspect, at int, is sight) {
+	if err := s.halve(ctx, open, true, func(p *suspect, at int, is sight) {
 		if is == shown {
 			p.bad = at
 		} else {
@@ -295,7 +295,10 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 
 // halve probes between good and bad of each suspect, several at once where that
 // goes, until nothing is left between them. found moves one of the two there.
-func (s *searching) halve(ctx context.Context, open []*suspect, found func(p *suspect, at int, is sight)) error {
+// With past, a broken suite that may have a lost item does not decide who lost
+// it: the first commit after it that tells does, or else the item went with the
+// suite.
+func (s *searching) halve(ctx context.Context, open []*suspect, past bool, found func(p *suspect, at int, is sight)) error {
 	for {
 		i := slices.IndexFunc(open, func(p *suspect) bool { return p.bad-p.good > 1 })
 		if i < 0 {
@@ -312,8 +315,34 @@ func (s *searching) halve(ctx context.Context, open []*suspect, found func(p *su
 		if err != nil {
 			return err
 		}
+		var unsure []*suspect
 		for _, p := range here {
+			if past && len(p.Gone) > 0 && seen[p] == hidden {
+				unsure = append(unsure, p)
+				continue
+			}
 			found(p, at, seen[p])
+		}
+		for next := at + 1; len(unsure) > 0; next++ {
+			var here []*suspect
+			for _, p := range unsure {
+				if next < p.bad {
+					here = append(here, p)
+				} else {
+					found(p, at, shown)
+				}
+			}
+			if seen, err = s.probe(ctx, next, here); err != nil {
+				return err
+			}
+			unsure = nil
+			for _, p := range here {
+				if seen[p] == hidden {
+					unsure = append(unsure, p)
+				} else {
+					found(p, next, seen[p])
+				}
+			}
 		}
 	}
 }
@@ -429,13 +458,7 @@ func (s *searching) probeLists(ctx context.Context, suspects []*suspect, seen ma
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(items)) {
-		gone, unsure, err := s.in.Batch.Before.gone(id, items[id], s.policy, func(suite Suite) (listing, error) {
-			now, err := s.has(ctx, suite)
-			// Another suite that breaks here hides nothing: the batch commit has the
-			// item in none, and here its own suite has it no more.
-			now.works = now.works || suite.ID != id
-			return now, err
-		})
+		gone, unsure, err := s.in.Batch.Before.gone(id, items[id], s.policy, func(suite Suite) (listing, error) { return s.has(ctx, suite) })
 		if err != nil {
 			return err
 		}
