@@ -406,10 +406,16 @@ func findQueueTarget(cmd *cobra.Command, root string) (queueTarget, error) {
 	return t, t.fetch(ctx, root, here.Base)
 }
 
+// noAnswer is the error of a forge that could not be asked, which says nothing
+// about the project or a change.
+type noAnswer struct{ error }
+
+func (e noAnswer) Unwrap() error { return e.error }
+
 // fetch takes in the target branch as it is on the forge now, which base names.
 func (t *queueTarget) fetch(ctx context.Context, root, base string) error {
 	if err := gitwrite.Fetch(ctx, root, t.remote, t.branch); err != nil {
-		return fmt.Errorf("the target branch could not be fetched: %w", err)
+		return noAnswer{fmt.Errorf("the target branch could not be fetched: %w", err)}
 	}
 	if err := t.read(ctx, root, base); err != nil {
 		return err
@@ -530,7 +536,7 @@ func heldEvidence(ctx context.Context, root string, s flow.State) string {
 func (t queueTarget) openRequest(ctx context.Context, in *integration.State, number string) (string, error) {
 	r, err := (tracker.Client{}).ReadIntegrationRequest(ctx, *in.Target.Forge, number)
 	if err != nil {
-		return "", fmt.Errorf("PR #%s could not be read: %w", number, err)
+		return "", noAnswer{fmt.Errorf("PR #%s could not be read: %w", number, err)}
 	}
 	switch {
 	case r.State != "open":
@@ -574,8 +580,19 @@ queue is waited for.`,
 	return cmd
 }
 
-func runQueue(cmd *cobra.Command, root, place string) error {
-	ctx := cmd.Context()
+// queueReads is how long each read of Git may take in a run of the queue: one
+// that gave up as early as other commands do would throw a full run away on a
+// busy machine. Tests shorten it.
+var queueReads = 10 * time.Minute
+
+func runQueue(cmd *cobra.Command, root, place string) (err error) {
+	ctx, done := gitread.Patient(cmd.Context(), queueReads)
+	defer done()
+	defer func() {
+		if slow := context.Cause(ctx); errors.Is(slow, gitread.ErrTooSlow) {
+			err = fmt.Errorf("the queue stops, and no change left: %w; run mulix queue run again when the machine is less busy", slow)
+		}
+	}()
 	store, err := queue.Open(ctx, root)
 	if err != nil {
 		return err

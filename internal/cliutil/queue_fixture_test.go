@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/flow"
 	"github.com/z-fenix/mulix-coding/internal/quality"
@@ -18,10 +19,10 @@ import (
 // fakePull answers for a PR of the queue's fixture. pull-NUMBER.json holds its
 // head and state; like GitHub, the fake calls it merged once the remote's main
 // contains the head, whoever pushed that, and names the commit that brought it
-// in. "lag" keeps it open all the same, and "result" names another commit.
+// in. A file "silent" makes it give no answer once. "lag" keeps it open all the same, and "result" names another commit.
 func fakePull(dir, number string) {
 	data, err := os.ReadFile(filepath.Join(dir, "pull-"+number+".json"))
-	if err != nil {
+	if err != nil || os.Remove(filepath.Join(dir, "silent")) == nil {
 		os.Exit(1)
 	}
 	var pull struct {
@@ -209,6 +210,7 @@ func newQueueProject(t *testing.T, policy string) *queueProject {
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv(quality.RegressionDirEnv, t.TempDir())
+	shorten(t, &forgeWait, time.Millisecond)
 	p := &queueProject{trackerFixture: fakeTrackerProject(t), trees: t.TempDir(), requests: 10}
 	t.Setenv("MULIX_FIXTURE_TREES", p.trees)
 	p.remote = filepath.Join(t.TempDir(), "origin.git")

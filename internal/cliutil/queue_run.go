@@ -74,6 +74,36 @@ func (r *queueRun) settleIn(ctx context.Context, started string) error {
 	return nil
 }
 
+// update changes the queue, unless the run has ended meanwhile: what it found
+// out by then may be only that somebody stopped it, or that Git did not answer.
+func (r *queueRun) update(ctx context.Context, change func(*queue.Queue) error) error {
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	return r.store.Update(ctx, change)
+}
+
+// forgeWait is how long a run that has passed waits before it asks a forge that
+// did not answer again. Tests shorten it.
+var forgeWait = 5 * time.Second
+
+// patiently does what needs the forge up to three times while that does not
+// answer: a full run would be lost with it.
+func (r *queueRun) patiently(ctx context.Context, ask func() error) error {
+	var silent noAnswer
+	err := ask()
+	for wait := forgeWait; errors.As(err, &silent) && wait <= 5*forgeWait; wait *= 5 {
+		fmt.Fprintf(r.log, "queue: %s; asking again in %s\n", oneLine(err.Error()), wait)
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-time.After(wait):
+		}
+		err = ask()
+	}
+	return err
+}
+
 // target is the target branch as it is on the forge now.
 func (r *queueRun) target(ctx context.Context) (queueTarget, error) {
 	t := queueTarget{queueBranch: r.branch}
@@ -84,12 +114,14 @@ func (r *queueRun) target(ctx context.Context) (queueTarget, error) {
 func (r *queueRun) all(ctx context.Context) (err error) {
 	defer func() { err = errors.Join(err, r.leaveCheckout(ctx)) }()
 	defer func() {
-		if err == nil || ctx.Err() != nil {
+		if slow := context.Cause(ctx); errors.Is(slow, gitread.ErrTooSlow) {
+			err = slow
+		} else if err == nil || slow != nil {
 			return
 		}
 		var fails targetFails
 		stop := queue.Stop{Why: oneLine(err.Error()), TargetFails: errors.As(err, &fails), At: time.Now().UTC()}
-		_ = r.store.Update(ctx, func(q *queue.Queue) error { q.Stopped = &stop; return nil })
+		_ = r.store.Update(context.WithoutCancel(ctx), func(q *queue.Queue) error { q.Stopped = &stop; return nil })
 	}()
 	r.clearLogs()
 	for {
@@ -99,7 +131,7 @@ func (r *queueRun) all(ctx context.Context) (err error) {
 		}
 		// What an interrupted run was at says nothing any more: whether it had
 		// pushed shows in the target branch.
-		if err := r.store.Update(ctx, func(q *queue.Queue) error { q.Running, q.Stopped = nil, nil; return nil }); err != nil {
+		if err := r.update(ctx, func(q *queue.Queue) error { q.Running, q.Stopped = nil, nil; return nil }); err != nil {
 			return err
 		}
 		before, err := r.finish(ctx, t)
@@ -188,7 +220,7 @@ func (r *queueRun) finish(ctx context.Context, t queueTarget) ([]pastChange, err
 		if !at.Queue {
 			continue // it merged before the project had a queue
 		}
-		if err := r.store.Update(ctx, func(q *queue.Queue) error { q.Merged(c.state.Change, c.root); return nil }); err != nil {
+		if err := r.update(ctx, func(q *queue.Queue) error { q.Merged(c.state.Change, c.root); return nil }); err != nil {
 			return nil, err
 		}
 		if r.tried[c.state.Change] {
@@ -294,12 +326,12 @@ func (r *queueRun) closeIssues(ctx context.Context, root, id string) error {
 		}
 		return r.stuck(ctx, id, "it is archived, but its Issues could not all be closed: "+err.Error())
 	}
-	return r.store.Update(ctx, func(q *queue.Queue) error { q.Closed(id); return nil })
+	return r.update(ctx, func(q *queue.Queue) error { q.Closed(id); return nil })
 }
 
 func (r *queueRun) stuck(ctx context.Context, id, why string) error {
 	fmt.Fprintf(r.log, "queue: change %s: %s\n", id, why)
-	return r.store.Update(ctx, func(q *queue.Queue) error { q.Stuck(id, oneLine(why)); return nil })
+	return r.update(ctx, func(q *queue.Queue) error { q.Stuck(id, oneLine(why)); return nil })
 }
 
 // closeArchived closes the Issues of the changes that were archived, here or by
@@ -313,7 +345,7 @@ func (r *queueRun) closeArchived(ctx context.Context) error {
 		found := changesEverywhere(ctx, r.root, func(id string, _ []byte) bool { return id == c.Change })
 		switch {
 		case len(found) == 0:
-			err = r.store.Update(ctx, func(q *queue.Queue) error { q.Closed(c.Change); return nil })
+			err = r.update(ctx, func(q *queue.Queue) error { q.Closed(c.Change); return nil })
 		case found[0].state.Archived && !r.tried[c.Change]:
 			r.tried[c.Change] = true
 			err = r.closeIssues(ctx, found[0].root, c.Change)
@@ -489,7 +521,7 @@ func (r *queueRun) batch(ctx context.Context, t queueTarget, waiting []waitingCh
 		in.Changes = append(in.Changes, quality.BatchChange{Change: c.state.Change, Request: c.state.Integration.Request.Number, Candidate: c.state.Integration.Candidate.OID,
 			Merge: c.result, Before: true, Tests: quality.MappedTests(c.state.FinalRun.Acceptance), Definitions: c.state.FinalRun.Definitions()})
 	}
-	if err := r.store.Update(ctx, func(q *queue.Queue) error { q.Running = &running; return nil }); err != nil {
+	if err := r.update(ctx, func(q *queue.Queue) error { q.Running = &running; return nil }); err != nil {
 		return err
 	}
 	defer func() {
@@ -504,7 +536,7 @@ func (r *queueRun) batch(ctx context.Context, t queueTarget, waiting []waitingCh
 		return err
 	}
 	if len(merged) == 0 {
-		return r.store.Update(ctx, func(q *queue.Queue) error { settle(q, *result, nil); return nil })
+		return r.update(ctx, func(q *queue.Queue) error { settle(q, *result, nil); return nil })
 	}
 	return r.push(ctx, t, running, merged, *result)
 }
@@ -740,10 +772,10 @@ func (r *queueRun) findCause(ctx context.Context, t queueTarget, in quality.Batc
 		}
 	}
 	if len(failures)+len(over) == 0 {
-		return true, r.store.Update(ctx, func(q *queue.Queue) error { q.Base = quality.AddBaselineResults(q.Base, still); return nil })
+		return true, r.update(ctx, func(q *queue.Queue) error { q.Base = quality.AddBaselineResults(q.Base, still); return nil })
 	}
 	alone := len(blame.Returned) == 0 && len(blame.Base) == 0 && len(blame.Broken) == 0 && len(merged) == 1
-	if err := r.store.Update(ctx, func(q *queue.Queue) error {
+	if err := r.update(ctx, func(q *queue.Queue) error {
 		q.Base = quality.AddBaselineResults(q.Base, still)
 		ended := func(suite, test string) bool {
 			return slices.ContainsFunc(over, func(f quality.BatchFailure) bool { return f.Suite == suite && f.Test == test })
@@ -889,7 +921,7 @@ func (r *queueRun) openWaivers(ctx context.Context) ([]quality.BaselineWaiver, e
 	}
 	ended := func(w quality.BaselineWaiver) bool { return closed[w.Issue] }
 	if slices.ContainsFunc(q.Waivers, ended) {
-		if err := r.store.Update(ctx, func(now *queue.Queue) error { now.Waivers = slices.DeleteFunc(now.Waivers, ended); return nil }); err != nil {
+		if err := r.update(ctx, func(now *queue.Queue) error { now.Waivers = slices.DeleteFunc(now.Waivers, ended); return nil }); err != nil {
 			return nil, err
 		}
 	}
@@ -932,8 +964,8 @@ func settle(q *queue.Queue, result quality.BatchResult, landed []batchedChange) 
 func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merged []batchedChange, result quality.BatchResult) error {
 	// A change of the batch may have merged on the forge meanwhile: that is no
 	// reason to send those away that contain it.
-	now, err := r.target(ctx)
-	if err != nil {
+	var now queueTarget
+	if err := r.patiently(ctx, func() (err error) { now, err = r.target(ctx); return err }); err != nil {
 		return err
 	}
 	moved := func() error {
@@ -945,11 +977,10 @@ func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merge
 	}
 	checked := make([]flow.State, len(merged))
 	for i, c := range merged {
-		s, why, err := r.holds(ctx, t, c.Entry)
-		if err != nil {
+		var why string
+		if err := r.patiently(ctx, func() (err error) { checked[i], why, err = r.holds(ctx, t, c.Entry); return err }); err != nil {
 			return err
 		}
-		checked[i] = s
 		if why == "" {
 			continue
 		}
@@ -960,7 +991,7 @@ func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merge
 	// From here on nobody can leave. Whoever changes a change's delivery takes
 	// it out of the queue first, so what still waits is what was checked.
 	gone := ""
-	err = r.store.Update(ctx, func(q *queue.Queue) error {
+	err := r.update(ctx, func(q *queue.Queue) error {
 		for n, c := range merged {
 			i := q.Position(c.Entry.Change)
 			s, err := state.Load(c.Root, c.Entry.Change)
@@ -981,7 +1012,7 @@ func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merge
 		return nil
 	}
 	pushErr := gitwrite.Push(ctx, r.project, t.remote, t.branch, t.tip, b.Commit)
-	if now, err = r.target(ctx); err != nil {
+	if err := r.patiently(ctx, func() (err error) { now, err = r.target(ctx); return err }); err != nil {
 		r.unknown = true
 		return errors.Join(pushErr, err)
 	}
@@ -992,7 +1023,7 @@ func (r *queueRun) push(ctx context.Context, t queueTarget, b queue.Batch, merge
 		return errors.Join(pushErr, err)
 	case arrived:
 		say(r.out(), "Pushed %s to %s.", b.Commit, t.policy.Base)
-		return r.store.Update(ctx, func(q *queue.Queue) error {
+		return r.store.Update(context.WithoutCancel(ctx), func(q *queue.Queue) error {
 			for _, c := range merged {
 				q.Merged(c.Entry.Change, c.Root)
 			}

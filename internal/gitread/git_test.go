@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/z-fenix/mulix-coding/internal/gitread"
 )
@@ -590,5 +591,37 @@ func TestIgnoredNamesWholeDirectories(t *testing.T) {
 	got, err := gitread.Ignored(t.Context(), root)
 	if want := []string{".gitignore", "build/", "run.log"}; err != nil || !slices.Equal(got, want) {
 		t.Fatalf("Ignored = %q, %v; want %q", got, err, want)
+	}
+}
+
+// A read that takes too long says so, and under a patient context ends all that
+// goes on there; Git's own errors and a run that is stopped are neither.
+func TestAReadThatTakesTooLong(t *testing.T) {
+	root, oid := gitWorktree(t)
+	ctx, done := gitread.Patient(t.Context(), time.Minute)
+	defer done()
+	if got, err := gitread.Commit(ctx, root, "HEAD"); err != nil || got != oid {
+		t.Fatalf("HEAD = %s, %v", got, err)
+	}
+	if _, err := gitread.Commit(ctx, root, "nowhere"); err == nil || errors.Is(err, gitread.ErrTooSlow) || ctx.Err() != nil {
+		t.Fatalf("a name that Git does not know: %v, the context: %v", err, ctx.Err())
+	}
+
+	late, done := gitread.Patient(t.Context(), time.Nanosecond)
+	defer done()
+	_, err := gitread.Commit(late, root, "HEAD")
+	if !errors.Is(err, gitread.ErrTooSlow) || !strings.HasPrefix(err.Error(), "read local Git rev-parse: no answer within 1ns: ") {
+		t.Fatalf("a late read: %v", err)
+	}
+	if late.Err() == nil || !errors.Is(context.Cause(late), gitread.ErrTooSlow) {
+		t.Fatalf("the work went on: %v", context.Cause(late))
+	}
+
+	stopped, stop := context.WithCancel(t.Context())
+	under, done := gitread.Patient(stopped, time.Minute)
+	defer done()
+	stop()
+	if _, err := gitread.Commit(under, root, "HEAD"); err == nil || errors.Is(err, gitread.ErrTooSlow) || errors.Is(context.Cause(under), gitread.ErrTooSlow) {
+		t.Fatalf("a run that was stopped: %v", err)
 	}
 }

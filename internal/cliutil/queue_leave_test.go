@@ -1,11 +1,16 @@
 package cliutil
 
 import (
+	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/z-fenix/mulix-coding/internal/gitread"
 	"github.com/z-fenix/mulix-coding/internal/quality"
 	"github.com/z-fenix/mulix-coding/internal/queue"
 )
@@ -252,5 +257,65 @@ func TestARunOutlivesTheCheckoutItStartedIn(t *testing.T) {
 	}
 	if list := p.git(p.root, "worktree", "list"); strings.Contains(list, "prunable") || strings.Contains(list, "checkout") {
 		t.Fatalf("the queue left its own worktree:\n%s", list)
+	}
+}
+
+// A read of Git that takes too long on a busy machine stops the run, and is no
+// reason to send a change back (AC-025, AC-029).
+func TestABusyMachineReturnsNobody(t *testing.T) {
+	p := newQueueProject(t, queuePolicy(t, ""))
+	first := p.ready("first", "", "works pass", nil)
+	p.starts()
+	r := queueRun{cmd: NewRootCmd(), store: p.store(), log: io.Discard, tried: map[string]bool{}}
+	if err := r.settleIn(t.Context(), p.root); err != nil {
+		t.Fatal(err)
+	}
+	target, err := r.target(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whichever read it is that comes too late: the change stays.
+	ctx, done := gitread.Patient(t.Context(), time.Nanosecond)
+	defer done()
+	if _, why, _ := r.holds(ctx, target, p.queue().Entries[0]); why == "" {
+		t.Fatal("no read was late")
+	}
+	if waiting, err := r.waiting(ctx, target); err == nil || !errors.Is(context.Cause(ctx), gitread.ErrTooSlow) || p.waits() != first.id {
+		t.Fatalf("%d wait on, %v; the queue holds %q", len(waiting), err, p.waits())
+	}
+	merged := func(change func(q *queue.Queue)) {
+		t.Helper()
+		if err := p.store().Update(t.Context(), func(q *queue.Queue) error { change(q); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	merged(func(q *queue.Queue) { q.Merged("2026-01-01-another", p.root) })
+	if err := r.closeArchived(ctx); err == nil || len(p.queue().Closing) != 1 {
+		t.Fatalf("a change whose Issues are to be closed was forgotten: %v", err)
+	}
+	merged(func(q *queue.Queue) { q.Closed("2026-01-01-another") })
+
+	shorten(t, &queueReads, time.Nanosecond)
+	p.stops("no answer within 1ns: the machine is too busy")
+	if starts := p.starts(); len(starts) != 0 || p.waits() != first.id || first.why() != "" {
+		t.Fatalf("it started %q, the queue holds %q", starts, p.waits())
+	}
+	shorten(t, &queueReads, 10*time.Minute)
+	p.run()
+	first.archived(true)
+}
+
+// A forge that does not answer right after a full run is asked again, before
+// the push and after it (AC-025).
+func TestAForgeThatIsSilentForAMoment(t *testing.T) {
+	p := newQueueProject(t, queuePolicy(t, ""))
+	first := p.ready("first", "", "works pass", nil)
+	p.during("touch '" + filepath.Join(p.fake, "silent") + "'")
+	if out := p.run(); strings.Count(out, "Testing batch ") != 1 {
+		t.Fatalf("the batch was tested again:\n%s", out)
+	}
+	first.archived(true)
+	if _, err := os.Stat(filepath.Join(p.fake, "silent")); !os.IsNotExist(err) {
+		t.Fatalf("the forge was not asked: %v", err)
 	}
 }
