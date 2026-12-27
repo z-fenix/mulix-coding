@@ -270,7 +270,7 @@ func TestAPlaceRunsNoMoreThanItsNumber(t *testing.T) {
 // preflights run behind it too (AC-008, AC-009).
 func TestTheEntryCommandWorksFromEveryDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("needs a shell script")
+		t.Skip("Windows does not start a shell script by its name")
 	}
 	root := t.TempDir()
 	put(t, root, "scripts/enter.sh", "#!/bin/sh\nprintf 'syncing 50%%' >&2\necho \"{\\\"commit\\\":\\\"$MULIX_COMMIT\\\"}\"\necho \"$@\" >> \"$ENTERED\"\nexec \"$@\"\n")

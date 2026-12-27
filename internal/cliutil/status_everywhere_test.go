@@ -82,13 +82,19 @@ func (p *queueProject) status() (out, human string) {
 	return out, strings.TrimSpace(human)
 }
 
+// top is the checkout that holds dir, spelled as mulix prints it.
+func (p *queueProject) top(dir string) string {
+	p.t.Helper()
+	return filepath.FromSlash(p.git(dir, "rev-parse", "--show-toplevel"))
+}
+
 const inArchiveTitle = "in archive, waiting to merge or to be closed"
 
 // listed checks the change's line under the title; TREE stands for its worktree.
 func (c *queuedChange) listed(out, title, want string) {
 	c.p.t.Helper()
 	_, list, found := strings.Cut(out, title+", in every worktree:\n")
-	top := c.p.git(c.root, "rev-parse", "--show-toplevel")
+	top := c.p.top(c.root)
 	if want = strings.ReplaceAll(want, "TREE", "worktree "+top); !found || !strings.Contains(list, "  "+c.id+": "+want) {
 		c.p.t.Fatalf("status lacks %q of %s:\n%s", want, c.id, out)
 	}
@@ -97,17 +103,18 @@ func (c *queuedChange) listed(out, title, want string) {
 // A queue that stopped says why until it runs again, and asks for the human
 // when the target branch fails by itself (AC-039).
 func TestStatusShowsAStoppedQueue(t *testing.T) {
-	p := newQueueProject(t, queuePolicy(t, ""))
+	p := newQueueProject(t, queuePolicy(t, "prepare: {command: "+treeCommand(t, "queue", "prepare")+"}\n"))
 	c := p.ready("first", "", "works pass", nil)
 	waits := "PR #10 of team/project; TREE; needs mulix queue run: it waits in the merge queue, position 1 of 1"
-	qualityCLIFile(t, p.trees, "kill-logic-run", "")
-	p.stops("the batch stopped, and no change left: suite logic did not finish")
+	const unprepared = "the batch could not start, and no change left: the prepare command failed"
+	qualityCLIFile(t, p.trees, "fail-queue-prepare", "")
+	p.stops(unprepared)
 	out, human := p.status()
-	c.listed(out, inArchiveTitle, waits+"; the last run stopped: the batch stopped, and no change left: suite logic did not finish")
+	c.listed(out, inArchiveTitle, waits+"; the last run stopped: "+unprepared)
 	if human != "" {
 		t.Fatalf("the human is asked for %q", human)
 	}
-	if err := os.Remove(filepath.Join(p.trees, "kill-logic-run")); err != nil {
+	if err := os.Remove(filepath.Join(p.trees, "fail-queue-prepare")); err != nil {
 		t.Fatal(err)
 	}
 	p.push(map[string]string{"tests/logic/old.t": "old fail\n"})
@@ -174,7 +181,7 @@ func TestStatusNamesAnUnreadableState(t *testing.T) {
 	c := p.change("first", "", files, mapped)
 	qualityCLIFile(t, c.root, ".mulix/.runtime/"+c.id+"/state.yaml", "schema: mulix.later\n")
 	out, _ := p.status()
-	if top := p.git(c.root, "rev-parse", "--show-toplevel"); !strings.Contains(out, "  "+c.id+": its state cannot be read; worktree "+top+": ") {
+	if top := p.top(c.root); !strings.Contains(out, "  "+c.id+": its state cannot be read; worktree "+top+": ") {
 		t.Fatalf("status:\n%s", out)
 	}
 }

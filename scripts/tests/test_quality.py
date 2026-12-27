@@ -176,6 +176,45 @@ class LoggedRunnerTest(unittest.TestCase):
             self.assertTrue(records[0]["timed_out"])
             self.assertEqual(records[0]["status"], "FAIL")
 
+    def test_a_failure_among_several_lets_the_others_end(self):
+        import sys
+        with tempfile.TemporaryDirectory() as d:
+            runner = self.r.Runner(Path(d) / "logs", Path(d))
+            def python(code):
+                return [sys.executable, "-I", "-c", code]
+            results = runner.together([("slow", python("import time; time.sleep(0.5); print(1)")), ("fast", python("print(2)"))])
+            self.assertEqual([r.stdout for r in results], ["1\n", "2\n"])
+            with self.assertRaisesRegex(self.r.GateError, "(?s)first exit=3.*third exit=4"):
+                runner.together([("first", python("raise SystemExit(3)")), ("second", python("import time; time.sleep(0.5)")), ("third", python("raise SystemExit(4)"))])
+            records = json.loads((Path(d) / "logs/commands.json").read_text())
+            self.assertEqual({r["name"]: r["status"] for r in records}, {"slow": "PASS", "fast": "PASS", "first": "FAIL", "second": "PASS", "third": "FAIL"})
+
+    def test_an_interrupt_ends_every_command(self):
+        import sys
+        import time
+        from unittest import mock
+        submit = self.r.ThreadPoolExecutor.submit
+        # It comes while they run, or before the second one has started.
+        for running in (2, 1):
+            with self.subTest(running=running), tempfile.TemporaryDirectory() as d:
+                runner, started = self.r.Runner(Path(d) / "logs", Path(d)), [Path(d) / "a", Path(d) / "b"]
+
+                def interrupted(*_):
+                    deadline = time.monotonic() + 20
+                    while not all(path.exists() for path in started[:running]) and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    raise KeyboardInterrupt
+
+                def submitted(pool, run, name, *args, **options):
+                    return submit(pool, run, name, *args, **options) if name in "ab"[:running] else interrupted()
+                code = "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(60)"
+                start = time.monotonic()
+                with mock.patch.object(self.r, "wait", interrupted), mock.patch.object(self.r.ThreadPoolExecutor, "submit", submitted), self.assertRaises(KeyboardInterrupt):
+                    runner.together([(path.name, [sys.executable, "-I", "-c", code, str(path)]) for path in started])
+                self.assertEqual([path.exists() for path in started], [True, running == 2])
+                self.assertLess(time.monotonic() - start, 30)
+                self.assertEqual([r["status"] for r in runner.records], ["FAIL"] * running)
+
     def test_child_race_file_blocks_even_when_command_succeeded(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "race"
@@ -221,6 +260,56 @@ class NativeContextTest(unittest.TestCase):
                 self.assertEqual(runner.command[-1], "./...")
                 self.assertIn("-count=1", runner.command)
                 self.assertIn("-coverprofile=root.cover", runner.command)
+
+    def test_slow_package_runs_in_parts_beside_the_others(self):
+        import tempfile
+        from types import SimpleNamespace
+        slow, names = "m/internal/cliutil", ["Test" + letter for letter in "ABCDEFGHI"]
+
+        class Runner:
+            def __init__(self, drop=(), listed=names):
+                self.drop, self.listed, self.commands = drop, listed, {}
+
+            def together(self, commands, **options):
+                return [self.run(name, argv, **options) for name, argv in commands]
+
+            def run(self, name, argv, *, cwd, env=None, timeout=600):
+                self.commands[name] = argv
+                if name.endswith("-packages"):
+                    return SimpleNamespace(stdout="m 0 0\n" + slow + " 1 0\nm/internal/quality 1 1\n")
+                if name.endswith("-list"):
+                    return SimpleNamespace(stdout="\n".join(self.listed) + "\nok  \t" + slow + "\t0.1s\n")
+                pattern = next((arg[len("-run=^("):-len(")$")] for arg in argv if arg.startswith("-run=")), None)
+                ran = {slow: [n for n in pattern.split("|") if n not in self.drop]} if pattern else {"m": [], "m/internal/quality": ["TestMust"]}
+                events = []
+                for package, tests in ran.items():
+                    events.append({"Action": "start", "Package": package})
+                    events += [{"Action": action, "Package": package, "Test": test} for test in tests for action in ("run", "pass")]
+                    events.append({"Action": "pass" if tests else "skip", "Package": package})
+                cover = next(arg.partition("=")[2] for arg in argv if arg.startswith("-coverprofile="))
+                part = name.endswith("part2")
+                Path(cover).write_text(f"mode: set\nm/internal/cliutil/a.go:1.1,2.2 3 {int(part)}\n" if pattern else "mode: set\nm/internal/quality/a.go:1.1,2.2 4 1\n")
+                return SimpleNamespace(stdout="\n".join(map(json.dumps, events)))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary) / "root.cover"
+
+            def go(runner, required=("m/internal/quality#TestMust", slow + "#TestI")):
+                return self.n.go_tests(runner, "root-full", SCRIPTS.parent, "windows_amd64", {}, profile=profile, required=required)
+            runner = Runner()
+            result = go(runner)
+            self.assertEqual(set(result["tests"]), {"m/internal/quality#TestMust"} | {slow + "#" + n for n in names})
+            self.assertEqual(result["pass"], 10)
+            self.assertEqual(self.n.coverage(profile), {"covered": 7, "total": 7})
+            self.assertEqual(sorted(runner.commands), ["root-full", "root-full-list", "root-full-packages"] + ["root-full-part" + str(n) for n in range(1, 5)])
+            self.assertEqual(runner.commands["root-full"][-2:], ["m", "m/internal/quality"])
+            self.assertIn("-timeout=40m", runner.commands["root-full-part4"])
+            with self.assertRaisesRegex(self.n.GateError, "listed test not executed: " + slow + "#TestF"):
+                go(Runner(drop=("TestF",)))
+            with self.assertRaisesRegex(self.n.GateError, "required test not executed"):
+                go(Runner(), required=("m/internal/quality#TestGone",))
+            with self.assertRaisesRegex(self.n.GateError, "invalid test inventory"):
+                go(Runner(listed=names + ["TestA"]))
 
     def test_candidate_and_baseline_fixtures_commit_without_background_maintenance(self):
         import subprocess
@@ -292,6 +381,19 @@ class NativeContextTest(unittest.TestCase):
             pattern = re.compile(r"^func " + test.split("/")[0] + r"\(", re.M)
             with self.subTest(test=key):
                 self.assertEqual(here, any(pattern.search(path.read_text(encoding="utf-8")) for path in sources), key)
+
+    # A skip counts as allowed only for the reason that the policy gives, and most
+    # of them happen on hosted Windows alone: a reworded one would fail only there.
+    def test_policy_gives_the_reasons_that_the_tests_give(self):
+        policy = json.loads((SCRIPTS / "quality-policy.json").read_text())
+        for row in policy["allowed_skips"]:
+            if row.get("base_only", False):
+                continue
+            package, test = row["test"].removeprefix("github.com/z-fenix/mulix-coding/").split("#")
+            texts = [path.read_text(encoding="utf-8") for path in (SCRIPTS.parent / package).glob("*_test.go")]
+            body = "".join(re.findall(r"^func " + test.split("/")[0] + r"\(.*?^}", "\n".join(texts), re.M | re.S))
+            with self.subTest(test=row["test"]):
+                self.assertRegex(body, r"\.Skipf?\(\"[^\n]*" + re.escape(row["reason"]))
 
     def test_each_python_scope_must_execute_nonzero_tests(self):
         from unittest import mock

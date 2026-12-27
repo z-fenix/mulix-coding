@@ -13,7 +13,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import delivery as d
-from quality_policy import GateError, aggregate, check_coverage, coverage, evaluate_go, require, source_snapshot, strict_json
+from quality_policy import GateError, aggregate, check_coverage, coverage, evaluate_go, join_coverage, join_go, require, source_snapshot, strict_json
 from quality_run import Runner, reject_race_logs
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -112,24 +112,49 @@ def packages(runner, label, cwd):
     return result
 
 
+# The package whose tests walk whole changes through real Git repositories takes
+# longer than all others together, so its tests run in parts beside them.
+SLOW_PACKAGE, SLOW_PARTS = "/internal/cliutil", 4
+
+
 def go_tests(runner, label, cwd, target, policy, profile=None, race=False, required=None, env=None):
     inventory = packages(runner, label, cwd)
     argv = ["go", "test", "-count=1", "-json"]
-    # The root suite walks whole changes through real Git repositories, which takes
-    # over 10 minutes on a slow runner; hosted Windows and Intel macOS need twice that.
+    # Each part of the root suite takes over 10 minutes on a slow runner; hosted
+    # Windows and Intel macOS need twice that.
     minutes = 10
     if label.startswith("root-"):
         minutes = 40 if target.startswith("windows_") or target == "darwin_amd64" else 20
         # Let Go emit per-package diagnostics before the outer process deadline.
         argv += [f"-timeout={minutes}m"]
-    if profile is not None:
-        argv += ["-coverprofile=" + str(profile)]
-        if Path(cwd).name == "todo-cli":
-            argv += ["-coverpkg=./..."]
     if race:
         argv += ["-race"]
-    result = runner.run(label, argv + ["./..."], cwd=cwd, env=env, timeout=minutes * 60 + (60 if minutes > 10 else 0))
-    return evaluate_go(result.stdout, inventory, target, policy, required=required)
+    if profile is not None and Path(cwd).name == "todo-cli":
+        argv += ["-coverpkg=./..."]
+
+    limit = minutes * 60 + (60 if minutes > 10 else 0)
+
+    def command(chosen, cover):
+        return argv + ([] if cover is None else ["-coverprofile=" + str(cover)]) + chosen
+
+    slow = next((p for p, tested in inventory.items() if tested and p.endswith(SLOW_PACKAGE)), None)
+    if slow is None:
+        result = runner.run(label, command(["./..."], profile), cwd=cwd, env=env, timeout=limit)
+        return evaluate_go(result.stdout, inventory, target, policy, required=required)
+    listed = runner.run(label + "-list", ["go", "test", "-list=.", slow], cwd=cwd, env=env).stdout.splitlines()
+    listed = [name for name in listed if re.fullmatch(r"(Test|Fuzz|Example)\w*", name)]
+    require(len(listed) >= SLOW_PARTS and len(set(listed)) == len(listed), "invalid test inventory of " + slow)
+    others = {p: tested for p, tested in inventory.items() if p != slow}
+    runs = [(label, sorted(others), others)]
+    for part in range(SLOW_PARTS):
+        # Tests that take long stand together in their files: deal them out.
+        runs.append((f"{label}-part{part + 1}", ["-run=^(" + "|".join(listed[part::SLOW_PARTS]) + ")$", slow], {slow: True}))
+    covers = [None if profile is None else Path(f"{profile}.{index}") for index in range(len(runs))]
+    ended = runner.together([(name, command(chosen, cover)) for (name, chosen, _), cover in zip(runs, covers)], cwd=cwd, env=env, timeout=limit)
+    results = [evaluate_go(result.stdout, scope, target, policy, required=[]) for result, (_, _, scope) in zip(ended, runs)]
+    if profile is not None:
+        join_coverage(covers, profile)
+    return join_go(results, [slow + "#" + name for name in listed], target, policy, required=required)
 
 
 def clone_at(runner, label, revision, path):

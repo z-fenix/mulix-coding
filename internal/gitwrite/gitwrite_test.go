@@ -251,7 +251,7 @@ func TestPushOnlyMovesTheBranchForward(t *testing.T) {
 // A command that a hook holds up ends when its time is over.
 func TestACommandEndsInTime(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("the hook is a shell script")
+		t.Skip("ending a hook's shell with its children needs process groups")
 	}
 	_, clone, _, second := queueRepository(t)
 	hooks := t.TempDir()

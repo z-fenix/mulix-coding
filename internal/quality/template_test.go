@@ -55,10 +55,10 @@ func TestTheConstitutionTemplateApprovesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(data)
-	if got := standingApproval(text); got != "" {
+	if got := standingApproval(string(data)); got != "" {
 		t.Fatalf("it approves: %q", got)
 	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n") // as a Windows checkout has it
 	_, example, found := strings.Cut(text, "     ## Standing merge approval\n")
 	if example, _, _ = strings.Cut(example, "     mulix still asks"); !found || standingApproval("## Standing merge approval\n"+strings.ReplaceAll(example, "     ", "")) == "" {
 		t.Fatalf("the example it shows is no approval:\n%s", example)

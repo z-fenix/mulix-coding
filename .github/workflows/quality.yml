@@ -59,8 +59,8 @@ jobs:
     needs: bundles
     # Room for the bounded root suites plus the other checks: two (the full one and
     # the base's) of 41 minutes on Windows and Intel macOS, three (the race one too)
-    # of 21 on Linux; since v0.12.0 internal/cliutil takes about twice
-    # as long as before, and internal/scaffold alone 12-13 minutes on windows_arm64.
+    # of 21 on Linux. Each runs internal/cliutil in four parts beside the other
+    # packages: in one piece it ran past 40 minutes on Windows (v0.12.0).
     # Hosted macOS runners vary widely (16-25 minutes for the same commit), and
     # macos-15-intel has run past 10 minutes on one root suite.
     timeout-minutes: ${{ (startsWith(matrix.target, 'windows_') || matrix.target == 'darwin_amd64') && 100 || 75 }}

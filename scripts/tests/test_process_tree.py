@@ -35,6 +35,19 @@ class ProcessTreeTest(unittest.TestCase):
             time.sleep(0.01)
         self.assertFalse(self.leaked.exists(), "descendant executed after its owning command timed out")
 
+    def test_a_command_that_has_ended_does_not_stop_the_cancellation(self):
+        module = load("quality_process")
+        node = self.root / "command"
+        node.mkdir()
+        ended = subprocess.Popen([sys.executable, "-I", "-c", ""], stdout=subprocess.PIPE, start_new_session=os.name != "nt")
+        self.addCleanup(ended.wait)
+        ended.stdout.read()
+        ended.stdout.close()
+        time.sleep(0.2)  # It has ended, and nobody has asked for its exit code yet.
+        (node / "pid.json").write_text(json.dumps({"pid": ended.pid, "identity": module.identity(ended.pid)}), encoding="utf-8")
+        module.cancel_tree(node)
+        self.assertTrue(module.cancelled(node, node))
+
     def test_windows_completed_process_is_not_an_active_kill_target(self):
         import ctypes
         module = load("quality_process")
@@ -54,7 +67,8 @@ class ProcessTreeTest(unittest.TestCase):
         inner = "import sys; from pathlib import Path; sys.path.insert(0, " + repr(str(SCRIPTS)) + "); from quality_run import Runner; Runner(Path(" + repr(str(self.root / "inner")) + "), Path(" + repr(str(self.root)) + ")).run('leaf', [sys.executable, '-I', '-B', '-c', " + repr(self.leaf) + "], timeout=30)"
         runner = module.Runner(self.root / "outer", self.root)
         with self.assertRaises(module.GateError):
-            runner.run("nested", [sys.executable, "-I", "-B", "-c", inner], timeout=1)
+            # Time for four interpreters to start on a busy machine, and less than the leaf takes.
+            runner.run("nested", [sys.executable, "-I", "-B", "-c", inner], timeout=1.5)
         self.assert_descendant_stopped()
         records = json.loads((self.root / "outer/commands.json").read_text())
         self.assertTrue(records[0]["timed_out"])
