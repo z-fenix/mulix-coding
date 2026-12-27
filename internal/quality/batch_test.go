@@ -486,16 +486,19 @@ func TestABatchTellsTheMachineFromTheChange(t *testing.T) {
 
 	// The suite's time is that of its command: when it is over before the output
 	// is, the results count all the same.
+	suites := slices.Clone(f.policy.Suites)
 	f.setPolicy(func(p *Policy) {
-		p.Suites, p.Queue, p.Base = slices.Clone(f.bench.policy.Suites), true, "origin/main"
+		p.Suites, p.Queue, p.Base = slices.Clone(suites), true, "origin/main"
 		p.Suites[2].TimeoutSeconds = 4
 	})
 	held()
 	f.print("gate", "change", results("gate#Coverage fail"))
-	if _, failures, err := f.run(BatchRun{}); err != nil || told(failures) != "`gate` `gate#Coverage`: failed" {
+	f.received("gate", "change")
+	if _, failures, err := f.run(BatchRun{}); err != nil || told(failures) != "`gate` `gate#Coverage`: failed" || len(f.received("gate", "change")) != 1 {
 		t.Fatalf("its time is over before its output is: %v\n%s", err, told(failures))
 	}
 	f.print("gate", "change", results("gate#Coverage pass"))
+	f.setPolicy(func(p *Policy) { p.Suites, p.Queue, p.Base = suites, true, "origin/main" })
 
 	old := batchOutputWait
 	defer func() { batchOutputWait = old }()

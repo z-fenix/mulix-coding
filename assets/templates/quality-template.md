@@ -96,7 +96,7 @@ does one that mulix cannot place, so:
   test files all count. Any other name, such as `lint`, rules a second attempt
   out.
 - Report every result: a suite that breaks, or exits nonzero without a failing
-  test, does not run again.
+  test, does not run again, unless it was stopped in the merge queue.
 
 mulix looks at the file of the test alone, not at the helpers or base classes it
 uses. Karate suites do not run again.
@@ -496,8 +496,8 @@ Missing/malformed/duplicate results, inconsistent exit codes and infrastructure
 failures fail closed. Unmapped skips are counted and reported; review their
 reasons before delivery. stdout, which carries the results, is bounded to 16
 MiB: a suite that prints more did not finish, like one that times out or is
-killed, unless it had reported a failed test. The merge queue runs a suite that was
-stopped once more either way. stderr is a log, cut off at the
+killed, unless it had reported a failed test. In
+the merge queue it gets a second run in either case. stderr is a log, cut off at the
 same size without affecting the result. Keep generated build/test output in
 ignored directories or context scratch so it does not change source during the
 run. Git projects fingerprint tracked plus nonignored untracked files; non-Git

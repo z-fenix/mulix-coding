@@ -17,10 +17,13 @@ import (
 // searchFixture is a batch whose suites read what they report from the
 // checkout, so that every commit has results of its own. A file tests/SUITE/F.t
 // holds lines "NAME STATUS"; "broken" in one breaks the suite. Beside pass,
-// fail and skip a status is fails-once, or fails-among: only in a run of the
-// whole suite. Files in MULIX_QUALITY_PRINT kill the named runs, have them
-// write into the checkout, let the preflight fail, or kill the runs that have
-// reported a failure: the first one, or each.
+// fail and skip a status is fails-once, fails-among: only in a run of the whole
+// suite, or fails-yet: as long as there is a file "failing". Files in
+// MULIX_QUALITY_PRINT kill the named runs, have them write into the checkout, or
+// let the preflight fail. "kill-failing" kills each run that fails, and
+// "kill-next" as many as it has letters, of the suite in "kill-suite" if there is
+// one: at an s before it reports, at an f after that, and at an l "failing" goes
+// then as well.
 type searchFixture struct {
 	t       *testing.T
 	root    string
@@ -100,6 +103,11 @@ func filesProcess(suite, mode string) int {
 					status = "fail"
 				}
 			}
+			if status == "fails-yet" {
+				if status = "pass"; told("failing") {
+					status = "fail"
+				}
+			}
 			if status == "fails-among" {
 				if status = "pass"; len(wanted) == 0 {
 					status = "fail"
@@ -114,10 +122,21 @@ func filesProcess(suite, mode string) int {
 	if os.Getenv("MULIX_QUALITY_STRICT") != "" && os.Getenv(ShardEnv) == "" && len(found) < len(wanted) {
 		return 4
 	}
-	fmt.Print(out.String())
-	if code == 1 && (told("kill-failing") || os.Remove(filepath.Join(dir, "kill-failing-once")) == nil) {
-		return 137
+	if only, err := os.ReadFile(filepath.Join(dir, "kill-suite")); code == 1 && (err != nil || string(only) == suite) {
+		next := filepath.Join(dir, "kill-next")
+		if kills, _ := os.ReadFile(next); len(kills) > 0 {
+			_ = os.WriteFile(next, kills[1:], 0600)
+			switch code = 137; kills[0] {
+			case 's':
+				return code
+			case 'l':
+				_ = os.Remove(filepath.Join(dir, "failing"))
+			}
+		} else if told("kill-failing") {
+			code = 137
+		}
 	}
+	fmt.Print(out.String())
 	return code
 }
 
@@ -616,26 +635,60 @@ func TestASuiteIsKilledAfterAFailure(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not report signals")
 	}
-	kill := func(name string) { put(t, os.Getenv("MULIX_QUALITY_PRINT"), name, "") }
+	kill := func(name, runs string) { put(t, os.Getenv("MULIX_QUALITY_PRINT"), name, runs) }
+	stops := func(f *searchFixture, suite string) {
+		t.Helper()
+		blame, err := f.search(BatchRun{})
+		if err == nil || !strings.HasPrefix(err.Error(), "suite "+suite+" did not finish") || !strings.Contains(err.Error(), "not the second time either: ") || !strings.Contains(err.Error(), "killed (exit 137") || !strings.Contains(err.Error(), "; no change is to blame for that") || blame.text() != "" {
+			t.Errorf("%s: %v, blamed:\n%s", suite, err, blame.text())
+		}
+	}
 	for _, suite := range []string{"unit", "logic"} { // logic runs in shards
 		old, added := "tests/"+suite+"/old.t", "tests/"+suite+"/new.t"
 		f := newSearchFixture(t, map[string]string{old: "old fail\n"})
 		f.change("one", map[string]string{added: "new pass\n"})
-		kill("kill-failing-once")
+		kill("kill-next", "f")
 		f.blames("base " + suite + " " + old + "::old")
+		// Both times in the batch, but not in the search.
+		kill("kill-next", "ff")
+		stops(f, suite)
+		// Not even once in the search. A change that is to blame leaves all the same.
+		f.before = func() { kill("kill-next", "fs") }
+		stops(f, suite)
+		f.before = nil
+		other := map[string]string{"unit": "logic", "logic": "unit"}[suite]
+		f.change("two", map[string]string{"tests/" + other + "/base.t": "ok fail\n"}, other+" tests/"+other+"/base.t::ok")
+		kill("kill-next", "ff")
+		put(t, os.Getenv("MULIX_QUALITY_PRINT"), "kill-suite", suite)
+		f.blames("two " + other + " tests/" + other + "/base.t::ok")
 
 		f = newSearchFixture(t, map[string]string{old: "old fail\n"})
 		f.change("one", map[string]string{added: "broken\n"})
-		f.before = func() { kill("kill-failing-once") }
+		f.before = func() { kill("kill-next", "f") }
 		f.blames("one " + suite + " ")
 
 		f = newSearchFixture(t, nil)
 		f.change("one", nil)
 		f.change("two", map[string]string{added: "new fail\n"})
 		f.change("three", nil)
-		kill("kill-failing")
+		kill("kill-failing", "")
 		f.blames("two " + suite + " ")
 	}
+
+	// The search keeps what a run had reported before it was killed: a test that
+	// failed on the target branch, and in the batch one of its own.
+	f := newSearchFixture(t, map[string]string{"tests/unit/old.t": "old fails-yet\n"})
+	f.change("one", map[string]string{"tests/unit/new.t": "new pass\n"})
+	kill("failing", "")
+	f.before = func() { kill("kill-next", "l") }
+	f.blames("base unit tests/unit/old.t::old")
+
+	f = newSearchFixture(t, nil)
+	f.change("one", nil)
+	f.change("two", map[string]string{"tests/unit/base.t": "ok fail\n"})
+	kill("kill-next", "fs")
+	f.before = func() { kill("kill-next", "fs") }
+	f.blames("two unit ")
 }
 
 // The search trusts its runs no more than the batch: it needs the suites'

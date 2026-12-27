@@ -344,7 +344,7 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 	for _, s := range policy.Suites {
 		r := ran[s.ID]
 		if r.Incomplete != "" {
-			return result, nil, fmt.Errorf("suite %s did not finish, not the second time either: %s; no change is to blame for that. Output: %s", r.ID, oneLine(r.Error), RegressionResult{Output: result.Output, Suite: r}.Files())
+			return result, nil, result.unfinished(r)
 		}
 		statuses[s.ID] = map[string]string{}
 		for _, t := range r.Tests {
@@ -403,6 +403,11 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 	}
 	result.Passed = len(failures) == 0
 	return result, failures, nil
+}
+
+// unfinished is the error of a batch in which something stopped the suite twice.
+func (r BatchResult) unfinished(s SuiteResult) error {
+	return fmt.Errorf("suite %s did not finish, not the second time either: %s; no change is to blame for that. Output: %s", s.ID, oneLine(s.Error), RegressionResult{Output: r.Output, Suite: s}.Files())
 }
 
 // onceMore runs a suite of a batch again that something stopped. A failure that

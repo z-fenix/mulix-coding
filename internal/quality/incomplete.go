@@ -87,9 +87,9 @@ func (w *boundedFile) Write(p []byte) (int, error) {
 }
 
 // interrupted says what kept a suite's command from ending on its own, as a
-// kind and in words, or returns "". ctx is the run's; stopped says that mulix
-// stopped the command after its seconds.
-func interrupted(ctx context.Context, stopped bool, runErr, stdoutErr error, exit, seconds int) (kind, why string) {
+// kind and in words, or returns "". ctx is the run's; expired says that the
+// seconds were over before the command was.
+func interrupted(ctx context.Context, expired bool, runErr, stdoutErr error, exit, seconds int) (kind, why string) {
 	var ended *exec.ExitError
 	switch {
 	case errors.Is(stdoutErr, errOutputLimit):
@@ -98,7 +98,7 @@ func interrupted(ctx context.Context, stopped bool, runErr, stdoutErr error, exi
 		return "", ""
 	case ctx.Err() != nil:
 		return IncompleteKilled, "stopped with the run: " + ctx.Err().Error()
-	case stopped, errors.Is(runErr, context.DeadlineExceeded):
+	case expired, errors.Is(runErr, context.DeadlineExceeded):
 		return IncompleteTimeout, fmt.Sprintf("timed out after %ds", seconds)
 	case !errors.As(runErr, &ended):
 		return "", ""
