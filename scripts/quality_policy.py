@@ -149,13 +149,41 @@ def evaluate_go(data, packages, target, policy, required=None):
         allowed = any(row["test"] == key and target.split("_")[0] in row["os"] and row["reason"] in reason for row in policy.get("allowed_skips", []))
         require(allowed, "unapproved required-test skip: " + key + ": " + reason)
         skipped.append({"test": key, "reason": reason.strip()})
+    require_tests(tests, target, policy, required)
+    return {"pass": sum(v == "pass" for v in tests.values()), "skip": len(skipped), "fail": 0, "tests": tests, "skipped": skipped}
+
+
+def require_tests(tests, target, policy, required):
     if required is None:
         groups = policy.get("required_tests", {})
         required = groups.get("all", []) + groups.get("windows" if target.startswith("windows_") else "nonwindows", [])
     for key in required:
         require(key in tests, "required test not executed: " + key)
         # Every skipped result has already matched an exact platform/reason rule.
+
+
+def join_go(results, listed, target, policy, required=None):
+    """One result of several runs that share the listed tests: each ran once, and none is lost."""
+    tests, skipped = {}, []
+    for result in results:
+        require(not tests.keys() & result["tests"].keys(), "test ran in two parts")
+        tests.update(result["tests"])
+        skipped += result["skipped"]
+    lost = sorted(set(listed) - tests.keys())
+    require(not lost, "listed test not executed: " + ", ".join(lost[:20]))
+    require_tests(tests, target, policy, required)
     return {"pass": sum(v == "pass" for v in tests.values()), "skip": len(skipped), "fail": 0, "tests": tests, "skipped": skipped}
+
+
+def join_coverage(paths, output):
+    """One profile of the parts' profiles; coverage() adds up what several of them hold."""
+    modes, lines = set(), []
+    for path in paths:
+        mode, *rest = Path(path).read_text().splitlines() or [""]
+        modes.add(mode)
+        lines += rest
+    require(len(modes) == 1, "coverage parts differ in mode")
+    Path(output).write_text("\n".join([modes.pop(), *lines]) + "\n")
 
 
 def coverage(path):

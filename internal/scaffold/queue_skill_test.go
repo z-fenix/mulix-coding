@@ -22,7 +22,8 @@ func TestLeadCoordinates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head, _, _ := strings.Cut(strings.TrimPrefix(string(raw), "---\n"), "\n---\n")
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n") // as a Windows checkout has it
+	head, _, _ := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
 	if !strings.Contains(head+"\n", "\ndisable-model-invocation: true\n") {
 		t.Errorf("only the human may start mulix-lead:\n%s", head)
 	}

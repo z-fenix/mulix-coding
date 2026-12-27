@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -40,11 +41,12 @@ class Runner:
         self.output, self.cwd = Path(output).absolute(), Path(cwd).resolve()
         self.output.mkdir(parents=True)  # Existing evidence is never overwritten.
         self.env = dict(os.environ) if env is None else dict(env)
-        self.records = []
+        self.records, self.lock = [], threading.Lock()
 
     def run(self, name, argv, cwd=None, env=None, timeout=600, expected=0):
         require(re.fullmatch(r"[A-Za-z0-9_-]+", name), "invalid command label")
-        require(not any(r["name"] == name for r in self.records), "duplicate command label")
+        with self.lock:
+            require(not any(r["name"] == name for r in self.records), "duplicate command label")
         argv = [str(a) for a in argv]
         env = self.env if env is None else env
         if argv and argv[0] == "bash":
@@ -66,8 +68,9 @@ class Runner:
         code = record["exit_code"]
         ok = code is not None and not record["timed_out"] and (code != 0 if expected == "nonzero" else code == expected)
         record["status"] = "PASS" if ok else "FAIL"
-        self.records.append(record)
-        (self.output / "commands.json").write_text(json.dumps(self.records, indent=2) + "\n", encoding="utf-8")
+        with self.lock:  # several commands may run at once
+            self.records.append(record)
+            (self.output / "commands.json").write_text(json.dumps(self.records, indent=2) + "\n", encoding="utf-8")
         text_out, text_err = stdout.read_text(encoding="utf-8", errors="replace"), stderr.read_text(encoding="utf-8", errors="replace")
         require(ok, "command failed/timed out: " + name + " exit=" + str(code) + "\n" + text_out[-1500:] + text_err[-1500:])
         return subprocess.CompletedProcess(argv, code, text_out, text_err)

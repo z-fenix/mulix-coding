@@ -222,6 +222,59 @@ class NativeContextTest(unittest.TestCase):
                 self.assertIn("-count=1", runner.command)
                 self.assertIn("-coverprofile=root.cover", runner.command)
 
+    def test_slow_package_runs_in_parts_beside_the_others(self):
+        import tempfile
+        from types import SimpleNamespace
+        slow, names = "m/internal/cliutil", ["Test" + letter for letter in "ABCDEFGHI"]
+
+        class Runner:
+            def __init__(self, drop=(), fail=None, listed=names):
+                self.drop, self.fail, self.listed, self.commands = drop, fail, listed, {}
+
+            def run(self, name, argv, *, cwd, env=None, timeout=600):
+                self.commands[name] = argv
+                if name.endswith("-packages"):
+                    return SimpleNamespace(stdout="m 0 0\n" + slow + " 1 0\nm/internal/quality 1 1\n")
+                if name.endswith("-list"):
+                    return SimpleNamespace(stdout="\n".join(self.listed) + "\nok  \t" + slow + "\t0.1s\n")
+                if name == self.fail:
+                    raise ValueError(name)
+                pattern = next((arg[len("-run=^("):-len(")$")] for arg in argv if arg.startswith("-run=")), None)
+                ran = {slow: [n for n in pattern.split("|") if n not in self.drop]} if pattern else {"m": [], "m/internal/quality": ["TestMust"]}
+                events = []
+                for package, tests in ran.items():
+                    events.append({"Action": "start", "Package": package})
+                    events += [{"Action": action, "Package": package, "Test": test} for test in tests for action in ("run", "pass")]
+                    events.append({"Action": "pass" if tests else "skip", "Package": package})
+                cover = next(arg.partition("=")[2] for arg in argv if arg.startswith("-coverprofile="))
+                part = name.endswith("part2")
+                Path(cover).write_text(f"mode: set\nm/internal/cliutil/a.go:1.1,2.2 3 {int(part)}\n" if pattern else "mode: set\nm/internal/quality/a.go:1.1,2.2 4 1\n")
+                return SimpleNamespace(stdout="\n".join(map(json.dumps, events)))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary) / "root.cover"
+
+            def go(runner, required=("m/internal/quality#TestMust", slow + "#TestI")):
+                return self.n.go_tests(runner, "root-full", SCRIPTS.parent, "windows_amd64", {}, profile=profile, required=required)
+            runner = Runner()
+            result = go(runner)
+            self.assertEqual(set(result["tests"]), {"m/internal/quality#TestMust"} | {slow + "#" + n for n in names})
+            self.assertEqual(result["pass"], 10)
+            self.assertEqual(self.n.coverage(profile), {"covered": 7, "total": 7})
+            self.assertEqual(sorted(runner.commands), ["root-full", "root-full-list", "root-full-packages"] + ["root-full-part" + str(n) for n in range(1, 5)])
+            self.assertEqual(runner.commands["root-full"][-2:], ["m", "m/internal/quality"])
+            self.assertIn("-timeout=40m", runner.commands["root-full-part4"])
+            with self.assertRaisesRegex(self.n.GateError, "listed test not executed: " + slow + "#TestF"):
+                go(Runner(drop=("TestF",)))
+            with self.assertRaisesRegex(self.n.GateError, "required test not executed"):
+                go(Runner(), required=("m/internal/quality#TestGone",))
+            with self.assertRaisesRegex(self.n.GateError, "invalid test inventory"):
+                go(Runner(listed=names + ["TestA"]))
+            failing = Runner(fail="root-full-part1")
+            with self.assertRaisesRegex(ValueError, "root-full-part1"):
+                go(failing)
+            self.assertIn("root-full-part4", failing.commands)
+
     def test_candidate_and_baseline_fixtures_commit_without_background_maintenance(self):
         import subprocess
         with tempfile.TemporaryDirectory() as directory:
