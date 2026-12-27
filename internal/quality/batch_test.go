@@ -371,7 +371,7 @@ func TestTheLastBatchThatPassed(t *testing.T) {
 // batch stops and tells no failure (AC-029).
 func TestABatchStopsWithoutBlame(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("no exit code names a signal there")
+		t.Skip("Windows does not report signals")
 	}
 	f := newBatchFixture(t, nil)
 	f.print("gate", "change", "exit 137\n", results("gate#Coverage pass"))

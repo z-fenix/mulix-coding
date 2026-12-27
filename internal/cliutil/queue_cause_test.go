@@ -284,7 +284,7 @@ func TestASuiteThatBreaks(t *testing.T) {
 // A suite that never finishes stops the queue and blames nobody (AC-029).
 func TestASuiteThatNeverFinishes(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("no exit code names a signal there")
+		t.Skip("Windows does not report signals")
 	}
 	p := newQueueProject(t, queuePolicy(t, ""))
 	third := p.ready("third", "", "works pass", nil)

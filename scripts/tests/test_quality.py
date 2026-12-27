@@ -346,6 +346,19 @@ class NativeContextTest(unittest.TestCase):
             with self.subTest(test=key):
                 self.assertEqual(here, any(pattern.search(path.read_text(encoding="utf-8")) for path in sources), key)
 
+    # A skip counts as allowed only for the reason that the policy gives, and most
+    # of them happen on hosted Windows alone: a reworded one would fail only there.
+    def test_policy_gives_the_reasons_that_the_tests_give(self):
+        policy = json.loads((SCRIPTS / "quality-policy.json").read_text())
+        for row in policy["allowed_skips"]:
+            if row.get("base_only", False):
+                continue
+            package, test = row["test"].removeprefix("github.com/z-fenix/mulix-coding/").split("#")
+            texts = [path.read_text(encoding="utf-8") for path in (SCRIPTS.parent / package).glob("*_test.go")]
+            body = "".join(re.findall(r"^func " + test.split("/")[0] + r"\(.*?^}", "\n".join(texts), re.M | re.S))
+            with self.subTest(test=row["test"]):
+                self.assertRegex(body, r"\.Skipf?\(\"[^\n]*" + re.escape(row["reason"]))
+
     def test_each_python_scope_must_execute_nonzero_tests(self):
         from unittest import mock
         import uuid
