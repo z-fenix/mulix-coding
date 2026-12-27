@@ -58,6 +58,11 @@ func (f changeFiles) standing(c Contract, s Suite, failed SuiteResult) string {
 	if why := failed.broken(); why != "" {
 		return "it gave no complete result: " + why
 	}
+	return f.standingTests(c, s, failed.unwaived(c.waivers))
+}
+
+// standingTests is standing for tests that failed in the suite.
+func (f changeFiles) standingTests(c Contract, s Suite, failed []string) string {
 	if f.err != nil {
 		return f.err.Error()
 	}
@@ -65,7 +70,7 @@ func (f changeFiles) standing(c Contract, s Suite, failed SuiteResult) string {
 		// The target branch has it already, so no file tells it any more.
 		return "the change touched nothing since it left the target branch"
 	}
-	for _, test := range failed.unwaived(c.waivers) {
+	for _, test := range failed {
 		why := unwaivable(c.Policy(), c.acceptance, s.ID, test)
 		if why == "" {
 			holding := f.holding(s, test)

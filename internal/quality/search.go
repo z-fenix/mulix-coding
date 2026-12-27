@@ -103,6 +103,7 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 	if files.err != nil {
 		return blame, files.err
 	}
+	s.batch, s.contract = files, Contract{version: &contractVersion{policy: b.policy}, acceptance: in.Batch.mapping()}
 	var open []*suspect
 	suspected := func(f BatchFailure) *suspect {
 		p := &suspect{BatchFailure: f, bad: last, from: last + 1}
@@ -240,6 +241,7 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 	}
 
 	// Does it show again at all?
+	var unfinished error
 	if len(open) > 0 {
 		if seen, err = s.probe(ctx, last, open); err != nil {
 			return blame, err
@@ -263,6 +265,10 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 		for _, p := range loose {
 			if last == 1 && seen[p] == shown {
 				blame.onBase(p.BatchFailure, s.baseResult(p.BatchFailure))
+				continue
+			}
+			if stopped := s.stopped(p.BatchFailure); stopped != nil {
+				unfinished = stopped
 				continue
 			}
 			near, err := s.near(ctx, own, files, p.BatchFailure)
@@ -292,7 +298,29 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 	for _, p := range open {
 		blame.returns(own[p.bad-1].Change, p.BatchFailure)
 	}
+	if unfinished != nil && len(blame.Returned)+len(blame.Broken)+len(blame.Loose) == 0 && !slices.ContainsFunc(blame.Base, func(r BaselineResult) bool {
+		return !slices.ContainsFunc(in.Waived, func(f BatchFailure) bool { return f.Suite == r.Suite && f.Test == r.Test })
+	}) {
+		return Blame{}, unfinished
+	}
 	return blame, nil
+}
+
+// stopped is the error when nothing but an interruption, both times, made the
+// suite fail as a whole in the batch: the tests that it had reported as failed
+// are none of the batch's own.
+func (s *searching) stopped(f BatchFailure) error {
+	i := slices.IndexFunc(s.in.Result.Suites, func(r SuiteResult) bool { return r.ID == f.Suite })
+	if f.Test != "" || len(f.Gone) > 0 || i < 0 || !s.in.Result.Suites[i].cut || s.own(s.in.Result.Suites[i]) {
+		return nil
+	}
+	return s.in.Result.unfinished(s.in.Result.Suites[i])
+}
+
+// own reports whether a failure in the result may be the batch's own.
+func (s *searching) own(r SuiteResult) bool {
+	suite, _ := s.contract.Policy().suite(r.ID)
+	return s.batch.standingTests(s.contract, suite, r.unwaived(s.in.Batch.Waivers)) != ""
 }
 
 // halve probes between good and bad of each suspect, several at once where that
@@ -385,11 +413,14 @@ type searching struct {
 	runs    int
 	// definitions are the suites' on the target branch.
 	definitions map[string]string
-	// files are those of the batch commit. whole are the runs of whole suites
+	// batch and contract, that of the batch commit, tell which tests are the
+	// batch's own. files are those of the batch commit. whole are the runs of whole suites
 	// and lists what their list commands said, by commit and suite.
-	files []string
-	whole map[string]SuiteResult
-	lists map[string]listing
+	batch    changeFiles
+	contract Contract
+	files    []string
+	whole    map[string]SuiteResult
+	lists    map[string]listing
 }
 
 // baseResult records that the test failed on the target branch.
@@ -754,10 +785,13 @@ func (s *searching) all(ctx context.Context, suite Suite) (SuiteResult, error) {
 	return result, err
 }
 
-// finished is a run that came to its end, at the second attempt at the latest.
+// finished is a run that came to its end, at the second attempt at the latest,
+// or that reported a failure both times before something stopped it. What failed
+// the first time failed on this commit, however the second ends.
 func (s *searching) finished(ctx context.Context, suite Suite, run func(x execution, id string) SuiteResult) (SuiteResult, error) {
-	var result SuiteResult
+	var first, result SuiteResult
 	for range 2 {
+		first = result
 		s.runs++
 		result = run(s.execution(), fmt.Sprintf("%s.search%d", s.id, s.runs))
 		if err := ctx.Err(); err != nil {
@@ -766,11 +800,35 @@ func (s *searching) finished(ctx context.Context, suite Suite, run func(x execut
 		if err := s.at.misled(); err != nil {
 			return result, fmt.Errorf("%w; this run counts for nothing", err)
 		}
-		if result.Incomplete == "" {
-			return result, nil
+		if !result.stopped() {
+			return result.withFailures(first), nil
 		}
 	}
+	switch {
+	case result.cut:
+		return result.withFailures(first), nil
+	case first.cut && s.own(first):
+		return first, nil
+	}
 	return result, fmt.Errorf("suite %s did not finish on %s, not the second time either: %s; no change is to blame for that", suite.ID, s.commit, oneLine(result.Error))
+}
+
+// withFailures is the result with the tests that failed in an earlier attempt.
+func (s SuiteResult) withFailures(earlier SuiteResult) SuiteResult {
+	failed := earlier.unwaived(nil)
+	if len(failed) == 0 {
+		return s
+	}
+	if s.Error == "" {
+		s.Error = s.broken() // which the failures would hide
+	}
+	for _, test := range failed {
+		s.Tests = append(slices.DeleteFunc(slices.Clone(s.Tests), func(t TestResult) bool { return t.Name == test }), TestResult{Name: test, Status: "fail"})
+	}
+	if s.count(); s.ExitCode == 0 {
+		s.ExitCode = 1
+	}
+	return s
 }
 
 // listing is what a suite's list command said on a commit, or what the suite

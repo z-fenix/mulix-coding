@@ -321,9 +321,9 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 		}
 		fmt.Fprintf(b.log, "queue: running %s on %s\n", strings.Join(names, ", "), b.commit)
 		for i, r := range run.runGroup(ctx, group) {
-			if r.Incomplete != "" && ctx.Err() == nil && b.at.misled() == nil {
+			if r.stopped() && ctx.Err() == nil && b.at.misled() == nil {
 				fmt.Fprintf(b.log, "queue: suite %s did not finish (%s); running it once more\n", r.ID, oneLine(r.Error))
-				r = run.judged(group[i], run.on().alone(ctx, group[i], id+".once-more")).SuiteResult
+				r = run.onceMore(ctx, group[i], r)
 			}
 			ran[r.ID] = r
 			fmt.Fprintf(b.log, "queue: %s\n", RegressionResult{Commit: b.commit, Finished: time.Now().UTC(), Definition: r.Definition, Output: result.Output, Suite: r})
@@ -344,7 +344,7 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 	for _, s := range policy.Suites {
 		r := ran[s.ID]
 		if r.Incomplete != "" {
-			return result, nil, fmt.Errorf("suite %s did not finish, not the second time either: %s; no change is to blame for that. Output: %s", r.ID, oneLine(r.Error), RegressionResult{Output: result.Output, Suite: r}.Files())
+			return result, nil, result.unfinished(r)
 		}
 		statuses[s.ID] = map[string]string{}
 		for _, t := range r.Tests {
@@ -403,6 +403,31 @@ func (b *Bench) RunEvery(ctx context.Context, in BatchRun) (BatchResult, []Batch
 	}
 	result.Passed = len(failures) == 0
 	return result, failures, nil
+}
+
+// unfinished is the error of a batch in which something stopped the suite twice.
+func (r BatchResult) unfinished(s SuiteResult) error {
+	return fmt.Errorf("suite %s did not finish, not the second time either: %s; no change is to blame for that. Output: %s", s.ID, oneLine(s.Error), RegressionResult{Output: r.Output, Suite: s}.Files())
+}
+
+// onceMore runs a suite of a batch again that something stopped. A failure that
+// it had reported by then is not forgotten: when it may be the batch's own, or
+// the suite then finishes without passing that test, the first result stands
+// (ADR 0019).
+func (r suiteRuns) onceMore(ctx context.Context, s Suite, first SuiteResult) SuiteResult {
+	second := r.judged(s, r.on().alone(ctx, s, r.record.ID+".once-more")).SuiteResult
+	failed := first.unwaived(r.record.Waivers)
+	for _, test := range failed {
+		switch status := statusOf(second, test); {
+		case status == "fail":
+		case r.files.standingTests(r.c, s, []string{test}) != "", second.Incomplete == "" && status != "pass":
+			return first
+		}
+	}
+	if len(failed) > 0 && second.passedWith(r.record.Waivers) {
+		second.FirstAttempt = &FirstAttempt{Failed: failed, Seconds: first.Seconds, StdoutDigest: first.StdoutDigest, StderrDigest: first.StderrDigest}
+	}
+	return second
 }
 
 // find sets how a mapped test came out. A suite that is gone or defined anew

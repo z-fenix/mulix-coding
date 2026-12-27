@@ -286,6 +286,7 @@ func (w *wholeRun) merge(x execution, s Suite) {
 	var broke, unfinished, kinds, stdout, stderr, output []string
 	at := map[string]int{}
 	var twice []string
+	cut := true
 	for i, sh := range w.shards {
 		got := sh.result
 		name := ""
@@ -296,7 +297,7 @@ func (w *wholeRun) merge(x execution, s Suite) {
 		if got.Incomplete != "" {
 			unfinished, kinds = append(unfinished, name+got.Error), append(kinds, got.Incomplete)
 		} else if why != "" {
-			broke = append(broke, name+why)
+			broke, cut = append(broke, name+why), cut && got.cut
 		}
 		for _, t := range got.Tests {
 			if before, ok := at[t.Name]; ok {
@@ -337,7 +338,7 @@ func (w *wholeRun) merge(x execution, s Suite) {
 		if len(broke) == 0 {
 			why = append(why, fmt.Sprintf("%d test(s) failed", failed))
 		}
-		r.Error = strings.Join(why, "; ")
+		r.Error, r.cut = strings.Join(why, "; "), cut
 	case len(unfinished) > 0:
 		r.Incomplete, r.Error = kinds[0], strings.Join(unfinished, "; ")
 	default:

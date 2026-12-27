@@ -19,7 +19,8 @@ import (
 
 // A suite that was kept from finishing says nothing about the tests it did
 // not reach. Unless it had reported a failed test by then, it did not fail:
-// the final run did not finish, and a retry runs that suite again (ADR 0013).
+// the final run did not finish, and a retry runs that suite again (ADR 0013). A
+// batch runs it once more in either case (ADR 0020).
 
 // The kinds of a suite result that did not finish.
 const (
@@ -86,9 +87,9 @@ func (w *boundedFile) Write(p []byte) (int, error) {
 }
 
 // interrupted says what kept a suite's command from ending on its own, as a
-// kind and in words, or returns "". ctx is the run's and suite the suite's
-// own, limited to seconds.
-func interrupted(ctx, suite context.Context, runErr, stdoutErr error, exit, seconds int) (kind, why string) {
+// kind and in words, or returns "". ctx is the run's; expired says that the
+// seconds were over before the command was.
+func interrupted(ctx context.Context, expired bool, runErr, stdoutErr error, exit, seconds int) (kind, why string) {
 	var ended *exec.ExitError
 	switch {
 	case errors.Is(stdoutErr, errOutputLimit):
@@ -97,7 +98,7 @@ func interrupted(ctx, suite context.Context, runErr, stdoutErr error, exit, seco
 		return "", ""
 	case ctx.Err() != nil:
 		return IncompleteKilled, "stopped with the run: " + ctx.Err().Error()
-	case suite.Err() != nil:
+	case expired, errors.Is(runErr, context.DeadlineExceeded):
 		return IncompleteTimeout, fmt.Sprintf("timed out after %ds", seconds)
 	case !errors.As(runErr, &ended):
 		return "", ""

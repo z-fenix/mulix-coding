@@ -382,6 +382,40 @@ func TestABatchStopsWithoutBlame(t *testing.T) {
 	if _, failures, err := f.run(BatchRun{}); err == nil || !strings.HasPrefix(err.Error(), "suite gate did not finish, not the second time either: killed (exit 137 is signal 9); no change is to blame") || len(failures) != 0 || len(f.received("gate", "change")) != 2 {
 		t.Fatalf("it never finishes: %v\n%s", err, told(failures))
 	}
+
+	// Also when it had reported a failure by then. Only what may be the batch's own
+	// stands, however the second time ends (ADR 0019).
+	base := f.commit()
+	put(t, f.p.Root, "tests/a.py", "changed\n")
+	with := func(test string) string { return results("gate#Coverage pass", test) }
+	const own, other = "tests/a.py::two", "tests/b.py::two"
+	const killed = "suite `gate`: killed (exit 137 is signal 9), after it reported 1 failed test(s)"
+	const stops = "suite gate did not finish, not the second time either: killed (exit 137 is signal 9); no change is to blame"
+	for _, tc := range []struct{ name, first, second, told, err, unstable string }{
+		{"it fails again", other + " fail", with(other + " fail"), "`gate` `" + other + "`: failed", "", ""},
+		{"it passes then", other + " fail", with(other + " pass"), "", "", other},
+		{"it does not run then", other + " fail", with(other + " skip"), killed, "", ""},
+		{"it is stopped before that", other + " fail", "exit 137\n" + results("gate#Coverage pass"), "", stops, ""},
+		{"it is stopped after it again", other + " fail", "exit 137\n" + with(other+" fail"), killed, "", ""},
+		{"the batch's own passes then", own + " fail", with(own + " pass"), killed, "", ""},
+		{"the batch's own, stopped before that", own + " fail", "exit 137\n" + results("gate#Coverage pass"), killed, "", ""},
+	} {
+		f.print("gate", "change", "exit 137\n"+with(tc.first), tc.second)
+		f.received("gate", "change")
+		result, failures, err := f.run(BatchRun{Base: base})
+		if told(failures) != tc.told || (err == nil) != (tc.err == "") || err != nil && !strings.HasPrefix(err.Error(), tc.err) || len(f.received("gate", "change")) != 2 {
+			t.Errorf("%s: %v\n%s", tc.name, err, told(failures))
+		}
+		unstable := ""
+		for _, s := range result.Suites {
+			if s.FirstAttempt != nil {
+				unstable += strings.Join(s.FirstAttempt.Failed, " ")
+			}
+		}
+		if unstable != tc.unstable || err == nil && result.Passed != (tc.told == "") {
+			t.Errorf("%s: passed %v, unstable %q", tc.name, result.Passed, unstable)
+		}
+	}
 }
 
 // The batch goes by the policy as every run does: groups run at once (AC-016),
@@ -450,6 +484,22 @@ func TestABatchTellsTheMachineFromTheChange(t *testing.T) {
 		t.Fatalf("a change's own run: %+v", own.SuiteResult)
 	}
 
+	// The suite's time is that of its command: when it is over before the output
+	// is, the results count all the same.
+	suites := slices.Clone(f.policy.Suites)
+	f.setPolicy(func(p *Policy) {
+		p.Suites, p.Queue, p.Base = slices.Clone(suites), true, "origin/main"
+		p.Suites[2].TimeoutSeconds = 4
+	})
+	held()
+	f.print("gate", "change", results("gate#Coverage fail"))
+	f.received("gate", "change")
+	if _, failures, err := f.run(BatchRun{}); err != nil || told(failures) != "`gate` `gate#Coverage`: failed" || len(f.received("gate", "change")) != 1 {
+		t.Fatalf("its time is over before its output is: %v\n%s", err, told(failures))
+	}
+	f.print("gate", "change", results("gate#Coverage pass"))
+	f.setPolicy(func(p *Policy) { p.Suites, p.Queue, p.Base = suites, true, "origin/main" })
+
 	old := batchOutputWait
 	defer func() { batchOutputWait = old }()
 	batchOutputWait = 500 * time.Millisecond
@@ -496,6 +546,15 @@ func TestABatchTellsTheMachineFromTheChange(t *testing.T) {
 	for x, want := range map[*execution]string{&batch: IncompleteTimeout, &final: ""} {
 		if w.merge(*x, Suite{ID: "legacy"}); w.Incomplete != want {
 			t.Fatalf("a shard timed out beside a waived failure in a %s: %+v", x.stage, w.SuiteResult)
+		}
+	}
+	// Beside a shard that broke by itself, one that was stopped changes nothing.
+	for broken, want := range map[bool]bool{false: true, true: false} {
+		w.shards[1].result.Incomplete, w.shards[1].result.cut = "", !broken
+		w.shards[0].result.cut = false
+		batch.c.waivers = nil
+		if w.merge(batch, Suite{ID: "legacy"}); w.stopped() != want || w.Error == "" {
+			t.Fatalf("a shard that broke by itself: %v: %+v", broken, w.SuiteResult)
 		}
 	}
 }
