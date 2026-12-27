@@ -19,7 +19,8 @@ import (
 // holds lines "NAME STATUS"; "broken" in one breaks the suite. Beside pass,
 // fail and skip a status is fails-once, or fails-among: only in a run of the
 // whole suite. Files in MULIX_QUALITY_PRINT kill the named runs, have them
-// write into the checkout, or let the preflight fail.
+// write into the checkout, let the preflight fail, or kill the runs that have
+// reported a failure: the first one, or each.
 type searchFixture struct {
 	t       *testing.T
 	root    string
@@ -114,6 +115,9 @@ func filesProcess(suite, mode string) int {
 		return 4
 	}
 	fmt.Print(out.String())
+	if code == 1 && (told("kill-failing") || os.Remove(filepath.Join(dir, "kill-failing-once")) == nil) {
+		return 137
+	}
 	return code
 }
 
@@ -602,6 +606,35 @@ func TestASearchThatStops(t *testing.T) {
 	}
 	if head, err := gitread.Commit(t.Context(), f.root, "HEAD"); err != nil || head != f.changes[1].Merge {
 		t.Fatalf("the checkout is at %s, %v", head, err)
+	}
+}
+
+// A suite that was killed after it had reported a failure of the target branch
+// itself is no change's fault, in the batch or in the search (AC-027, AC-029). One
+// that a change always gets killed is.
+func TestASuiteIsKilledAfterAFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not report signals")
+	}
+	kill := func(name string) { put(t, os.Getenv("MULIX_QUALITY_PRINT"), name, "") }
+	for _, suite := range []string{"unit", "logic"} { // logic runs in shards
+		old, added := "tests/"+suite+"/old.t", "tests/"+suite+"/new.t"
+		f := newSearchFixture(t, map[string]string{old: "old fail\n"})
+		f.change("one", map[string]string{added: "new pass\n"})
+		kill("kill-failing-once")
+		f.blames("base " + suite + " " + old + "::old")
+
+		f = newSearchFixture(t, map[string]string{old: "old fail\n"})
+		f.change("one", map[string]string{added: "broken\n"})
+		f.before = func() { kill("kill-failing-once") }
+		f.blames("one " + suite + " ")
+
+		f = newSearchFixture(t, nil)
+		f.change("one", nil)
+		f.change("two", map[string]string{added: "new fail\n"})
+		f.change("three", nil)
+		kill("kill-failing")
+		f.blames("two " + suite + " ")
 	}
 }
 

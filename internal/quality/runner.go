@@ -89,6 +89,8 @@ type SuiteResult struct {
 	// finishing before it reported any failed test (ADR 0013): it neither
 	// passed nor failed, and Error says what happened.
 	Incomplete string `yaml:"incomplete,omitempty" json:"incomplete,omitempty"`
+	// cut says that such an interruption came after a failed test.
+	cut bool
 	// StderrDropped is how many bytes of the suite's standard error, which is
 	// only a log, were beyond the limit.
 	StderrDropped int64 `yaml:"stderr_dropped,omitempty" json:"stderr_dropped,omitempty"`
@@ -104,6 +106,10 @@ func tookSeconds(d time.Duration) float64 {
 func (s SuiteResult) passed() bool {
 	return s.Error == "" && s.ExitCode == 0 && s.Failed == 0 && (s.Passed > 0 || s.Scope == ScopeNone)
 }
+
+// stopped reports whether something kept the suite from finishing, failed tests
+// or not.
+func (s SuiteResult) stopped() bool { return s.Incomplete != "" || s.cut }
 
 // RunOptions carries what a run may take from earlier runs.
 type RunOptions struct {
@@ -468,6 +474,7 @@ func (x execution) part(ctx context.Context, s Suite, id string, part suitePart)
 	if incomplete != "" {
 		r.count()
 		if failed := x.failures(r); failed > 0 {
+			r.cut = true
 			return fail(fmt.Errorf("%s, after it reported %d failed test(s)", why, failed))
 		}
 		r.Incomplete = incomplete

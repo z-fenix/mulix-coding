@@ -496,7 +496,8 @@ Missing/malformed/duplicate results, inconsistent exit codes and infrastructure
 failures fail closed. Unmapped skips are counted and reported; review their
 reasons before delivery. stdout, which carries the results, is bounded to 16
 MiB: a suite that prints more did not finish, like one that times out or is
-killed, unless it had reported a failed test. stderr is a log, cut off at the
+killed, unless it had reported a failed test. The merge queue runs a suite that was
+stopped once more either way. stderr is a log, cut off at the
 same size without affecting the result. Keep generated build/test output in
 ignored directories or context scratch so it does not change source during the
 run. Git projects fingerprint tracked plus nonignored untracked files; non-Git

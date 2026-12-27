@@ -19,7 +19,8 @@ import (
 
 // A suite that was kept from finishing says nothing about the tests it did
 // not reach. Unless it had reported a failed test by then, it did not fail:
-// the final run did not finish, and a retry runs that suite again (ADR 0013).
+// the final run did not finish, and a retry runs that suite again (ADR 0013). A
+// batch runs it once more in either case (ADR 0020).
 
 // The kinds of a suite result that did not finish.
 const (

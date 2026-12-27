@@ -766,9 +766,12 @@ func (s *searching) finished(ctx context.Context, suite Suite, run func(x execut
 		if err := s.at.misled(); err != nil {
 			return result, fmt.Errorf("%w; this run counts for nothing", err)
 		}
-		if result.Incomplete == "" {
+		if !result.stopped() {
 			return result, nil
 		}
+	}
+	if result.cut {
+		return result, nil // a failure that shows both times is one
 	}
 	return result, fmt.Errorf("suite %s did not finish on %s, not the second time either: %s; no change is to blame for that", suite.ID, s.commit, oneLine(result.Error))
 }
