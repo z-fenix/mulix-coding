@@ -193,21 +193,27 @@ class LoggedRunnerTest(unittest.TestCase):
         import sys
         import time
         from unittest import mock
-        with tempfile.TemporaryDirectory() as d:
-            runner, started = self.r.Runner(Path(d) / "logs", Path(d)), [Path(d) / "a", Path(d) / "b"]
+        submit = self.r.ThreadPoolExecutor.submit
+        # It comes while they run, or before the second one has started.
+        for running in (2, 1):
+            with self.subTest(running=running), tempfile.TemporaryDirectory() as d:
+                runner, started = self.r.Runner(Path(d) / "logs", Path(d)), [Path(d) / "a", Path(d) / "b"]
 
-            def interrupted(running):
-                deadline = time.monotonic() + 20
-                while not all(path.exists() for path in started) and time.monotonic() < deadline:
-                    time.sleep(0.05)
-                raise KeyboardInterrupt
-            code = "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(60)"
-            start = time.monotonic()
-            with mock.patch.object(self.r, "wait", interrupted), self.assertRaises(KeyboardInterrupt):
-                runner.together([(path.name, [sys.executable, "-I", "-c", code, str(path)]) for path in started])
-            self.assertTrue(all(path.exists() for path in started))
-            self.assertLess(time.monotonic() - start, 30)
-            self.assertEqual([r["status"] for r in runner.records], ["FAIL", "FAIL"])
+                def interrupted(*_):
+                    deadline = time.monotonic() + 20
+                    while not all(path.exists() for path in started[:running]) and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    raise KeyboardInterrupt
+
+                def submitted(pool, run, name, *args, **options):
+                    return submit(pool, run, name, *args, **options) if name in "ab"[:running] else interrupted()
+                code = "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(60)"
+                start = time.monotonic()
+                with mock.patch.object(self.r, "wait", interrupted), mock.patch.object(self.r.ThreadPoolExecutor, "submit", submitted), self.assertRaises(KeyboardInterrupt):
+                    runner.together([(path.name, [sys.executable, "-I", "-c", code, str(path)]) for path in started])
+                self.assertEqual([path.exists() for path in started], [True, running == 2])
+                self.assertLess(time.monotonic() - start, 30)
+                self.assertEqual([r["status"] for r in runner.records], ["FAIL"] * running)
 
     def test_child_race_file_blocks_even_when_command_succeeded(self):
         with tempfile.TemporaryDirectory() as d:

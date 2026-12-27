@@ -90,8 +90,8 @@ def cancel_tree(node):
         else:
             try:
                 os.killpg(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            except (ProcessLookupError, PermissionError):
+                pass  # macOS refuses the signal once the group has ended and waits to be reaped.
 
 
 def owner(env):

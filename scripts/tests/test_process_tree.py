@@ -35,6 +35,19 @@ class ProcessTreeTest(unittest.TestCase):
             time.sleep(0.01)
         self.assertFalse(self.leaked.exists(), "descendant executed after its owning command timed out")
 
+    def test_a_command_that_has_ended_does_not_stop_the_cancellation(self):
+        module = load("quality_process")
+        node = self.root / "command"
+        node.mkdir()
+        ended = subprocess.Popen([sys.executable, "-I", "-c", ""], stdout=subprocess.PIPE, start_new_session=os.name != "nt")
+        self.addCleanup(ended.wait)
+        ended.stdout.read()
+        ended.stdout.close()
+        time.sleep(0.2)  # It has ended, and nobody has asked for its exit code yet.
+        (node / "pid.json").write_text(json.dumps({"pid": ended.pid, "identity": module.identity(ended.pid)}), encoding="utf-8")
+        module.cancel_tree(node)
+        self.assertTrue(module.cancelled(node, node))
+
     def test_windows_completed_process_is_not_an_active_kill_target(self):
         import ctypes
         module = load("quality_process")

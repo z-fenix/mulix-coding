@@ -47,8 +47,8 @@ class Runner:
     def together(self, commands, cwd=None, env=None, timeout=600):
         """Run (name, argv) pairs at once; one that fails lets the others end, so that the evidence has them all."""
         with group(self.env if env is None else env) as (env, node), ThreadPoolExecutor(len(commands)) as pool:
-            running = [pool.submit(self.run, name, argv, cwd=cwd, env=env, timeout=timeout) for name, argv in commands]
             try:
+                running = [pool.submit(self.run, name, argv, cwd=cwd, env=env, timeout=timeout) for name, argv in commands]
                 wait(running)
             except BaseException:
                 cancel_tree(node)  # An interrupt reaches this thread alone.
