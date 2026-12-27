@@ -543,6 +543,13 @@ func runCaptured(ctx context.Context, argv []string, cwd string, env []string, o
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = cwd, env
 	cmd.WaitDelay = wait
+	// The time may also run out once the command has ended, before its output has.
+	stopped, kill := false, cmd.Cancel
+	cmd.Cancel = func() error {
+		err := kill()
+		stopped = err == nil
+		return err
+	}
 	stdoutCapture := &boundedFile{file: stdout, left: outputLimit}
 	stderrCapture := &boundedFile{file: stderr, left: outputLimit, log: true}
 	cmd.Stdout = stdoutCapture
@@ -560,7 +567,7 @@ func runCaptured(ctx context.Context, argv []string, cwd string, env []string, o
 		return got, fmt.Errorf("stderr capture: %w", stderrCapture.err)
 	}
 	got.stderrDropped, got.cut = stderrCapture.dropped, !stdoutCapture.ended.Load()
-	got.incomplete, got.why = interrupted(ctx, runCtx, runErr, stdoutCapture.err, got.exit, seconds)
+	got.incomplete, got.why = interrupted(ctx, stopped, runErr, stdoutCapture.err, got.exit, seconds)
 	if _, ok := runErr.(*exec.ExitError); ok || got.incomplete != "" {
 		runErr = nil
 	} else if runErr != nil && !errors.Is(runErr, exec.ErrWaitDelay) {
