@@ -176,6 +176,39 @@ class LoggedRunnerTest(unittest.TestCase):
             self.assertTrue(records[0]["timed_out"])
             self.assertEqual(records[0]["status"], "FAIL")
 
+    def test_a_failure_among_several_lets_the_others_end(self):
+        import sys
+        with tempfile.TemporaryDirectory() as d:
+            runner = self.r.Runner(Path(d) / "logs", Path(d))
+            def python(code):
+                return [sys.executable, "-I", "-c", code]
+            results = runner.together([("slow", python("import time; time.sleep(0.5); print(1)")), ("fast", python("print(2)"))])
+            self.assertEqual([r.stdout for r in results], ["1\n", "2\n"])
+            with self.assertRaisesRegex(self.r.GateError, "(?s)first exit=3.*third exit=4"):
+                runner.together([("first", python("raise SystemExit(3)")), ("second", python("import time; time.sleep(0.5)")), ("third", python("raise SystemExit(4)"))])
+            records = json.loads((Path(d) / "logs/commands.json").read_text())
+            self.assertEqual({r["name"]: r["status"] for r in records}, {"slow": "PASS", "fast": "PASS", "first": "FAIL", "second": "PASS", "third": "FAIL"})
+
+    def test_an_interrupt_ends_every_command(self):
+        import sys
+        import time
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            runner, started = self.r.Runner(Path(d) / "logs", Path(d)), [Path(d) / "a", Path(d) / "b"]
+
+            def interrupted(running):
+                deadline = time.monotonic() + 20
+                while not all(path.exists() for path in started) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                raise KeyboardInterrupt
+            code = "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(60)"
+            start = time.monotonic()
+            with mock.patch.object(self.r, "wait", interrupted), self.assertRaises(KeyboardInterrupt):
+                runner.together([(path.name, [sys.executable, "-I", "-c", code, str(path)]) for path in started])
+            self.assertTrue(all(path.exists() for path in started))
+            self.assertLess(time.monotonic() - start, 30)
+            self.assertEqual([r["status"] for r in runner.records], ["FAIL", "FAIL"])
+
     def test_child_race_file_blocks_even_when_command_succeeded(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "race"
@@ -228,8 +261,11 @@ class NativeContextTest(unittest.TestCase):
         slow, names = "m/internal/cliutil", ["Test" + letter for letter in "ABCDEFGHI"]
 
         class Runner:
-            def __init__(self, drop=(), fail=None, listed=names):
-                self.drop, self.fail, self.listed, self.commands = drop, fail, listed, {}
+            def __init__(self, drop=(), listed=names):
+                self.drop, self.listed, self.commands = drop, listed, {}
+
+            def together(self, commands, **options):
+                return [self.run(name, argv, **options) for name, argv in commands]
 
             def run(self, name, argv, *, cwd, env=None, timeout=600):
                 self.commands[name] = argv
@@ -237,8 +273,6 @@ class NativeContextTest(unittest.TestCase):
                     return SimpleNamespace(stdout="m 0 0\n" + slow + " 1 0\nm/internal/quality 1 1\n")
                 if name.endswith("-list"):
                     return SimpleNamespace(stdout="\n".join(self.listed) + "\nok  \t" + slow + "\t0.1s\n")
-                if name == self.fail:
-                    raise ValueError(name)
                 pattern = next((arg[len("-run=^("):-len(")$")] for arg in argv if arg.startswith("-run=")), None)
                 ran = {slow: [n for n in pattern.split("|") if n not in self.drop]} if pattern else {"m": [], "m/internal/quality": ["TestMust"]}
                 events = []
@@ -270,10 +304,6 @@ class NativeContextTest(unittest.TestCase):
                 go(Runner(), required=("m/internal/quality#TestGone",))
             with self.assertRaisesRegex(self.n.GateError, "invalid test inventory"):
                 go(Runner(listed=names + ["TestA"]))
-            failing = Runner(fail="root-full-part1")
-            with self.assertRaisesRegex(ValueError, "root-full-part1"):
-                go(failing)
-            self.assertIn("root-full-part4", failing.commands)
 
     def test_candidate_and_baseline_fixtures_commit_without_background_maintenance(self):
         import subprocess

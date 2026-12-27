@@ -1,4 +1,5 @@
 """Durable explicit-argv execution shared by native and delivery test drivers."""
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 import json
 import os
@@ -13,7 +14,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from quality_policy import GateError, require
-from quality_process import run as run_process
+from quality_process import cancel_tree, group, run as run_process
 
 
 def native_bash(env=None):
@@ -42,6 +43,19 @@ class Runner:
         self.output.mkdir(parents=True)  # Existing evidence is never overwritten.
         self.env = dict(os.environ) if env is None else dict(env)
         self.records, self.lock = [], threading.Lock()
+
+    def together(self, commands, cwd=None, env=None, timeout=600):
+        """Run (name, argv) pairs at once; one that fails lets the others end, so that the evidence has them all."""
+        with group(self.env if env is None else env) as (env, node), ThreadPoolExecutor(len(commands)) as pool:
+            running = [pool.submit(self.run, name, argv, cwd=cwd, env=env, timeout=timeout) for name, argv in commands]
+            try:
+                wait(running)
+            except BaseException:
+                cancel_tree(node)  # An interrupt reaches this thread alone.
+                raise
+        errors = [str(error) for error in (one.exception() for one in running) if error is not None]
+        require(not errors, "\n".join(errors))
+        return [one.result() for one in running]
 
     def run(self, name, argv, cwd=None, env=None, timeout=600, expected=0):
         require(re.fullmatch(r"[A-Za-z0-9_-]+", name), "invalid command label")

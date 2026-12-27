@@ -4,6 +4,7 @@ A private registry is inherited only by this invocation's children. Each worker
 registers before exec, so cancellation cannot miss a not-yet-registered command.
 This contains cooperative framework subprocesses, not deliberately escaping code.
 """
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -93,21 +94,40 @@ def cancel_tree(node):
                 pass
 
 
-def run(argv, *, cwd=None, env=None, stdout=None, stderr=None, capture_output=False, text=False, timeout=600):
-    argv = [str(a) for a in argv]
+def owner(env):
+    """The environment, the node and (for a new tree) the directory that own the next command."""
     env = dict(os.environ if env is None else env)
-    temporary = None
     if ROOT_KEY in env or NODE_KEY in env:
         root, parent = Path(env[ROOT_KEY]), Path(env[NODE_KEY])
         if not parent.is_relative_to(root) or json.loads((root / "owner.json").read_text(encoding="utf-8"))["token"] != env[TOKEN_KEY] or cancelled(parent, root):
             raise RuntimeError("invalid/cancelled inherited process ownership")
-    else:
-        temporary = tempfile.TemporaryDirectory(prefix="mulix-process-tree-")
-        root = parent = Path(temporary.name)
-        env[TOKEN_KEY] = uuid.uuid4().hex
-        (root / "owner.json").write_text(json.dumps({"token": env[TOKEN_KEY]}), encoding="utf-8")
+        return env, parent, None
+    temporary = tempfile.TemporaryDirectory(prefix="mulix-process-tree-")
+    env[TOKEN_KEY] = uuid.uuid4().hex
+    (Path(temporary.name) / "owner.json").write_text(json.dumps({"token": env[TOKEN_KEY]}), encoding="utf-8")
+    env[ROOT_KEY] = temporary.name
+    return env, Path(temporary.name), temporary
+
+
+@contextmanager
+def group(env=None):
+    """An environment and the node that owns every command run in it: cancel_tree() ends them together."""
+    env, parent, temporary = owner(env)
+    node = Path(tempfile.mkdtemp(prefix="group-", dir=parent))
+    try:
+        yield dict(env, **{NODE_KEY: str(node)}), node
+    finally:
+        if temporary is not None:
+            temporary.cleanup()
+        else:
+            shutil.rmtree(node, ignore_errors=True)
+
+
+def run(argv, *, cwd=None, env=None, stdout=None, stderr=None, capture_output=False, text=False, timeout=600):
+    argv = [str(a) for a in argv]
+    env, parent, temporary = owner(env)
     node = Path(tempfile.mkdtemp(prefix="command-", dir=parent))
-    env.update({ROOT_KEY: str(root), NODE_KEY: str(node)})
+    env[NODE_KEY] = str(node)
     if capture_output:
         if stdout is not None or stderr is not None:
             raise ValueError("capture_output conflicts with redirected logs")

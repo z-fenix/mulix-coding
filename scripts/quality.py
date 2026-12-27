@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Run required native checks, final-artifact tests and a fail-closed CI aggregate."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
 import os
@@ -133,13 +132,14 @@ def go_tests(runner, label, cwd, target, policy, profile=None, race=False, requi
     if profile is not None and Path(cwd).name == "todo-cli":
         argv += ["-coverpkg=./..."]
 
-    def go(name, chosen, scope, cover):
-        command = argv + ([] if cover is None else ["-coverprofile=" + str(cover)])
-        return runner.run(name, command + chosen, cwd=cwd, env=env, timeout=minutes * 60 + (60 if minutes > 10 else 0)), scope
+    limit = minutes * 60 + (60 if minutes > 10 else 0)
+
+    def command(chosen, cover):
+        return argv + ([] if cover is None else ["-coverprofile=" + str(cover)]) + chosen
 
     slow = next((p for p, tested in inventory.items() if tested and p.endswith(SLOW_PACKAGE)), None)
     if slow is None:
-        result, _ = go(label, ["./..."], inventory, profile)
+        result = runner.run(label, command(["./..."], profile), cwd=cwd, env=env, timeout=limit)
         return evaluate_go(result.stdout, inventory, target, policy, required=required)
     listed = runner.run(label + "-list", ["go", "test", "-list=.", slow], cwd=cwd, env=env).stdout.splitlines()
     listed = [name for name in listed if re.fullmatch(r"(Test|Fuzz|Example)\w*", name)]
@@ -150,10 +150,8 @@ def go_tests(runner, label, cwd, target, policy, profile=None, race=False, requi
         # Tests that take long stand together in their files: deal them out.
         runs.append((f"{label}-part{part + 1}", ["-run=^(" + "|".join(listed[part::SLOW_PARTS]) + ")$", slow], {slow: True}))
     covers = [None if profile is None else Path(f"{profile}.{index}") for index in range(len(runs))]
-    with ThreadPoolExecutor(len(runs)) as pool:
-        # A part that fails lets the others end, so that the report has them all.
-        waiting = [pool.submit(go, *run, cover) for run, cover in zip(runs, covers)]
-    results = [evaluate_go(result.stdout, scope, target, policy, required=[]) for result, scope in (one.result() for one in waiting)]
+    ended = runner.together([(name, command(chosen, cover)) for (name, chosen, _), cover in zip(runs, covers)], cwd=cwd, env=env, timeout=limit)
+    results = [evaluate_go(result.stdout, scope, target, policy, required=[]) for result, (_, _, scope) in zip(ended, runs)]
     if profile is not None:
         join_coverage(covers, profile)
     return join_go(results, [slow + "#" + name for name in listed], target, policy, required=required)

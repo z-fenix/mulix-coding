@@ -52,6 +52,9 @@ branch is tested locally before it merges, and pushing it or `main` starts
 nothing. Every qualification runs:
 
 - Root and nested example full tests, `-count=1 -json`; both modules' `go vet`.
+  The tests of `internal/cliutil` take longer than all others together, so they
+  run in four parts beside the other packages (`root-full-part1` to `part4` in
+  the evidence). Every test that the package lists must run in one of them.
 - Linux root and example race. The separately built scaffold CLI also has
   `-race`; build-info tests verify this. A private race log catches diagnostics
   even when a negative-command fixture captures child stderr.
