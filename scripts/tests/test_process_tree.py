@@ -67,7 +67,8 @@ class ProcessTreeTest(unittest.TestCase):
         inner = "import sys; from pathlib import Path; sys.path.insert(0, " + repr(str(SCRIPTS)) + "); from quality_run import Runner; Runner(Path(" + repr(str(self.root / "inner")) + "), Path(" + repr(str(self.root)) + ")).run('leaf', [sys.executable, '-I', '-B', '-c', " + repr(self.leaf) + "], timeout=30)"
         runner = module.Runner(self.root / "outer", self.root)
         with self.assertRaises(module.GateError):
-            runner.run("nested", [sys.executable, "-I", "-B", "-c", inner], timeout=1)
+            # Time for four interpreters to start on a busy machine, and less than the leaf takes.
+            runner.run("nested", [sys.executable, "-I", "-B", "-c", inner], timeout=1.5)
         self.assert_descendant_stopped()
         records = json.loads((self.root / "outer/commands.json").read_text())
         self.assertTrue(records[0]["timed_out"])
