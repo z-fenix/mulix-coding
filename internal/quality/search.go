@@ -103,7 +103,7 @@ func (b *Bench) Search(ctx context.Context, in Search) (Blame, error) {
 	if files.err != nil {
 		return blame, files.err
 	}
-	s.batch = files
+	s.batch, s.contract = files, Contract{version: &contractVersion{policy: b.policy}, acceptance: in.Batch.mapping()}
 	var open []*suspect
 	suspected := func(f BatchFailure) *suspect {
 		p := &suspect{BatchFailure: f, bad: last, from: last + 1}
@@ -319,9 +319,8 @@ func (s *searching) stopped(f BatchFailure) error {
 
 // own reports whether a failure in the result may be the batch's own.
 func (s *searching) own(r SuiteResult) bool {
-	suite, _ := s.policy.suite(r.ID)
-	c := Contract{version: &contractVersion{policy: s.policy}, acceptance: s.in.Batch.mapping()}
-	return s.batch.standingTests(c, suite, r.unwaived(s.in.Batch.Waivers)) != ""
+	suite, _ := s.contract.Policy().suite(r.ID)
+	return s.batch.standingTests(s.contract, suite, r.unwaived(s.in.Batch.Waivers)) != ""
 }
 
 // halve probes between good and bad of each suspect, several at once where that
@@ -414,13 +413,14 @@ type searching struct {
 	runs    int
 	// definitions are the suites' on the target branch.
 	definitions map[string]string
-	// batch tells which tests are the batch's own. files are those of the batch
-	// commit. whole are the runs of whole suites
+	// batch and contract, that of the batch commit, tell which tests are the
+	// batch's own. files are those of the batch commit. whole are the runs of whole suites
 	// and lists what their list commands said, by commit and suite.
-	batch changeFiles
-	files []string
-	whole map[string]SuiteResult
-	lists map[string]listing
+	batch    changeFiles
+	contract Contract
+	files    []string
+	whole    map[string]SuiteResult
+	lists    map[string]listing
 }
 
 // baseResult records that the test failed on the target branch.
@@ -818,6 +818,9 @@ func (s SuiteResult) withFailures(earlier SuiteResult) SuiteResult {
 	failed := earlier.unwaived(nil)
 	if len(failed) == 0 {
 		return s
+	}
+	if s.Error == "" {
+		s.Error = s.broken() // which the failures would hide
 	}
 	for _, test := range failed {
 		s.Tests = append(slices.DeleteFunc(slices.Clone(s.Tests), func(t TestResult) bool { return t.Name == test }), TestResult{Name: test, Status: "fail"})

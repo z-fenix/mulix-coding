@@ -689,6 +689,30 @@ func TestASuiteIsKilledAfterAFailure(t *testing.T) {
 	kill("kill-next", "fs")
 	f.before = func() { kill("kill-next", "fs") }
 	f.blames("two unit ")
+
+	// A lone change is to blame when what failed is its own, by its files or, in a
+	// suite that it brings, by its mapping.
+	f = newSearchFixture(t, nil)
+	f.change("one", map[string]string{"tests/unit/new.t": "new fails-yet\n"})
+	kill("failing", "")
+	kill("kill-next", "fl")
+	f.blames("one unit ")
+
+	f = newSearchFixture(t, map[string]string{"tests/extra/old.t": "old fail\n"})
+	policy, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(PolicyPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, logic, _ := strings.Cut(string(policy), "  - {id: logic")
+	extra := "  - {id: extra" + strings.ReplaceAll(logic, ", logic, ", ", extra, ")
+	f.change("one", map[string]string{PolicyPath: string(policy) + extra}, "extra tests/extra/old.t::old")
+	kill("kill-next", "ff")
+	f.blames("one extra ")
+
+	broken := SuiteResult{ID: "unit", ExitCode: 2, Passed: 1, Tests: []TestResult{{Name: "a", Status: "pass"}}}
+	if got := broken.withFailures(SuiteResult{Tests: []TestResult{{Name: "a", Status: "fail"}}}); got.broken() == "" || statusOf(got, "a") != "fail" {
+		t.Fatalf("a run that broke by itself: %+v", got)
+	}
 }
 
 // The search trusts its runs no more than the batch: it needs the suites'
