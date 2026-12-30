@@ -158,6 +158,10 @@ type RunRecord struct {
 
 const outputLimit = 16 << 20
 
+// maxSuiteResults bounds the results one suite may report: high enough for a
+// large real suite, low enough to stop a command that never ends reporting.
+const maxSuiteResults = 100000
+
 var regexpSuiteID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 // parsedResults is what a suite's output says: its test results, the scope
@@ -259,7 +263,7 @@ func parseResults(data []byte, format string) (parsedResults, error) {
 		if _, ok := results[name]; ok {
 			return fail(fmt.Errorf("duplicate test result %s (disable cached/repeated runs)", name))
 		}
-		if len(results) >= 20000 {
+		if len(results) >= maxSuiteResults {
 			return fail(fmt.Errorf("too many test results in one suite"))
 		}
 		results[name] = status
