@@ -124,7 +124,7 @@ func parseKarateEvents(data []byte, root string, features []string) ([]TestResul
 				return nil, fmt.Errorf("duplicate Karate scenario %s", id)
 			}
 			if event.Type == "SCENARIO_ENTER" {
-				if len(pending)+len(results) >= 20000 {
+				if len(pending)+len(results) >= maxSuiteResults {
 					return nil, fmt.Errorf("too many Karate scenarios")
 				}
 				pending[id] = sc
